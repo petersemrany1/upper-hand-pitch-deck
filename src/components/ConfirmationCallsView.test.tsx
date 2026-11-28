@@ -59,9 +59,11 @@ test("tomorrow opens automatically, calls are explicit and no-answer opens an ed
 });
 test("a changed booking blocks an old draft and clears the previous confirmation",async()=>{
  await mounted(async(ctx:any)=>{
+  await ctx.click("Text appointment details");
   await ctx.click("Confirmed they’re coming");
   expect(ctx.records[0].outcome).toBe("confirmed");
-  await ctx.click("Text appointment details");
+  expect(ctx.button("Text appointment details").disabled).toBe(true);
+  expect(ctx.button("Send text").disabled).toBe(true);
   ctx.changeBooking();
   await ctx.click("Refresh");
   expect(ctx.host.textContent).toContain("The appointment changed");

@@ -191,5 +191,21 @@ for(const role of ["anon","authenticated"]) for(const signature of [
 assert.equal(await value("select has_function_privilege('service_role','reconcile_appointment_confirmation_replies(integer)','EXECUTE')"),true);
 await assert.rejects(db.query("select reconcile_appointment_confirmation_replies(0)"),/limit/);
 await assert.rejects(db.query("select reconcile_appointment_confirmation_replies(1001)"),/limit/);
+// The calls screen can open a draft before an SMS confirmation arrives.
+await db.exec("CREATE TABLE appointment_confirmation_events(appointment_id uuid,kind text,sms_status text)");
+await db.exec(sql("20261128234741_guard_manual_attendance_text.sql"));
+const draftFor = r => db.query("insert into appointment_confirmation_events values($1,'sms','pending')", [r.appointment_id]);
+const sendDraft = r => db.query("update appointment_confirmation_events set sms_status='sending' where appointment_id=$1", [r.appointment_id]);
+const manual = await make();
+await send(manual);
+await draftFor(manual);
+const replyToRequest = await incoming(manual);
+await assert.rejects(sendDraft(manual), /YES reply is awaiting processing/);
+await consume(replyToRequest);
+await assert.rejects(sendDraft(manual), /Attendance is already confirmed/);
+await assert.rejects(draftFor(manual), /Attendance is already confirmed/);
+const stillPending = await make();
+await draftFor(stillPending);
+await sendDraft(stillPending);
 await db.close();
 console.log("PASS: reproduced replacement-number failure; recovered both YES replies; old/new/rotated sender matching; inbox chase guard; retry and replay safety; shared phones; unrelated conversations; timestamps; reschedules; opt-outs; privileges.");

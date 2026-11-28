@@ -183,6 +183,13 @@
       "when": 1795908965824,
       "tag": "0025_stop_reminders_after_attendance_confirmation",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1795909661633,
+      "tag": "0026_guard_manual_attendance_text",
+      "breakpoints": true
     }
   ]
 }
