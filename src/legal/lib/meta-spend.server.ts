@@ -6,6 +6,7 @@ import { locationFromCampaign } from "./numbers";
 import { addDays } from "./reporting-period";
 import { sydneyTodayISO } from "./timezone";
 import { EMPTY_VIDEO, type VideoMetrics } from "./ad-metrics";
+import { LEGAL_AD_ACCOUNT, LEGAL_AD_CAMPAIGNS } from "./legal-spend-import";
 // Coercing null/blank strings to zero would turn missing source data into spend.
 const metricNumber = z
   .union([
@@ -53,8 +54,10 @@ export type MetaConfig = {
 };
 export function metaConfig(): MetaConfig {
   const token = legalEnv["LEGAL_META_ACCESS_TOKEN"] || legalEnv["META_ACCESS_TOKEN"];
-  const accountId = legalEnv["LEGAL_META_AD_ACCOUNT_ID"];
-  const campaignIds = (legalEnv["LEGAL_META_CAMPAIGN_IDS"] ?? "")
+  // The Legal Group ad account and its reviewed campaigns are fixed in code;
+  // the settings only override them.
+  const accountId = legalEnv["LEGAL_META_AD_ACCOUNT_ID"] || LEGAL_AD_ACCOUNT;
+  const campaignIds = (legalEnv["LEGAL_META_CAMPAIGN_IDS"] || LEGAL_AD_CAMPAIGNS.join(","))
     .split(",")
     .map((s) => s.trim())
     .filter(Boolean)
