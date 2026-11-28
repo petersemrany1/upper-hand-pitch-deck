@@ -329,3 +329,19 @@ describe("part-day spend caveat", () => {
     expect(partialSpendCaveat(["2026-11-27", "2026-11-28"])).toContain("27 Nov and 28 Nov");
   });
 });
+
+describe("coverage and pack helpers", () => {
+  test("the spend-coverage warning needs a lead older than the first spend day", async () => {
+    const { leadsPredateSpend } = await import("./model");
+    expect(leadsPredateSpend("2026-04-26", "2026-04-25")).toBe(false); // All time: first lead after first spend
+    expect(leadsPredateSpend("2026-04-20", "2026-04-25")).toBe(true);
+    expect(leadsPredateSpend(null, "2026-04-25")).toBe(false);
+    expect(leadsPredateSpend("2026-04-20", null)).toBe(false);
+  });
+  test("free shows include whole free-trial packs, not only free shows inside paid packs", async () => {
+    const { freeShowsPurchased } = await import("./model");
+    expect(freeShowsPurchased({ shows_purchased: 47, shows_paid_purchased: 40 })).toBe(7); // 7-show free trial + paid packs
+    expect(freeShowsPurchased({ shows_purchased: 143, shows_paid_purchased: 130 })).toBe(13);
+    expect(freeShowsPurchased({ shows_purchased: 22, shows_paid_purchased: 22 })).toBe(0);
+  });
+});

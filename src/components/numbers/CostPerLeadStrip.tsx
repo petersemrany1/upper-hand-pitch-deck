@@ -31,7 +31,7 @@ export function partialSpendCaveat(days: string[]): string | null {
   const label = days
     .map((d) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-AU", { day: "numeric", month: "short", timeZone: "UTC" }))
     .join(" and ");
-  return `Ad spend for ${label} is only part of the day so far (the 3am import tops it up the next morning), while every lead from that day is counted, so the marketing figures read a little low until then.`;
+  return `Ad spend for ${label} is only part of the day so far (Meta's figure is pulled again every 15 minutes and settles after midnight), while every lead from that day is counted, so the marketing figures read a little low until then.`;
 }
 
 export function CostPerLeadStrip({ scope, city, loading, spendStale = false, partialSpendDays = [] }: { scope: CityStats; city: string; loading: boolean; spendStale?: boolean; partialSpendDays?: string[] }) {

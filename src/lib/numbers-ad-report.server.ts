@@ -35,7 +35,9 @@ async function readLeads(db: Db, w: Window) {
     pages((lo, hi) => {
       let q = db.from("ad_lead_outcomes").select("lead_id, created_at, location, ad_name, adset_name, campaign_name, unattributed, status, is_booked, is_showed, is_noshow, is_upcoming, needs_outcome, is_disqualified")
         .order("created_at", { ascending: false }).order("lead_id").range(lo, hi);
-      if (w.city) q = q.eq("location", w.city).eq("unattributed", false);
+      // A city's leads with no ad recorded stay in (as its "Website & untracked
+      // leads" row), so the city's ad table adds up to the city's own totals.
+      if (w.city) q = q.eq("location", w.city);
       if (w.start) q = q.gte("created_at", w.start);
       if (w.endExclusive) q = q.lt("created_at", w.endExclusive);
       return q;
@@ -61,11 +63,11 @@ async function readLeads(db: Db, w: Window) {
 }
 
 /**
- * Spend days that are still a part-day figure. The Make push runs at 3am
- * Sydney and writes the last few days including "today", so the newest day
- * holds only the first few hours of spend until the next morning's push
- * rewrites it. A day is final once any of its rows was written after that
- * day ended (Sydney); until then its leads are whole but its spend is not.
+ * Spend days that are still a part-day figure. The direct Meta pull (every
+ * 15 minutes) and the 3am Make push both rewrite the last few days including
+ * "today", so the newest day holds only the spend so far until a write after
+ * midnight. A day is final once any of its rows was written after that day
+ * ended (Sydney); until then its leads are whole but its spend is not.
  */
 export function partialSpendDays(rows: { date: string; updated_at?: string | null }[]): string[] {
   const lastWrite = new Map<string, string>();
@@ -113,8 +115,14 @@ export function groupAdActivity(history: Spend[], leads: Lead[], w: Window) {
     list.push(l);
     members.set(r.ad_key!, list);
   }
+  // Earliest Sydney day with a lead in the window: the "spend only recorded
+  // from …" warning is only true when leads predate the first spend row.
+  const firstLeadDate = leads.reduce<string | null>((first, l) => {
+    const day = new Date(l.created_at).toLocaleDateString("en-CA", { timeZone: "Australia/Sydney" });
+    return first === null || day < first ? day : first;
+  }, null);
   return {
-    ads: [...rows.values()], members, spendDuplicates: manualOverlapDays(inScope),
+    ads: [...rows.values()], members, spendDuplicates: manualOverlapDays(inScope), firstLeadDate,
     spendPartialDays: partialSpendDays(inScope),
     spendCoverage: { from: history[0]?.date ?? null, to: history.at(-1)?.date ?? null },
   };

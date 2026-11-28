@@ -85,7 +85,7 @@ export function CompareTable({
             )}
             {sorted.length > 1 && (
               <tr style={{ borderTop: "0.5px solid #111", fontWeight: 600 }}>
-                <td style={{ ...td2, paddingLeft: 18 }}>Average</td>
+                <td style={{ ...td2, paddingLeft: 18 }} title="Totals for the whole account; rates and per-show costs are the account average">All cities</td>
                 <td style={td2} />
                 <td style={td2r}>{all.leads}</td>
                 <td style={td2r}>{moneyOrDash(all.costPerLead)}</td>
@@ -103,7 +103,7 @@ export function CompareTable({
         </table>
       </div>
       <div style={{ padding: "10px 18px 14px", fontSize: 11.5, color: FAINT, lineHeight: 1.5 }}>
-        A show is any booking not marked no-show. Marketing = ad spend. Labour = rep hours × rate + booking bonuses. Verdict: Marketing when leads cost 10%+ more than average; Labour when reps need 30%+ more hours or leads per booking; No-shows when the show rate is 20%+ under average; Too early under 10 leads.
+        A show is any booking not marked no-show. The All cities row is the whole account (leads, spend and labour are totals; rates and costs per show are the average) and also holds website enquiries and calling time with no city, so the city rows can add up to less. Marketing = ad spend. Labour = rep hours × rate + booking bonuses. Verdict: Marketing when leads cost 10%+ more than average; Labour when reps need 30%+ more hours or leads per booking; No-shows when the show rate is 20%+ under average; Too early under 10 leads.
       </div>
     </div>
   );

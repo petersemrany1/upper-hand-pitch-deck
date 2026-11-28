@@ -27,7 +27,7 @@ import {
   type RevenueRow,
 } from "@/lib/ad-spend.functions";
 import { AMBER, CARD, FONT, INK, MUTED, type RangeKey, money, oneDp, pctOrDash, resolveRange, td2, td2r, th2, th2r, todaySydney } from "@/components/numbers/format";
-import { STAGE_LABEL, buildAdStats, buildAllCities, diagnoseCity, pipelineOf, pipelineSentence, stageOf, sumCityStats, type Pipeline } from "@/components/numbers/model";
+import { STAGE_LABEL, buildAdStats, buildAllCities, diagnoseCity, freeShowsPurchased, leadsPredateSpend, pipelineOf, pipelineSentence, stageOf, sumCityStats, type Pipeline } from "@/components/numbers/model";
 import { CityRail } from "@/components/numbers/CityRail";
 import { CityDetail } from "@/components/numbers/CityDetail";
 import { CompareTable } from "@/components/numbers/CompareTable";
@@ -110,6 +110,7 @@ function NumbersPage() {
   const [packEconomics, setPackEconomics] = useState<PackEconomicsRow[]>([]);
 
   const [spendCoverage, setSpendCoverage] = useState<{ from: string | null; to: string | null }>({ from: null, to: null });
+  const [firstLeadDate, setFirstLeadDate] = useState<string | null>(null);
   const [spendDuplicates, setSpendDuplicates] = useState(0);
   const [spendPartialDays, setSpendPartialDays] = useState<string[]>([]);
   const [warnings, setWarnings] = useState<string[]>([]);
@@ -158,7 +159,7 @@ function NumbersPage() {
         owed: a.owed + p.shows_owed,
         valueOwed: a.valueOwed + p.value_owed,
         paid: a.paid + p.amount_paid_ex_gst,
-        freeShows: a.freeShows + p.shows_free_purchased,
+        freeShows: a.freeShows + freeShowsPurchased(p),
       }),
       { purchased: 0, delivered: 0, owed: 0, valueOwed: 0, paid: 0, freeShows: 0 },
     );
@@ -183,6 +184,7 @@ function NumbersPage() {
       setNeedsOutcome(res.needsOutcome);
       setPackEconomics(res.packEconomics);
       setSpendCoverage(res.spendCoverage);
+      setFirstLeadDate(res.firstLeadDate ?? null);
       setSpendDuplicates(res.spendDuplicates);
       setSpendPartialDays(res.spendPartialDays ?? []);
       setWarnings(res.warnings ?? []);
@@ -291,10 +293,10 @@ function NumbersPage() {
 
   const scopeLabel = locFilter || "All cities";
 
-  // Ad spend older than the first synced day doesn't exist, so any range that
-  // reaches back further divides too little spend by too many leads.
-  const spendGap =
-    spendCoverage.from !== null && (range.from === null || range.from < spendCoverage.from);
+  // Ad spend older than the first synced day doesn't exist, so leads from
+  // before it divide too little spend by too many leads. A range that only
+  // reaches back past it, with no leads that early, is not understated.
+  const spendGap = leadsPredateSpend(firstLeadDate, spendCoverage.from);
   const fmtDate = (iso: string) =>
     new Date(`${iso}T00:00:00`).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" });
 
@@ -789,7 +791,7 @@ function NumbersPage() {
                       {p.effective_rate ? money(p.effective_rate) : "—"}
                       {p.effective_rate ? <span style={{ color: "#9a9a97" }}> vs {money(p.list_rate)}</span> : null}
                     </td>
-                    <td style={td2r}>{p.shows_free_purchased || "—"}</td>
+                    <td style={td2r}>{freeShowsPurchased(p) || "—"}</td>
                   </tr>
                 ))}
                 <tr style={{ borderTop: "0.5px solid #111", fontWeight: 600 }}>

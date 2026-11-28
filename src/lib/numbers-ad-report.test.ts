@@ -52,6 +52,18 @@ describe("ad identities in Numbers", () => {
       [lead("legacy"), lead("web", { ad_name: null, unattributed: true })], {});
     expect(ads.map(r => [r.ad_key, r.leads])).toEqual([["id:101", 1], ["id:303", 0], ["website", 1]]);
   });
+  test("a city's untracked leads form its website row, so the city's ads add up to the city", () => {
+    const { ads } = groupAdActivity([spend()], [
+      lead("tracked", { ad_id: "101", is_booked: true }),
+      lead("untracked", { ad_name: null, campaign_name: null, unattributed: true, is_booked: true, is_showed: true }),
+    ], { city: "Melbourne" });
+    expect(ads.map(r => [r.ad_key, r.leads, r.booked, r.showed])).toEqual([["id:101", 1, 1, 0], ["website", 1, 1, 1]]);
+    expect(ads.reduce((n, r) => n + r.leads, 0)).toBe(2);
+  });
+  test("first lead day is the Sydney date of the oldest lead, or null with no leads", () => {
+    expect(groupAdActivity([], [lead("a", { created_at: "2026-04-25T14:30:00Z" }), lead("b")], {}).firstLeadDate).toBe("2026-04-26");
+    expect(groupAdActivity([spend()], [], {}).firstLeadDate).toBeNull();
+  });
   test("manual overlap warns once per date; repeated imports key on ID, never the shared name", () => {
     expect(groupAdActivity([spend(), explainer, spend({ source: "manual", ad_id: null })], [], {}).spendDuplicates).toBe(1);
     expect(groupAdActivity([spend(), explainer, spend({ source: "manual", ad_id: "other" })], [], {}).spendDuplicates).toBe(0);
@@ -86,13 +98,16 @@ test("read the second spend page and prefer the nested webhook ID over a conflic
   expect(result.ads.map(r => [r.ad_id, r.spend, r.leads])).toEqual([["202", 19, 1]]);
   const outcomes = seen.find(u => u.pathname.endsWith("/ad_lead_outcomes"))!.searchParams;
   expect(outcomes.get("location")).toBe("eq.Melbourne");
+  // The city's untracked leads are read too, so its ad table adds up to its totals.
+  expect(outcomes.has("unattributed")).toBe(false);
+  expect(result.firstLeadDate).toBe("2026-11-15");
   expect(outcomes.getAll("created_at")).toEqual(["gte.2026-11-15T00:00:00+11:00", "lt.2026-11-16T00:00:00+11:00"]);
   expect(seen.find(u => u.pathname.endsWith("/meta_leads"))!.searchParams.get("select")).toContain("nested:raw_payload->raw_payload->>ad_id");
 });
 
 describe("part-day spend", () => {
-  // The 3am push writes "today" with only a few hours of spend; it is final
-  // once a later push (after that Sydney day ended) has rewritten it.
+  // Each sync writes "today" with only the spend so far; it is final once a
+  // later write (after that Sydney day ended) has rewritten it.
   test("a day last written on that same Sydney day is partial; a later rewrite makes it final", () => {
     expect(partialSpendDays([
       { date: "2026-11-27", updated_at: "2026-11-27T16:01:09Z" }, // 28 Nov 3:01am Sydney

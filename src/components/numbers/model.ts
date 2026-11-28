@@ -1,4 +1,4 @@
-import type { AdPerformanceRow, LabourRow, LocationSummaryRow, RevenueRow } from "@/lib/ad-spend.functions";
+import type { AdPerformanceRow, LabourRow, LocationSummaryRow, PackEconomicsRow, RevenueRow } from "@/lib/ad-spend.functions";
 import { perUnit, ratio, type Tone } from "./format";
 
 // One row of "how is this city doing" — the same shape whether it is a
@@ -535,4 +535,21 @@ export function labourSentence(
   if (labourBad) return { headline: `${name} is hard to convert.`, detail: `${hours} ${where}`, tone: "red" };
   if (labourGood) return { headline: `${name} is easy to convert.`, detail: `${hours} ${where}`, tone: "green" };
   return { headline: `${name} converts about average.`, detail: `${hours} ${where}`, tone: "grey" };
+}
+
+// ---- Data-coverage and pack helpers
+
+/** True only when some lead in view is older than the first day of recorded ad spend. */
+export function leadsPredateSpend(firstLeadDate: string | null, spendFrom: string | null): boolean {
+  return firstLeadDate !== null && spendFrom !== null && firstLeadDate < spendFrom;
+}
+
+/**
+ * Every show a clinic got without paying for it: free shows inside paid packs
+ * plus whole free-trial, guarantee-credit and goodwill packs. The database's
+ * shows_free_purchased counts only the first kind, so a 7-show free trial
+ * read as no free shows.
+ */
+export function freeShowsPurchased(p: Pick<PackEconomicsRow, "shows_purchased" | "shows_paid_purchased">): number {
+  return Math.max(0, p.shows_purchased - p.shows_paid_purchased);
 }

@@ -338,6 +338,7 @@ export const getNumbersReport = createServerFn({ method: "GET" })
     return {
       peterExcluded,
       spendCoverage: activity.spendCoverage,
+      firstLeadDate: activity.firstLeadDate,
       spendDuplicates: activity.spendDuplicates,
       spendPartialDays: activity.spendPartialDays,
       labourByLocation: labourLocRows,
