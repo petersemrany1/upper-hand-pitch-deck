@@ -318,3 +318,14 @@ test("unknown booking owners are distinguished from missing pay rates", () => {
   );
   expect(report.warnings.some((w) => w.includes("rates are missing"))).toBe(false);
 });
+test("a booking bonus is filed under the enquiry's campaign city, like its call hours", () => {
+  const d = fixture();
+  // A Sydney-campaign enquiry from someone who lives in Brisbane.
+  d.leads[0]!.city = "Brisbane";
+  const report = makeNumbersReport(d, spend, rates, { from: "2026-10-01" }, now);
+  const sydney = report.labourByLocation.find((l) => l.key === "Sydney");
+  expect(report.labourByLocation.some((l) => l.key === "Brisbane")).toBe(false);
+  expect(sydney?.bookings).toBe(2);
+  expect(sydney?.bonus_cost).toBe(100);
+  expect(report.locations.find((l) => l.location === "Sydney")?.booked).toBe(1);
+});

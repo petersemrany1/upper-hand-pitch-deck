@@ -274,24 +274,31 @@ export async function syncMetaSpend(
   }
 }
 
-function directVideoMetrics(row: z.infer<typeof insight>): VideoMetrics {
-  const value = (items: z.infer<typeof actionValues>, action = "video_view") => {
-    const matches = items?.filter((item) => item.action_type === action);
-    // Absent action is not enough evidence of a measured zero.
-    return matches?.length === 1 ? matches[0]!.value : null;
+export function directVideoMetrics(row: z.infer<typeof insight>): VideoMetrics {
+  // Meta leaves out an action (and the whole list when every action is zero) on
+  // a delivered daily ad row, so an absent count IS a measured zero. Storing null
+  // made one quiet day blank an ad's whole-period leads, cost per lead and video
+  // milestones. This matches the Windsor import, which stored these as 0.
+  // Duplicate entries for one action stay unknown.
+  const count = (items: z.infer<typeof actionValues>, action = "video_view") => {
+    const matches = items?.filter((item) => item.action_type === action) ?? [];
+    return matches.length === 1 ? matches[0]!.value : matches.length ? null : 0;
   };
+  const starts = count(row.video_play_actions);
+  const average = row.video_avg_time_watched_actions?.filter((i) => i.action_type === "video_view");
   return {
     ...EMPTY_VIDEO,
-    starts: value(row.video_play_actions),
-    threeSecond: value(row.actions),
-    thruPlays: value(row.video_thruplay_watched_actions),
-    averageSeconds: value(row.video_avg_time_watched_actions),
-    p25: value(row.video_p25_watched_actions),
-    p50: value(row.video_p50_watched_actions),
-    p75: value(row.video_p75_watched_actions),
-    p95: value(row.video_p95_watched_actions),
-    p100: value(row.video_p100_watched_actions),
-    metaLeads: value(row.actions, "lead"),
-    linkClicks: value(row.actions, "link_click"),
+    starts,
+    threeSecond: count(row.actions),
+    thruPlays: count(row.video_thruplay_watched_actions),
+    // An average needs plays: with none it is zero, otherwise only Meta's figure counts.
+    averageSeconds: average?.length === 1 ? average[0]!.value : starts === 0 ? 0 : null,
+    p25: count(row.video_p25_watched_actions),
+    p50: count(row.video_p50_watched_actions),
+    p75: count(row.video_p75_watched_actions),
+    p95: count(row.video_p95_watched_actions),
+    p100: count(row.video_p100_watched_actions),
+    metaLeads: count(row.actions, "lead"),
+    linkClicks: count(row.actions, "link_click"),
   };
 }

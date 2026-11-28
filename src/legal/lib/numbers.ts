@@ -411,7 +411,13 @@ export function makeNumbersReport(
     const owner = bookingOwner(a, data.calls);
     if (owner && excluded.has(owner)) continue;
     const l = leads.get(a.lead_id ?? "");
-    const key = l?.city || firms.get(a.firm_id ?? "")?.city || "(unallocated)",
+    // Same location rule as the enquiry's call hours (campaign first), so a
+    // booking bonus lands in the city whose enquiries it converted.
+    const key =
+        locationFromCampaign(l?.campaign_name ?? null) ||
+        l?.city ||
+        firms.get(a.firm_id ?? "")?.city ||
+        "(unallocated)",
       lab = getLab(key),
       rate = rates.find((r) => r.rep_id === owner)?.booking_bonus;
     lab.bookings++;
