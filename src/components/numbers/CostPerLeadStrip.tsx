@@ -46,6 +46,8 @@ export function CostPerLeadStrip({ scope, city, loading, spendStale = false, par
   if (noHours && !noShowsYet) caveats.push("No rep hours recorded for this range, so the labour figures are blank.");
   if (scope.hoursMissingRate > 0)
     caveats.push(`${oneDp(scope.hoursMissingRate)} rep hours have no pay rate saved, so they cost nothing here — the real labour figure is higher.`);
+  if (scope.bonusMissingRate > 0)
+    caveats.push(`${n(scope.bonusMissingRate)} bookings have no bonus rate saved, so the labour figure is incomplete.`);
   if (scope.hoursFallback > 0)
     caveats.push(`${oneDp(scope.hoursFallback)} rep hours were estimated from call times rather than entered by hand.`);
   if (scope.upcoming > 0)
@@ -63,34 +65,34 @@ export function CostPerLeadStrip({ scope, city, loading, spendStale = false, par
     <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
       <style>{CSS}</style>
       <div style={{ display: "flex", alignItems: "baseline", gap: 8, flexWrap: "wrap" }}>
-        <div style={{ fontSize: 15, fontWeight: 600, color: INK }}>What a show is costing you</div>
+        <div style={{ fontSize: 15, fontWeight: 600, color: INK }}>Estimated cost per expected attendance</div>
         <div style={{ fontSize: 12.5, color: MUTED }}>
-          {city} · {n(scope.leads)} leads → {n(scope.booked)} booked → {n(shows)} shows ({n(scope.showed)} confirmed){loading ? " · updating…" : ""}
+          {city} · {n(scope.leads)} leads → {n(scope.booked)} booked → {n(shows)} expected attendances ({n(scope.showed)} confirmed){loading ? " · updating…" : ""}
         </div>
       </div>
 
       <div className="cpl-strip">
         <Tile
           warn={spendStale}
-          label="Marketing per show"
+          label="Marketing per expected attendance"
           value={moneyOrDash(scope.adCostPerShow)}
-          sub={`${money(scope.spend)} of ad spend ÷ ${n(shows)} shows`}
+          sub={`${money(scope.spend)} of ad spend ÷ ${n(shows)} expected attendances`}
         />
         <Tile
-          label="Labour per show"
+          label="Labour per expected attendance"
           value={moneyOrDash(scope.labourPerShow)}
           sub={
             noHours
               ? "No rep hours recorded for this range"
-              : `${money(scope.labourCost)} in wages and booking bonuses ÷ ${n(shows)} shows`
+              : `${money(scope.labourCost)} in wages and booking bonuses ÷ ${n(shows)} expected attendances`
           }
         />
         <Tile
           accent
           warn={spendStale}
-          label="Marketing + labour per show"
+          label="Marketing + labour per expected attendance"
           value={moneyOrDash(scope.trueCostPerShow)}
-          sub={noHours ? "Needs rep hours to work out" : `${money(scope.totalCost)} all in ÷ ${n(shows)} shows`}
+          sub={noHours ? "Needs rep hours to work out" : `${money(scope.totalCost)} all in ÷ ${n(shows)} expected attendances`}
         />
       </div>
 

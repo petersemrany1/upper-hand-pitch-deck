@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
+import { collectReportPages } from "./report-pages";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { WEBSITE_LABEL, pipelineOf, type Pipeline } from "@/components/numbers/model";
 
@@ -184,34 +185,13 @@ async function callCountsByLead(
     if (ids) q = q.in("lead_id", ids);
     return q as Promise<Page>;
   };
-  const check = (r: Page) => { if (r.error) throw new Error(`call_records: ${r.error.message}`); return r; };
-
   if (leadIds) {
     for (let j = 0; j < leadIds.length; j += 100) {
       const ids = leadIds.slice(j, j + 100);
-      for (let i = 0; i < 100; i += 1) {
-        const r = check(await query(i, ids));
-        add(r.data);
-        if (!r.data || r.data.length < page) break;
-      }
+      add(await collectReportPages((i, count) => query(i, ids, count), page));
     }
-    return out;
-  }
-
-  const first = check(await query(0, undefined, true));
-  add(first.data);
-  if (!first.data || first.data.length < page) return out;
-  const pages = Math.min(100, Math.ceil((first.count ?? 0) / page));
-  let i = 1;
-  for (; i < pages; i += 6) {
-    const batch = await Promise.all(Array.from({ length: Math.min(6, pages - i) }, (_, k) => query(i + k)));
-    for (const r of batch) add(check(r).data);
-  }
-  // Calls logged after the count was taken: carry on one page at a time.
-  for (; i < 100; i += 1) {
-    const r = check(await query(i));
-    add(r.data);
-    if (!r.data || r.data.length < page) break;
+  } else {
+    add(await collectReportPages((i, count) => query(i, undefined, count), page));
   }
   return out;
 }
@@ -295,9 +275,8 @@ export const getNumbersReport = createServerFn({ method: "GET" })
       for (const c of clinics ?? []) clinicNames.set(c.id, c.clinic_name);
     }
 
-    // Leads and spend are the page; without them there is nothing to show.
-    // Labour, revenue and the monthly chart degrade to a warning instead.
-    const fatal = perfAll?.error ?? locs.error;
+    // A missing money query must not become a zero cost/revenue or an inflated profit.
+    const fatal = perfAll?.error ?? locs.error ?? labLoc.error ?? revLoc.error ?? packEcon.error;
     if (fatal) throw new Error(`Report query failed: ${fatal.message}`);
     const soft = (label: string, r: { error: { message: string } | null } | null) => { if (r?.error) warnings.push(`${label} could not be loaded (${r.error.message}); those figures are blank.`); };
     soft("Labour", labLoc); soft("Revenue", revLoc);

@@ -99,6 +99,7 @@ function NumbersPage() {
   // Until the first report arrives, show a loading state rather than zeros and
   // "no ad spend" warnings that make it look like the data is missing.
   const [loadedOnce, setLoadedOnce] = useState(false);
+  const [reportError, setReportError] = useState<string | null>(null);
 
   const [ads, setAds] = useState<AdPerformanceRow[]>([]);
   const [pipelines, setPipelines] = useState<Record<string, Pipeline>>({});
@@ -167,6 +168,8 @@ function NumbersPage() {
   const load = useCallback(async () => {
     const request = ++latestReport.current;
     setLoading(true);
+    setLoadedOnce(false);
+    setReportError(null);
     try {
       const res = await fetchReport({
         data: { from: range.from, to: range.to, location: locFilter || null, excludePeter: !countMyPay },
@@ -187,7 +190,11 @@ function NumbersPage() {
       setSyncState(res.syncState);
       setLoadedOnce(true);
     } catch (e) {
-      if (request === latestReport.current) toast.error((e as Error).message || "Could not load the numbers");
+      if (request === latestReport.current) {
+        const message = (e as Error).message || "Could not load the numbers";
+        setReportError(message);
+        toast.error(message);
+      }
     } finally {
       if (request === latestReport.current) setLoading(false);
     }
@@ -468,7 +475,8 @@ function NumbersPage() {
         </div>
 
         {/* The three headline costs, for the range and city chosen above. */}
-        {!loadedOnce && (
+        {reportError && <div role="alert" style={{ ...CARD, padding: 18, color: "#8d1f1f" }}>Could not verify the numbers for this selection. {reportError} Use Refresh report to try again.</div>}
+        {!loadedOnce && !reportError && (
           <div style={{ ...CARD, padding: 18, display: "flex", alignItems: "center", gap: 10, fontSize: 13.5, color: MUTED }}>
             <Loader2 className="h-4 w-4 animate-spin" />
             Working out the numbers from every lead, call and booking… this can take up to half a minute.
@@ -729,7 +737,7 @@ function NumbersPage() {
         )}
 
         {/* TAB 3 — packs & delivery */}
-        {view === "packs" && (
+        {view === "packs" && loadedOnce && (
         <>
         <div style={{ ...CARD, marginTop: 18 }}>
           <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>

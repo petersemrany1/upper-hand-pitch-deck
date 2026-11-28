@@ -9,24 +9,23 @@ export type AuditItem = { label: string; value: string; severity: Sev; detail?: 
 export type AuditSection = { title: string; items: AuditItem[] };
 export type AuditReport = { generatedAt: string; sections: AuditSection[] };
 
-type Db = {
-  from: (table: string) => {
-    select: (cols: string) => {
-      order: (col: string, opts?: { ascending?: boolean }) => {
-        range: (a: number, b: number) => Promise<{ data: Record<string, unknown>[] | null; error: { message: string } | null }>;
-      };
-    };
-  };
+type AuditQuery = {
+  order: (col: string, opts?: { ascending?: boolean }) => AuditQuery;
+  range: (a: number, b: number) => Promise<{ data: Record<string, unknown>[] | null; error: { message: string } | null }>;
 };
+type Db = { from: (table: string) => { select: (cols: string) => AuditQuery } };
 
 async function fetchAll(db: Db, table: string, cols: string, orderBy = "id"): Promise<Record<string, unknown>[]> {
   const out: Record<string, unknown>[] = [];
   const page = 1000;
-  for (let i = 0; i < 40; i += 1) {
-    const { data, error } = await db.from(table).select(cols).order(orderBy, { ascending: true }).range(i * page, i * page + page - 1);
+  for (let i = 0; ; i += 1) {
+    let query = db.from(table).select(cols).order(orderBy, { ascending: true });
+    if (orderBy !== "id") query = query.order("id", { ascending: true });
+    const { data, error } = await query.range(i * page, i * page + page - 1);
     if (error) throw new Error(`${table}: ${error.message}`);
-    out.push(...(data ?? []));
-    if (!data || data.length < page) break;
+    if (!data) throw new Error(`${table}: no page data returned`);
+    out.push(...data);
+    if (data.length < page) break;
   }
   return out;
 }
@@ -151,7 +150,7 @@ export async function runNumbersAudit(db: Db, meta: { accessToken?: string; acco
       { label: "Days with no spend row between first and last", value: S(gapDays), severity: gapDays > 7 ? "warn" : "ok", detail: "Zero-spend days are normal when ads are paused; a long run of gaps means a sync outage." },
       { label: "Days with possible manual/imported spend overlap", value: S(dups), severity: dups ? "bad" : "ok" },
       { label: "Spend on ads that never produced a lead", value: `${money(orphanSpend)} (${pct(orphanSpend, totalSpend)}) across ${new Set(orphanSpendRows.map((s) => String(s.ad_name))).size} ads`, severity: orphanSpend > totalSpend * 0.15 ? "warn" : "info", detail: "Counted in city cost per lead, but shows no lead on the ads table." },
-      { label: "Spend with no city", value: money(noLocSpend), severity: noLocSpend > 0 ? "bad" : "ok", detail: "Falls out of every city figure." },
+      { label: "Spend with no city", value: money(noLocSpend), severity: noLocSpend > 0 ? "bad" : "ok", detail: "Included in All cities under Website; not allocated to an individual city." },
       { label: "Meta ad account", value: accountMeta, severity: accountSev, detail: "The page assumes Sydney time and AUD." },
     ],
   });
@@ -192,7 +191,7 @@ export async function runNumbersAudit(db: Db, meta: { accessToken?: string; acco
     title: "Appointments",
     items: [
       { label: "Appointments", value: `${apptReal.length} (${appts.length - apptReal.length} test)`, severity: "info", detail: `Outcomes: ${Array.from(outcomes.entries()).map(([k, v]) => `${k} ${v}`).join(", ")} · ${future} upcoming` },
-      { label: "Past appointments with no outcome", value: S(pastNoOutcome), severity: pastNoOutcome ? "warn" : "ok", detail: "Counted as booked, not as showed or no-show, so cost per showed reads high." },
+      { label: "Past appointments with no outcome", value: S(pastNoOutcome), severity: pastNoOutcome ? "warn" : "ok", detail: "Included in expected shows until an outcome is recorded; not confirmed attendance. Cost per expected show can therefore read low." },
       { label: "Walk-ins (appointment with no lead)", value: S(walkIns.length), severity: walkIns.length ? "info" : "ok", detail: "Never in the funnel; revenue for them lands under the clinic only." },
       { label: "Leads with more than one appointment", value: S(multi), severity: multi ? "warn" : "ok", detail: "Funnel uses the earliest; bonuses count each." },
       { label: "Appointment dated before the lead enquired", value: S(beforeLead), severity: beforeLead ? "bad" : "ok", detail: "Data-entry errors." },
