@@ -99,6 +99,7 @@ export function confirmationCallAlertDue(row: ConfirmationFields, settings: Remi
 /** One action per booking per tick: an outage or a late booking cannot cause a burst of texts. */
 export function nextReminderAction(row: WorkflowBooking, settings: ReminderSettings, now: Date): ReminderAction | null {
   if (settings.mode === "off" || row.status !== "confirmed" || !row.booking_date || !row.booking_time) return null;
+  if (row.confirmation_state === "confirmed") return null;
   const local = localClock(now, settings.timezone);
   if (local.date > row.booking_date || (local.date === row.booking_date && local.minute >= minutes(row.booking_time))) return null;
   const threeDay = shiftDate(row.booking_date, -3);
@@ -112,7 +113,7 @@ export function nextReminderAction(row: WorkflowBooking, settings: ReminderSetti
   }
   const requestDay = confirmationDay(row.booking_date, settings);
   if (confirmationCallAlertDue(row, settings, now)) return "call_email";
-  if (!["confirmed", "needs_call"].includes(row.confirmation_state) && local.date >= requestDay) {
+  if (row.confirmation_state !== "needs_call" && local.date >= requestDay) {
     // Short-notice bookings are handled in Confirmation calls, not the unanswered-second-text alert.
     if (local.date === requestDay && local.minute >= 9 * 60 && local.minute <= 15 * 60) {
       if (!row.confirmation_requested_at && local.minute >= 15 * 60) return null;
@@ -124,7 +125,7 @@ export function nextReminderAction(row: WorkflowBooking, settings: ReminderSetti
   }
   if (recentlyChanged || local.minute >= 19 * 60) return null;
   if (local.date === threeDay && local.date !== requestDay && local.minute >= minutes(settings.normal_send_time) && !row.three_day_sms_sent && !row.three_day_sms_claim) return "3day";
-  // Monday: confirmation on Friday, ordinary reminder on Sunday. Never ask twice after YES.
+  // Monday bookings still awaiting confirmation can receive a Sunday reminder.
   if (requestDay < dayBefore && local.date === dayBefore && local.minute >= 9 * 60 && !row.twentyfour_hour_sms_sent && !row.twentyfour_hour_sms_claim) return "24h";
   return null;
 }

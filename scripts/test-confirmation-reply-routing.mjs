@@ -69,6 +69,15 @@ assert.equal((await consume(secondYes)).duplicate,true);
 assert.equal((await recover()).processed,0);
 assert.equal(await claim(jordan),null);
 
+// Before this migration an accepted YES still permits an ordinary reminder.
+await db.exec("BEGIN");
+assert.ok(await claim(jordan, "24h"));
+await db.exec("ROLLBACK");
+await db.exec(sql("20261128233511_stop_reminders_after_attendance_confirmation.sql"));
+for (const kind of ["24h", "3day"]) assert.equal(await claim(jordan, kind), null);
+const awaiting = await make();
+assert.ok(await claim(awaiting, "24h"), "An unconfirmed booking remains eligible");
+
 for(const sender of [oldSender,replacement,thirdSender]) {
  const r = await make(); await send(r,{sender});
  const m = await incoming(r,{to:sender,body:" yes! "});
@@ -95,6 +104,7 @@ assert.equal((await reload(wrong)).confirmation_state,"awaiting_reply");
 // crashes before calling the processor. The worker later repairs the state.
 const interrupted = await make(); await send(interrupted);
 await incoming(interrupted);
+assert.equal(await claim(interrupted,"24h"),null);
 assert.equal(await claim(interrupted),null,"Inbox guard stops a second request before reconciliation");
 assert.equal((await reload(interrupted)).confirmation_state,"awaiting_reply");
 await recover(); assert.equal((await reload(interrupted)).confirmation_state,"confirmed");

@@ -31,6 +31,7 @@ reminder_psql -1 -f supabase/migrations/20261023010000_clinic_reminder_confirmat
 reminder_psql -1 -f supabase/migrations/20261023015000_sync_manual_appointment_confirmations.sql -c "INSERT INTO supabase_migrations.schema_migrations(version,name) VALUES('20261023015000','sync_manual_appointment_confirmations') ON CONFLICT(version) DO NOTHING;"
 reminder_psql -1 -f supabase/migrations/20261120050000_sydney_confirmation_call_alerts.sql -c "INSERT INTO supabase_migrations.schema_migrations(version,name) VALUES('20261120050000','sydney_confirmation_call_alerts') ON CONFLICT(version) DO NOTHING;"
 reminder_psql -1 -f supabase/migrations/20261123010000_confirmation_reply_sender_matching.sql -c "INSERT INTO supabase_migrations.schema_migrations(version,name) VALUES('20261123010000','confirmation_reply_sender_matching') ON CONFLICT(version) DO NOTHING;"
+reminder_psql -1 -f supabase/migrations/20261128233511_stop_reminders_after_attendance_confirmation.sql -c "INSERT INTO supabase_migrations.schema_migrations(version,name) VALUES('20261128233511','stop_reminders_after_attendance_confirmation') ON CONFLICT(version) DO NOTHING;"
 supabase functions deploy send-appointment-reminders --project-ref "$reminder_project_ref"
 supabase functions deploy sms-inbound --project-ref "$reminder_project_ref"
 # A dry run sends no texts/emails. Never print the authorization header or patient payload.

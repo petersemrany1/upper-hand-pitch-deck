@@ -87,8 +87,13 @@ test("Monday confirmation moves to Friday; holidays move it to the previous staf
   expect(confirmationDay("2026-10-26",{...settings,closed_dates:["2026-10-23"]})).toBe("2026-10-22");
   const row=booking({booking_date:"2026-10-26",three_day_sms_sent:false});
   expect(nextReminderAction(row,settings,new Date("2026-10-23T09:00:00+08:00"))).toBe("request");
-  row.confirmation_state="confirmed";row.confirmation_method="phone";
-  expect(nextReminderAction(row,settings,new Date("2026-10-25T09:00:00+08:00"))).toBe("24h");
+  const sunday = new Date("2026-10-25T09:00:00+08:00");
+  expect(nextReminderAction(row, settings, sunday)).toBe("24h");
+  for (const method of ["sms", "phone"] as const) {
+    const confirmed = { ...row, confirmation_state: "confirmed" as const, confirmation_method: method };
+    expect(nextReminderAction(confirmed, settings, sunday)).toBeNull();
+    expect(nextReminderAction(confirmed, { ...settings, mode: "reminders" }, new Date("2026-10-25T15:00:00+08:00"))).toBeNull();
+  }
   row.confirmation_state="needs_call";row.confirmation_email_at="2026-10-23T07:00:00Z";
   expect(nextReminderAction(row,settings,new Date("2026-10-25T09:00:00+08:00"))).toBe("24h");
 });

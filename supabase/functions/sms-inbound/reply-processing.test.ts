@@ -10,13 +10,17 @@ mock.module("https://deno.land/std@0.168.0/http/server.ts", () => ({ serve: (fn:
 mock.module("../_shared/twilio-signature.ts", () => ({ validateTwilioSignature: async () => valid }));
 mock.module("https://esm.sh/@supabase/supabase-js@2.45.4", () => ({ createClient: () => ({
   from: () => ({
-    select: () => ({ eq: () => ({ maybeSingle: async () => {
-      if (throwOnLookup) throw new Error("Fixture database unavailable");
-      return { data: { id: "thread" } };
-    } }) }),
     insert: async () => ({ error: storageError }),
   }),
-  rpc: async () => { processed++; return { error: processorError }; },
+  rpc: async (name: string) => {
+    if (name === "ensure_sms_thread") {
+      if (throwOnLookup) throw new Error("Fixture database unavailable");
+      return { data: "thread", error: null };
+    }
+    if (name !== "consume_appointment_confirmation_reply") throw new Error("Unexpected RPC: " + name);
+    processed++;
+    return { error: processorError };
+  },
 }) }));
 Object.defineProperty(globalThis, "Deno", { configurable: true, value: { env: { get: () => "fixture" } } });
 await import("./index.ts");

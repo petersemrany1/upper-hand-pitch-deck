@@ -176,6 +176,13 @@
       "when": 1795858105751,
       "tag": "0024_portal_todo_lists",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1795908965824,
+      "tag": "0025_stop_reminders_after_attendance_confirmation",
+      "breakpoints": true
     }
   ]
 }
