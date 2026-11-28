@@ -36,13 +36,17 @@ const videoFields = z.object(
 );
 
 export const LEGAL_AD_ACCOUNT = "3333812883673737";
-// Include historical/deleted launch campaigns as well as the two current campaigns.
+// Include historical/deleted launch campaigns as well as the current ones
+// (Sydney 120248790310150599, Townsville 120249122136120599, and from
+// 20 Nov 2026 Brisbane 120250221077530599 and Melbourne 120250221005860599).
 export const LEGAL_AD_CAMPAIGNS = [
   "120248790310150599",
   "120248848747060599",
   "120248855679240599",
   "120248932680660599",
   "120249122136120599",
+  "120250221077530599",
+  "120250221005860599",
 ];
 const metric = z
   .union([
