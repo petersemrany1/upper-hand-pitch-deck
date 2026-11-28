@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { authenticateCronRequest } from "@/integrations/supabase/cron-auth";
 
 // Lovable's scheduler rings this daily: Legal ad spend straight from Meta
-// (last 7 days, so late Meta corrections are picked up). It passes the call on
+// (last 30 days, so outages and late Meta corrections are picked up). It passes the call on
 // to the Legal doorbell, signed with this app's internal secret.
 export const Route = createFileRoute("/api/public/legal-cron/sync-legal-meta-spend")({
   server: {

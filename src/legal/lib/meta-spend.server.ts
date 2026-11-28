@@ -230,7 +230,7 @@ export async function fetchVerifiedMetaSpend(
   };
 }
 export async function syncMetaSpend(
-  since = addDays(sydneyTodayISO(), -6),
+  since = addDays(sydneyTodayISO(), -29),
   until = sydneyTodayISO(),
 ) {
   try {

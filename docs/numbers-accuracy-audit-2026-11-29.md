@@ -28,3 +28,13 @@ Legal last imported snapshot: 20 November 2026, 12:20 pm. The last-30-day ad scr
 103 targeted tests passed (329 assertions). Typecheck and production build passed before final release checks. No source records, outcomes, pay rates, ad budgets, payments or refunds were modified.
 
 Chrome blocked further automation because another extension UI was open. Production verification of this release and the independent Legal source comparison are outstanding. Publishing must not be described as verified solely because Git was pushed.
+
+## Confirmed import outage cause
+
+The existing GitHub workflow in `petersemrany1/family-law-floater` remains active. Its 28 November run (46096124891) failed when the portal rejected a Windsor subscription-limit error as invalid account data. The five most recent listed daily runs all failed. A fresh Windsor connector read on 29 November independently reproduced the same block: 14 connected accounts against a free-plan allowance of one. No account was disconnected and no plan or billing setting was changed.
+
+The old workflow has only a `LEGAL_WINDSOR_API_KEY` secret; the Hair repository lists no Actions secrets. Local execution has no relevant server credentials. The app already contains a direct Meta import implementation, but no working production credential or successful scheduled run has been verified. A production connection still needs to be configured/verified before live backfill can run.
+
+Extended the direct Meta job's automatic lookback from seven to 30 days: a seven-day replay would leave some of the current nine-day outage unrecovered even after reconnecting. Explicit since/until requests remain supported.
+
+Next concrete completion steps: connect/verify `LEGAL_META_ACCESS_TOKEN` in the Hair Lovable project, publish latest main, run a backfill for 20–28 November (then refresh today's provisional data), verify per-campaign totals and coverage, verify the daily managed job succeeds, and compare the live Numbers page again. Do not send keys in chat. Chrome still blocked browser automation after the user reported dismissing the extension popup; no alternate browser mechanism was used to bypass that block.
