@@ -93,6 +93,7 @@ import { Route as ApiPublicSamLeadsRouteImport } from './routes/api.public.sam-l
 import { Route as FunctionsV1LegalFirmLeadsRouteImport } from './routes/functions.v1.legal-firm-leads'
 import { Route as LovableEmailSuppressionRouteImport } from './routes/lovable/email/suppression'
 import { Route as DashboardTrainingSalesFrameworkIndexRouteImport } from './routes/_dashboard.training.sales-framework.index'
+import { Route as ApiPublicCronMetaAdSpendRouteImport } from './routes/api.public.cron.meta-ad-spend'
 import { Route as ApiPublicFirmOffersHooksRouteImport } from './routes/api.public.firm-offers.hooks'
 import { Route as ApiPublicFirmOffersSmsStatusRouteImport } from './routes/api.public.firm-offers.sms-status'
 import { Route as ApiPublicFirmOffersWorkerRouteImport } from './routes/api.public.firm-offers.worker'
@@ -583,6 +584,12 @@ const DashboardTrainingSalesFrameworkIndexRoute =
     path: '/sales-framework/',
     getParentRoute: () => DashboardTrainingRoute,
   } as any)
+const ApiPublicCronMetaAdSpendRoute =
+  ApiPublicCronMetaAdSpendRouteImport.update({
+    id: '/api/public/cron/meta-ad-spend',
+    path: '/api/public/cron/meta-ad-spend',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiPublicFirmOffersHooksRoute =
   ApiPublicFirmOffersHooksRouteImport.update({
     id: '/api/public/firm-offers/hooks',
@@ -881,6 +888,7 @@ export interface FileRoutesByFullPath {
   '/functions/v1/legal-firm-leads': typeof FunctionsV1LegalFirmLeadsRoute
   '/lovable/email/suppression': typeof LovableEmailSuppressionRoute
   '/training/': typeof DashboardTrainingIndexRoute
+  '/api/public/cron/meta-ad-spend': typeof ApiPublicCronMetaAdSpendRoute
   '/api/public/firm-offers/hooks': typeof ApiPublicFirmOffersHooksRoute
   '/api/public/firm-offers/sms-status': typeof ApiPublicFirmOffersSmsStatusRoute
   '/api/public/firm-offers/worker': typeof ApiPublicFirmOffersWorkerRoute
@@ -1001,6 +1009,7 @@ export interface FileRoutesByTo {
   '/functions/v1/legal-firm-leads': typeof FunctionsV1LegalFirmLeadsRoute
   '/lovable/email/suppression': typeof LovableEmailSuppressionRoute
   '/training': typeof DashboardTrainingIndexRoute
+  '/api/public/cron/meta-ad-spend': typeof ApiPublicCronMetaAdSpendRoute
   '/api/public/firm-offers/hooks': typeof ApiPublicFirmOffersHooksRoute
   '/api/public/firm-offers/sms-status': typeof ApiPublicFirmOffersSmsStatusRoute
   '/api/public/firm-offers/worker': typeof ApiPublicFirmOffersWorkerRoute
@@ -1124,6 +1133,7 @@ export interface FileRoutesById {
   '/functions/v1/legal-firm-leads': typeof FunctionsV1LegalFirmLeadsRoute
   '/lovable/email/suppression': typeof LovableEmailSuppressionRoute
   '/_dashboard/training/': typeof DashboardTrainingIndexRoute
+  '/api/public/cron/meta-ad-spend': typeof ApiPublicCronMetaAdSpendRoute
   '/api/public/firm-offers/hooks': typeof ApiPublicFirmOffersHooksRoute
   '/api/public/firm-offers/sms-status': typeof ApiPublicFirmOffersSmsStatusRoute
   '/api/public/firm-offers/worker': typeof ApiPublicFirmOffersWorkerRoute
@@ -1247,6 +1257,7 @@ export interface FileRouteTypes {
     | '/functions/v1/legal-firm-leads'
     | '/lovable/email/suppression'
     | '/training/'
+    | '/api/public/cron/meta-ad-spend'
     | '/api/public/firm-offers/hooks'
     | '/api/public/firm-offers/sms-status'
     | '/api/public/firm-offers/worker'
@@ -1367,6 +1378,7 @@ export interface FileRouteTypes {
     | '/functions/v1/legal-firm-leads'
     | '/lovable/email/suppression'
     | '/training'
+    | '/api/public/cron/meta-ad-spend'
     | '/api/public/firm-offers/hooks'
     | '/api/public/firm-offers/sms-status'
     | '/api/public/firm-offers/worker'
@@ -1489,6 +1501,7 @@ export interface FileRouteTypes {
     | '/functions/v1/legal-firm-leads'
     | '/lovable/email/suppression'
     | '/_dashboard/training/'
+    | '/api/public/cron/meta-ad-spend'
     | '/api/public/firm-offers/hooks'
     | '/api/public/firm-offers/sms-status'
     | '/api/public/firm-offers/worker'
@@ -1569,6 +1582,7 @@ export interface RootRouteChildren {
   ApiPublicSamLeadsRoute: typeof ApiPublicSamLeadsRoute
   FunctionsV1LegalFirmLeadsRoute: typeof FunctionsV1LegalFirmLeadsRoute
   LovableEmailSuppressionRoute: typeof LovableEmailSuppressionRoute
+  ApiPublicCronMetaAdSpendRoute: typeof ApiPublicCronMetaAdSpendRoute
   ApiPublicFirmOffersHooksRoute: typeof ApiPublicFirmOffersHooksRoute
   ApiPublicFirmOffersSmsStatusRoute: typeof ApiPublicFirmOffersSmsStatusRoute
   ApiPublicFirmOffersWorkerRoute: typeof ApiPublicFirmOffersWorkerRoute
@@ -2197,6 +2211,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DashboardTrainingSalesFrameworkIndexRouteImport
       parentRoute: typeof DashboardTrainingRoute
     }
+    '/api/public/cron/meta-ad-spend': {
+      id: '/api/public/cron/meta-ad-spend'
+      path: '/api/public/cron/meta-ad-spend'
+      fullPath: '/api/public/cron/meta-ad-spend'
+      preLoaderRoute: typeof ApiPublicCronMetaAdSpendRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/firm-offers/hooks': {
       id: '/api/public/firm-offers/hooks'
       path: '/api/public/firm-offers/hooks'
@@ -2605,6 +2626,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPublicSamLeadsRoute: ApiPublicSamLeadsRoute,
   FunctionsV1LegalFirmLeadsRoute: FunctionsV1LegalFirmLeadsRoute,
   LovableEmailSuppressionRoute: LovableEmailSuppressionRoute,
+  ApiPublicCronMetaAdSpendRoute: ApiPublicCronMetaAdSpendRoute,
   ApiPublicFirmOffersHooksRoute: ApiPublicFirmOffersHooksRoute,
   ApiPublicFirmOffersSmsStatusRoute: ApiPublicFirmOffersSmsStatusRoute,
   ApiPublicFirmOffersWorkerRoute: ApiPublicFirmOffersWorkerRoute,
