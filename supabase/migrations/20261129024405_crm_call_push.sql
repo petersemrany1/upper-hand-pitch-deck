@@ -1,19 +1,19 @@
 CREATE EXTENSION IF NOT EXISTS pg_net;
 
 -- Delivery is opt-in per browser and is independent of the voice connection.
-CREATE TABLE public.crm_call_push_keys (
+CREATE TABLE IF NOT EXISTS public.crm_call_push_keys (
   id boolean PRIMARY KEY DEFAULT true CHECK (id),
   private_jwk jsonb NOT NULL
 );
-CREATE TABLE public.crm_call_push_devices (
+CREATE TABLE IF NOT EXISTS public.crm_call_push_devices (
   endpoint text PRIMARY KEY CHECK (length(endpoint) <= 4096),
   user_id uuid NOT NULL,
   session_id uuid NOT NULL,
   p256dh text NOT NULL,
   auth_key text NOT NULL
 );
-CREATE INDEX crm_call_push_devices_owner ON public.crm_call_push_devices(user_id);
-CREATE TABLE public.crm_call_push_jobs (
+CREATE INDEX IF NOT EXISTS crm_call_push_devices_owner ON public.crm_call_push_devices(user_id);
+CREATE TABLE IF NOT EXISTS public.crm_call_push_jobs (
   token uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   call_sid text NOT NULL,
   business text NOT NULL CHECK (business IN ('hair','legal')),
@@ -22,14 +22,14 @@ CREATE TABLE public.crm_call_push_jobs (
   claimed_at timestamptz,
   UNIQUE (business, call_sid, user_id)
 );
-CREATE INDEX crm_call_push_jobs_age ON public.crm_call_push_jobs(created_at);
+CREATE INDEX IF NOT EXISTS crm_call_push_jobs_age ON public.crm_call_push_jobs(created_at);
 ALTER TABLE public.crm_call_push_keys ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.crm_call_push_devices ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.crm_call_push_jobs ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.crm_call_push_keys, public.crm_call_push_devices, public.crm_call_push_jobs FROM PUBLIC, anon, authenticated;
 GRANT ALL ON public.crm_call_push_keys, public.crm_call_push_devices, public.crm_call_push_jobs TO service_role;
 
-CREATE FUNCTION public.queue_crm_call_push(p_business text,p_sid text,p_users uuid[])
+CREATE OR REPLACE FUNCTION public.queue_crm_call_push(p_business text,p_sid text,p_users uuid[])
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $$
 DECLARE job uuid;
 BEGIN
@@ -53,8 +53,13 @@ REVOKE ALL ON FUNCTION public.queue_crm_call_push(text,text,uuid[]) FROM PUBLIC,
 GRANT EXECUTE ON FUNCTION public.queue_crm_call_push(text,text,uuid[]) TO service_role;
 
 -- Keep the original resolver as the single source of truth for voice recipients.
-ALTER FUNCTION public.resolve_inbound_voice(text,text,text) RENAME TO resolve_inbound_voice_targets;
-CREATE FUNCTION public.resolve_inbound_voice(p_phone text,p_call_sid text,p_to text)
+DO $install$
+BEGIN
+  IF to_regprocedure('public.resolve_inbound_voice_targets(text,text,text)') IS NULL THEN
+    ALTER FUNCTION public.resolve_inbound_voice(text,text,text) RENAME TO resolve_inbound_voice_targets;
+  END IF;
+END $install$;
+CREATE OR REPLACE FUNCTION public.resolve_inbound_voice(p_phone text,p_call_sid text,p_to text)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $$
 DECLARE targets jsonb; recipients uuid[];
 BEGIN
@@ -77,7 +82,7 @@ GRANT EXECUTE ON FUNCTION public.resolve_inbound_voice(text,text,text) TO servic
 
 -- Exact authorised callback accounts. A subscribed phone can receive an alert
 -- with its browser closed. An active, busy receiver keeps its normal quiet state.
-CREATE FUNCTION public.queue_firm_crm_call_push() RETURNS trigger
+CREATE OR REPLACE FUNCTION public.queue_firm_crm_call_push() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $$
 DECLARE recipients uuid[];
 BEGIN
@@ -90,11 +95,11 @@ BEGIN
 EXCEPTION WHEN OTHERS THEN RAISE WARNING 'Firm call push unavailable (%)',SQLSTATE; RETURN NEW;
 END $$;
 REVOKE ALL ON FUNCTION public.queue_firm_crm_call_push() FROM PUBLIC,anon,authenticated;
-CREATE TRIGGER notify_crm_firm_call AFTER INSERT ON public.legal_firm_application_calls
+CREATE OR REPLACE TRIGGER notify_crm_firm_call AFTER INSERT ON public.legal_firm_application_calls
   FOR EACH ROW WHEN (NEW.direction='inbound' AND NEW.application_id IS NOT NULL)
   EXECUTE FUNCTION public.queue_firm_crm_call_push();
 
-CREATE FUNCTION public.crm_call_push_active_devices(p_owner uuid) RETURNS TABLE(endpoint text,p256dh text,auth_key text)
+CREATE OR REPLACE FUNCTION public.crm_call_push_active_devices(p_owner uuid) RETURNS TABLE(endpoint text,p256dh text,auth_key text)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=public AS $$
   SELECT d.endpoint,d.p256dh,d.auth_key FROM crm_call_push_devices d
   JOIN auth.sessions s ON s.id=d.session_id AND s.user_id=d.user_id
@@ -103,7 +108,7 @@ $$;
 REVOKE ALL ON FUNCTION public.crm_call_push_active_devices(uuid) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.crm_call_push_active_devices(uuid) TO service_role;
 
-CREATE FUNCTION public.crm_call_push_is_staff(p_user uuid) RETURNS boolean
+CREATE OR REPLACE FUNCTION public.crm_call_push_is_staff(p_user uuid) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=public AS $$
   SELECT EXISTS(SELECT 1 FROM auth.users u JOIN sales_reps r ON r.id=u.id OR lower(r.email)=lower(u.email)
     WHERE u.id=p_user AND r.is_active)

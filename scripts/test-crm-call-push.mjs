@@ -32,6 +32,8 @@ const migration = readFileSync(
   "utf8",
 );
 // The in-memory engine uses the HTTP recorder above in place of the network extension.
+// A later deployment may replay the exact change already applied in the live SQL editor.
+await run(migration.replace("CREATE EXTENSION IF NOT EXISTS pg_net;", ""));
 await run(migration.replace("CREATE EXTENSION IF NOT EXISTS pg_net;", ""));
 await run(`INSERT INTO auth.users VALUES ('${user}','a@example.test'),('${other}','b@example.test');
   INSERT INTO auth.sessions VALUES ('${session}','${user}',null),('${other}','${other}',null);
