@@ -114,7 +114,7 @@ export const Route = createRootRoute({
       {
         rel: "icon",
         href: PORTAL_BRAND.logo,
-        type: "image/jpeg",
+        type: "image/png",
       },
       {
         rel: "stylesheet",

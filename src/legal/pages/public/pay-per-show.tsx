@@ -1,4 +1,5 @@
 // Ported from the Legal app (family-law-floater/src/routes/pay-per-show.tsx). Re-run the port script to refresh.
+import { BOLD_LOGO_URL } from "@/lib/legal-host";
 import { Play, RotateCcw, Volume2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
@@ -286,7 +287,7 @@ function PayPerShowPage() {
         ))}
       </svg>
       <main className="pps-landing">
-        <img className="pps-logo" src="/media/bold-logo.jpeg" alt="Bold" width="52" height="52" />
+        <img className="pps-logo" src={BOLD_LOGO_URL} alt="Bold" width="52" height="52" />
         <h1>
           We'll Book Screened Family Law Consultations Into Your Calendar —{" "}
           <span>With A Deposit Paid Before They Meet You.</span>

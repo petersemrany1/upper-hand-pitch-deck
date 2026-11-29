@@ -1,4 +1,5 @@
 // Ported from the Legal app (family-law-floater/src/components/app-sidebar.tsx). Re-run the port script to refresh.
+import { BOLD_LOGO_URL } from "@/lib/legal-host";
 import { Link, useRouteContext, useRouterState } from "@/legal/runtime/router";
 import {
   BarChart3,
@@ -101,7 +102,7 @@ export function AppSidebar() {
           className="flex items-center gap-3 rounded-md outline-none ring-sidebar-ring focus-visible:ring-2"
         >
           <img
-            src="/__l5e/assets-v1/4063631c-1101-4290-a587-155f86e1b6ff/bold-mark.png"
+            src={BOLD_LOGO_URL}
             alt="Bold"
             className="h-8 w-8 shrink-0 object-contain"
           />

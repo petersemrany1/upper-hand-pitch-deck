@@ -1,3 +1,4 @@
+import { BOLD_LOGO_URL } from "@/lib/legal-host";
 import { createLazyFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
@@ -65,7 +66,7 @@ function ClinicPortalPage() {
       </div>}
       <header className="clinic-portal-header" style={{ height: 60, background: NAVY, display: "flex", alignItems: "center", justifyContent: "space-between", padding: "0 20px" }}>
         <div className="clinic-header-group" style={{ display: "flex", alignItems: "center", gap: 12 }}>
-          <img src="/media/bold-logo.jpeg" alt="Bold" style={{ flexShrink: 0, width: 34, height: 34, borderRadius: 6, objectFit: "cover", background: "#fff" }} />
+          <img src={BOLD_LOGO_URL} alt="Bold" style={{ flexShrink: 0, width: 34, height: 34, borderRadius: 6, objectFit: "contain" }} />
           <div>
             <div style={{ color: "#fff", fontSize: 14, fontWeight: 600, lineHeight: 1.2 }}>Bold Portal</div>
             <div style={{ color: "rgba(255,255,255,0.7)", fontSize: 11 }}>Clinic Partner Portal</div>

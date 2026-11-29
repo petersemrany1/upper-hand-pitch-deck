@@ -5,12 +5,14 @@ export function isLegalHost(): boolean {
   return typeof window !== "undefined" && /(^|\.)boldfamilylaw\.com\.au$/.test(window.location.hostname);
 }
 
-export const LEGAL_BRAND = { name: "Legal Group", logo: "/media/bold-logo.jpeg", alt: "Legal Group" };
+export const BOLD_LOGO_URL = "/media/bold-logo.png";
+
+export const LEGAL_BRAND = { name: "Legal Group", logo: BOLD_LOGO_URL, alt: "Legal Group" };
 
 // Staff and partner screens (sign-in, sidebar, clinic and law-firm portals) are
 // "Bold Portal". Client-facing pages and the Sales Call keep their white-label
 // names (Hair Transplant Group / Legal Group).
-export const PORTAL_BRAND = { name: "Bold Portal", logo: "/media/bold-logo.jpeg", alt: "Bold" };
+export const PORTAL_BRAND = { name: "Bold Portal", logo: BOLD_LOGO_URL, alt: "Bold" };
 
 /** Pages members of the public (patients / legal clients) open from a text. */
 export function isClientFacingPath(pathname: string): boolean {

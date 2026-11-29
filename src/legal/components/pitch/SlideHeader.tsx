@@ -1,8 +1,9 @@
 // Ported from the Legal app (family-law-floater/src/components/pitch/SlideHeader.tsx). Re-run the port script to refresh.
+import { BOLD_LOGO_URL } from "@/lib/legal-host";
 export function SlideHeader() {
   return (
     <img
-      src="/media/bold-logo.jpeg"
+      src={BOLD_LOGO_URL}
       alt="Bold"
       width={44}
       height={44}
