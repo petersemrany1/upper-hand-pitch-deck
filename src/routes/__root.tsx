@@ -11,7 +11,7 @@ import { toast } from "sonner";
 
 import appCss from "../styles.css?url";
 import htgLogo from "@/assets/htg-logo.png?url";
-import { isClientFacingPath, isLegalHost, LEGAL_BRAND, PORTAL_BRAND } from "@/lib/legal-host";
+import { isClientFacingPath, isLegalHost, LEGAL_BRAND, PORTAL_BRAND, portalRedirectUrl } from "@/lib/legal-host";
 
 // Attach Supabase JWT to all server function calls so requireSupabaseAuth middleware passes.
 if (typeof window !== "undefined" && !(window as unknown as { __serverFnAuthPatched?: boolean }).__serverFnAuthPatched) {
@@ -159,8 +159,18 @@ function useClientBranding() {
   }, [pathname]);
 }
 
+// Staff and partner pages on the old addresses move to theboldportal.com.
+function usePortalAddress() {
+  const { pathname } = useLocation();
+  useEffect(() => {
+    const target = portalRedirectUrl(window.location);
+    if (target) window.location.replace(target);
+  }, [pathname]);
+}
+
 function RootComponent() {
   useClientBranding();
+  usePortalAddress();
   const demo = isDemoClinicPath(useLocation().pathname);
   useEffect(() => {
     // Demo text and actions must never enter the production error log.

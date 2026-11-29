@@ -16,3 +16,22 @@ export const PORTAL_BRAND = { name: "Bold Portal", logo: "/media/bold-logo.jpeg"
 export function isClientFacingPath(pathname: string): boolean {
   return /^\/(squarepayment|pay-deposit|thank-you|deposit-confirmed|deposit-cancelled)(\/|$)/.test(pathname);
 }
+
+
+/** The portal's own address. Staff and partner pages opened on an older
+ * address forward here (same page, same query); client pages, API routes and
+ * webhooks stay where they are so links already sent keep working. */
+export const PORTAL_ORIGIN = "https://theboldportal.com";
+const OLD_PORTAL_HOSTS = new Set([
+  "hairtransplantgroup.lovable.app",
+  "boldfamilylaw.com.au",
+  "www.boldfamilylaw.com.au",
+]);
+
+/** Where this page should forward to, or null to stay. */
+export function portalRedirectUrl(loc: { hostname: string; pathname: string; search: string; hash: string }): string | null {
+  if (!OLD_PORTAL_HOSTS.has(loc.hostname)) return null;
+  if (/^\/(api|functions|email|__|\.well-known)(\/|$)/.test(loc.pathname) || loc.pathname.startsWith("/__")) return null;
+  if (isClientFacingPath(loc.pathname)) return null;
+  return `${PORTAL_ORIGIN}${loc.pathname}${loc.search}${loc.hash}`;
+}
