@@ -124,6 +124,7 @@ import { Route as ApiPublicHooksTwilioVoiceInboundRouteImport } from './routes/a
 import { Route as ApiPublicHooksTwilioVoiceOutboundRouteImport } from './routes/api.public.hooks.twilio-voice-outbound'
 import { Route as ApiPublicLegalCronFirmBookingFollowUpsRouteImport } from './routes/api.public.legal-cron.firm-booking-follow-ups'
 import { Route as ApiPublicLegalCronFirmOffersWorkerRouteImport } from './routes/api.public.legal-cron.firm-offers-worker'
+import { Route as ApiPublicLegalCronImportFirmLeadSecretRouteImport } from './routes/api.public.legal-cron.import-firm-lead-secret'
 import { Route as ApiPublicLegalCronImportFirmPasswordsRouteImport } from './routes/api.public.legal-cron.import-firm-passwords'
 import { Route as ApiPublicLegalCronQualifiedClientCallHooksRouteImport } from './routes/api.public.legal-cron.qualified-client-call-hooks'
 import { Route as ApiPublicLegalCronReconcileDepositsRouteImport } from './routes/api.public.legal-cron.reconcile-deposits'
@@ -774,6 +775,12 @@ const ApiPublicLegalCronFirmOffersWorkerRoute =
     path: '/api/public/legal-cron/firm-offers-worker',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPublicLegalCronImportFirmLeadSecretRoute =
+  ApiPublicLegalCronImportFirmLeadSecretRouteImport.update({
+    id: '/api/public/legal-cron/import-firm-lead-secret',
+    path: '/api/public/legal-cron/import-firm-lead-secret',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiPublicLegalCronImportFirmPasswordsRoute =
   ApiPublicLegalCronImportFirmPasswordsRouteImport.update({
     id: '/api/public/legal-cron/import-firm-passwords',
@@ -954,6 +961,7 @@ export interface FileRoutesByFullPath {
   '/api/public/hooks/twilio-voice-outbound': typeof ApiPublicHooksTwilioVoiceOutboundRoute
   '/api/public/legal-cron/firm-booking-follow-ups': typeof ApiPublicLegalCronFirmBookingFollowUpsRoute
   '/api/public/legal-cron/firm-offers-worker': typeof ApiPublicLegalCronFirmOffersWorkerRoute
+  '/api/public/legal-cron/import-firm-lead-secret': typeof ApiPublicLegalCronImportFirmLeadSecretRoute
   '/api/public/legal-cron/import-firm-passwords': typeof ApiPublicLegalCronImportFirmPasswordsRoute
   '/api/public/legal-cron/qualified-client-call-hooks': typeof ApiPublicLegalCronQualifiedClientCallHooksRoute
   '/api/public/legal-cron/reconcile-deposits': typeof ApiPublicLegalCronReconcileDepositsRoute
@@ -1080,6 +1088,7 @@ export interface FileRoutesByTo {
   '/api/public/hooks/twilio-voice-outbound': typeof ApiPublicHooksTwilioVoiceOutboundRoute
   '/api/public/legal-cron/firm-booking-follow-ups': typeof ApiPublicLegalCronFirmBookingFollowUpsRoute
   '/api/public/legal-cron/firm-offers-worker': typeof ApiPublicLegalCronFirmOffersWorkerRoute
+  '/api/public/legal-cron/import-firm-lead-secret': typeof ApiPublicLegalCronImportFirmLeadSecretRoute
   '/api/public/legal-cron/import-firm-passwords': typeof ApiPublicLegalCronImportFirmPasswordsRoute
   '/api/public/legal-cron/qualified-client-call-hooks': typeof ApiPublicLegalCronQualifiedClientCallHooksRoute
   '/api/public/legal-cron/reconcile-deposits': typeof ApiPublicLegalCronReconcileDepositsRoute
@@ -1209,6 +1218,7 @@ export interface FileRoutesById {
   '/api/public/hooks/twilio-voice-outbound': typeof ApiPublicHooksTwilioVoiceOutboundRoute
   '/api/public/legal-cron/firm-booking-follow-ups': typeof ApiPublicLegalCronFirmBookingFollowUpsRoute
   '/api/public/legal-cron/firm-offers-worker': typeof ApiPublicLegalCronFirmOffersWorkerRoute
+  '/api/public/legal-cron/import-firm-lead-secret': typeof ApiPublicLegalCronImportFirmLeadSecretRoute
   '/api/public/legal-cron/import-firm-passwords': typeof ApiPublicLegalCronImportFirmPasswordsRoute
   '/api/public/legal-cron/qualified-client-call-hooks': typeof ApiPublicLegalCronQualifiedClientCallHooksRoute
   '/api/public/legal-cron/reconcile-deposits': typeof ApiPublicLegalCronReconcileDepositsRoute
@@ -1338,6 +1348,7 @@ export interface FileRouteTypes {
     | '/api/public/hooks/twilio-voice-outbound'
     | '/api/public/legal-cron/firm-booking-follow-ups'
     | '/api/public/legal-cron/firm-offers-worker'
+    | '/api/public/legal-cron/import-firm-lead-secret'
     | '/api/public/legal-cron/import-firm-passwords'
     | '/api/public/legal-cron/qualified-client-call-hooks'
     | '/api/public/legal-cron/reconcile-deposits'
@@ -1464,6 +1475,7 @@ export interface FileRouteTypes {
     | '/api/public/hooks/twilio-voice-outbound'
     | '/api/public/legal-cron/firm-booking-follow-ups'
     | '/api/public/legal-cron/firm-offers-worker'
+    | '/api/public/legal-cron/import-firm-lead-secret'
     | '/api/public/legal-cron/import-firm-passwords'
     | '/api/public/legal-cron/qualified-client-call-hooks'
     | '/api/public/legal-cron/reconcile-deposits'
@@ -1592,6 +1604,7 @@ export interface FileRouteTypes {
     | '/api/public/hooks/twilio-voice-outbound'
     | '/api/public/legal-cron/firm-booking-follow-ups'
     | '/api/public/legal-cron/firm-offers-worker'
+    | '/api/public/legal-cron/import-firm-lead-secret'
     | '/api/public/legal-cron/import-firm-passwords'
     | '/api/public/legal-cron/qualified-client-call-hooks'
     | '/api/public/legal-cron/reconcile-deposits'
@@ -1678,6 +1691,7 @@ export interface RootRouteChildren {
   ApiPublicHooksTwilioVoiceOutboundRoute: typeof ApiPublicHooksTwilioVoiceOutboundRoute
   ApiPublicLegalCronFirmBookingFollowUpsRoute: typeof ApiPublicLegalCronFirmBookingFollowUpsRoute
   ApiPublicLegalCronFirmOffersWorkerRoute: typeof ApiPublicLegalCronFirmOffersWorkerRoute
+  ApiPublicLegalCronImportFirmLeadSecretRoute: typeof ApiPublicLegalCronImportFirmLeadSecretRoute
   ApiPublicLegalCronImportFirmPasswordsRoute: typeof ApiPublicLegalCronImportFirmPasswordsRoute
   ApiPublicLegalCronQualifiedClientCallHooksRoute: typeof ApiPublicLegalCronQualifiedClientCallHooksRoute
   ApiPublicLegalCronReconcileDepositsRoute: typeof ApiPublicLegalCronReconcileDepositsRoute
@@ -2498,6 +2512,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicLegalCronFirmOffersWorkerRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/legal-cron/import-firm-lead-secret': {
+      id: '/api/public/legal-cron/import-firm-lead-secret'
+      path: '/api/public/legal-cron/import-firm-lead-secret'
+      fullPath: '/api/public/legal-cron/import-firm-lead-secret'
+      preLoaderRoute: typeof ApiPublicLegalCronImportFirmLeadSecretRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/legal-cron/import-firm-passwords': {
       id: '/api/public/legal-cron/import-firm-passwords'
       path: '/api/public/legal-cron/import-firm-passwords'
@@ -2772,6 +2793,8 @@ const rootRouteChildren: RootRouteChildren = {
     ApiPublicLegalCronFirmBookingFollowUpsRoute,
   ApiPublicLegalCronFirmOffersWorkerRoute:
     ApiPublicLegalCronFirmOffersWorkerRoute,
+  ApiPublicLegalCronImportFirmLeadSecretRoute:
+    ApiPublicLegalCronImportFirmLeadSecretRoute,
   ApiPublicLegalCronImportFirmPasswordsRoute:
     ApiPublicLegalCronImportFirmPasswordsRoute,
   ApiPublicLegalCronQualifiedClientCallHooksRoute:

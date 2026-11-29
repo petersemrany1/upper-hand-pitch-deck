@@ -40,8 +40,25 @@ type FollowUpDatabase = Database & {
 };
 const db = supabaseAdmin as unknown as SupabaseClient<FollowUpDatabase>;
 
-export function authenticatedLeadTrigger(request: Request): boolean {
-  const expected = legalEnv["FIRM_BOOKING_LEAD_SECRET"];
+let storedSecret: { at: number; value: string | null } | null = null;
+/** LEGAL_FIRM_BOOKING_LEAD_SECRET, else the value carried over from the old app. */
+async function firmBookingLeadSecret(): Promise<string | undefined> {
+  const fromEnv = legalEnv["FIRM_BOOKING_LEAD_SECRET"];
+  if (fromEnv) return fromEnv;
+  if (!storedSecret || Date.now() - storedSecret.at > 10 * 60_000) {
+    const { data } = await supabaseAdmin
+      .from("app_settings" as never)
+      .select("value")
+      .eq("key", "firm_booking_lead_secret")
+      .maybeSingle();
+    const value = ((data as { value?: { secret?: string } } | null)?.value?.secret ?? null) || null;
+    storedSecret = { at: Date.now(), value };
+  }
+  return storedSecret.value ?? undefined;
+}
+
+export async function authenticatedLeadTrigger(request: Request): Promise<boolean> {
+  const expected = await firmBookingLeadSecret();
   const supplied = request.headers.get("x-firm-booking-secret");
   if (!expected || expected.length < 32 || !supplied) return false;
   const a = Buffer.from(expected),

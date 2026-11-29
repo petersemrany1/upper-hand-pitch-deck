@@ -221,7 +221,7 @@ async function sendNewApplicationEmail(lead: MappedLead): Promise<void> {
 export async function handleFirmLeadRequest(request: Request): Promise<Response> {
   const { authenticatedLeadTrigger, enqueueFirmBookingFollowUps } =
     await import("./firm-booking-follow-up.server");
-  const automatedDelivery = authenticatedLeadTrigger(request);
+  const automatedDelivery = await authenticatedLeadTrigger(request);
   if (request.headers.has("x-firm-booking-secret") && !automatedDelivery) {
     return new Response("Unauthorized", { status: 401 });
   }
