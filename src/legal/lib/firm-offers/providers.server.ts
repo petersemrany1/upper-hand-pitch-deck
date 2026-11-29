@@ -5,6 +5,12 @@ import type { Offer, PaymentRequest } from "./model";
 import { pricing, TEMPLATE_VERSION } from "./model";
 
 type Env = Record<string, string | undefined>;
+// With the shared Legal Annature login, these two are looked up rather than
+// pasted: the sending account (boldAnnatureAccountId) and the offer webhook's
+// key (offerHookKeys, read from Annature's endpoint list).
+const ANNATURE_LOOKUPS = new Set(["BOLD_ANNATURE_ACCOUNT_ID", "BOLD_ANNATURE_WEBHOOK_SECRET"]);
+const isMissing = (env: Env) => (k: string) =>
+  !env[k] && !(ANNATURE_LOOKUPS.has(k) && env["ANNATURE_ID"] && env["ANNATURE_KEY"]);
 export function configurationBlockers(env: Env = legalEnv): string[] {
   const required = [
     "BOLD_OFFERS_MODE",
@@ -33,7 +39,7 @@ export function configurationBlockers(env: Env = legalEnv): string[] {
     "RESEND_API_KEY",
     "LOVABLE_API_KEY",
   ];
-  const missing = required.filter((k) => !env[k]);
+  const missing = required.filter(isMissing(env));
   if (!providerActionsEnabled(env))
     missing.push(
       "Provider actions disabled: set BOLD_OFFERS_MODE=sandbox, or separately approve live mode with BOLD_OFFERS_LIVE_ENABLED",
@@ -69,7 +75,7 @@ export function signingConfigurationBlockers(env: Env = legalEnv): string[] {
     "BOLD_ANNATURE_DOWNLOAD_HOSTS",
     "BOLD_ANNATURE_WEBHOOK_SECRET",
   ];
-  const missing = required.filter((k) => !env[k]);
+  const missing = required.filter(isMissing(env));
   if (!providerActionsEnabled(env))
     missing.push("Annature signing is not enabled for this environment");
   if (env["BOLD_COMPANY_APPROVED"] !== "true")
@@ -87,6 +93,32 @@ function secret(name: string) {
   const value = legalEnv[name];
   if (!value) throw new Error(`Missing ${name}`);
   return value;
+}
+let accountCache: string | null = null;
+/**
+ * The Annature account offers are sent from and verified against:
+ * BOLD_ANNATURE_ACCOUNT_ID, else the same account Legal contracts send from
+ * (ANNATURE_ACCOUNT_ID, else the login's first active administrator).
+ */
+export async function boldAnnatureAccountId(): Promise<string> {
+  const fixed = legalEnv["BOLD_ANNATURE_ACCOUNT_ID"];
+  if (fixed) return fixed;
+  if (!accountCache) {
+    const { resolveSendingAccountId } = await import("@/legal/lib/contracts/annature.server");
+    accountCache = await resolveSendingAccountId();
+  }
+  return accountCache;
+}
+/** Keys accepted on the offer webhook: BOLD_ANNATURE_WEBHOOK_SECRET, else Annature's own endpoint key. */
+export async function offerHookKeys(provider: "square" | "annature"): Promise<string[]> {
+  const fixed =
+    legalEnv[
+      provider === "square" ? "BOLD_SQUARE_WEBHOOK_SIGNATURE_KEY" : "BOLD_ANNATURE_WEBHOOK_SECRET"
+    ];
+  if (fixed) return [fixed];
+  if (provider !== "annature") return [];
+  const { annatureKeysFor } = await import("@/legal/lib/webhook-keys.server");
+  return annatureKeysFor("/api/public/firm-offers/hooks");
 }
 export function providerActionsEnabled(env: Env = legalEnv) {
   return (
@@ -317,7 +349,7 @@ export async function createSigningEnvelope(
   }
   return annatureCall("/v1/envelopes", "POST", {
     name: `Bold offer ${o.id} revision ${o.revision}`,
-    account_id: secret("BOLD_ANNATURE_ACCOUNT_ID"),
+    account_id: await boldAnnatureAccountId(),
     shared: false,
     documents: [
       {
@@ -360,9 +392,11 @@ export function verifyHook(
   body: string,
   signature: string | null,
   env: Env = legalEnv,
+  key?: string,
 ) {
   if (!signature) return false;
   const secretValue =
+    key ??
     env[
       provider === "square" ? "BOLD_SQUARE_WEBHOOK_SIGNATURE_KEY" : "BOLD_ANNATURE_WEBHOOK_SECRET"
     ];
@@ -410,13 +444,7 @@ export function verifiedSignatureState(
 
 export function assertSigningReady(o: Offer) {
   assertProviderActions();
-  for (const name of [
-    "ANNATURE_ID",
-    "ANNATURE_KEY",
-    "BOLD_ANNATURE_ACCOUNT_ID",
-    "BOLD_OFFER_ORIGIN",
-  ])
-    secret(name);
+  for (const name of ["ANNATURE_ID", "ANNATURE_KEY", "BOLD_OFFER_ORIGIN"]) secret(name);
   if (legalEnv["BOLD_TEMPLATE_APPROVED_VERSION"] !== o.templateVersion)
     throw new Error("Template approval is missing or has changed");
   if (

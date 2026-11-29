@@ -12,16 +12,20 @@ export const Route = createFileRoute("/api/public/firm-offers/hooks")({
           return new Response("Unknown provider", { status: 400 });
         const body = await request.text();
         if (body.length > 1000000) return new Response("Too large", { status: 413 });
-        const { verifyHook } = await import("@/legal/lib/firm-offers/providers.server");
-        if (
-          !verifyHook(
-            provider,
-            body,
-            request.headers.get(
-              provider === "square" ? "x-square-hmacsha256-signature" : "x-annature-signature",
-            ),
-          )
-        )
+        const { verifyHook, offerHookKeys } = await import("@/legal/lib/firm-offers/providers.server");
+        // BOLD_ANNATURE_WEBHOOK_SECRET still wins; otherwise this endpoint's own
+        // key is read from Annature's API (a fixed per-endpoint key).
+        let keys: string[];
+        try {
+          keys = await offerHookKeys(provider);
+        } catch (e) {
+          console.error("[firm-offer-hook] key lookup failed", e);
+          return new Response("Key lookup failed", { status: 503 });
+        }
+        const signature = request.headers.get(
+          provider === "square" ? "x-square-hmacsha256-signature" : "x-annature-signature",
+        );
+        if (!keys.some((key) => verifyHook(provider, body, signature, undefined, key)))
           return new Response("Invalid signature", { status: 401 });
         try {
           const event = JSON.parse(body);

@@ -10,6 +10,7 @@ import {
 } from "./model";
 import {
   annatureCall,
+  boldAnnatureAccountId,
   verifiedSignatureState,
   providerActionsEnabled,
   paymentAdapter,
@@ -43,11 +44,7 @@ export async function reconcileOffer(id: string) {
     const envelope = await annatureCall<Envelope>(
       `/v1/envelopes/${encodeURIComponent(o.envelopeId)}`,
     );
-    const signature = verifiedSignatureState(
-      o,
-      envelope,
-      legalEnv["BOLD_ANNATURE_ACCOUNT_ID"] ?? "",
-    );
+    const signature = verifiedSignatureState(o, envelope, await boldAnnatureAccountId());
     if (signature === "executed") {
       if (!envelope.master || !envelope.certificate)
         throw new Error("Awaiting executed agreement and certificate");

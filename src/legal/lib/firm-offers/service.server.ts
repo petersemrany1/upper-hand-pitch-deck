@@ -21,6 +21,7 @@ import {
   paymentAdapter,
   safeProviderUrl,
   SquareFirmAdapter,
+  boldAnnatureAccountId,
   type Envelope,
 } from "./providers.server";
 import {
@@ -134,12 +135,13 @@ export async function beginSigning(o: Offer, reviewedDigest: string) {
     const candidates = await Promise.all(
       result.envelopes.map((e) => retrieveSigningEnvelope(e.id)),
     );
+    const accountId = await boldAnnatureAccountId();
     const matches = candidates.filter(
       (e) =>
         e.metadata?.["offer_id"] === o.id &&
         e.metadata?.["document_digest"] === built.digest &&
         e.metadata?.["revision"] === String(o.revision) &&
-        e.account_id === legalEnv["BOLD_ANNATURE_ACCOUNT_ID"],
+        e.account_id === accountId,
     );
     if (matches.length !== 1)
       throw new Error(
@@ -175,7 +177,7 @@ async function retrieveSigningEnvelope(id: string): Promise<Envelope> {
 }
 async function attachEnvelope(o: Offer, e: Envelope) {
   if (
-    e.account_id !== legalEnv["BOLD_ANNATURE_ACCOUNT_ID"] ||
+    e.account_id !== (await boldAnnatureAccountId()) ||
     e.metadata?.["offer_id"] !== o.id ||
     e.metadata?.["revision"] !== String(o.revision) ||
     e.metadata?.["document_digest"] !== o.documentDigest
@@ -341,10 +343,7 @@ export async function adminAction(
       if (!o.envelopeId)
         throw new Error("Resolve the uncertain envelope creation before withdrawing");
       const e = await annatureCall<Envelope>(`/v1/envelopes/${encodeURIComponent(o.envelopeId)}`);
-      if (
-        e.account_id !== legalEnv["BOLD_ANNATURE_ACCOUNT_ID"] ||
-        e.metadata["offer_id"] !== o.id
-      )
+      if (e.account_id !== (await boldAnnatureAccountId()) || e.metadata["offer_id"] !== o.id)
         throw new Error("Envelope identity mismatch");
       if (e.recipients.some((r) => r.status === "completed"))
         throw new Error("A party has signed; a reviewed agreement-change process is required");

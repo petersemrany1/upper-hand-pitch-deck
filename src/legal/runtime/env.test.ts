@@ -35,6 +35,22 @@ describe("legal env", () => {
     expect(legalEnv.TWILIO_API_KEY_SID).toBe("SKlegal");
     for (const k of ["TWILIO_ACCOUNT_SID", "LEGAL_TWILIO_ACCOUNT_SID", "TWILIO_API_KEY_SID", "TWILIO_API_KEY_SECRET", "LEGAL_TWILIO_API_KEY_SID"]) delete process.env[k];
   });
+  it("fills firm-offer settings and derives their link secrets only once live", () => {
+    process.env.SUPABASE_SERVICE_ROLE_KEY = "srk";
+    expect(legalEnv.BOLD_OFFERS_MODE).toBeUndefined();
+    expect(legalEnv.BOLD_OFFER_TOKEN_SECRET).toBeUndefined();
+    process.env.LEGAL_LIVE = "true";
+    expect(legalEnv.BOLD_OFFERS_MODE).toBe("live");
+    expect(legalEnv.BOLD_TEMPLATE_APPROVED_VERSION).toBe("bold-combined-2026-10-21-v5");
+    expect(legalEnv.BOLD_OFFER_TOKEN_SECRET).toBe("legal-bold-offer-token:srk");
+    expect(legalEnv.BOLD_OFFER_WORKER_SECRET).toBe("legal-bold-offer-worker:srk");
+    expect(legalEnv.BOLD_OFFER_TOKEN_SECRET).not.toBe(legalEnv.HANDOVER_LINK_SECRET);
+    expect(legalEnv.BOLD_SENDER_APPROVED).toBeUndefined();
+    process.env.LEGAL_BOLD_OFFERS_MODE = "sandbox";
+    expect(legalEnv.BOLD_OFFERS_MODE).toBe("sandbox");
+    delete process.env.LEGAL_BOLD_OFFERS_MODE;
+    delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+  });
   it("keeps LEGAL_ names and the database connection as they are", () => {
     expect(legalEnvName("LEGAL_META_ACCESS_TOKEN")).toBe("LEGAL_META_ACCESS_TOKEN");
     expect(legalEnvName("SUPABASE_URL")).toBe("SUPABASE_URL");
