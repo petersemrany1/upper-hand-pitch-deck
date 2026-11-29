@@ -1,4 +1,5 @@
 // Ported from the Legal app (family-law-floater/src/components/firms/FirmPipelineReadOnly.tsx). Re-run the port script to refresh.
+import { FirmDealOverview } from "./FirmDealOverview";
 import { CrmPipelineContext } from "./CrmPipelineContext";
 import { useContext, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -114,7 +115,7 @@ export function FirmPipelineReadOnly() {
               <p className="text-sm">
                 {firm.email} {firm.phone}
               </p>
-              <FirmCalendlyBooking app={firm} />
+              {selected === firm.id && firm.crm_ready ? <FirmDealOverview app={firm} notes={notes.data??[]}/> : <FirmCalendlyBooking app={firm} />}
               {selected === firm.id && (
                 <div className="space-y-2 border-t pt-3 text-sm">
                   <FirmDuplicateNotice

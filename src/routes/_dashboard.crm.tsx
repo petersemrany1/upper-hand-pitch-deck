@@ -2,6 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useAuth } from "@/hooks/useAuth";
 import { ClinicMetaLeads } from "@/components/ClinicMetaLeads";
+import { dealMeeting, dealTime, meetingLabel, type DealFields } from "@/legal/lib/firm-deal";
 import { CrmPipelineContext, type FirmPipelineProps } from "@/legal/components/firms/CrmPipelineContext";
 import { useLegalMayOpen } from "@/legal/runtime/legal-menu";
 import { ExternalLink, KanbanSquare, LayoutList, Loader2, Mail, MapPin, Phone, Search, X } from "lucide-react";
@@ -58,7 +59,7 @@ type HairRow = {
   created_at: string;
 };
 
-type LegalRow = {
+type LegalRow = DealFields & {
   id: string;
   firm_name: string | null;
   first_name: string | null;
@@ -127,6 +128,7 @@ function firmRecord(r: LegalRow): CrmRecord {
     stage: r.stage,
     createdAt: r.created_at,
     nextAt: r.calendly_start_at ?? null,
+    deal: r.crm_ready ? r : undefined,
     source: r.ad_name || r.campaign_name,
   };
 }
@@ -441,6 +443,17 @@ function fmtDay(iso: string): string {
   return new Date(iso.length === 10 ? `${iso}T00:00:00` : iso).toLocaleDateString("en-AU", { day: "numeric", month: "short" });
 }
 
+function DealCardDetails({ r }: {r: CrmRecord}) {
+  if (!r.deal) return null;
+  const d=r.deal;
+  const meeting=dealMeeting({...d,calendly_start_at:r.nextAt});
+  return <div className="mt-2 space-y-1 border-t border-neutral-100 pt-2 text-[11px] leading-snug text-neutral-600">
+    <div>{d.crm_owner_name || "Unassigned"}</div>
+    {meeting && <div className={meetingLabel(meeting)==="Next meeting" ? "font-semibold text-indigo-800" : ""}>{meetingLabel(meeting)} · {dealTime(meeting.at,meeting.zone)}</div>}
+    {d.crm_task_title && d.crm_task_due && <div className={Date.parse(d.crm_task_due)<Date.now() ? "font-medium text-amber-800" : ""}>{Date.parse(d.crm_task_due)<Date.now()?"Overdue":"Next task"} · {d.crm_task_title} · {dealTime(d.crm_task_due)}{d.crm_task_owner && " · "+d.crm_task_owner}</div>}
+    {d.crm_pin_preview && <div className="line-clamp-2 text-neutral-700" title={d.crm_pin_preview}>Pinned · {d.crm_pin_preview}</div>}
+  </div>;
+}
 function RecordCard({
   r,
   showStage,
@@ -475,14 +488,16 @@ function RecordCard({
       <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px]" style={{ color: "#8a8a86" }}>
         {showStage && <span style={{ color: "#3f3f3c" }}>{stageDef(r.business, r.stage).label}</span>}
         {r.city && <span className="truncate">{r.city}</span>}
-        {r.nextAt && <span style={{ color: c.fg }}>{r.business === "legal" ? "Meeting" : "Follow up"} {fmtDay(r.nextAt)}</span>}
+        {r.nextAt && !r.deal && <span style={{ color: c.fg }}>{r.business === "legal" ? "Meeting" : "Follow up"} {fmtDay(r.nextAt)}</span>}
         <span className="ml-auto">{age === 0 ? "today" : `${age}d`}</span>
       </div>
+      <DealCardDetails r={r} />
     </button>
   );
 }
 
 function ListView({ rows, onOpen }: { rows: CrmRecord[]; onOpen: (r: CrmRecord) => void }) {
+  const showDeal = rows.some(r=>r.deal);
   const sorted = [...rows].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 1000);
   return (
     <div className="min-h-0 flex-1 overflow-auto px-4 pb-4 md:px-6">
@@ -492,6 +507,7 @@ function ListView({ rows, onOpen }: { rows: CrmRecord[]; onOpen: (r: CrmRecord) 
             <th className="px-3 py-2 font-medium">Business</th>
             <th className="px-3 py-2 font-medium">Name</th>
             <th className="px-3 py-2 font-medium">Stage</th>
+            {showDeal && <th className="px-3 py-2 font-medium">Deal overview</th>}
             <th className="hidden px-3 py-2 font-medium md:table-cell">City</th>
             <th className="hidden px-3 py-2 font-medium md:table-cell">Phone</th>
             <th className="px-3 py-2 font-medium">Added</th>
@@ -506,6 +522,7 @@ function ListView({ rows, onOpen }: { rows: CrmRecord[]; onOpen: (r: CrmRecord) 
                 {r.person && <div className="text-xs" style={{ color: "#6b6b68" }}>{r.person}</div>}
               </td>
               <td className="px-3 py-2" style={{ color: "#3f3f3c" }}>{stageDef(r.business, r.stage).label}</td>
+              {showDeal && <td className="min-w-48 max-w-80 px-3 py-2"><DealCardDetails r={r} /></td>}
               <td className="hidden px-3 py-2 md:table-cell" style={{ color: "#6b6b68" }}>{r.city ?? "—"}</td>
               <td className="hidden px-3 py-2 md:table-cell" style={{ color: "#6b6b68" }}>{r.phone ?? "—"}</td>
               <td className="px-3 py-2 text-xs" style={{ color: "#8a8a86" }}>{fmtDay(r.createdAt)}</td>

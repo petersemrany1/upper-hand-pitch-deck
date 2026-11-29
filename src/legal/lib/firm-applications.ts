@@ -1,5 +1,8 @@
 // Ported from the Legal app (family-law-floater/src/lib/firm-applications.ts). Re-run the port script to refresh.
 import { supabase } from "@/legal/integrations/supabase/client";
+import { legalDataMode } from "@/legal/runtime/mode";
+import { fetchDealApplications } from "./firm-deal-store";
+import type { DealFields } from "./firm-deal";
 import { collectPages } from "./collect-pages";
 
 export const STAGES = [
@@ -15,7 +18,7 @@ export const STAGES = [
 
 export type StageValue = (typeof STAGES)[number]["value"];
 
-export type FirmApplication = {
+export type FirmApplication = DealFields & {
   id: string;
   first_name: string | null;
   last_name: string | null;
@@ -96,6 +99,7 @@ export function daysWaiting(iso: string, now: number = Date.now()): number {
 }
 
 export async function fetchApplications(): Promise<FirmApplication[]> {
+  if (legalDataMode() === "portal") return fetchDealApplications();
   return collectPages((from, to) =>
     supabase
       .from("firm_applications")

@@ -18,6 +18,7 @@ import {
 } from "@/legal/lib/firm-applications";
 import { getFirmCallWorkspace, retryFirmCallNotes } from "@/legal/lib/firm-calling.functions";
 import { FirmContactEditor } from "./FirmContactEditor";
+import { FirmDealOverview } from "./FirmDealOverview";
 import { FirmConversation } from "./FirmConversation";
 import { FirmCallSheet } from "./FirmCallSheet";
 import { FirmCallControls } from "./FirmCallControls";
@@ -238,7 +239,7 @@ export function FirmDrawer({
             </select>
           </label>
         </div>
-        <FirmCalendlyBooking app={app} />
+        {!app.crm_ready && <FirmCalendlyBooking app={app} />}
         <FirmDuplicateNotice
           matches={duplicates}
           history={duplicateHistory.data}
@@ -313,6 +314,8 @@ export function FirmDrawer({
             )}
           </div>
           <div className="crm-notes-panel">
+            {app.crm_ready && <FirmDealOverview app={app} notes={notes} editable />}
+            <div className="deal-communications">
             <div className="crm-history-tabs" role="tablist" aria-label="Communication workspace">
               <button
                 role="tab"
@@ -476,6 +479,7 @@ export function FirmDrawer({
                   ))}
                 </dl>
               </details>
+            </div>
             </div>
           </div>
         </div>

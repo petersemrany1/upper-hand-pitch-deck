@@ -191,7 +191,13 @@ function FirmsPage() {
     queryFn: fetchNoteSummaries,
   });
 
-  const apps = useMemo(() => applications ?? [], [applications]);
+  const apps = useMemo(() => {
+    const lastContact = new Map((inbox.data ?? []).map(row => [row.application_id, row]));
+    return (applications ?? []).map(app => {
+      const item = lastContact.get(app.id);
+      return item ? { ...app, crm_last_contact_at: item.last_activity_at, crm_last_contact_preview: item.preview } : app;
+    });
+  }, [applications, inbox.data]);
   const duplicates = useMemo(() => findFirmDuplicates(apps), [apps]);
 
   const filtered = useMemo(() => {
