@@ -3671,6 +3671,7 @@ export type Database = {
           ad_name: string | null
           ad_set_name: string | null
           asset_band: string | null
+          auto_text_replied_at: string | null
           booking_date: string | null
           booking_time: string | null
           call_notes: string | null
@@ -3715,6 +3716,7 @@ export type Database = {
           ad_name?: string | null
           ad_set_name?: string | null
           asset_band?: string | null
+          auto_text_replied_at?: string | null
           booking_date?: string | null
           booking_time?: string | null
           call_notes?: string | null
@@ -3759,6 +3761,7 @@ export type Database = {
           ad_name?: string | null
           ad_set_name?: string | null
           asset_band?: string | null
+          auto_text_replied_at?: string | null
           booking_date?: string | null
           booking_time?: string | null
           call_notes?: string | null
@@ -6585,6 +6588,7 @@ export type Database = {
           created_at: string
           ended_at: string | null
           id: string
+          last_seen_at: string | null
           rep_id: string | null
           started_at: string
           updated_at: string
@@ -6595,6 +6599,7 @@ export type Database = {
           created_at?: string
           ended_at?: string | null
           id?: string
+          last_seen_at?: string | null
           rep_id?: string | null
           started_at?: string
           updated_at?: string
@@ -6605,6 +6610,7 @@ export type Database = {
           created_at?: string
           ended_at?: string | null
           id?: string
+          last_seen_at?: string | null
           rep_id?: string | null
           started_at?: string
           updated_at?: string
@@ -6790,10 +6796,12 @@ export type Database = {
       }
       legal_sms_messages: {
         Row: {
+          auto_text_kind: string | null
           body: string | null
           created_at: string
           delivery_status: string | null
           direction: string
+          from_number: string | null
           id: string
           lead_id: string | null
           phone: string | null
@@ -6802,10 +6810,12 @@ export type Database = {
           updated_at: string
         }
         Insert: {
+          auto_text_kind?: string | null
           body?: string | null
           created_at?: string
           delivery_status?: string | null
           direction: string
+          from_number?: string | null
           id?: string
           lead_id?: string | null
           phone?: string | null
@@ -6814,10 +6824,12 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          auto_text_kind?: string | null
           body?: string | null
           created_at?: string
           delivery_status?: string | null
           direction?: string
+          from_number?: string | null
           id?: string
           lead_id?: string | null
           phone?: string | null
@@ -6895,6 +6907,24 @@ export type Database = {
           id?: string
           role?: Database["public"]["Enums"]["legal_app_role"]
           user_id?: string
+        }
+        Relationships: []
+      }
+      legal_voice_destination_routes: {
+        Row: {
+          caller_id: string
+          phone: string
+          updated_at: string
+        }
+        Insert: {
+          caller_id: string
+          phone: string
+          updated_at?: string
+        }
+        Update: {
+          caller_id?: string
+          phone?: string
+          updated_at?: string
         }
         Relationships: []
       }
@@ -9881,6 +9911,10 @@ export type Database = {
         Args: { _firm_id: string; _offer_id: string }
         Returns: string
       }
+      legal_caller_id_for: {
+        Args: { p_count?: boolean; p_exclude?: string; p_phone: string }
+        Returns: string
+      }
       legal_can_access_portal_page: {
         Args: { p_page: string }
         Returns: boolean
@@ -9989,6 +10023,23 @@ export type Database = {
       legal_is_phone_suppressed: { Args: { p: string }; Returns: boolean }
       legal_is_sales_only_user: { Args: never; Returns: boolean }
       legal_is_service_or_admin: { Args: never; Returns: boolean }
+      legal_is_test_client: {
+        Args: { p_first: string; p_last: string }
+        Returns: boolean
+      }
+      legal_lead_auto_text_closed: {
+        Args: { p_status: string }
+        Returns: boolean
+      }
+      legal_lead_auto_text_context: {
+        Args: { p_id: string; p_token: string }
+        Returns: Json
+      }
+      legal_lead_auto_text_nudge_candidates: {
+        Args: { p_limit?: number }
+        Returns: Json
+      }
+      legal_lead_auto_text_rep_free: { Args: never; Returns: boolean }
       legal_legal_calendar_history_fields: {
         Args: { kind: string; r: Json }
         Returns: Json
@@ -10099,6 +10150,10 @@ export type Database = {
           p_time: string
         }
         Returns: undefined
+      }
+      legal_reserve_lead_text_number: {
+        Args: { p_id: string; p_token: string }
+        Returns: Json
       }
       legal_sales_booking_times: {
         Args: { p_firm_id: string }
