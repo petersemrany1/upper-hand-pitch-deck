@@ -16,18 +16,28 @@ export const Route = createFileRoute("/api/public/hooks/annature")({
         const legalOff = legalHookOff();
         if (legalOff) return legalOff;
         const payload = await request.text();
-        const secret = legalEnv["ANNATURE_WEBHOOK_SECRET"];
-        if (!secret) {
-          console.error("[annature-hook] ANNATURE_WEBHOOK_SECRET not configured");
-          return new Response("Not configured", { status: 500 });
-        }
         const { verifyAnnatureSignature, handleAnnatureEvent } =
           await import("@/legal/lib/firm-contracts.server");
-        const ok = await verifyAnnatureSignature(
-          payload,
-          request.headers.get("x-annature-signature"),
-          secret,
-        );
+        const header = request.headers.get("x-annature-signature");
+        // A LEGAL_ANNATURE_WEBHOOK_SECRET still wins; otherwise the endpoint's own
+        // key is read from Annature's API (it is a fixed per-endpoint key).
+        let secrets = [legalEnv["ANNATURE_WEBHOOK_SECRET"]].filter(Boolean) as string[];
+        if (!secrets.length) {
+          try {
+            const { annatureKeysFor } = await import("@/legal/lib/webhook-keys.server");
+            secrets = await annatureKeysFor("/api/public/hooks/annature");
+          } catch (e) {
+            console.error("[annature-hook] key lookup failed", e);
+            return new Response("Key lookup failed", { status: 503 });
+          }
+        }
+        if (!secrets.length) {
+          console.error("[annature-hook] no Annature endpoint key for this address");
+          return new Response("Not configured", { status: 500 });
+        }
+        let ok = false;
+        for (const secret of secrets)
+          if (await verifyAnnatureSignature(payload, header, secret)) ok = true;
         if (!ok) {
           console.error("[annature-hook] invalid signature");
           return new Response("Invalid signature", { status: 400 });

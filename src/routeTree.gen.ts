@@ -125,6 +125,7 @@ import { Route as ApiPublicLegalCronFirmBookingFollowUpsRouteImport } from './ro
 import { Route as ApiPublicLegalCronQualifiedClientCallHooksRouteImport } from './routes/api.public.legal-cron.qualified-client-call-hooks'
 import { Route as ApiPublicLegalCronSendAppointmentRemindersRouteImport } from './routes/api.public.legal-cron.send-appointment-reminders'
 import { Route as ApiPublicLegalCronSyncLegalMetaSpendRouteImport } from './routes/api.public.legal-cron.sync-legal-meta-spend'
+import { Route as ApiPublicLegalCronWebhookSetupRouteImport } from './routes/api.public.legal-cron.webhook-setup'
 import { Route as ApiPublicPaymentsWebhookRouteImport } from './routes/api.public.payments.webhook'
 import { Route as ApiPublicSquareWebhookRouteImport } from './routes/api.public.square.webhook'
 import { Route as LovableEmailQueueProcessRouteImport } from './routes/lovable/email/queue/process'
@@ -775,6 +776,12 @@ const ApiPublicLegalCronSyncLegalMetaSpendRoute =
     path: '/api/public/legal-cron/sync-legal-meta-spend',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPublicLegalCronWebhookSetupRoute =
+  ApiPublicLegalCronWebhookSetupRouteImport.update({
+    id: '/api/public/legal-cron/webhook-setup',
+    path: '/api/public/legal-cron/webhook-setup',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiPublicPaymentsWebhookRoute =
   ApiPublicPaymentsWebhookRouteImport.update({
     id: '/api/public/payments/webhook',
@@ -920,6 +927,7 @@ export interface FileRoutesByFullPath {
   '/api/public/legal-cron/qualified-client-call-hooks': typeof ApiPublicLegalCronQualifiedClientCallHooksRoute
   '/api/public/legal-cron/send-appointment-reminders': typeof ApiPublicLegalCronSendAppointmentRemindersRoute
   '/api/public/legal-cron/sync-legal-meta-spend': typeof ApiPublicLegalCronSyncLegalMetaSpendRoute
+  '/api/public/legal-cron/webhook-setup': typeof ApiPublicLegalCronWebhookSetupRoute
   '/api/public/payments/webhook': typeof ApiPublicPaymentsWebhookRoute
   '/api/public/square/webhook': typeof ApiPublicSquareWebhookRoute
   '/lovable/email/queue/process': typeof LovableEmailQueueProcessRoute
@@ -1041,6 +1049,7 @@ export interface FileRoutesByTo {
   '/api/public/legal-cron/qualified-client-call-hooks': typeof ApiPublicLegalCronQualifiedClientCallHooksRoute
   '/api/public/legal-cron/send-appointment-reminders': typeof ApiPublicLegalCronSendAppointmentRemindersRoute
   '/api/public/legal-cron/sync-legal-meta-spend': typeof ApiPublicLegalCronSyncLegalMetaSpendRoute
+  '/api/public/legal-cron/webhook-setup': typeof ApiPublicLegalCronWebhookSetupRoute
   '/api/public/payments/webhook': typeof ApiPublicPaymentsWebhookRoute
   '/api/public/square/webhook': typeof ApiPublicSquareWebhookRoute
   '/lovable/email/queue/process': typeof LovableEmailQueueProcessRoute
@@ -1165,6 +1174,7 @@ export interface FileRoutesById {
   '/api/public/legal-cron/qualified-client-call-hooks': typeof ApiPublicLegalCronQualifiedClientCallHooksRoute
   '/api/public/legal-cron/send-appointment-reminders': typeof ApiPublicLegalCronSendAppointmentRemindersRoute
   '/api/public/legal-cron/sync-legal-meta-spend': typeof ApiPublicLegalCronSyncLegalMetaSpendRoute
+  '/api/public/legal-cron/webhook-setup': typeof ApiPublicLegalCronWebhookSetupRoute
   '/api/public/payments/webhook': typeof ApiPublicPaymentsWebhookRoute
   '/api/public/square/webhook': typeof ApiPublicSquareWebhookRoute
   '/lovable/email/queue/process': typeof LovableEmailQueueProcessRoute
@@ -1289,6 +1299,7 @@ export interface FileRouteTypes {
     | '/api/public/legal-cron/qualified-client-call-hooks'
     | '/api/public/legal-cron/send-appointment-reminders'
     | '/api/public/legal-cron/sync-legal-meta-spend'
+    | '/api/public/legal-cron/webhook-setup'
     | '/api/public/payments/webhook'
     | '/api/public/square/webhook'
     | '/lovable/email/queue/process'
@@ -1410,6 +1421,7 @@ export interface FileRouteTypes {
     | '/api/public/legal-cron/qualified-client-call-hooks'
     | '/api/public/legal-cron/send-appointment-reminders'
     | '/api/public/legal-cron/sync-legal-meta-spend'
+    | '/api/public/legal-cron/webhook-setup'
     | '/api/public/payments/webhook'
     | '/api/public/square/webhook'
     | '/lovable/email/queue/process'
@@ -1533,6 +1545,7 @@ export interface FileRouteTypes {
     | '/api/public/legal-cron/qualified-client-call-hooks'
     | '/api/public/legal-cron/send-appointment-reminders'
     | '/api/public/legal-cron/sync-legal-meta-spend'
+    | '/api/public/legal-cron/webhook-setup'
     | '/api/public/payments/webhook'
     | '/api/public/square/webhook'
     | '/lovable/email/queue/process'
@@ -1614,6 +1627,7 @@ export interface RootRouteChildren {
   ApiPublicLegalCronQualifiedClientCallHooksRoute: typeof ApiPublicLegalCronQualifiedClientCallHooksRoute
   ApiPublicLegalCronSendAppointmentRemindersRoute: typeof ApiPublicLegalCronSendAppointmentRemindersRoute
   ApiPublicLegalCronSyncLegalMetaSpendRoute: typeof ApiPublicLegalCronSyncLegalMetaSpendRoute
+  ApiPublicLegalCronWebhookSetupRoute: typeof ApiPublicLegalCronWebhookSetupRoute
   ApiPublicPaymentsWebhookRoute: typeof ApiPublicPaymentsWebhookRoute
   ApiPublicSquareWebhookRoute: typeof ApiPublicSquareWebhookRoute
   LovableEmailQueueProcessRoute: typeof LovableEmailQueueProcessRoute
@@ -2435,6 +2449,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicLegalCronSyncLegalMetaSpendRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/legal-cron/webhook-setup': {
+      id: '/api/public/legal-cron/webhook-setup'
+      path: '/api/public/legal-cron/webhook-setup'
+      fullPath: '/api/public/legal-cron/webhook-setup'
+      preLoaderRoute: typeof ApiPublicLegalCronWebhookSetupRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/payments/webhook': {
       id: '/api/public/payments/webhook'
       path: '/api/public/payments/webhook'
@@ -2670,6 +2691,7 @@ const rootRouteChildren: RootRouteChildren = {
     ApiPublicLegalCronSendAppointmentRemindersRoute,
   ApiPublicLegalCronSyncLegalMetaSpendRoute:
     ApiPublicLegalCronSyncLegalMetaSpendRoute,
+  ApiPublicLegalCronWebhookSetupRoute: ApiPublicLegalCronWebhookSetupRoute,
   ApiPublicPaymentsWebhookRoute: ApiPublicPaymentsWebhookRoute,
   ApiPublicSquareWebhookRoute: ApiPublicSquareWebhookRoute,
   LovableEmailQueueProcessRoute: LovableEmailQueueProcessRoute,

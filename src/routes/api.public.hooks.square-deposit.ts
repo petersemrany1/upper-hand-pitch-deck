@@ -19,7 +19,7 @@ export const Route = createFileRoute("/api/public/hooks/square-deposit")({
         const { verifySquareSignature, leadIdForPayment, recordPaidDeposit, isCompletedDeposit } =
           await import("@/legal/lib/square-deposit.server");
 
-        if (!verifySquareSignature(payload, signature)) {
+        if (!(await verifySquareSignature(payload, signature))) {
           console.error("[square-deposit] invalid signature");
           return new Response("Invalid signature", { status: 400 });
         }

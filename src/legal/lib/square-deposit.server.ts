@@ -175,12 +175,11 @@ export async function chargeManualDeposit(args: {
 }
 
 /** Verify a Square webhook signature (x-square-hmacsha256-signature). */
-export function verifySquareSignature(payload: string, header: string | null): boolean {
-  const secret = legalEnv["SQUARE_WEBHOOK_SIGNATURE_KEY"];
+export async function verifySquareSignature(payload: string, header: string | null): Promise<boolean> {
+  const { squareSignatureKey, squareDepositWebhookUrl } = await import("./webhook-keys.server");
+  const secret = await squareSignatureKey();
   if (!secret || !header) return false;
-  const url =
-    legalEnv["SQUARE_WEBHOOK_NOTIFICATION_URL"] ||
-    `${publicBaseUrl().replace(/\/$/, "")}/api/public/hooks/square-deposit`;
+  const url = squareDepositWebhookUrl();
   const expected = createHmac("sha256", secret).update(`${url}${payload}`).digest("base64");
   const a = Buffer.from(expected);
   const b = Buffer.from(header);
