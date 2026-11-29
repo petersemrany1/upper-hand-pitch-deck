@@ -68,6 +68,7 @@ import { Route as DashboardSettingsRouteImport } from './routes/_dashboard.setti
 import { Route as DashboardTodoRouteImport } from './routes/_dashboard.todo'
 import { Route as DashboardTrainingRouteImport } from './routes/_dashboard.training'
 import { Route as ApiCoachStreamRouteImport } from './routes/api.coach-stream'
+import { Route as ApiCrmCallPushRouteImport } from './routes/api.crm-call-push'
 import { Route as ApiLegalLiveRouteImport } from './routes/api.legal-live'
 import { Route as EmailUnsubscribeRouteImport } from './routes/email/unsubscribe'
 import { Route as DashboardLegalSplatRouteImport } from './routes/_dashboard.legal.$'
@@ -447,6 +448,11 @@ const DashboardTrainingRoute = DashboardTrainingRouteImport.update({
 const ApiCoachStreamRoute = ApiCoachStreamRouteImport.update({
   id: '/api/coach-stream',
   path: '/api/coach-stream',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiCrmCallPushRoute = ApiCrmCallPushRouteImport.update({
+  id: '/api/crm-call-push',
+  path: '/api/crm-call-push',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiLegalLiveRoute = ApiLegalLiveRouteImport.update({
@@ -906,6 +912,7 @@ export interface FileRoutesByFullPath {
   '/todo': typeof DashboardTodoRoute
   '/training': typeof DashboardTrainingRouteWithChildren
   '/api/coach-stream': typeof ApiCoachStreamRoute
+  '/api/crm-call-push': typeof ApiCrmCallPushRoute
   '/api/legal-live': typeof ApiLegalLiveRoute
   '/email/unsubscribe': typeof EmailUnsubscribeRoute
   '/legal/$': typeof DashboardLegalSplatRoute
@@ -1032,6 +1039,7 @@ export interface FileRoutesByTo {
   '/settings': typeof DashboardSettingsRoute
   '/todo': typeof DashboardTodoRoute
   '/api/coach-stream': typeof ApiCoachStreamRoute
+  '/api/crm-call-push': typeof ApiCrmCallPushRoute
   '/api/legal-live': typeof ApiLegalLiveRoute
   '/email/unsubscribe': typeof EmailUnsubscribeRoute
   '/': typeof DashboardIndexRoute
@@ -1162,6 +1170,7 @@ export interface FileRoutesById {
   '/_dashboard/todo': typeof DashboardTodoRoute
   '/_dashboard/training': typeof DashboardTrainingRouteWithChildren
   '/api/coach-stream': typeof ApiCoachStreamRoute
+  '/api/crm-call-push': typeof ApiCrmCallPushRoute
   '/api/legal-live': typeof ApiLegalLiveRoute
   '/email/unsubscribe': typeof EmailUnsubscribeRoute
   '/_dashboard/': typeof DashboardIndexRoute
@@ -1293,6 +1302,7 @@ export interface FileRouteTypes {
     | '/todo'
     | '/training'
     | '/api/coach-stream'
+    | '/api/crm-call-push'
     | '/api/legal-live'
     | '/email/unsubscribe'
     | '/legal/$'
@@ -1419,6 +1429,7 @@ export interface FileRouteTypes {
     | '/settings'
     | '/todo'
     | '/api/coach-stream'
+    | '/api/crm-call-push'
     | '/api/legal-live'
     | '/email/unsubscribe'
     | '/'
@@ -1548,6 +1559,7 @@ export interface FileRouteTypes {
     | '/_dashboard/todo'
     | '/_dashboard/training'
     | '/api/coach-stream'
+    | '/api/crm-call-push'
     | '/api/legal-live'
     | '/email/unsubscribe'
     | '/_dashboard/'
@@ -1648,6 +1660,7 @@ export interface RootRouteChildren {
   legalLinksTranscriptsRoute: typeof legalLinksTranscriptsRoute
   DotwellKnownAppleDeveloperMerchantidDomainAssociationRoute: typeof DotwellKnownAppleDeveloperMerchantidDomainAssociationRoute
   ApiCoachStreamRoute: typeof ApiCoachStreamRoute
+  ApiCrmCallPushRoute: typeof ApiCrmCallPushRoute
   ApiLegalLiveRoute: typeof ApiLegalLiveRoute
   EmailUnsubscribeRoute: typeof EmailUnsubscribeRoute
   ApiPublicClinicLeadsRoute: typeof ApiPublicClinicLeadsRoute
@@ -2118,6 +2131,13 @@ declare module '@tanstack/react-router' {
       path: '/api/coach-stream'
       fullPath: '/api/coach-stream'
       preLoaderRoute: typeof ApiCoachStreamRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/crm-call-push': {
+      id: '/api/crm-call-push'
+      path: '/api/crm-call-push'
+      fullPath: '/api/crm-call-push'
+      preLoaderRoute: typeof ApiCrmCallPushRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/legal-live': {
@@ -2740,6 +2760,7 @@ const rootRouteChildren: RootRouteChildren = {
   DotwellKnownAppleDeveloperMerchantidDomainAssociationRoute:
     DotwellKnownAppleDeveloperMerchantidDomainAssociationRoute,
   ApiCoachStreamRoute: ApiCoachStreamRoute,
+  ApiCrmCallPushRoute: ApiCrmCallPushRoute,
   ApiLegalLiveRoute: ApiLegalLiveRoute,
   EmailUnsubscribeRoute: EmailUnsubscribeRoute,
   ApiPublicClinicLeadsRoute: ApiPublicClinicLeadsRoute,

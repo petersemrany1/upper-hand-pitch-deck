@@ -3,6 +3,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react
 import { useAuth } from "@/hooks/useAuth";
 import { useCompactCrm } from "@/hooks/use-compact-crm";
 import "@/components/business/crm-mobile.css";
+import { CrmCallAlerts } from "@/components/business/CrmCallAlerts";
 import { ClinicMetaLeads } from "@/components/ClinicMetaLeads";
 import { dealMeeting, dealTime, meetingLabel, type DealFields } from "@/legal/lib/firm-deal";
 import { CrmPipelineContext, type FirmPipelineProps } from "@/legal/components/firms/CrmPipelineContext";
@@ -28,7 +29,7 @@ import {
 } from "@/lib/crm/model";
 
 export const Route = createFileRoute("/_dashboard/crm")({
-  head: () => ({ meta: [{ title: "CRM" }] }),
+  head: () => ({ meta: [{ title: "CRM" }], links: [{ rel: "manifest", href: "/crm.webmanifest" }, { rel: "apple-touch-icon", href: "/crm-icon-192.png" }] }),
   validateSearch: (s: Record<string, unknown>): { biz?: BusinessView; tab?: "meta-leads" } => ({
     biz: s.tab === "firms" ? "legal" : s.biz === "hair" || s.biz === "legal" || s.biz === "both" ? s.biz : undefined,
     tab: s.tab === "meta-leads" ? s.tab : undefined,
@@ -187,6 +188,7 @@ function CrmPage() {
   const navigate = Route.useNavigate();
   const { role } = useAuth();
   const compact = useCompactCrm();
+  const [showAlerts, setShowAlerts] = useState(false);
   const firmsOk = useLegalMayOpen("/firms");
   const view = search.biz ?? "both";
   const metaLeads = role === "admin" && search.tab === "meta-leads";
@@ -195,16 +197,18 @@ function CrmPage() {
       <header className="flex shrink-0 flex-wrap items-center gap-3 px-4 pt-4 md:px-6 md:pr-16">
         <KanbanSquare className="h-6 w-6" style={{ color: "#f4522d" }} />
         <h1 className="text-2xl font-extrabold" style={{ color: "#111" }}>CRM</h1>
+        <button type="button" aria-expanded={showAlerts} onClick={() => setShowAlerts(value => !value)} className="ml-auto rounded-md border px-3 py-1.5 text-sm">Call alerts</button>
         {role === "admin" && (
           <button
             type="button"
-            className="ml-auto rounded-md border px-3 py-1.5 text-sm"
+            className="rounded-md border px-3 py-1.5 text-sm"
             onClick={() => navigate({ search: (s) => ({ ...s, tab: metaLeads ? undefined : "meta-leads" }), replace: true })}
           >
             {metaLeads ? "Back to pipeline" : "Clinic Meta Leads"}
           </button>
         )}
       </header>
+      {showAlerts && <CrmCallAlerts />}
       {!metaLeads ? (
         <>
           <div className="px-4 pt-3 md:px-6">
