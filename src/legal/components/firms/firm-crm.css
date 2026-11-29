@@ -1608,3 +1608,58 @@
 @media(min-width:850px) {
   .firm-crm:has(.crm-guide-panel[hidden]) {width:min(820px,calc(100vw - 32px));}
 }
+
+.crm-header-actions {display:flex;align-items:center;flex-shrink:0;}
+.crm-phone-details {display:none;}
+
+@media (max-width:760px), (max-width:1000px) and (max-height:540px) {
+  .firm-crm, .firm-crm:has(.crm-guide-panel[hidden]) {
+    inset:var(--firm-view-top, 0px) 0 auto;
+    width:100%;height:var(--firm-view-height, 100dvh);
+    padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+    border:0;border-radius:0;
+    overscroll-behavior:contain;
+  }
+  .firm-crm .crm-header {align-items:center;padding:6px 10px 6px 14px;gap:4px;}
+  .firm-crm .crm-identity {flex:1;}
+  .firm-crm .crm-header .crm-eyebrow,.firm-crm .crm-avatar {display:none;}
+  .firm-crm .crm-header h2 {font-size:17px;}
+  .firm-crm .crm-contact-name {margin-top:0;}
+  .crm-phone-details,.firm-crm .crm-close {min-width:44px;min-height:44px;}
+  .crm-phone-details {display:block;padding:0 6px;color:var(--crm-accent);font-size:12px;font-weight:600;}
+  .crm-phone-details[aria-expanded=true] {background:#eef0ff;border-radius:8px;}
+  .firm-crm[data-details-open=false] > :is(.crm-contact-bar,.crm-firm-actions) {display:none;}
+  .firm-crm .crm-workspace-tabs {display:flex;justify-content:space-between;gap:2px;padding:0 12px;}
+  .firm-crm .crm-workspace-tabs button {min-height:44px;white-space:nowrap;padding:8px 3px;gap:4px;}
+  .firm-crm .crm-notes-panel {padding:8px;}
+  .firm-crm .deal-overview {margin:0 auto;}
+  .firm-crm .deal-overview-heading {padding:6px 12px;}
+  .firm-crm .deal-history {padding:8px 12px;}
+  .firm-crm .deal-schedule {padding:10px 12px;}
+  .firm-crm .deal-communications {padding:0;}
+  .firm-crm .firm-text-composer {padding:8px 12px;}
+  .firm-crm .firm-conversation-heading {padding:8px 12px;}
+  .firm-crm .firm-text-composer textarea {height:64px;margin:5px 0;line-height:1.3;}
+  .firm-crm :is(textarea,input:not([type=checkbox]),select) {font-size:16px;}
+  .firm-crm .deal-note-form {align-items:center;margin-bottom:4px;}
+  .firm-crm .deal-note-form textarea {min-width:0;flex:1 1 140px;}
+  .firm-crm :is(.deal-primary,.deal-history-toggle,.firm-text-actions button,.deal-history-filters button,.crm-call-button) {min-height:44px;}
+  .firm-crm .crm-call-bar {padding:6px 12px max(6px,env(safe-area-inset-bottom));}
+  .firm-crm .crm-call-bar [aria-live=polite] {flex:1 1 90px;min-width:0;}
+  .firm-crm .crm-call-bar .crm-call-button {flex:none;padding:8px 14px;}
+  .firm-crm .crm-call-ready p {font-size:10px;margin-top:1px;}
+  .firm-crm .crm-ready-dot {display:none;}
+  /* When height is scarce, the header and call bar scroll with the record.
+     Controls remain reachable even with the keyboard up or the keypad expanded. */
+  .firm-crm[data-short-view],.firm-crm[data-details-open=true] {display:block;overflow-y:auto;}
+  .firm-crm:is([data-short-view],[data-details-open=true]) .crm-workspace {display:block;}
+  .firm-crm:is([data-short-view],[data-details-open=true]) .crm-notes-panel {overflow:visible;}
+  .firm-crm:is([data-short-view],[data-details-open=true]) .firm-conversation {height:auto;overflow:visible;}
+  .firm-crm:is([data-short-view],[data-details-open=true]) .firm-conversation-feed {
+    flex:none;height:clamp(104px,calc(var(--firm-view-height,100dvh) * .32),220px);
+  }
+  .firm-crm:is([data-short-view],[data-details-open=true]) .crm-call-readalong {height:max(400px,70dvh);}
+}
+@media(max-width:350px) {
+  .firm-crm .crm-workspace-tabs button svg {display:none;}
+}

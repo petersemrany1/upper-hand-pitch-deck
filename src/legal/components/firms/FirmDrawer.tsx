@@ -1,5 +1,5 @@
 // Ported from the Legal app (family-law-floater/src/components/firms/FirmDrawer.tsx). Re-run the port script to refresh.
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { FirmOfferPanel } from "../firm-offers/FirmOfferPanel";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -84,6 +84,37 @@ export function FirmDrawer({
   duplicates?: FirmDuplicateMatch[];
   onOpenApplication?: (id: string) => void;
 }) {
+  const drawer = useRef<HTMLElement>(null);
+  const detailsId = useId();
+  const [detailsOpen, setDetailsOpen] = useState(false);
+
+  useEffect(() => {
+    const element = drawer.current;
+    if (!element) return;
+    const viewport = window.visualViewport;
+    const fit = () => {
+      // Keep pinch-to-zoom native. At normal zoom use the area above the keyboard.
+      const visible =
+        viewport && Math.abs(viewport.scale - 1) < 0.01 ? viewport : null;
+      const height = Math.round(visible?.height ?? window.innerHeight);
+      element.style.setProperty("--firm-view-height", height + "px");
+      element.style.setProperty(
+        "--firm-view-top",
+        (visible?.offsetTop ?? 0) + "px",
+      );
+      element.toggleAttribute("data-short-view", height <= 590);
+    };
+    fit();
+    viewport?.addEventListener("resize", fit);
+    viewport?.addEventListener("scroll", fit);
+    window.addEventListener("resize", fit);
+    return () => {
+      viewport?.removeEventListener("resize", fit);
+      viewport?.removeEventListener("scroll", fit);
+      window.removeEventListener("resize", fit);
+    };
+  }, []);
+
   const [offerOpen, setOfferOpen] = useState(false);
   const [panel, setPanel] = useState<"guide" | "overview" | "messages">(
     initialPanel,
@@ -191,7 +222,12 @@ export function FirmDrawer({
         onClick={onClose}
         className="crm-backdrop"
       />
-      <aside aria-label={`${displayName(app)} details`} className="firm-crm">
+      <aside
+        ref={drawer}
+        aria-label={`${displayName(app)} details`}
+        className="firm-crm"
+        data-details-open={detailsOpen}
+      >
         <header className="crm-header">
           <div className="crm-identity">
             <div className="crm-avatar" aria-hidden="true">
@@ -233,16 +269,28 @@ export function FirmDrawer({
               </div>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close firm details"
-            className="crm-close"
-          >
-            <X size={19} />
-          </button>
+          <div className="crm-header-actions">
+            <button
+              type="button"
+              className="crm-phone-details"
+              aria-label="Firm details"
+              aria-expanded={detailsOpen}
+              aria-controls={detailsId + "-contacts " + detailsId + "-actions"}
+              onClick={() => setDetailsOpen((open) => !open)}
+            >
+              Details
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close firm details"
+              className="crm-close"
+            >
+              <X size={19} />
+            </button>
+          </div>
         </header>
-        <div className="crm-contact-bar">
+        <div id={detailsId + "-contacts"} className="crm-contact-bar">
           <div className="crm-contact-links">
             <FirmContactEditor
               app={app}
@@ -285,7 +333,7 @@ export function FirmDrawer({
           onRetry={() => void duplicateHistory.refetch()}
           onOpen={(id) => onOpenApplication?.(id)}
         />
-        <div className="crm-firm-actions">
+        <div id={detailsId + "-actions"} className="crm-firm-actions">
           {canSetUpPortal && (
             <FirmPortalSetupButton
               applicationId={app.id}
