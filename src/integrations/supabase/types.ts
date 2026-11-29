@@ -2431,6 +2431,72 @@ export type Database = {
         }
         Relationships: []
       }
+      crm_call_push_devices: {
+        Row: {
+          auth_key: string
+          endpoint: string
+          p256dh: string
+          session_id: string
+          user_id: string
+        }
+        Insert: {
+          auth_key: string
+          endpoint: string
+          p256dh: string
+          session_id: string
+          user_id: string
+        }
+        Update: {
+          auth_key?: string
+          endpoint?: string
+          p256dh?: string
+          session_id?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      crm_call_push_jobs: {
+        Row: {
+          business: string
+          call_sid: string
+          claimed_at: string | null
+          created_at: string
+          token: string
+          user_id: string
+        }
+        Insert: {
+          business: string
+          call_sid: string
+          claimed_at?: string | null
+          created_at?: string
+          token?: string
+          user_id: string
+        }
+        Update: {
+          business?: string
+          call_sid?: string
+          claimed_at?: string | null
+          created_at?: string
+          token?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      crm_call_push_keys: {
+        Row: {
+          id: boolean
+          private_jwk: Json
+        }
+        Insert: {
+          id?: boolean
+          private_jwk: Json
+        }
+        Update: {
+          id?: boolean
+          private_jwk?: Json
+        }
+        Relationships: []
+      }
       email_send_log: {
         Row: {
           created_at: string
@@ -9416,6 +9482,15 @@ export type Database = {
           isSetofReturn: false
         }
       }
+      crm_call_push_active_devices: {
+        Args: { p_owner: string }
+        Returns: {
+          auth_key: string
+          endpoint: string
+          p256dh: string
+        }[]
+      }
+      crm_call_push_is_staff: { Args: { p_user: string }; Returns: boolean }
       current_clinic_id: { Args: never; Returns: string }
       current_sales_rep_id: { Args: never; Returns: string }
       current_sales_rep_role: { Args: never; Returns: string }
@@ -10099,6 +10174,10 @@ export type Database = {
         }
       }
       peter_rep_id: { Args: never; Returns: string }
+      queue_crm_call_push: {
+        Args: { p_business: string; p_sid: string; p_users: string[] }
+        Returns: undefined
+      }
       read_email_batch: {
         Args: { batch_size: number; queue_name: string; vt: number }
         Returns: {
@@ -10237,6 +10316,10 @@ export type Database = {
         Returns: boolean
       }
       resolve_inbound_voice: {
+        Args: { p_call_sid: string; p_phone: string; p_to: string }
+        Returns: Json
+      }
+      resolve_inbound_voice_targets: {
         Args: { p_call_sid: string; p_phone: string; p_to: string }
         Returns: Json
       }
