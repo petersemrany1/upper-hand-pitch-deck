@@ -2685,6 +2685,217 @@ export type Database = {
         }
         Relationships: []
       }
+      lead_auto_text_opt_outs: {
+        Row: {
+          business: string
+          created_at: string
+          lead_id: string | null
+          phone: string
+          provider_id: string | null
+        }
+        Insert: {
+          business: string
+          created_at?: string
+          lead_id?: string | null
+          phone: string
+          provider_id?: string | null
+        }
+        Update: {
+          business?: string
+          created_at?: string
+          lead_id?: string | null
+          phone?: string
+          provider_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "lead_auto_text_opt_outs_business_fkey"
+            columns: ["business"]
+            isOneToOne: false
+            referencedRelation: "lead_auto_text_settings"
+            referencedColumns: ["business"]
+          },
+        ]
+      }
+      lead_auto_text_replies: {
+        Row: {
+          auto_text_id: string
+          body: string | null
+          business: string
+          created_at: string
+          lead_id: string
+          opted_out: boolean
+          provider_id: string
+          received_at: string
+        }
+        Insert: {
+          auto_text_id: string
+          body?: string | null
+          business: string
+          created_at?: string
+          lead_id: string
+          opted_out: boolean
+          provider_id: string
+          received_at: string
+        }
+        Update: {
+          auto_text_id?: string
+          body?: string | null
+          business?: string
+          created_at?: string
+          lead_id?: string
+          opted_out?: boolean
+          provider_id?: string
+          received_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "lead_auto_text_replies_auto_text_id_fkey"
+            columns: ["auto_text_id"]
+            isOneToOne: false
+            referencedRelation: "lead_auto_texts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "lead_auto_text_replies_business_fkey"
+            columns: ["business"]
+            isOneToOne: false
+            referencedRelation: "lead_auto_text_settings"
+            referencedColumns: ["business"]
+          },
+        ]
+      }
+      lead_auto_text_settings: {
+        Row: {
+          business: string
+          enabled: boolean
+          intro_body: string
+          intro_enabled: boolean
+          no_rep_reply_body: string
+          nudge_after_missed: number
+          nudge_body: string
+          nudge_enabled: boolean
+          send_from_hour: number
+          send_until_hour: number
+          timezone: string
+          updated_at: string
+          updated_by: string | null
+          vcard_enabled: boolean
+        }
+        Insert: {
+          business: string
+          enabled?: boolean
+          intro_body: string
+          intro_enabled?: boolean
+          no_rep_reply_body: string
+          nudge_after_missed?: number
+          nudge_body: string
+          nudge_enabled?: boolean
+          send_from_hour?: number
+          send_until_hour?: number
+          timezone?: string
+          updated_at?: string
+          updated_by?: string | null
+          vcard_enabled?: boolean
+        }
+        Update: {
+          business?: string
+          enabled?: boolean
+          intro_body?: string
+          intro_enabled?: boolean
+          no_rep_reply_body?: string
+          nudge_after_missed?: number
+          nudge_body?: string
+          nudge_enabled?: boolean
+          send_from_hour?: number
+          send_until_hour?: number
+          timezone?: string
+          updated_at?: string
+          updated_by?: string | null
+          vcard_enabled?: boolean
+        }
+        Relationships: []
+      }
+      lead_auto_texts: {
+        Row: {
+          attempts: number
+          body: string | null
+          business: string
+          claim_token: string | null
+          claimed_at: string | null
+          created_at: string
+          due_at: string
+          error: string | null
+          from_number: string | null
+          id: string
+          kind: string
+          lead_id: string
+          phone: string
+          sent_at: string | null
+          skip_reason: string | null
+          sms_message_id: string | null
+          status: string
+          twilio_sid: string | null
+          updated_at: string
+          wait_reason: string | null
+          with_contact_card: boolean
+        }
+        Insert: {
+          attempts?: number
+          body?: string | null
+          business?: string
+          claim_token?: string | null
+          claimed_at?: string | null
+          created_at?: string
+          due_at?: string
+          error?: string | null
+          from_number?: string | null
+          id?: string
+          kind: string
+          lead_id: string
+          phone: string
+          sent_at?: string | null
+          skip_reason?: string | null
+          sms_message_id?: string | null
+          status?: string
+          twilio_sid?: string | null
+          updated_at?: string
+          wait_reason?: string | null
+          with_contact_card?: boolean
+        }
+        Update: {
+          attempts?: number
+          body?: string | null
+          business?: string
+          claim_token?: string | null
+          claimed_at?: string | null
+          created_at?: string
+          due_at?: string
+          error?: string | null
+          from_number?: string | null
+          id?: string
+          kind?: string
+          lead_id?: string
+          phone?: string
+          sent_at?: string | null
+          skip_reason?: string | null
+          sms_message_id?: string | null
+          status?: string
+          twilio_sid?: string | null
+          updated_at?: string
+          wait_reason?: string | null
+          with_contact_card?: boolean
+        }
+        Relationships: [
+          {
+            foreignKeyName: "lead_auto_texts_business_fkey"
+            columns: ["business"]
+            isOneToOne: false
+            referencedRelation: "lead_auto_text_settings"
+            referencedColumns: ["business"]
+          },
+        ]
+      }
       lead_blacklist: {
         Row: {
           created_at: string
@@ -6863,6 +7074,7 @@ export type Database = {
         Row: {
           ad_name: string | null
           ad_set_name: string | null
+          auto_text_replied_at: string | null
           booking_date: string | null
           booking_time: string | null
           call_notes: string | null
@@ -6908,6 +7120,7 @@ export type Database = {
         Insert: {
           ad_name?: string | null
           ad_set_name?: string | null
+          auto_text_replied_at?: string | null
           booking_date?: string | null
           booking_time?: string | null
           call_notes?: string | null
@@ -6953,6 +7166,7 @@ export type Database = {
         Update: {
           ad_name?: string | null
           ad_set_name?: string | null
+          auto_text_replied_at?: string | null
           booking_date?: string | null
           booking_time?: string | null
           call_notes?: string | null
@@ -8442,6 +8656,7 @@ export type Database = {
       }
       sms_messages: {
         Row: {
+          auto_text_kind: string | null
           body: string | null
           created_at: string
           direction: string
@@ -8459,6 +8674,7 @@ export type Database = {
           twilio_message_sid: string | null
         }
         Insert: {
+          auto_text_kind?: string | null
           body?: string | null
           created_at?: string
           direction: string
@@ -8476,6 +8692,7 @@ export type Database = {
           twilio_message_sid?: string | null
         }
         Update: {
+          auto_text_kind?: string | null
           body?: string | null
           created_at?: string
           direction?: string
@@ -9254,6 +9471,38 @@ export type Database = {
         }
         Returns: string
       }
+      claim_lead_auto_texts: {
+        Args: { p_limit?: number }
+        Returns: {
+          attempts: number
+          body: string | null
+          business: string
+          claim_token: string | null
+          claimed_at: string | null
+          created_at: string
+          due_at: string
+          error: string | null
+          from_number: string | null
+          id: string
+          kind: string
+          lead_id: string
+          phone: string
+          sent_at: string | null
+          skip_reason: string | null
+          sms_message_id: string | null
+          status: string
+          twilio_sid: string | null
+          updated_at: string
+          wait_reason: string | null
+          with_contact_card: boolean
+        }[]
+        SetofOptions: {
+          from: "*"
+          to: "lead_auto_texts"
+          isOneToOne: false
+          isSetofReturn: true
+        }
+      }
       claim_outbound_call: {
         Args: {
           p_call_sid: string
@@ -9541,6 +9790,21 @@ export type Database = {
         }
         Returns: undefined
       }
+      finish_lead_auto_text: {
+        Args: {
+          p_body?: string
+          p_contact_card?: boolean
+          p_due_at?: string
+          p_error?: string
+          p_id: string
+          p_provider_status?: string
+          p_reason?: string
+          p_sid?: string
+          p_status: string
+          p_token: string
+        }
+        Returns: boolean
+      }
       flag_refund_notification: {
         Args: { p_category: string; p_id: string; p_reason: string }
         Returns: undefined
@@ -9581,6 +9845,34 @@ export type Database = {
           key: string
         }[]
       }
+      lead_auto_text_context: {
+        Args: { p_id: string; p_token: string }
+        Returns: Json
+      }
+      lead_auto_text_do_not_contact: {
+        Args: { p_email: string; p_phone_key: string }
+        Returns: boolean
+      }
+      lead_auto_text_next_send: {
+        Args: { p_at: string; p_from: number; p_tz: string; p_until: number }
+        Returns: string
+      }
+      lead_auto_text_nudge_candidates: {
+        Args: { p_business?: string; p_limit?: number }
+        Returns: Json
+      }
+      lead_auto_text_pool: {
+        Args: never
+        Returns: {
+          last_used: string
+          lim: number
+          mms: boolean
+          number: string
+          texted: number
+          used: number
+        }[]
+      }
+      lead_auto_text_rep_free: { Args: never; Returns: boolean }
       lead_location: {
         Args: { _campaign: string; _lead: string; _payload: Json }
         Returns: string
@@ -10214,6 +10506,16 @@ export type Database = {
         }
         Returns: undefined
       }
+      record_lead_auto_text_reply: {
+        Args: {
+          p_body: string
+          p_from: string
+          p_opt_out: boolean
+          p_sid: string
+          p_to: string
+        }
+        Returns: Json
+      }
       record_lead_skip: {
         Args: {
           p_id: string
@@ -10310,6 +10612,10 @@ export type Database = {
           booking_bonus: number
           hourly_rate: number
         }[]
+      }
+      reserve_lead_text_number: {
+        Args: { p_id: string; p_mms?: boolean; p_token: string }
+        Returns: Json
       }
       reserve_norwood_preview_frame: {
         Args: { p_hash: string; p_view: string }
@@ -10449,6 +10755,7 @@ export type Database = {
         Returns: {
           ad_name: string | null
           ad_set_name: string | null
+          auto_text_replied_at: string | null
           booking_date: string | null
           booking_time: string | null
           call_notes: string | null
