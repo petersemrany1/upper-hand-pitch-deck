@@ -598,6 +598,7 @@ function FirmsPage() {
       {selected && (
         <FirmDrawer
           key={selected.id}
+          initialPanel={view === "inbox" || view === "missed" ? "messages" : "overview"}
           app={selected}
           duplicates={duplicates.get(selected.id) ?? []}
           onOpenApplication={selectFirm}

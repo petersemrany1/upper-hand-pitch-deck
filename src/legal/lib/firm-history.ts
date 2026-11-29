@@ -64,3 +64,26 @@ export function firmHistory(
       a.id.localeCompare(b.id),
   );
 }
+
+// Quote an existing line or sentence. Prefer an explicitly labelled takeaway
+// in a long note. The complete, original note stays available beside it.
+export function firmNotePreview(body: string): string {
+  const text = body.trim();
+  if (text.length <= 155 && !text.includes("\n")) return text;
+  const sentences = text
+    .split(/\n+|(?<=[.!?])\s+(?=[A-Z0-9“"])/u)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const takeaway =
+    /\b(?:summary|key points?|takeaways?|main issues?|blockers?|concerns?|decision)\s*:\s*\S/i;
+  const line =
+    sentences.find((s) => takeaway.test(s)) ??
+    sentences.find(
+      (s) => !s.endsWith(":") && s !== "Call notes (AI-generated)",
+    ) ??
+    sentences[0] ??
+    "";
+  return line.length <= 175
+    ? line
+    : line.slice(0, 172).replace(/\s+\S*$/, "") + "…";
+}

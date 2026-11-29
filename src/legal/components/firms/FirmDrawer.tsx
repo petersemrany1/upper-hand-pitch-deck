@@ -6,6 +6,7 @@ import { useServerFn } from "@tanstack/react-start";
 import {
   ArrowUpRight,
   BookOpen,
+  ClipboardList,
   Mail,
   MessageSquare,
   Phone,
@@ -48,6 +49,7 @@ export function FirmDrawer({
   notesLoading,
   notesError,
   onRetryNotes,
+  initialPanel = "overview",
   onClose,
   onMove,
   userId,
@@ -67,6 +69,7 @@ export function FirmDrawer({
   notesLoading: boolean;
   notesError?: string;
   onRetryNotes: () => void;
+  initialPanel?: "overview" | "messages";
   onClose: () => void;
   onMove: (stage: StageValue) => void;
   userId: string;
@@ -82,7 +85,9 @@ export function FirmDrawer({
   onOpenApplication?: (id: string) => void;
 }) {
   const [offerOpen, setOfferOpen] = useState(false);
-  const [mobilePanel, setMobilePanel] = useState<"guide" | "notes">("notes");
+  const [panel, setPanel] = useState<"guide" | "overview" | "messages">(
+    initialPanel,
+  );
   const conversation = useFirmConversationHistory(app.id);
   const [noteDirty, setNoteDirty] = useState(false);
   const [contactEditors, setContactEditors] = useState<Record<string, boolean>>(
@@ -161,6 +166,23 @@ export function FirmDrawer({
     document.addEventListener("keydown", escape);
     return () => document.removeEventListener("keydown", escape);
   }, [onClose]);
+  const stageControl = (
+    <label className="crm-stage-select">
+      <StageDot stage={app.stage} />
+      <span className="sr-only">Pipeline stage</span>
+      <select
+        aria-label="Pipeline stage"
+        value={app.stage}
+        onChange={(e) => onMove(e.target.value as StageValue)}
+      >
+        {STAGES.map((stage) => (
+          <option key={stage.value} value={stage.value}>
+            {stage.label}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
   return (
     <>
       <button
@@ -252,21 +274,7 @@ export function FirmDrawer({
               )}
             </FirmContactEditor>
           </div>
-          <label className="crm-stage-select">
-            <StageDot stage={app.stage} />
-            <span className="sr-only">Pipeline stage</span>
-            <select
-              aria-label="Pipeline stage"
-              value={app.stage}
-              onChange={(e) => onMove(e.target.value as StageValue)}
-            >
-              {STAGES.map((stage) => (
-                <option key={stage.value} value={stage.value}>
-                  {stage.label}
-                </option>
-              ))}
-            </select>
-          </label>
+          {panel !== "overview" && stageControl}
         </div>
         {!app.crm_ready && <FirmCalendlyBooking app={app} />}
         <FirmDuplicateNotice
@@ -302,24 +310,30 @@ export function FirmDrawer({
           <button
             type="button"
             role="tab"
-            aria-selected={mobilePanel === "guide"}
-            onClick={() => setMobilePanel("guide")}
+            aria-selected={panel === "overview"}
+            onClick={() => setPanel("overview")}
           >
-            <BookOpen size={15} />
-            Call guide
+            <ClipboardList size={15} /> Deal overview
           </button>
           <button
             type="button"
             role="tab"
-            aria-selected={mobilePanel === "notes"}
-            onClick={() => setMobilePanel("notes")}
+            aria-selected={panel === "messages"}
+            onClick={() => setPanel("messages")}
           >
-            <MessageSquare size={15} />
-            Messages & history
+            <MessageSquare size={15} /> Messages &amp; calls
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={panel === "guide"}
+            onClick={() => setPanel("guide")}
+          >
+            <BookOpen size={15} /> Call guide
           </button>
         </div>
-        <div className="crm-workspace" data-mobile-panel={mobilePanel}>
-          <div className="crm-guide-panel">
+        <div className="crm-workspace">
+          <div className="crm-guide-panel" hidden={panel !== "guide"}>
             {workspace.isLoading ||
             (!workspace.isFetchedAfterMount && !workspace.error) ? (
               <p className="p-5 text-sm text-muted-foreground">
@@ -348,8 +362,9 @@ export function FirmDrawer({
               )
             )}
           </div>
-          <div className="crm-notes-panel">
+          <div className="crm-notes-panel" hidden={panel !== "overview"}>
             <FirmDealOverview
+              stageControl={stageControl}
               app={app}
               notes={notes}
               loading={notesLoading}
@@ -477,16 +492,16 @@ export function FirmDrawer({
                 </dl>
               </details>
             </FirmDealOverview>
-            <div className="deal-communications">
-              <FirmConversation
-                app={app}
-                userId={userId}
-                history={conversation}
-                calls={workspace.data?.calls ?? []}
-                callsError={workspace.error?.message}
-                onDirtyChange={setMessageDirty}
-              />
-            </div>
+          </div>
+          <div className="deal-communications" hidden={panel !== "messages"}>
+            <FirmConversation
+              app={app}
+              userId={userId}
+              history={conversation}
+              calls={workspace.data?.calls ?? []}
+              callsError={workspace.error?.message}
+              onDirtyChange={setMessageDirty}
+            />
           </div>
         </div>
         <FirmCallControls

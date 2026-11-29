@@ -16,12 +16,12 @@ import {
   CalendarDays,
   CheckSquare,
   FileText,
-  Pin,
   UserRound,
   X,
 } from "lucide-react";
 import { toast } from "sonner";
 import type { FirmApplication, FirmNote } from "@/legal/lib/firm-applications";
+import { stageLabel } from "@/legal/lib/firm-applications";
 import type { FirmMessage } from "@/legal/lib/firm-conversations";
 import {
   CRM_ZONES,
@@ -69,29 +69,67 @@ function OwnerSelect({
 }
 export function FirmDealOverview({
   children,
+  stageControl,
   ...history
-}: FirmHistoryProps & { children?: ReactNode }) {
+}: FirmHistoryProps & { children?: ReactNode; stageControl?: ReactNode }) {
   const { app, notes, editable = false } = history;
   const [editor, setEditor] = useState<{
     panel: Panel;
     app: FirmApplication;
   } | null>(null);
   const m = dealMeeting(app);
-  const pinned = notes.find((n) => n.id === app.crm_pin_id);
+  const dueAtMeeting = !!(
+    app.crm_task_due &&
+    m?.state === "scheduled" &&
+    Date.parse(app.crm_task_due) === Date.parse(m.at)
+  );
   const open = (panel: Panel) => setEditor({ panel, app });
   return (
     <section className="deal-overview" aria-label="Deal overview">
       <div className="deal-overview-heading">
-        <h3>Deal overview</h3>
+        <div className="deal-stage">
+          <small>Stage</small>
+          {stageControl ?? <strong>{stageLabel(app.stage)}</strong>}
+        </div>
         {app.crm_ready && (
           <button onClick={() => open("owner")} disabled={!editable}>
             <UserRound size={13} />
-            {app.crm_owner_name || "Assign owner"}
+            {app.crm_owner_name
+              ? "Owner · " + app.crm_owner_name
+              : "Assign owner"}
           </button>
         )}
       </div>
       {app.crm_ready && (
         <div className="deal-schedule">
+          <button
+            className="deal-next-step"
+            type="button"
+            onClick={() => open("tasks")}
+          >
+            <CheckSquare size={16} />
+            <span>
+              <small>
+                {app.crm_task_due && Date.parse(app.crm_task_due) < Date.now()
+                  ? "Next step · overdue"
+                  : "Next step"}
+              </small>
+              <strong>
+                {app.crm_task_title ||
+                  (editable ? "Set next step" : "No next step recorded")}
+              </strong>
+              {app.crm_task_due &&
+                (!dueAtMeeting ||
+                  app.crm_task_owner !== app.crm_owner_name) && (
+                  <small>
+                    {dueAtMeeting
+                      ? "Due at meeting"
+                      : "Due " + dealTime(app.crm_task_due)}
+                    {app.crm_task_owner && " · " + app.crm_task_owner}
+                  </small>
+                )}
+            </span>
+          </button>
           <button
             type="button"
             onClick={() => open("meeting")}
@@ -106,55 +144,20 @@ export function FirmDealOverview({
               )}
             </span>
           </button>
-          <button type="button" onClick={() => open("tasks")}>
-            <CheckSquare size={16} />
-            <span>
-              <small>
-                {app.crm_task_due && Date.parse(app.crm_task_due) < Date.now()
-                  ? "Overdue task"
-                  : "Next task"}
-              </small>
-              <strong>{app.crm_task_title || "No open tasks"}</strong>
-              {app.crm_task_due && (
-                <small>
-                  {dealTime(app.crm_task_due)}
-                  {app.crm_task_owner && " · " + app.crm_task_owner}
-                </small>
-              )}
-            </span>
-          </button>
         </div>
       )}
-      <FirmDealHistory
-        {...history}
-        pinnedNote={
-          app.crm_pin_id && (
-            <div className="deal-pin">
-              <Pin size={15} />
-              <div>
-                <strong>Pinned note</strong>
-                <p>{pinned?.body ?? app.crm_pin_preview}</p>
-                {pinned && (
-                  <small>
-                    {noteAuthor(pinned) ?? "Activity"} ·{" "}
-                    <NoteTime at={pinned.created_at} />
-                  </small>
-                )}
-              </div>
-            </div>
-          )
-        }
-      />
-      {app.crm_ready && notes.length > 0 && (
-        <button
-          type="button"
-          className="deal-manage"
-          onClick={() => open("notes")}
-        >
-          {editable ? "Manage pinned notes" : "View saved notes"}
-        </button>
-      )}
-      {children}
+      <FirmDealHistory {...history}>
+        {app.crm_ready && notes.length > 0 && (
+          <button
+            type="button"
+            className="deal-manage"
+            onClick={() => open("notes")}
+          >
+            {editable ? "Manage pinned notes" : "View saved notes"}
+          </button>
+        )}
+        {children}
+      </FirmDealHistory>
       {editor && (
         <DealEditor
           key={editor.panel}

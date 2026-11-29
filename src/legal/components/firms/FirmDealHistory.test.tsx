@@ -101,3 +101,60 @@ test("the inline note box saves from history, retains failed drafts and displays
     host.remove();
   }
 });
+
+test("the overview shows the pinned note once and keeps routine activity in full history", async () => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const client = new QueryClient();
+  const app = {
+    id: "firm",
+    crm_pin_id: "pinned",
+    crm_ready: true,
+  } as FirmApplication;
+  const body =
+    "The meeting was rescheduled and the invited partner has not yet confirmed attendance. The main concerns: the upfront fee and staffing capacity. Discuss both at the meeting.";
+  const pinned: FirmNote = {
+    id: "pinned",
+    application_id: app.id,
+    body,
+    kind: "user",
+    author_name: "Sam",
+    created_at: "2026-11-29T01:35:00Z",
+  };
+  const stage: FirmNote = {
+    ...pinned,
+    id: "stage",
+    kind: "system",
+    body: "Moved to Zoom booked",
+  };
+  try {
+    await act(async () =>
+      root.render(
+        <QueryClientProvider client={client}>
+          <FirmDealHistory app={app} notes={[pinned, stage]} editable />
+        </QueryClientProvider>,
+      ),
+    );
+    expect(host.querySelectorAll("article")).toHaveLength(1);
+    expect(host.querySelector(".note-excerpt")?.textContent).toBe(
+      "The main concerns: the upfront fee and staffing capacity.",
+    );
+    expect(host.querySelector("details")?.open).toBe(false);
+    expect(host.textContent).not.toContain(stage.body);
+    expect(host.querySelector("textarea")).not.toBeNull();
+    const toggle = host.querySelector<HTMLButtonElement>(
+      ".deal-history-toggle",
+    )!;
+    await act(async () => toggle.click());
+    expect(host.textContent).toContain(stage.body);
+    expect(host.textContent).toContain(pinned.body);
+    expect(host.querySelectorAll(".deal-summary-note")).toHaveLength(0);
+    await act(async () => toggle.click());
+    expect(host.querySelectorAll("article")).toHaveLength(1);
+  } finally {
+    await act(async () => root.unmount());
+    client.clear();
+    host.remove();
+  }
+});
