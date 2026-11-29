@@ -3588,6 +3588,58 @@ export type Database = {
           },
         ]
       }
+      legal_crm_firm_tasks: {
+        Row: {
+          application_id: string
+          assignee_id: string | null
+          completed_at: string | null
+          created_at: string
+          due_at: string
+          id: string
+          title: string
+        }
+        Insert: {
+          application_id: string
+          assignee_id?: string | null
+          completed_at?: string | null
+          created_at?: string
+          due_at: string
+          id?: string
+          title: string
+        }
+        Update: {
+          application_id?: string
+          assignee_id?: string | null
+          completed_at?: string | null
+          created_at?: string
+          due_at?: string
+          id?: string
+          title?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "legal_crm_firm_tasks_application_id_fkey"
+            columns: ["application_id"]
+            isOneToOne: false
+            referencedRelation: "legal_crm_firm_overview"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "legal_crm_firm_tasks_application_id_fkey"
+            columns: ["application_id"]
+            isOneToOne: false
+            referencedRelation: "legal_firm_applications"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "legal_crm_firm_tasks_assignee_id_fkey"
+            columns: ["assignee_id"]
+            isOneToOne: false
+            referencedRelation: "legal_sales_reps"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       legal_daily_phone_assignments: {
         Row: {
           caller_user_id: string
@@ -3722,6 +3774,13 @@ export type Database = {
             foreignKeyName: "legal_firm_application_call_sheets_application_id_fkey"
             columns: ["application_id"]
             isOneToOne: true
+            referencedRelation: "legal_crm_firm_overview"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "legal_firm_application_call_sheets_application_id_fkey"
+            columns: ["application_id"]
+            isOneToOne: true
             referencedRelation: "legal_firm_applications"
             referencedColumns: ["id"]
           },
@@ -3796,6 +3855,13 @@ export type Database = {
             foreignKeyName: "legal_firm_application_calls_application_id_fkey"
             columns: ["application_id"]
             isOneToOne: false
+            referencedRelation: "legal_crm_firm_overview"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "legal_firm_application_calls_application_id_fkey"
+            columns: ["application_id"]
+            isOneToOne: false
             referencedRelation: "legal_firm_applications"
             referencedColumns: ["id"]
           },
@@ -3859,6 +3925,13 @@ export type Database = {
             foreignKeyName: "legal_firm_application_messages_application_id_fkey"
             columns: ["application_id"]
             isOneToOne: false
+            referencedRelation: "legal_crm_firm_overview"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "legal_firm_application_messages_application_id_fkey"
+            columns: ["application_id"]
+            isOneToOne: false
             referencedRelation: "legal_firm_applications"
             referencedColumns: ["id"]
           },
@@ -3867,6 +3940,8 @@ export type Database = {
       legal_firm_application_notes: {
         Row: {
           application_id: string
+          author_name: string | null
+          author_user_id: string | null
           body: string
           created_at: string
           firm_call_id: string | null
@@ -3875,6 +3950,8 @@ export type Database = {
         }
         Insert: {
           application_id: string
+          author_name?: string | null
+          author_user_id?: string | null
           body: string
           created_at?: string
           firm_call_id?: string | null
@@ -3883,6 +3960,8 @@ export type Database = {
         }
         Update: {
           application_id?: string
+          author_name?: string | null
+          author_user_id?: string | null
           body?: string
           created_at?: string
           firm_call_id?: string | null
@@ -3890,6 +3969,13 @@ export type Database = {
           kind?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "legal_firm_application_notes_application_id_fkey"
+            columns: ["application_id"]
+            isOneToOne: false
+            referencedRelation: "legal_crm_firm_overview"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "legal_firm_application_notes_application_id_fkey"
             columns: ["application_id"]
@@ -3919,6 +4005,11 @@ export type Database = {
           campaign_name: string | null
           city: string | null
           created_at: string
+          crm_meeting_at: string | null
+          crm_meeting_state: string | null
+          crm_meeting_zone: string | null
+          crm_owner_id: string | null
+          crm_pin_id: string | null
           email: string | null
           firm_name: string | null
           first_name: string | null
@@ -3942,6 +4033,11 @@ export type Database = {
           campaign_name?: string | null
           city?: string | null
           created_at?: string
+          crm_meeting_at?: string | null
+          crm_meeting_state?: string | null
+          crm_meeting_zone?: string | null
+          crm_owner_id?: string | null
+          crm_pin_id?: string | null
           email?: string | null
           firm_name?: string | null
           first_name?: string | null
@@ -3965,6 +4061,11 @@ export type Database = {
           campaign_name?: string | null
           city?: string | null
           created_at?: string
+          crm_meeting_at?: string | null
+          crm_meeting_state?: string | null
+          crm_meeting_zone?: string | null
+          crm_owner_id?: string | null
+          crm_pin_id?: string | null
           email?: string | null
           firm_name?: string | null
           first_name?: string | null
@@ -3976,7 +4077,22 @@ export type Database = {
           stage?: string
           updated_at?: string
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "legal_crm_pin_same_firm"
+            columns: ["id", "crm_pin_id"]
+            isOneToOne: false
+            referencedRelation: "legal_firm_application_notes"
+            referencedColumns: ["application_id", "id"]
+          },
+          {
+            foreignKeyName: "legal_firm_applications_crm_owner_id_fkey"
+            columns: ["crm_owner_id"]
+            isOneToOne: false
+            referencedRelation: "legal_sales_reps"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       legal_firm_appointment_notes: {
         Row: {
@@ -4355,6 +4471,13 @@ export type Database = {
           twilio_sid?: string | null
         }
         Relationships: [
+          {
+            foreignKeyName: "legal_firm_booking_follow_ups_application_id_fkey"
+            columns: ["application_id"]
+            isOneToOne: false
+            referencedRelation: "legal_crm_firm_overview"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "legal_firm_booking_follow_ups_application_id_fkey"
             columns: ["application_id"]
@@ -4990,6 +5113,13 @@ export type Database = {
             foreignKeyName: "legal_firm_offers_application_id_fkey"
             columns: ["application_id"]
             isOneToOne: false
+            referencedRelation: "legal_crm_firm_overview"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "legal_firm_offers_application_id_fkey"
+            columns: ["application_id"]
+            isOneToOne: false
             referencedRelation: "legal_firm_applications"
             referencedColumns: ["id"]
           },
@@ -5135,6 +5265,13 @@ export type Database = {
           firm_id?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "legal_firm_pipeline_portals_application_id_fkey"
+            columns: ["application_id"]
+            isOneToOne: true
+            referencedRelation: "legal_crm_firm_overview"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "legal_firm_pipeline_portals_application_id_fkey"
             columns: ["application_id"]
@@ -8760,6 +8897,54 @@ export type Database = {
         }
         Relationships: []
       }
+      legal_crm_firm_overview: {
+        Row: {
+          ad_name: string | null
+          adset_name: string | null
+          calendly_end_at: string | null
+          calendly_event_uri: string | null
+          calendly_start_at: string | null
+          campaign_name: string | null
+          city: string | null
+          created_at: string | null
+          crm_meeting_at: string | null
+          crm_meeting_state: string | null
+          crm_meeting_zone: string | null
+          crm_owner_id: string | null
+          crm_owner_name: string | null
+          crm_pin_id: string | null
+          crm_pin_preview: string | null
+          crm_ready: boolean | null
+          crm_task_due: string | null
+          crm_task_id: string | null
+          crm_task_owner: string | null
+          crm_task_title: string | null
+          email: string | null
+          firm_name: string | null
+          first_name: string | null
+          id: string | null
+          last_name: string | null
+          lead_id: string | null
+          phone: string | null
+          stage: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "legal_crm_pin_same_firm"
+            columns: ["id", "crm_pin_id"]
+            isOneToOne: false
+            referencedRelation: "legal_firm_application_notes"
+            referencedColumns: ["application_id", "id"]
+          },
+          {
+            foreignKeyName: "legal_firm_applications_crm_owner_id_fkey"
+            columns: ["crm_owner_id"]
+            isOneToOne: false
+            referencedRelation: "legal_sales_reps"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       legal_firm_conversation_overview: {
         Row: {
           application_id: string | null
@@ -9366,6 +9551,24 @@ export type Database = {
           p_session_id: string
         }
         Returns: string
+      }
+      legal_crm_firm_team: {
+        Args: never
+        Returns: {
+          id: string
+          is_active: boolean
+          name: string
+        }[]
+      }
+      legal_crm_save_firm_note: {
+        Args: {
+          p_body: string
+          p_firm: string
+          p_id: string
+          p_pin: boolean
+          p_previous: string
+        }
+        Returns: undefined
       }
       legal_current_firm_id: { Args: never; Returns: string }
       legal_current_portal_access: { Args: never; Returns: Json }
