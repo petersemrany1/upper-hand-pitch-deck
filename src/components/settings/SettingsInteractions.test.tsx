@@ -30,6 +30,7 @@ const { createRoot } = await import("react-dom/client");
 let tabs: string[];
 let pages: string[];
 let reject = false;
+let hairReady: Promise<void> | undefined;
 const hair = {
   id: "hair-id",
   email: "casey@example.test",
@@ -59,10 +60,10 @@ const saveLegal = mock(
   },
 );
 mock.module("@/utils/sales-call.functions", () => ({
-  listReps: async () => ({
-    success: true,
-    reps: [{ ...hair, allowed_tabs: tabs }],
-  }),
+  listReps: async () => {
+    await hairReady;
+    return { success: true, reps: [{ ...hair, allowed_tabs: tabs }] };
+  },
   setRepPage: saveHair,
 }));
 mock.module("@/legal/lib/staff-admin.functions", () => ({
@@ -114,6 +115,7 @@ beforeEach(() => {
   tabs = ["training"];
   pages = ["/training"];
   reject = false;
+  hairReady = undefined;
   saveHair.mockClear();
   saveLegal.mockClear();
   host = document.createElement("div");
@@ -261,4 +263,16 @@ test("number actions require a focused confirmation before calling the correct b
   await act(async () => button("Buy number")!.click());
   await waitFor(() => !button("Buy number"));
   expect(buy).toHaveBeenCalledTimes(1);
+});
+
+test("opening a Legal profile before its matching Hair account loads keeps the same person open", async () => {
+  let finish!: () => void;
+  hairReady = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  await openProfile();
+  expect(option("Legal Training for Casey")).not.toBeNull();
+  await act(async () => finish());
+  await waitFor(() => option("Hair Transplants Training for Casey") !== null);
+  expect(option("Legal Training for Casey")).not.toBeNull();
 });

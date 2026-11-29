@@ -96,7 +96,15 @@ function hairChoices(rep: Hair) {
       fixed: !canConfigureHairTab(role, id),
     }))
     .sort((a, b) => a.label.localeCompare(b.label));
-  return [...pages, { id: "settings", label: "Personal settings", on: role !== "caller", fixed: true }];
+  return [
+    ...pages,
+    {
+      id: "settings",
+      label: "Personal settings",
+      on: role !== "caller",
+      fixed: true,
+    },
+  ];
 }
 function legalChoices(rep: Legal) {
   const pages = rep.pages ?? [];
@@ -147,7 +155,12 @@ export function TeamDirectory({
     hair ? (h.data ?? []) : [],
     legal ? (l.data ?? []) : [],
   );
-  const p = people.find((row) => row.key === selected);
+  const p = people.find(
+    (row) =>
+      row.key === selected ||
+      (row.legal && "legal-" + row.legal.id === selected) ||
+      (row.hair && "hair-" + row.hair.id === selected),
+  );
   const matches = people.filter((row) =>
     (row.name + " " + row.email)
       .toLowerCase()

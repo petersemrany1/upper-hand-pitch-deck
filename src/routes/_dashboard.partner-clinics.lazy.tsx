@@ -672,7 +672,7 @@ function ClinicPanel({ mode, initial, onClose, onSaved }: {
       </Field>
       <div className="grid grid-cols-2 gap-3">
         <Field label="Revenue per booking ($)">
-          <TextInput type="number" min="0.01" step="0.01" value={form.price_per_booking ?? ""} onChange={(e) => set("price_per_booking", e.target.value === "" ? undefined : Number(e.target.value))} />
+          <TextInput aria-label="Revenue per booking ($)" type="number" min="0.01" step="0.01" value={form.price_per_booking ?? ""} onChange={(e) => set("price_per_booking", e.target.value === "" ? undefined : Number(e.target.value))} />
         </Field>
         <Field label="Consult Price ($)">
           <TextInput type="number" value={form.consult_price_original ?? ""} onChange={(e) => set("consult_price_original", e.target.value === "" ? null : Number(e.target.value))} />
