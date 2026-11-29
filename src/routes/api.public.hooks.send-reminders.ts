@@ -66,13 +66,7 @@ export const Route = createFileRoute("/api/public/hooks/send-reminders")({
               calendly = { status: "failed" };
               console.error("[firm-calendly] scheduler failed; booking state held");
             }
-            // Service callbacks on the existing minute timer without changing SMS timing.
-            try {
-              const { runAdBriefingCallbacks } = await import("@/legal/lib/ad-briefing.server");
-              await runAdBriefingCallbacks();
-            } catch (error) {
-              console.error("[ad-briefing] callback scheduler failed", error);
-            }
+            // The morning ad-briefing call was retired on 29 Nov 2026 (Peter): no callbacks.
             const { runFirmBookingFollowUps } = await import("@/legal/lib/firm-booking-follow-up.server");
             return Response.json(
               { ...(await runFirmBookingFollowUps()), calendly },
@@ -84,17 +78,7 @@ export const Route = createFileRoute("/api/public/hooks/send-reminders")({
           }
         }
 
-        // Reuse the existing cloud timer. The personal caller checks Sydney time
-        // and claims each date atomically, independently of CRM reminders.
-        let adBriefings: unknown = null;
-        try {
-          const { runAdBriefingCalls } = await import("@/legal/lib/ad-briefing.server");
-          adBriefings = await runAdBriefingCalls();
-        } catch {
-          adBriefings = { status: "failed" };
-          console.error("[ad-briefing] scheduled call check failed");
-        }
-
+        // The morning ad-briefing call was retired on 29 Nov 2026 (Peter): never placed.
         const { supabaseAdmin } = await import("@/legal/integrations/supabase/client.server");
         const { runAppointmentReminders } = await import("@/legal/lib/appointment-reminders.server");
         let appointments: unknown;
@@ -138,7 +122,6 @@ export const Route = createFileRoute("/api/public/hooks/send-reminders")({
             appointments,
             contracts,
             handovers,
-            adBriefings,
           },
           { status: appointmentWorkerFailed ? 500 : 200 },
         );

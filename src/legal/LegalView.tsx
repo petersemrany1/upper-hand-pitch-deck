@@ -105,7 +105,6 @@ const TRIAL: Record<string, PageModule> = {
   "/legal/dashboard": () => import("./pages/dashboard"),
   "/legal/firms": () => import("./pages/firms"),
   "/legal/firm-cold-calling": () => import("./pages/firm-cold-calling"),
-  "/legal/ad-briefing": () => import("./pages/ad-briefing"),
   "/legal/handover-check": () => import("./pages/handover-check"),
   "/legal/settings": () => import("./pages/settings"),
   "/legal/firm-portal": () => import("./pages/public/firm-portal"),

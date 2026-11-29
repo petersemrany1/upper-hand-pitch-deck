@@ -12,7 +12,6 @@ export const LEGAL_MENU: LegalMenuItem[] = [
   { title: "Firms", url: "/crm?biz=legal", legalPath: "/firms" },
   { title: "Firm Cold Calling", url: "/legal/firm-cold-calling", legalPath: "/firm-cold-calling" },
   { title: "Firm Portal", url: "/legal/firm-portal", legalPath: "/firm-portal" },
-  { title: "Ad Briefing", url: "/legal/ad-briefing", legalPath: "/ad-briefing" },
   { title: "Legal Settings", url: "/legal/settings", legalPath: "/settings" },
 ];
 
