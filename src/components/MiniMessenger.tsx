@@ -254,7 +254,7 @@ export function MiniMessenger() {
   return (
     <>
       <div
-        className="fixed z-[96] bottom-4 right-4 left-4 sm:left-auto sm:w-[360px] rounded-[28px] shadow-2xl animate-fade-in flex flex-col overflow-hidden"
+        className="mini-messenger fixed z-[96] bottom-4 right-4 left-4 sm:left-auto sm:w-[360px] rounded-[28px] shadow-2xl animate-fade-in flex flex-col overflow-hidden"
         style={{
           background: "#ffffff",
           border: "1px solid #ebebeb",

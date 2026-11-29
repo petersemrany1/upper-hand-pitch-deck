@@ -27,6 +27,7 @@ import {
   getFirmCallWorkspace,
   retryFirmCallNotes,
 } from "@/legal/lib/firm-calling.functions";
+import { usePhoneViewport } from "@/hooks/use-phone-viewport";
 import { FirmContactEditor } from "./FirmContactEditor";
 import { FirmDealOverview } from "./FirmDealOverview";
 import {
@@ -88,32 +89,7 @@ export function FirmDrawer({
   const detailsId = useId();
   const [detailsOpen, setDetailsOpen] = useState(false);
 
-  useEffect(() => {
-    const element = drawer.current;
-    if (!element) return;
-    const viewport = window.visualViewport;
-    const fit = () => {
-      // Keep pinch-to-zoom native. At normal zoom use the area above the keyboard.
-      const visible =
-        viewport && Math.abs(viewport.scale - 1) < 0.01 ? viewport : null;
-      const height = Math.round(visible?.height ?? window.innerHeight);
-      element.style.setProperty("--firm-view-height", height + "px");
-      element.style.setProperty(
-        "--firm-view-top",
-        (visible?.offsetTop ?? 0) + "px",
-      );
-      element.toggleAttribute("data-short-view", height <= 590);
-    };
-    fit();
-    viewport?.addEventListener("resize", fit);
-    viewport?.addEventListener("scroll", fit);
-    window.addEventListener("resize", fit);
-    return () => {
-      viewport?.removeEventListener("resize", fit);
-      viewport?.removeEventListener("scroll", fit);
-      window.removeEventListener("resize", fit);
-    };
-  }, []);
+  usePhoneViewport(drawer);
 
   const [offerOpen, setOfferOpen] = useState(false);
   const [panel, setPanel] = useState<"guide" | "overview" | "messages">(

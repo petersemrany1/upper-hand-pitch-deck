@@ -96,7 +96,8 @@ export function NotificationBell() {
       <PopoverContent
         align="end"
         sideOffset={8}
-        className="p-0 w-[340px] max-h-[480px] overflow-hidden"
+        collisionPadding={8}
+        className="flex w-[340px] max-w-[var(--radix-popover-content-available-width)] max-h-[min(480px,var(--radix-popover-content-available-height))] flex-col overflow-hidden p-0"
         style={{ background: "#ffffff", border: "1px solid #ebebeb" }}
       >
         <div
@@ -118,7 +119,7 @@ export function NotificationBell() {
           )}
         </div>
 
-        <div className="overflow-y-auto" style={{ maxHeight: 420 }}>
+        <div className="min-h-0 overflow-y-auto" style={{ maxHeight: 420 }}>
           {totalCount === 0 ? (
             <div className="px-4 py-8 text-center text-[12px]" style={{ color: "#6b7280" }}>
               You're all caught up.

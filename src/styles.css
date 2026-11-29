@@ -456,3 +456,11 @@ body :not(.pitch-deck-root):not(.pitch-deck-root *) > [data-state="open"][data-r
     animation: none !important;
   }
 }
+
+@media (max-width: 767px), (max-width: 1000px) and (max-height: 540px) {
+  .portal-sign-in {
+    padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
+             max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  }
+  .portal-sign-in input { font-size: max(16px, 1rem); min-height: 44px; }
+}

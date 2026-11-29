@@ -1612,10 +1612,10 @@
 .crm-header-actions {display:flex;align-items:center;flex-shrink:0;}
 .crm-phone-details {display:none;}
 
-@media (max-width:760px), (max-width:1000px) and (max-height:540px) {
+@media (max-width:767px), (max-width:1000px) and (max-height:540px) {
   .firm-crm, .firm-crm:has(.crm-guide-panel[hidden]) {
-    inset:var(--firm-view-top, 0px) 0 auto;
-    width:100%;height:var(--firm-view-height, 100dvh);
+    inset:var(--phone-view-top, 0px) 0 auto;
+    width:100%;height:var(--phone-view-height, 100dvh);
     padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
     border:0;border-radius:0;
     overscroll-behavior:contain;
@@ -1656,7 +1656,7 @@
   .firm-crm:is([data-short-view],[data-details-open=true]) .crm-notes-panel {overflow:visible;}
   .firm-crm:is([data-short-view],[data-details-open=true]) .firm-conversation {height:auto;overflow:visible;}
   .firm-crm:is([data-short-view],[data-details-open=true]) .firm-conversation-feed {
-    flex:none;height:clamp(104px,calc(var(--firm-view-height,100dvh) * .32),220px);
+    flex:none;height:clamp(104px,calc(var(--phone-view-height,100dvh) * .32),220px);
   }
   .firm-crm:is([data-short-view],[data-details-open=true]) .crm-call-readalong {height:max(400px,70dvh);}
 }

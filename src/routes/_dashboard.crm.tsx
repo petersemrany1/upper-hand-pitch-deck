@@ -3,6 +3,8 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react
 import { useAuth } from "@/hooks/useAuth";
 import { useCompactCrm } from "@/hooks/use-compact-crm";
 import "@/components/business/crm-mobile.css";
+import { SidebarTrigger } from "@/components/ui/sidebar";
+import { NotificationBell } from "@/components/NotificationBell";
 import { CrmCallAlerts } from "@/components/business/CrmCallAlerts";
 import { ClinicMetaLeads } from "@/components/ClinicMetaLeads";
 import { dealMeeting, dealTime, meetingLabel, type DealFields } from "@/legal/lib/firm-deal";
@@ -194,8 +196,9 @@ function CrmPage() {
   const metaLeads = role === "admin" && search.tab === "meta-leads";
   return (
     <div className={compact ? "crm-phone" : "flex h-full min-h-0 flex-col"}>
-      <header className="flex shrink-0 flex-wrap items-center gap-3 px-4 pt-4 md:px-6 md:pr-16">
-        <KanbanSquare className="h-6 w-6" style={{ color: "#f4522d" }} />
+      <header className="crm-page-header flex shrink-0 flex-wrap items-center gap-3 px-4 pt-4 md:px-6">
+        <SidebarTrigger className="crm-menu md:hidden" aria-label="Open navigation" />
+        <KanbanSquare className="hidden h-6 w-6 md:block" style={{ color: "#f4522d" }} />
         <h1 className="text-2xl font-extrabold" style={{ color: "#111" }}>CRM</h1>
         <button type="button" aria-expanded={showAlerts} onClick={() => setShowAlerts(value => !value)} className="ml-auto rounded-md border px-3 py-1.5 text-sm">Call alerts</button>
         {role === "admin" && (
@@ -204,9 +207,11 @@ function CrmPage() {
             className="rounded-md border px-3 py-1.5 text-sm"
             onClick={() => navigate({ search: (s) => ({ ...s, tab: metaLeads ? undefined : "meta-leads" }), replace: true })}
           >
-            {metaLeads ? "Back to pipeline" : "Clinic Meta Leads"}
+            <span className="md:hidden">{metaLeads ? "Pipeline" : "Meta leads"}</span>
+            <span className="hidden md:inline">{metaLeads ? "Back to pipeline" : "Clinic Meta Leads"}</span>
           </button>
         )}
+        <NotificationBell />
       </header>
       {showAlerts && <CrmCallAlerts />}
       {!metaLeads ? (

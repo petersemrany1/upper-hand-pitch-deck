@@ -46,7 +46,7 @@ function LoginPage() {
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center px-4" style={{ background: "#f7f7f5" }}>
+    <div className="portal-sign-in flex min-h-dvh items-center justify-center px-4 py-4" style={{ background: "#f7f7f5" }}>
       <div
         className="w-full max-w-sm rounded-2xl p-8 shadow-2xl"
         style={{ background: "#ffffff", border: "1px solid #ebebeb" }}

@@ -1,6 +1,8 @@
 import { createFileRoute, Outlet, useLocation, useNavigate } from "@tanstack/react-router";
-import { lazy, Suspense, useEffect } from "react";
+import { lazy, Suspense, useEffect, useRef } from "react";
 import { SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
+import { useCompactCrm } from "@/hooks/use-compact-crm";
+import { usePhoneViewport } from "@/hooks/use-phone-viewport";
 import { AppSidebar } from "@/components/AppSidebar";
 import { useIncomingBannerActive, INCOMING_BANNER_HEIGHT } from "@/components/incoming-call-status";
 import { SmsNotifier } from "@/components/SmsNotifier";
@@ -50,7 +52,8 @@ function DashboardLayout() {
   const navigate = useNavigate();
   const { session, ready, role, userType, allowedTabs } = useAuth();
   const isFullscreen = location.pathname === "/pitch-deck";
-  const pageOwnsNotificationBell = ["/sales-call", "/leaderboard", "/training/practice-call"].includes(location.pathname) || location.pathname.startsWith("/partner-clinics");
+  const crm = location.pathname === "/crm";
+  const pageOwnsNotificationBell = crm || ["/sales-call", "/leaderboard", "/training/practice-call"].includes(location.pathname) || location.pathname.startsWith("/partner-clinics");
   const isTrainingRoute = location.pathname.startsWith("/training");
   const businessSection = sectionForPath(location.pathname);
   const isClinicSetter = role === "caller";
@@ -164,21 +167,23 @@ function DashboardLayout() {
 
   return (
     <NotificationsProvider>
-      <SidebarProvider defaultOpen={false}>
+      <DashboardFrame fitPhone={crm || location.pathname === "/clinics"}>
         <DashboardShell suppressBanner={isTrainingRoute}>
           <AppSidebar />
           <div className="flex-1 flex flex-col overflow-hidden">
-            <SidebarTrigger
-              className="dashboard-corner-control md:hidden fixed top-3 left-3 z-50 h-9 w-9 rounded-md"
-              style={{ background: "#ffffff", border: "0.5px solid #ebebeb", color: "#111" }}
-              aria-label="Open navigation"
-            />
+            {!crm && (
+              <SidebarTrigger
+                className="dashboard-corner-control md:hidden fixed top-3 left-3 z-50 h-9 w-9 rounded-md"
+                style={{ background: "#ffffff", border: "0.5px solid #ebebeb", color: "#111" }}
+                aria-label="Open navigation"
+              />
+            )}
             {!isClinicSetter && !pageOwnsNotificationBell && !isTrainingRoute && (
               <div className="dashboard-corner-control fixed top-3 right-3 z-50">
                 <NotificationBell />
               </div>
             )}
-            <main className="flex-1 overflow-y-auto pt-14 md:pt-0">
+            <main className={`min-h-0 min-w-0 flex-1 overflow-y-auto ${crm ? "" : "pt-14 md:pt-0"}`}>
               {businessSection ? (
                 <BusinessSection section={businessSection}>
                   <Outlet />
@@ -194,8 +199,19 @@ function DashboardLayout() {
         <Suspense fallback={null}>
           <MiniMessenger />
         </Suspense>
-      </SidebarProvider>
+      </DashboardFrame>
     </NotificationsProvider>
+  );
+}
+
+function DashboardFrame({ fitPhone, children }: { fitPhone: boolean; children: React.ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const compact = useCompactCrm();
+  usePhoneViewport(ref, fitPhone && compact);
+  return (
+    <SidebarProvider ref={ref} className={fitPhone ? "crm-viewport" : undefined} defaultOpen={false}>
+      {children}
+    </SidebarProvider>
   );
 }
 
@@ -206,7 +222,7 @@ function DashboardShell({ children, suppressBanner }: { children: React.ReactNod
   const bannerActive = useIncomingBannerActive() && !suppressBanner;
   return (
     <div
-      className="h-screen flex w-full overflow-hidden"
+      className="dashboard-shell h-screen flex w-full overflow-hidden"
       style={{
         background: "#f7f7f5",
         paddingTop: bannerActive ? INCOMING_BANNER_HEIGHT : 0,
