@@ -7,11 +7,13 @@ export function reorderSessionQueue(input: {
   activeId: string | null;
   orderedIds: string[];
   priorityIds?: string[];
+  /** Ahead of everything, priorityIds included (leads who replied to a text). */
+  topIds?: string[];
   skipped?: ReadonlySet<string>;
   /** A new, still-unfulfilled operator retry may revisit an earlier position. */
   retryIds?: ReadonlySet<string>;
 }): string[] {
-  const { queue, index, activeId, orderedIds, priorityIds = [], skipped = new Set(), retryIds = new Set() } = input;
+  const { queue, index, activeId, orderedIds, priorityIds = [], topIds = [], skipped = new Set(), retryIds = new Set() } = input;
   // A previously saved cursor can drift when an older client removes entries
   // before/currently at that cursor. Anchor to the actual current lead before
   // deciding which entries have been completed.
@@ -22,7 +24,7 @@ export function reorderSessionQueue(input: {
   if (activeId && !hasActiveEntry) prefix.push(activeId);
   const pending = new Set(queue.slice(cut));
   const known = new Set(queue);
-  const tail = [...new Set([...priorityIds, ...orderedIds])].filter(id =>
+  const tail = [...new Set([...topIds, ...priorityIds, ...orderedIds])].filter(id =>
     id !== activeId && !skipped.has(id) && (pending.has(id) || !known.has(id) || retryIds.has(id)),
   );
   const next = [...prefix, ...tail];

@@ -1,0 +1,174 @@
+// Worker for the automatic lead texts. Called every minute by
+// /api/public/cron/lead-auto-texts. Rules live in ./lead-auto-texts.ts.
+//
+// 1. Queue nudges for leads that just reached N unanswered calls.
+// 2. Claim due texts atomically (claim_lead_auto_texts) — never two at once
+//    for the same lead, never re-sent after an interrupted attempt.
+// 3. Re-check every rule under the claim, reserve the number that will call
+//    the lead, send through Twilio, and log the text in the Inbox.
+
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { supabaseAdmin } from "@/integrations/supabase/client.server";
+import {
+  DEFAULT_SETTINGS,
+  bodyFor,
+  contactCardPath,
+  countMissedCalls,
+  decideAutoText,
+  fillTemplate,
+  type AutoTextCall,
+  type AutoTextKind,
+  type AutoTextLead,
+  type AutoTextSettings,
+} from "./lead-auto-texts";
+
+// Same stable public host the manual SMS paths give Twilio for callbacks.
+const PUBLIC_BASE = "https://hairtransplantgroup.lovable.app";
+const STATUS_CALLBACK = `${PUBLIC_BASE}/api/public/hooks/twilio-message-status`;
+const BATCH = 20;
+
+type Db = SupabaseClient;
+const db = () => supabaseAdmin as unknown as Db;
+
+type ClaimedRow = { id: string; claim_token: string; kind: AutoTextKind; lead_id: string; phone: string; due_at: string; attempted?: boolean };
+
+type Context = {
+  settings: AutoTextSettings | null;
+  lead: (AutoTextLead & { first_name: string | null }) | null;
+  is_test_lead: boolean;
+  do_not_contact: boolean;
+  auto_text_opted_out: boolean;
+  sms_opted_out: boolean;
+  recent_intro_to_phone: boolean;
+  auto_texts_sent_today: number;
+  calls: AutoTextCall[];
+  rep_free: boolean;
+};
+
+export type AutoTextRunResult = {
+  nudgesQueued: number;
+  claimed: number;
+  sent: number;
+  skipped: number;
+  deferred: number;
+  failed: number;
+};
+
+async function rpc<T>(name: string, args: Record<string, unknown>): Promise<T> {
+  const { data, error } = await db().rpc(name, args);
+  if (error) throw new Error(`${name}: ${error.message}`);
+  return data as T;
+}
+
+async function finish(row: ClaimedRow, status: "pending" | "skipped" | "failed" | "sent", extra: Record<string, unknown> = {}) {
+  await rpc<boolean>("finish_lead_auto_text", { p_id: row.id, p_token: row.claim_token, p_status: status, ...extra });
+}
+
+async function queueNudges(): Promise<number> {
+  const candidates = await rpc<{ lead_id: string; phone: string; calls: AutoTextCall[] | null }[]>(
+    "lead_auto_text_nudge_candidates", { p_business: "hair", p_limit: 300 });
+  if (!candidates?.length) return 0;
+  const { data: settings } = await db().from("lead_auto_text_settings").select("nudge_after_missed").eq("business", "hair").maybeSingle();
+  const threshold = Number(settings?.nudge_after_missed ?? DEFAULT_SETTINGS.nudge_after_missed);
+  const now = new Date();
+  const rows = candidates
+    .filter((c) => countMissedCalls(c.calls ?? [], now) >= threshold)
+    .map((c) => ({ business: "hair", lead_id: c.lead_id, phone: c.phone, kind: "nudge", due_at: now.toISOString() }));
+  if (rows.length === 0) return 0;
+  const { error } = await db().from("lead_auto_texts")
+    .upsert(rows, { onConflict: "business,lead_id,kind", ignoreDuplicates: true });
+  if (error) throw new Error(`queue nudges: ${error.message}`);
+  return rows.length;
+}
+
+async function twilioSend(input: { from: string; to: string; body: string; mediaUrl?: string }) {
+  const accountSid = process.env.TWILIO_ACCOUNT_SID;
+  const authToken = process.env.TWILIO_AUTH_TOKEN;
+  if (!accountSid || !authToken) return { ok: false as const, retry: true, error: "Twilio is not configured" };
+  const params = new URLSearchParams({ To: input.to, From: input.from, Body: input.body, StatusCallback: STATUS_CALLBACK });
+  if (input.mediaUrl) params.append("MediaUrl", input.mediaUrl);
+  const res = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${accountSid}/Messages.json`, {
+    method: "POST",
+    headers: {
+      Authorization: `Basic ${Buffer.from(`${accountSid}:${authToken}`).toString("base64")}`,
+      "Content-Type": "application/x-www-form-urlencoded",
+    },
+    body: params,
+  });
+  const data = (await res.json().catch(() => ({}))) as { sid?: string; status?: string; message?: string };
+  if (res.ok && data.sid) return { ok: true as const, sid: data.sid, status: data.status ?? "queued" };
+  // A 5xx or a missing SID may still have been accepted: record, never retry.
+  return { ok: false as const, retry: false, error: data.message || `Twilio HTTP ${res.status}` };
+}
+
+async function processRow(row: ClaimedRow, out: AutoTextRunResult) {
+  const ctx = await rpc<Context | null>("lead_auto_text_context", { p_id: row.id, p_token: row.claim_token });
+  if (!ctx) return; // claim lost (another run finished it)
+  const settings = { ...DEFAULT_SETTINGS, ...(ctx.settings ?? {}) } as AutoTextSettings;
+  const now = new Date();
+  const decision = decideAutoText({
+    kind: row.kind, now, dueAt: new Date(row.due_at), settings, lead: ctx.lead,
+    isTestLead: ctx.is_test_lead, doNotContact: ctx.do_not_contact,
+    autoTextOptedOut: ctx.auto_text_opted_out, smsOptedOut: ctx.sms_opted_out,
+    recentIntroToPhone: ctx.recent_intro_to_phone, autoTextsSentToday: Number(ctx.auto_texts_sent_today) || 0,
+    calls: ctx.calls ?? [], repFree: ctx.rep_free,
+  });
+  if (decision.action === "skip") { await finish(row, "skipped", { p_reason: decision.reason }); out.skipped++; return; }
+  if (decision.action === "defer") {
+    await finish(row, "pending", { p_due_at: decision.until.toISOString(), p_reason: decision.reason });
+    out.deferred++; return;
+  }
+
+  const wantCard = settings.vcard_enabled && row.kind === "intro";
+  const number = await rpc<{ number: string; mms_enabled: boolean } | null>(
+    "reserve_lead_text_number", { p_id: row.id, p_token: row.claim_token, p_mms: wantCard });
+  if (!number?.number) {
+    // Nothing able to text right now (pool exhausted / released): try again shortly.
+    await finish(row, "pending", { p_due_at: new Date(now.getTime() + 15 * 60_000).toISOString(), p_reason: "no_sms_number" });
+    out.deferred++; return;
+  }
+  const body = fillTemplate(bodyFor(row.kind, settings), ctx.lead?.first_name);
+  const withCard = wantCard && number.mms_enabled;
+  row.attempted = true;
+  const sent = await twilioSend({
+    from: number.number, to: `+${row.phone}`, body,
+    mediaUrl: withCard ? `${PUBLIC_BASE}${contactCardPath(number.number)}` : undefined,
+  });
+  if (!sent.ok) {
+    if (sent.retry) {
+      await finish(row, "pending", { p_due_at: new Date(now.getTime() + 15 * 60_000).toISOString(), p_reason: "twilio_not_configured" });
+      out.deferred++;
+    } else {
+      await finish(row, "failed", { p_error: sent.error });
+      out.failed++;
+    }
+    return;
+  }
+  await finish(row, "sent", { p_sid: sent.sid, p_body: body, p_contact_card: withCard, p_provider_status: sent.status });
+  out.sent++;
+}
+
+export async function runLeadAutoTexts(): Promise<AutoTextRunResult> {
+  const out: AutoTextRunResult = { nudgesQueued: 0, claimed: 0, sent: 0, skipped: 0, deferred: 0, failed: 0 };
+  out.nudgesQueued = await queueNudges();
+  const claimed = await rpc<ClaimedRow[]>("claim_lead_auto_texts", { p_limit: BATCH });
+  out.claimed = claimed?.length ?? 0;
+  for (const row of claimed ?? []) {
+    try {
+      await processRow(row, out);
+    } catch (e) {
+      console.error("lead-auto-texts: row failed", row.id, (e as Error).message);
+      if (!row.attempted) {
+        // Nothing reached Twilio: release it for a later run.
+        await finish(row, "pending", { p_due_at: new Date(Date.now() + 5 * 60_000).toISOString(), p_reason: "worker_error" })
+          .catch(() => {});
+        out.deferred++;
+      } else {
+        // Twilio may have accepted it; a retry could double text. The next
+        // claim marks it failed after 10 minutes.
+        out.failed++;
+      }
+    }
+  }
+  return out;
+}

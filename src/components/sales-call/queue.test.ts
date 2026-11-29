@@ -4,6 +4,7 @@ import {
   buildQueue,
   callbackWindow,
   dueCallbackIds,
+  hasUnansweredTextReply,
   isDueToday,
   isExcluded,
   isYoungLead,
@@ -304,5 +305,54 @@ describe("on hold", () => {
   test("returning a held lead to new makes it eligible again", () => {
     const restored = lead({ id: "restored", status: "new" });
     expect(buildQueue({ leads: [restored], history: {}, now: MORNING }).order).toEqual(["restored"]);
+  });
+});
+
+
+describe("replied to an automatic text", () => {
+  const replied = (o: Partial<QueueLead> & { id: string }) => lead({ status: "no_answer", auto_text_replied_at: iso(TODAY, "09:00"), ...o });
+
+  test("goes ahead of everything, even after today's turn and with a future callback", () => {
+    const leads = [
+      lead({ id: "fresh", created_at: iso(TODAY, "09:20") }),
+      lead({ id: "retry-free", status: "no_answer" }),
+      replied({ id: "texted", callback_scheduled_at: iso(TODAY, "16:00") }),
+      replied({ id: "texted-earlier", auto_text_replied_at: iso(TODAY, "08:30") }),
+    ];
+    const history = {
+      "retry-free": hist({ attempts: 1, todayAttempts: 0 }),
+      texted: hist({ attempts: 4, todayAttempts: 3, lastAttemptAt: iso(TODAY, "08:45"), todayLastAttemptAt: iso(TODAY, "08:45") }),
+      "texted-earlier": hist({ attempts: 4, lastAttemptAt: iso("2026-09-06", "15:00") }),
+    };
+    const q = buildQueue({ leads, history, now: MORNING });
+    expect(q.order).toEqual(["texted-earlier", "texted", "fresh", "retry-free"]);
+    expect(q.group.texted).toBe("replied");
+  });
+
+  test("drops back to normal once dialled after the reply", () => {
+    const l = replied({ id: "x" });
+    const dialled = hist({ attempts: 5, todayAttempts: 3, lastAttemptAt: iso(TODAY, "09:05"), todayLastAttemptAt: iso(TODAY, "09:05") });
+    expect(hasUnansweredTextReply(l, dialled)).toBe(false);
+    expect(buildQueue({ leads: [l], history: { x: dialled }, now: MORNING }).order).toEqual([]);
+  });
+
+  test("still respects booked, closed, held, do-not-call and paused leads", () => {
+    const leads = [
+      replied({ id: "booked", status: "booked_deposit_paid" }),
+      replied({ id: "diary", booking_date: "2026-09-10" }),
+      replied({ id: "no-sale", status: "had_convo_no_sale" }),
+      replied({ id: "held", status: "on_hold" }),
+      replied({ id: "dnc", status: "do_not_call" }),
+      replied({ id: "paused" }),
+    ];
+    const q = buildQueue({ leads, history: {}, now: MORNING, isPaused: (l) => l.id === "paused" });
+    // A do-not-call status keeps its existing handling (the dial is blocked
+    // server-side) but never earns the "replied" priority.
+    expect(q.order).toEqual(["dnc"]);
+    expect(q.group.dnc).not.toBe("replied");
+  });
+
+  test("unknown history is still not served when history is required", () => {
+    expect(buildQueue({ leads: [replied({ id: "x" })], history: {}, now: MORNING, requireHistory: true }).order).toEqual([]);
   });
 });

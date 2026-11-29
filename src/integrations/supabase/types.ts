@@ -2685,6 +2685,186 @@ export type Database = {
         }
         Relationships: []
       }
+      lead_auto_text_opt_outs: {
+        Row: {
+          business: string
+          created_at: string
+          lead_id: string | null
+          phone: string
+          provider_id: string | null
+        }
+        Insert: {
+          business: string
+          created_at?: string
+          lead_id?: string | null
+          phone: string
+          provider_id?: string | null
+        }
+        Update: {
+          business?: string
+          created_at?: string
+          lead_id?: string | null
+          phone?: string
+          provider_id?: string | null
+        }
+        Relationships: []
+      }
+      lead_auto_text_replies: {
+        Row: {
+          auto_text_id: string
+          body: string | null
+          business: string
+          created_at: string
+          lead_id: string
+          opted_out: boolean
+          provider_id: string
+          received_at: string
+        }
+        Insert: {
+          auto_text_id: string
+          body?: string | null
+          business: string
+          created_at?: string
+          lead_id: string
+          opted_out: boolean
+          provider_id: string
+          received_at: string
+        }
+        Update: {
+          auto_text_id?: string
+          body?: string | null
+          business?: string
+          created_at?: string
+          lead_id?: string
+          opted_out?: boolean
+          provider_id?: string
+          received_at?: string
+        }
+        Relationships: []
+      }
+      lead_auto_text_settings: {
+        Row: {
+          business: string
+          enabled: boolean
+          intro_body: string
+          intro_enabled: boolean
+          no_rep_reply_body: string
+          nudge_after_missed: number
+          nudge_body: string
+          nudge_enabled: boolean
+          send_from_hour: number
+          send_until_hour: number
+          timezone: string
+          updated_at: string
+          updated_by: string | null
+          vcard_enabled: boolean
+        }
+        Insert: {
+          business: string
+          enabled?: boolean
+          intro_body: string
+          intro_enabled?: boolean
+          no_rep_reply_body: string
+          nudge_after_missed?: number
+          nudge_body: string
+          nudge_enabled?: boolean
+          send_from_hour?: number
+          send_until_hour?: number
+          timezone?: string
+          updated_at?: string
+          updated_by?: string | null
+          vcard_enabled?: boolean
+        }
+        Update: {
+          business?: string
+          enabled?: boolean
+          intro_body?: string
+          intro_enabled?: boolean
+          no_rep_reply_body?: string
+          nudge_after_missed?: number
+          nudge_body?: string
+          nudge_enabled?: boolean
+          send_from_hour?: number
+          send_until_hour?: number
+          timezone?: string
+          updated_at?: string
+          updated_by?: string | null
+          vcard_enabled?: boolean
+        }
+        Relationships: []
+      }
+      lead_auto_texts: {
+        Row: {
+          attempts: number
+          body: string | null
+          business: string
+          claim_token: string | null
+          claimed_at: string | null
+          created_at: string
+          due_at: string
+          error: string | null
+          from_number: string | null
+          id: string
+          kind: string
+          lead_id: string
+          phone: string
+          sent_at: string | null
+          skip_reason: string | null
+          sms_message_id: string | null
+          status: string
+          twilio_sid: string | null
+          updated_at: string
+          wait_reason: string | null
+          with_contact_card: boolean
+        }
+        Insert: {
+          attempts?: number
+          body?: string | null
+          business?: string
+          claim_token?: string | null
+          claimed_at?: string | null
+          created_at?: string
+          due_at?: string
+          error?: string | null
+          from_number?: string | null
+          id?: string
+          kind: string
+          lead_id: string
+          phone: string
+          sent_at?: string | null
+          skip_reason?: string | null
+          sms_message_id?: string | null
+          status?: string
+          twilio_sid?: string | null
+          updated_at?: string
+          wait_reason?: string | null
+          with_contact_card?: boolean
+        }
+        Update: {
+          attempts?: number
+          body?: string | null
+          business?: string
+          claim_token?: string | null
+          claimed_at?: string | null
+          created_at?: string
+          due_at?: string
+          error?: string | null
+          from_number?: string | null
+          id?: string
+          kind?: string
+          lead_id?: string
+          phone?: string
+          sent_at?: string | null
+          skip_reason?: string | null
+          sms_message_id?: string | null
+          status?: string
+          twilio_sid?: string | null
+          updated_at?: string
+          wait_reason?: string | null
+          with_contact_card?: boolean
+        }
+        Relationships: []
+      }
       lead_blacklist: {
         Row: {
           created_at: string
@@ -6863,6 +7043,7 @@ export type Database = {
         Row: {
           ad_name: string | null
           ad_set_name: string | null
+          auto_text_replied_at: string | null
           booking_date: string | null
           booking_time: string | null
           call_notes: string | null
@@ -6908,6 +7089,7 @@ export type Database = {
         Insert: {
           ad_name?: string | null
           ad_set_name?: string | null
+          auto_text_replied_at?: string | null
           booking_date?: string | null
           booking_time?: string | null
           call_notes?: string | null
@@ -6953,6 +7135,7 @@ export type Database = {
         Update: {
           ad_name?: string | null
           ad_set_name?: string | null
+          auto_text_replied_at?: string | null
           booking_date?: string | null
           booking_time?: string | null
           call_notes?: string | null
@@ -8442,6 +8625,7 @@ export type Database = {
       }
       sms_messages: {
         Row: {
+          auto_text_kind: string | null
           body: string | null
           created_at: string
           direction: string
@@ -8459,6 +8643,7 @@ export type Database = {
           twilio_message_sid: string | null
         }
         Insert: {
+          auto_text_kind?: string | null
           body?: string | null
           created_at?: string
           direction: string
@@ -8476,6 +8661,7 @@ export type Database = {
           twilio_message_sid?: string | null
         }
         Update: {
+          auto_text_kind?: string | null
           body?: string | null
           created_at?: string
           direction?: string

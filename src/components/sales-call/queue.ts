@@ -4,7 +4,9 @@ import { retryAssignment, type RetryProgress } from "./retry-assignments";
 // ---------------------------------------------------------------------------
 // Session queue rules (pure — no React, no Supabase — so they can be tested).
 //
-// Order: NEW (never called, newest first)
+// Order: REPLIED (answered an automatic text since their last dial, first
+//        reply first — "Replied to text — call now", ahead of everything)
+//      → NEW (never called, newest first)
 //      → NO ANSWER (newest enquiry first)
 //      → THE REST (chase-ups, expired callbacks, anything else; newest first)
 // Finish this first pass before serving any afternoon second turns.
@@ -23,6 +25,8 @@ export type QueueLead = {
   booking_date?: string | null;
   lead_class?: string | null;
   raw_payload?: unknown;
+  /** Latest reply to an automatic text (meta_leads.auto_text_replied_at). */
+  auto_text_replied_at?: string | null;
 };
 
 export type CallHistory = {
@@ -132,7 +136,21 @@ export function dueCallbackIds<L extends QueueLead>(leads: L[], history: History
     .map((l) => l.id);
 }
 
-export type QueueGroup = "new" | "retry" | "no_answer" | "rest";
+export type QueueGroup = "replied" | "new" | "retry" | "no_answer" | "rest";
+
+/**
+ * The lead replied to an automatic text and nobody has dialled them since.
+ * Unknown history counts as "not dialled since" only when the caller says so.
+ */
+const DO_NOT_CONTACT = new Set(["blacklisted", "do_not_call", "do_not_contact", "wrong_number"]);
+
+export function hasUnansweredTextReply(l: QueueLead, h: CallHistory): boolean {
+  if (DO_NOT_CONTACT.has((l.status ?? "").trim().toLowerCase())) return false;
+  const replied = ms(l.auto_text_replied_at);
+  if (!Number.isFinite(replied)) return false;
+  const last = ms(h.lastAttemptAt);
+  return !Number.isFinite(last) || replied > last;
+}
 
 export type BuiltQueue = {
   /** Ordered lead ids to serve. */
@@ -172,6 +190,8 @@ export function buildQueue<L extends QueueLead>(input: {
   const eligible = leads.filter((l) => {
     if (input.requireHistory && history[l.id] === undefined) return false;
     if (isPaused(l) || isExcluded(l, now)) return false;
+    // They texted back: call now, whatever today's turns or callbacks say.
+    if (hasUnansweredTextReply(l, historyFor(history, l.id))) return true;
     // A scheduled callback that hasn't expired is served by dueCallbackIds().
     const w = callbackWindow(l, now);
     if (w === "future" || w === "live") return false;
@@ -183,15 +203,17 @@ export function buildQueue<L extends QueueLead>(input: {
   const newest = (a: L, b: L) => created(b) - created(a)
     || Number(isPriority(b)) - Number(isPriority(a)) || a.id.localeCompare(b.id);
 
-  const groups: Record<QueueGroup, L[]> = { new: [], retry: [], no_answer: [], rest: [] };
+  const groups: Record<QueueGroup, L[]> = { replied: [], new: [], retry: [], no_answer: [], rest: [] };
   const group: Record<string, QueueGroup> = {};
   for (const l of eligible) {
     const h = historyFor(history, l.id);
-    const g = hasPendingRetry(l, h, input.repId) ? "retry" : groupFor(l, h);
+    const g = hasUnansweredTextReply(l, h) ? "replied" : hasPendingRetry(l, h, input.repId) ? "retry" : groupFor(l, h);
     groups[g].push(l);
     group[l.id] = g;
   }
 
+  // Whoever has waited longest since replying goes first.
+  groups.replied.sort((a, b) => ms(a.auto_text_replied_at) - ms(b.auto_text_replied_at) || a.id.localeCompare(b.id));
   groups.new.sort(newest);
   groups.retry.sort(newest);
   groups.no_answer.sort(newest);
@@ -199,7 +221,7 @@ export function buildQueue<L extends QueueLead>(input: {
 
   const ordered = [...groups.new, ...groups.retry, ...groups.no_answer, ...groups.rest];
   const firstTurn = (l: L) => group[l.id] === "retry" || historyFor(history, l.id).todayAttempts === 0;
-  const order = [...ordered.filter(firstTurn), ...ordered.filter(l => !firstTurn(l))].map(l => l.id);
+  const order = [...groups.replied, ...ordered.filter(firstTurn), ...ordered.filter(l => !firstTurn(l))].map(l => l.id);
   return { order, group };
 }
 

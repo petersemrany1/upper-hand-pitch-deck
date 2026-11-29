@@ -47,6 +47,7 @@ const TeamDirectory = lazy(() =>
 );
 import { TeamSection } from "@/components/settings/TeamSection";
 import { PhoneNumbersSection } from "@/components/settings/PhoneNumbersSection";
+import { AutoLeadTextsSection } from "@/components/settings/AutoLeadTextsSection";
 import { PartnerViewSection } from "@/components/settings/PartnerViewSection";
 
 // NOTE: These exports are consumed by the protected pitch deck route
@@ -253,7 +254,10 @@ function SettingsWorkspace() {
                   legal={legal === true}
                   hairControls={byBusiness(
                     "Hair Transplants",
-                    <PhoneNumbersSection />,
+                    <>
+                      <PhoneNumbersSection />
+                      <AutoLeadTextsSection />
+                    </>,
                   )}
                   legalControls={legalPanel}
                 />

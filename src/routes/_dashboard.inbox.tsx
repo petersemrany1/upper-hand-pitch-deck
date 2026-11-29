@@ -63,6 +63,8 @@ type Message = {
   media_urls: string[];
   status: string | null;
   created_at: string;
+  /** Set on automatic lead texts (intro / nudge / reply_ack). */
+  auto_text_kind?: string | null;
 };
 
 type SearchParams = { thread?: string; phone?: string };
@@ -148,11 +150,15 @@ function InboxPage() {
   }, []);
 
   const loadMessages = useCallback(async (threadId: string) => {
-    const { data, error } = await supabase
+    const query = (columns: string) => supabase
       .from("sms_messages")
-      .select("id, thread_id, direction, body, media_urls, status, created_at")
+      .select(columns)
       .eq("thread_id", threadId)
       .order("created_at", { ascending: true });
+    const base = "id, thread_id, direction, body, media_urls, status, created_at";
+    let { data, error } = await query(`${base}, auto_text_kind`);
+    // Older databases have no automatic-text marker yet; show the thread anyway.
+    if (error) ({ data, error } = await query(base));
     if (error) {
       console.error("loadMessages", error);
       return;
@@ -475,7 +481,7 @@ function InboxPage() {
                         </div>
                       )}
                       {m.body && <div className="text-sm whitespace-pre-wrap break-words">{m.body}</div>}
-                      <div className="text-[10px] mt-1 opacity-60">{fmtTime(m.created_at)}{m.status ? ` · ${m.status}` : ""}</div>
+                      <div className="text-[10px] mt-1 opacity-60">{fmtTime(m.created_at)}{m.auto_text_kind ? " · Automatic text" : ""}{m.status ? ` · ${m.status}` : ""}</div>
                     </div>
                   </div>
                 );

@@ -5,11 +5,15 @@
 //   1) Find or create the sms_thread for the From number (auto-links to clinic via DB trigger)
 //   2) Download any MMS media into the sms-media bucket so it persists
 //   3) Insert sms_messages row (which triggers thread preview update)
-//   4) Apply appointment confirmations, then reply with empty TwiML (no auto-reply)
+//   4) Apply appointment confirmations
+//   5) Apply replies to automatic lead texts (call-now flag / opt-out; any
+//      "we'll call you" answer is queued for the lead-auto-texts worker),
+//      then reply with empty TwiML
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 import { validateTwilioSignature } from "../_shared/twilio-signature.ts";
+import { isAutoTextOptOut } from "../_shared/auto-text-replies.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -142,6 +146,14 @@ serve(async (req) => {
       console.error("sms-inbound: appointment reply processing failed", replyError);
       return new Response("Reply processing failed", { status: 500 });
     }
+    // Independent of the confirmation flow and idempotent per MessageSid. A
+    // failure here never blocks the stored message or the confirmation.
+    const optOutType = form.get("OptOutType")?.toString() ?? null;
+    const { error: autoTextError } = await sb.rpc("record_lead_auto_text_reply", {
+      p_sid: messageSid, p_from: from, p_to: to, p_body: body,
+      p_opt_out: isAutoTextOptOut(body, optOutType),
+    });
+    if (autoTextError) console.error("sms-inbound: automatic text reply processing failed", autoTextError.message);
 
     return new Response("<?xml version=\"1.0\" encoding=\"UTF-8\"?><Response/>", {
       status: 200,

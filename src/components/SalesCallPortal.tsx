@@ -30,7 +30,7 @@ import type { Json } from "@/integrations/supabase/types";
 import { NotificationBell } from "@/components/NotificationBell";
 import { useAuth } from "@/hooks/useAuth";
 import { useTwilioDevice } from "@/hooks/useTwilioDevice";
-import { CALLBACK_WINDOW_MS, buildQueue, callbackWindow, dueCallbackIds, type HistoryMap } from "./sales-call/queue";
+import { CALLBACK_WINDOW_MS, buildQueue, callbackWindow, dueCallbackIds, hasUnansweredTextReply, historyFor, type HistoryMap } from "./sales-call/queue";
 import { callAttemptsLabel, createCallHistoryLoader } from "./sales-call/call-history";
 import { retryAssignment, retryAssignmentsFor, type RetryAssignment } from "./sales-call/retry-assignments";
 import { finishSessionPosition, nextSessionIndexFromActive, reorderSessionQueue, sessionQueueIndex } from "./sales-call/session-queue";
@@ -89,7 +89,8 @@ type Lead = {
   lead_class_reason?: string | null;
   norwood_level?: number | null;
   expectations_set?: boolean | null;
-
+  /** Replied to an automatic text (see lead-auto-texts); top of the queue until dialled. */
+  auto_text_replied_at?: string | null;
 };
 
 
@@ -1155,6 +1156,13 @@ export function SalesCallPortal({ practiceMode = false, testLeadId }: { practice
           for (const l of (data ?? []) as Lead[]) byId.set(l.id, l);
           if ((data?.length ?? 0) < 1000) break;
         }
+        // Leads who replied to an automatic text jump the queue. Read the
+        // flag separately and tolerate failure, so the dialler keeps working
+        // even before the lead-auto-texts migration is applied.
+        const repliedSince = new Date(Date.now() - 14 * 86400000).toISOString();
+        const replied = await supabase.from("meta_leads").select(`${SALES_CALL_LEAD_SELECT}, auto_text_replied_at`)
+          .gte("auto_text_replied_at", repliedSince).limit(500).abortSignal(signal);
+        if (!replied.error) for (const l of (replied.data ?? []) as Lead[]) byId.set(l.id, l);
         fetched = Array.from(byId.values());
       }
       // A live call can change an old lead to a terminal status outside both
@@ -1597,8 +1605,15 @@ export function SalesCallPortal({ practiceMode = false, testLeadId }: { practice
     if (skipped > 0) toast(`Passed ${skipped} lead${skipped === 1 ? "" : "s"} already handled or deferred`);
     return i;
   }, []);
-  const pendingRetryKeys = useMemo(() => new Map(dueLeadIds.filter(id => dueQueue.group[id] === "retry")
-    .map(id => [id, JSON.stringify(callHistory[id]?.retry)])), [dueLeadIds, dueQueue.group, callHistory]);
+  // Replied-to-text leads ride the same "offer once" bookkeeping as retries,
+  // keyed by the reply time: a newer reply earns another turn.
+  const repliedIds = useMemo(() => dueLeadIds.filter(id => dueQueue.group[id] === "replied"), [dueLeadIds, dueQueue.group]);
+  const repliedIdsRef = useRef(repliedIds);
+  repliedIdsRef.current = repliedIds;
+  const pendingRetryKeys = useMemo(() => new Map([
+    ...dueLeadIds.filter(id => dueQueue.group[id] === "retry").map(id => [id, JSON.stringify(callHistory[id]?.retry)] as const),
+    ...repliedIds.map(id => [id, `replied:${leads.find(l => l.id === id)?.auto_text_replied_at ?? ""}`] as const),
+  ]), [dueLeadIds, dueQueue.group, callHistory, repliedIds, leads]);
   const pendingRetryKeysRef = useRef(pendingRetryKeys);
   pendingRetryKeysRef.current = pendingRetryKeys;
   const offeredRetriesRef = useRef(new Set<string>());
@@ -1617,7 +1632,7 @@ export function SalesCallPortal({ practiceMode = false, testLeadId }: { practice
   orderedDueRef.current = dueLeadIds;
   const refreshWaitingQueue = useCallback((queue: string[], index: number, currentId: string | null) =>
     reorderSessionQueue({ queue, index, activeId: currentId, orderedIds: orderedDueRef.current,
-      priorityIds: missedCallQueueRef.current, skipped: sessionSkipsRef.current, retryIds: new Set([...pendingRetryKeysRef.current].filter(([, key]) => !offeredRetriesRef.current.has(key)).map(([id]) => id)) }), []);
+      priorityIds: missedCallQueueRef.current, topIds: repliedIdsRef.current, skipped: sessionSkipsRef.current, retryIds: new Set([...pendingRetryKeysRef.current].filter(([, key]) => !offeredRetriesRef.current.has(key)).map(([id]) => id)) }), []);
   useEffect(() => {
     if (!sessionActive || !queueDataReady || practiceMode || testLeadIds.length) return;
     setSessionQueue(q => refreshWaitingQueue(q, sessionIndex, activeId));
@@ -2179,6 +2194,16 @@ export function SalesCallPortal({ practiceMode = false, testLeadId }: { practice
             </div>
           );
         })()}
+        {/* They answered an automatic text and nobody has dialled them since. */}
+        {active && hasUnansweredTextReply(active, historyFor(callHistory, active.id)) && (
+          <div
+            className="px-3 py-2 text-[12px] font-semibold"
+            style={{ background: "#ecfdf5", color: "#065f46", borderBottom: `0.5px solid ${COLORS.line}` }}
+          >
+            Replied to text — call now
+            {active.auto_text_replied_at ? ` · ${new Date(active.auto_text_replied_at).toLocaleTimeString("en-AU", { hour: "numeric", minute: "2-digit" })}` : ""}
+          </div>
+        )}
         <RightPanel
           sessionId={sessionActive ? sessionId : null}
           onLeadSkipped={(id) => sessionSkipsRef.current.add(id)}

@@ -89,3 +89,9 @@ test("a saved outcome survives an outage, refresh and break without serving the 
   expect(finishSessionPosition(["done", "next"], "manual", 1)).toEqual({queue: ["done", "manual", "next"], index: 2});
   expect(finishSessionPosition(["repeat", "done", "repeat", "next"], "repeat", 2).index).toBe(3);
 });
+
+test("leads who replied to a text jump ahead of ring-backs, even if served earlier", () => {
+  expect(reorderSessionQueue({ queue: ["texted", "current", "waiting"], index: 1, activeId: "current",
+    orderedIds: ["texted", "waiting"], priorityIds: ["ringback"], topIds: ["texted"], retryIds: new Set(["texted"]) }))
+    .toEqual(["texted", "current", "texted", "ringback", "waiting"]);
+});

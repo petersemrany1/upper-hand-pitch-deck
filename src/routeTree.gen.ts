@@ -95,6 +95,8 @@ import { Route as ApiPublicSamLeadsRouteImport } from './routes/api.public.sam-l
 import { Route as FunctionsV1LegalFirmLeadsRouteImport } from './routes/functions.v1.legal-firm-leads'
 import { Route as LovableEmailSuppressionRouteImport } from './routes/lovable/email/suppression'
 import { Route as DashboardTrainingSalesFrameworkIndexRouteImport } from './routes/_dashboard.training.sales-framework.index'
+import { Route as ApiPublicContactCardFileRouteImport } from './routes/api.public.contact-card.$file'
+import { Route as ApiPublicCronLeadAutoTextsRouteImport } from './routes/api.public.cron.lead-auto-texts'
 import { Route as ApiPublicCronMetaAdSpendRouteImport } from './routes/api.public.cron.meta-ad-spend'
 import { Route as ApiPublicFirmOffersHooksRouteImport } from './routes/api.public.firm-offers.hooks'
 import { Route as ApiPublicFirmOffersSmsStatusRouteImport } from './routes/api.public.firm-offers.sms-status'
@@ -602,6 +604,18 @@ const DashboardTrainingSalesFrameworkIndexRoute =
     path: '/sales-framework/',
     getParentRoute: () => DashboardTrainingRoute,
   } as any)
+const ApiPublicContactCardFileRoute =
+  ApiPublicContactCardFileRouteImport.update({
+    id: '/api/public/contact-card/$file',
+    path: '/api/public/contact-card/$file',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiPublicCronLeadAutoTextsRoute =
+  ApiPublicCronLeadAutoTextsRouteImport.update({
+    id: '/api/public/cron/lead-auto-texts',
+    path: '/api/public/cron/lead-auto-texts',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiPublicCronMetaAdSpendRoute =
   ApiPublicCronMetaAdSpendRouteImport.update({
     id: '/api/public/cron/meta-ad-spend',
@@ -938,6 +952,8 @@ export interface FileRoutesByFullPath {
   '/functions/v1/legal-firm-leads': typeof FunctionsV1LegalFirmLeadsRoute
   '/lovable/email/suppression': typeof LovableEmailSuppressionRoute
   '/training/': typeof DashboardTrainingIndexRoute
+  '/api/public/contact-card/$file': typeof ApiPublicContactCardFileRoute
+  '/api/public/cron/lead-auto-texts': typeof ApiPublicCronLeadAutoTextsRoute
   '/api/public/cron/meta-ad-spend': typeof ApiPublicCronMetaAdSpendRoute
   '/api/public/firm-offers/hooks': typeof ApiPublicFirmOffersHooksRoute
   '/api/public/firm-offers/sms-status': typeof ApiPublicFirmOffersSmsStatusRoute
@@ -1066,6 +1082,8 @@ export interface FileRoutesByTo {
   '/functions/v1/legal-firm-leads': typeof FunctionsV1LegalFirmLeadsRoute
   '/lovable/email/suppression': typeof LovableEmailSuppressionRoute
   '/training': typeof DashboardTrainingIndexRoute
+  '/api/public/contact-card/$file': typeof ApiPublicContactCardFileRoute
+  '/api/public/cron/lead-auto-texts': typeof ApiPublicCronLeadAutoTextsRoute
   '/api/public/cron/meta-ad-spend': typeof ApiPublicCronMetaAdSpendRoute
   '/api/public/firm-offers/hooks': typeof ApiPublicFirmOffersHooksRoute
   '/api/public/firm-offers/sms-status': typeof ApiPublicFirmOffersSmsStatusRoute
@@ -1197,6 +1215,8 @@ export interface FileRoutesById {
   '/functions/v1/legal-firm-leads': typeof FunctionsV1LegalFirmLeadsRoute
   '/lovable/email/suppression': typeof LovableEmailSuppressionRoute
   '/_dashboard/training/': typeof DashboardTrainingIndexRoute
+  '/api/public/contact-card/$file': typeof ApiPublicContactCardFileRoute
+  '/api/public/cron/lead-auto-texts': typeof ApiPublicCronLeadAutoTextsRoute
   '/api/public/cron/meta-ad-spend': typeof ApiPublicCronMetaAdSpendRoute
   '/api/public/firm-offers/hooks': typeof ApiPublicFirmOffersHooksRoute
   '/api/public/firm-offers/sms-status': typeof ApiPublicFirmOffersSmsStatusRoute
@@ -1328,6 +1348,8 @@ export interface FileRouteTypes {
     | '/functions/v1/legal-firm-leads'
     | '/lovable/email/suppression'
     | '/training/'
+    | '/api/public/contact-card/$file'
+    | '/api/public/cron/lead-auto-texts'
     | '/api/public/cron/meta-ad-spend'
     | '/api/public/firm-offers/hooks'
     | '/api/public/firm-offers/sms-status'
@@ -1456,6 +1478,8 @@ export interface FileRouteTypes {
     | '/functions/v1/legal-firm-leads'
     | '/lovable/email/suppression'
     | '/training'
+    | '/api/public/contact-card/$file'
+    | '/api/public/cron/lead-auto-texts'
     | '/api/public/cron/meta-ad-spend'
     | '/api/public/firm-offers/hooks'
     | '/api/public/firm-offers/sms-status'
@@ -1586,6 +1610,8 @@ export interface FileRouteTypes {
     | '/functions/v1/legal-firm-leads'
     | '/lovable/email/suppression'
     | '/_dashboard/training/'
+    | '/api/public/contact-card/$file'
+    | '/api/public/cron/lead-auto-texts'
     | '/api/public/cron/meta-ad-spend'
     | '/api/public/firm-offers/hooks'
     | '/api/public/firm-offers/sms-status'
@@ -1674,6 +1700,8 @@ export interface RootRouteChildren {
   ApiPublicSamLeadsRoute: typeof ApiPublicSamLeadsRoute
   FunctionsV1LegalFirmLeadsRoute: typeof FunctionsV1LegalFirmLeadsRoute
   LovableEmailSuppressionRoute: typeof LovableEmailSuppressionRoute
+  ApiPublicContactCardFileRoute: typeof ApiPublicContactCardFileRoute
+  ApiPublicCronLeadAutoTextsRoute: typeof ApiPublicCronLeadAutoTextsRoute
   ApiPublicCronMetaAdSpendRoute: typeof ApiPublicCronMetaAdSpendRoute
   ApiPublicFirmOffersHooksRoute: typeof ApiPublicFirmOffersHooksRoute
   ApiPublicFirmOffersSmsStatusRoute: typeof ApiPublicFirmOffersSmsStatusRoute
@@ -2322,6 +2350,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DashboardTrainingSalesFrameworkIndexRouteImport
       parentRoute: typeof DashboardTrainingRoute
     }
+    '/api/public/contact-card/$file': {
+      id: '/api/public/contact-card/$file'
+      path: '/api/public/contact-card/$file'
+      fullPath: '/api/public/contact-card/$file'
+      preLoaderRoute: typeof ApiPublicContactCardFileRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/cron/lead-auto-texts': {
+      id: '/api/public/cron/lead-auto-texts'
+      path: '/api/public/cron/lead-auto-texts'
+      fullPath: '/api/public/cron/lead-auto-texts'
+      preLoaderRoute: typeof ApiPublicCronLeadAutoTextsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/cron/meta-ad-spend': {
       id: '/api/public/cron/meta-ad-spend'
       path: '/api/public/cron/meta-ad-spend'
@@ -2774,6 +2816,8 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPublicSamLeadsRoute: ApiPublicSamLeadsRoute,
   FunctionsV1LegalFirmLeadsRoute: FunctionsV1LegalFirmLeadsRoute,
   LovableEmailSuppressionRoute: LovableEmailSuppressionRoute,
+  ApiPublicContactCardFileRoute: ApiPublicContactCardFileRoute,
+  ApiPublicCronLeadAutoTextsRoute: ApiPublicCronLeadAutoTextsRoute,
   ApiPublicCronMetaAdSpendRoute: ApiPublicCronMetaAdSpendRoute,
   ApiPublicFirmOffersHooksRoute: ApiPublicFirmOffersHooksRoute,
   ApiPublicFirmOffersSmsStatusRoute: ApiPublicFirmOffersSmsStatusRoute,
