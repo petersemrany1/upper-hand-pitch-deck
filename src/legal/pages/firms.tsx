@@ -195,9 +195,9 @@ function FirmsPage() {
     const lastContact = new Map((inbox.data ?? []).map(row => [row.application_id, row]));
     return (applications ?? []).map(app => {
       const item = lastContact.get(app.id);
-      return item ? { ...app, crm_last_contact_at: item.last_activity_at, crm_last_contact_preview: item.preview } : app;
+      return { ...app, crm_latest_note: summaries?.[app.id]?.latest?.slice(0,320), crm_last_contact_at: item?.last_activity_at, crm_last_contact_preview: item?.preview };
     });
-  }, [applications, inbox.data]);
+  }, [applications, inbox.data, summaries]);
   const duplicates = useMemo(() => findFirmDuplicates(apps), [apps]);
 
   const filtered = useMemo(() => {

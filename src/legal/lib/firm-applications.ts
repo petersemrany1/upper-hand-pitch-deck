@@ -183,14 +183,12 @@ export type NoteSummary = { count: number; latest: string | null };
 
 /** Per-application user-note count plus a preview of the newest user note. */
 export async function fetchNoteSummaries(): Promise<Record<string, NoteSummary>> {
-  const { data, error } = await supabase
-    .from("firm_application_notes")
-    .select("application_id, body, kind, created_at")
-    .eq("kind", "user")
-    .order("created_at", { ascending: false });
-  if (error) throw error;
+  const rows = await collectPages<{ application_id: string; body: string }>((from, to) =>
+    supabase.from("firm_application_notes").select("application_id, body").eq("kind", "user")
+      .order("created_at", { ascending: false }).order("id").range(from, to),
+  );
   const map: Record<string, NoteSummary> = {};
-  for (const row of (data ?? []) as { application_id: string; body: string }[]) {
+  for (const row of rows) {
     const entry = map[row.application_id];
     if (entry) entry.count += 1;
     else map[row.application_id] = { count: 1, latest: row.body };

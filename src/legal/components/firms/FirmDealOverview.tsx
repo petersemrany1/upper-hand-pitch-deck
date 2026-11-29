@@ -61,6 +61,7 @@ export function FirmDealOverview({ app, notes, editable = false }: Props) {
     app: FirmApplication;
   } | null>(null);
   const m = dealMeeting(app);
+  const latestNote = notes.find(n => n.kind === "user")?.body ?? app.crm_latest_note;
   const pinned = notes.find((n) => n.id === app.crm_pin_id);
   const open = (panel: Panel) => setEditor({ panel, app });
   return (
@@ -108,8 +109,8 @@ export function FirmDealOverview({ app, notes, editable = false }: Props) {
       <div className="deal-pin">
         <Pin size={15} />
         <div>
-          <strong>Pinned note</strong>
-          <p>{pinned?.body ?? app.crm_pin_preview ?? "No pinned note yet."}</p>
+          <strong>{app.crm_pin_id ? "Pinned note" : "Latest note"}</strong>
+          <p>{pinned?.body ?? app.crm_pin_preview ?? latestNote ?? "No notes recorded yet."}</p>
         </div>
         <button type="button" onClick={() => open("notes")}>
           {editable ? "Manage notes" : "View notes"}
@@ -141,9 +142,6 @@ function DealEditor({
   const initialMeeting = dealMeeting(app);
   const [owner, setOwner] = useState(app.crm_owner_id ?? "");
   const [zone, setZone] = useState(initialMeeting?.zone ?? SYDNEY);
-  const [stamp, setStamp] = useState(
-    initialMeeting ? wallTime(initialMeeting.at, initialMeeting.zone) : "",
-  );
   const [state, setState] = useState<MeetingState>(
     initialMeeting?.state ?? "scheduled",
   );
@@ -153,7 +151,6 @@ function DealEditor({
   const [taskKey, setTaskKey] = useState(() => crypto.randomUUID());
   const [editing, setEditing] = useState<DealTask>();
   const [taskTitle, setTaskTitle] = useState("");
-  const [due, setDue] = useState("");
   const [assignee, setAssignee] = useState(app.crm_owner_id ?? "");
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState("");
@@ -209,24 +206,23 @@ function DealEditor({
     setEditing(undefined);
     setTaskKey(crypto.randomUUID());
     setTaskTitle("");
-    setDue("");
     setAssignee(app.crm_owner_id ?? "");
   };
   const editTask = (t: DealTask) => {
     setEditing(t);
     setTaskTitle(t.title);
-    setDue(wallTime(t.due_at, SYDNEY));
     setAssignee(t.assignee_id ?? "");
   };
-  const save = (ev: FormEvent) => {
+  const save = (ev: FormEvent<HTMLFormElement>) => {
     ev.preventDefault();
+    const localTime = String(new FormData(ev.currentTarget).get("localTime") ?? "");
     if (panel === "owner")
       void run(() => updateDeal(app, { crm_owner_id: owner || null }), onClose);
     if (panel === "meeting")
       void run(
         () =>
           updateDeal(app, {
-            crm_meeting_at: crmInstant(stamp, zone),
+            crm_meeting_at: crmInstant(localTime, zone),
             crm_meeting_zone: zone,
             crm_meeting_state: state,
           }),
@@ -242,7 +238,7 @@ function DealEditor({
               id: editing?.id ?? taskKey,
               application_id: app.id,
               title: taskTitle.trim(),
-              due_at: crmInstant(due, SYDNEY),
+              due_at: crmInstant(localTime, SYDNEY),
               assignee_id: assignee || null,
               completed_at: editing?.completed_at ?? null,
             },
@@ -385,8 +381,8 @@ function DealEditor({
                   <input
                     required
                     type="datetime-local"
-                    value={stamp}
-                    onChange={(e) => setStamp(e.target.value)}
+                    name="localTime"
+                    defaultValue={initialMeeting ? wallTime(initialMeeting.at, initialMeeting.zone) : ""}
                   />
                 </label>
                 <label>
@@ -476,8 +472,9 @@ function DealEditor({
                     <input
                       required
                       type="datetime-local"
-                      value={due}
-                      onChange={(e) => setDue(e.target.value)}
+                      key={editing?.id ?? taskKey}
+                      name="localTime"
+                      defaultValue={editing ? wallTime(editing.due_at, SYDNEY) : ""}
                     />
                   </label>
                 </div>
@@ -518,7 +515,7 @@ function DealEditor({
               <FileText size={15} /> Notes & activity
             </h3>
             {notes.length === 0 && <p>No notes recorded yet.</p>}
-            {notes.map((n) => (
+            {[...notes].sort((a,b) => Number(b.id===app.crm_pin_id)-Number(a.id===app.crm_pin_id)).map((n) => (
               <article className="deal-item deal-note" key={n.id}>
                 <small>
                   {n.id === app.crm_pin_id ? "Pinned · " : ""}

@@ -446,12 +446,13 @@ function fmtDay(iso: string): string {
 function DealCardDetails({ r }: {r: CrmRecord}) {
   if (!r.deal) return null;
   const d=r.deal;
+  const note = d.crm_pin_preview ?? d.crm_latest_note;
   const meeting=dealMeeting({...d,calendly_start_at:r.nextAt});
   return <div className="mt-2 space-y-1 border-t border-neutral-100 pt-2 text-[11px] leading-snug text-neutral-600">
     <div>{d.crm_owner_name || "Unassigned"}</div>
     {meeting && <div className={meetingLabel(meeting)==="Next meeting" ? "font-semibold text-indigo-800" : ""}>{meetingLabel(meeting)} · {dealTime(meeting.at,meeting.zone)}</div>}
     {d.crm_task_title && d.crm_task_due && <div className={Date.parse(d.crm_task_due)<Date.now() ? "font-medium text-amber-800" : ""}>{Date.parse(d.crm_task_due)<Date.now()?"Overdue":"Next task"} · {d.crm_task_title} · {dealTime(d.crm_task_due)}{d.crm_task_owner && " · "+d.crm_task_owner}</div>}
-    {d.crm_pin_preview && <div className="line-clamp-2 text-neutral-700" title={d.crm_pin_preview}>Pinned · {d.crm_pin_preview}</div>}
+    {note && <div className="line-clamp-2 text-neutral-700" title={note}>{d.crm_pin_id ? "Pinned" : "Latest note"} · {note}</div>}
   </div>;
 }
 function RecordCard({
