@@ -10123,19 +10123,6 @@ export type Database = {
         }
         Returns: undefined
       }
-      legal_store_reminder_inbound: {
-        Args: {
-          p_sid: string
-          p_thread: string | null
-          p_lead: string | null
-          p_phone: string
-          p_from: string | null
-          p_to: string | null
-          p_body: string
-          p_opt_out: string
-        }
-        Returns: boolean
-      }
       legal_renew_sales_lead: {
         Args: { p_lead_id: string; p_session_id: string }
         Returns: boolean
