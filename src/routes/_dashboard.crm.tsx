@@ -2,6 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useAuth } from "@/hooks/useAuth";
 import { ClinicMetaLeads } from "@/components/ClinicMetaLeads";
+import { CrmPipelineContext, type FirmPipelineProps } from "@/legal/components/firms/CrmPipelineContext";
 import { useLegalMayOpen } from "@/legal/runtime/legal-menu";
 import { ExternalLink, KanbanSquare, LayoutList, Loader2, Mail, MapPin, Phone, Search, X } from "lucide-react";
 import { toast } from "sonner";
@@ -25,9 +26,9 @@ import {
 
 export const Route = createFileRoute("/_dashboard/crm")({
   head: () => ({ meta: [{ title: "CRM" }] }),
-  validateSearch: (s: Record<string, unknown>): { biz?: BusinessView; tab?: CrmTab } => ({
-    biz: s.biz === "hair" || s.biz === "legal" || s.biz === "both" ? s.biz : undefined,
-    tab: s.tab === "firms" || s.tab === "meta-leads" ? s.tab : undefined,
+  validateSearch: (s: Record<string, unknown>): { biz?: BusinessView; tab?: "meta-leads" } => ({
+    biz: s.tab === "firms" ? "legal" : s.biz === "hair" || s.biz === "legal" || s.biz === "both" ? s.biz : undefined,
+    tab: s.tab === "meta-leads" ? s.tab : undefined,
   }),
   component: CrmPage,
 });
@@ -67,7 +68,7 @@ type LegalRow = {
   city: string | null;
   stage: string;
   created_at: string;
-  calendly_start_at: string | null;
+  calendly_start_at?: string | null;
   ad_name: string | null;
   campaign_name: string | null;
 };
@@ -113,6 +114,23 @@ function useHairRecords() {
   return { ...state, reload: load, setRows: (fn: (rows: CrmRecord[]) => CrmRecord[]) => setState((s) => ({ ...s, rows: fn(s.rows) })) };
 }
 
+function firmRecord(r: LegalRow): CrmRecord {
+  const person = [r.first_name, r.last_name].filter(Boolean).join(" ") || null;
+  return {
+    business: "legal",
+    id: r.id,
+    name: r.firm_name || person || "Unnamed firm",
+    person: r.firm_name ? person : null,
+    phone: r.phone,
+    email: r.email,
+    city: r.city,
+    stage: r.stage,
+    createdAt: r.created_at,
+    nextAt: r.calendly_start_at ?? null,
+    source: r.ad_name || r.campaign_name,
+  };
+}
+
 function useLegalRecords(enabled: boolean) {
   const [state, setState] = useState<{ rows: CrmRecord[]; loading: boolean; error: string | null }>({ rows: [], loading: enabled, error: null });
   const load = useCallback(async () => {
@@ -130,22 +148,7 @@ function useLegalRecords(enabled: boolean) {
       setState({
         loading: false,
         error: null,
-        rows: rows.map((r) => {
-          const person = [r.first_name, r.last_name].filter(Boolean).join(" ") || null;
-          return {
-            business: "legal",
-            id: r.id,
-            name: r.firm_name || person || "Unnamed firm",
-            person: r.firm_name ? person : null,
-            phone: r.phone,
-            email: r.email,
-            city: r.city,
-            stage: r.stage,
-            createdAt: r.created_at,
-            nextAt: r.calendly_start_at,
-            source: r.ad_name || r.campaign_name,
-          };
-        }),
+        rows: rows.map(firmRecord),
       });
     } catch (e) {
       setState({ rows: [], loading: false, error: (e as Error).message });
@@ -173,62 +176,49 @@ async function writeStage(r: CrmRecord, stage: string): Promise<void> {
     .then(() => undefined, () => undefined);
 }
 
-type CrmTab = "pipeline" | "firms" | "meta-leads";
-
 const LegalFirmsView = lazy(() => import("@/legal/LegalView").then((m) => ({ default: () => <m.LegalView path="/legal/firms" /> })));
 
-// The CRM has three parts: the sales pipeline (clinics and law firms being
-// won), the partner law firms Legal works with, and Clinic Meta Leads.
 function CrmPage() {
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
   const { role } = useAuth();
   const firmsOk = useLegalMayOpen("/firms");
-  const tabs: { key: CrmTab; label: string; business?: Business }[] = [
-    { key: "pipeline", label: "Pipeline" },
-    ...(firmsOk ? [{ key: "firms" as const, label: "Law Firms", business: "legal" as const }] : []),
-    ...(role === "admin" ? [{ key: "meta-leads" as const, label: "Clinic Meta Leads", business: "hair" as const }] : []),
-  ];
-  const tab: CrmTab = tabs.some((t) => t.key === search.tab) ? search.tab! : "pipeline";
+  const view = search.biz ?? "both";
+  const metaLeads = role === "admin" && search.tab === "meta-leads";
   return (
     <div className="flex h-full min-h-0 flex-col">
       <header className="flex shrink-0 flex-wrap items-center gap-3 px-4 pt-4 md:px-6 md:pr-16">
         <KanbanSquare className="h-6 w-6" style={{ color: "#f4522d" }} />
         <h1 className="text-2xl font-extrabold" style={{ color: "#111" }}>CRM</h1>
-        {tabs.length > 1 && (
-          <nav aria-label="CRM sections" className="ml-2 flex items-center gap-1">
-            {tabs.map((t) => {
-              const active = t.key === tab;
-              return (
-                <button
-                  key={t.key}
-                  type="button"
-                  aria-current={active ? "page" : undefined}
-                  onClick={() => navigate({ search: (s) => ({ ...s, tab: t.key === "pipeline" ? undefined : t.key }), replace: true })}
-                  className="inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium transition-colors"
-                  style={{
-                    background: active ? "#111" : "transparent",
-                    color: active ? "#fff" : "#55554f",
-                  }}
-                >
-                  {t.business && (
-                    <span aria-hidden className="h-1.5 w-1.5 rounded-full" style={{ background: BUSINESS_COLOR[t.business].fg }} />
-                  )}
-                  {t.label}
-                </button>
-              );
-            })}
-          </nav>
+        {role === "admin" && (
+          <button
+            type="button"
+            className="ml-auto rounded-md border px-3 py-1.5 text-sm"
+            onClick={() => navigate({ search: (s) => ({ ...s, tab: metaLeads ? undefined : "meta-leads" }), replace: true })}
+          >
+            {metaLeads ? "Back to pipeline" : "Clinic Meta Leads"}
+          </button>
         )}
       </header>
-      {tab === "pipeline" ? (
-        <PipelineView />
-      ) : tab === "firms" ? (
-        <div className="flex min-h-0 flex-1 flex-col pt-2">
-          <Suspense fallback={<div className="flex items-center gap-2 px-6 py-8 text-sm" style={{ color: "#6b6b68" }}><Loader2 className="h-4 w-4 animate-spin" /> Loading law firms…</div>}>
-            <LegalFirmsView />
-          </Suspense>
-        </div>
+      {!metaLeads ? (
+        <>
+          <div className="px-4 pt-3 md:px-6">
+            <BusinessSwitch value={view} allowBoth onChange={(biz) => navigate({ search: (s) => ({ ...s, biz }), replace: true })} />
+          </div>
+          {view !== "hair" && firmsOk === undefined ? (
+            <div className="p-6 text-sm">Loading pipeline…</div>
+          ) : view !== "hair" && firmsOk ? (
+            <CrmPipelineContext.Provider value={FirmPipeline}>
+              <div className="flex min-h-0 flex-1 flex-col overflow-hidden pt-2">
+                <Suspense fallback={<div className="p-6 text-sm">Loading pipeline…</div>}>
+                  <LegalFirmsView />
+                </Suspense>
+              </div>
+            </CrmPipelineContext.Provider>
+          ) : (
+            <PipelineView />
+          )}
+        </>
       ) : (
         <div className="min-h-0 flex-1 overflow-auto">
           <ClinicMetaLeads />
@@ -238,21 +228,30 @@ function CrmPage() {
   );
 }
 
-function PipelineView() {
+function FirmPipeline(props: FirmPipelineProps) {
+  return <PipelineView firms={props} />;
+}
+
+function PipelineView({ firms }: { firms?: FirmPipelineProps }) {
   const search = Route.useSearch();
-  const navigate = Route.useNavigate();
   const view: BusinessView = search.biz ?? "both";
-  const setView = (biz: BusinessView) => navigate({ search: (s) => ({ ...s, biz }), replace: true });
 
   const legal = useLegalSession();
   const hair = useHairRecords();
-  const legalRows = useLegalRecords(!!legal.session);
-
+  const legacyRows = useLegalRecords(!firms && view !== "hair" && !!legal.session);
+  const applications = firms?.applications;
+  const firmRows = useMemo(() => applications?.map(firmRecord), [applications]);
+  const legalRows = firmRows && firms ? { rows: firmRows, loading: firms.loading, error: firms.error } : legacyRows;
   const [q, setQ] = useState("");
   const [layout, setLayout] = useState<"board" | "list">("board");
   const [showLost, setShowLost] = useState(false);
   const [openId, setOpenId] = useState<{ business: Business; id: string } | null>(null);
   const [dragId, setDragId] = useState<string | null>(null);
+
+  const openRecord = (r: CrmRecord) => {
+    if (r.business === "legal" && firms) firms.onOpen(r.id);
+    else setOpenId({ business: r.business, id: r.id });
+  };
 
   const all = useMemo(() => {
     const list: CrmRecord[] = [];
@@ -286,7 +285,11 @@ function PipelineView() {
 
   const move = async (r: CrmRecord, stage: string) => {
     if (r.stage === stage) return;
-    const setter = r.business === "hair" ? hair.setRows : legalRows.setRows;
+    if (r.business === "legal" && firms) {
+      firms.onMove?.(r.id, stage);
+      return;
+    }
+    const setter = r.business === "hair" ? hair.setRows : legacyRows.setRows;
     const previous = r.stage;
     setter((rows) => rows.map((x) => (x.id === r.id ? { ...x, stage } : x)));
     try {
@@ -298,13 +301,12 @@ function PipelineView() {
     }
   };
 
-  const loading = (view !== "legal" && hair.loading) || (view !== "hair" && !!legal.session && legalRows.loading);
+  const loading = (view !== "legal" && hair.loading) || (view !== "hair" && (!!firms || !!legal.session) && legalRows.loading);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <header className="flex shrink-0 flex-wrap items-center gap-3 px-4 pb-3 pt-3 md:px-6 md:pr-16">
-        <BusinessSwitch value={view} onChange={setView} allowBoth />
-        <div className="relative ml-auto">
+        <div className="relative">
           <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2" style={{ color: "#8a8a86" }} />
           <input
             value={q}
@@ -336,7 +338,7 @@ function PipelineView() {
       <div className="grid shrink-0 gap-3 px-4 pb-3 md:grid-cols-2 md:px-6">
         {view !== "legal" && <SummaryCard business="hair" label="Clinics" s={hairSummary} loading={hair.loading} />}
         {view !== "hair" &&
-          (legal.session ? (
+          (firms || legal.session ? (
             <SummaryCard business="legal" label="Law firms" s={legalSummary} loading={legalRows.loading} />
           ) : legal.ready ? (
             <LegalConnectCard compact />
@@ -382,9 +384,9 @@ function PipelineView() {
                       key={`${r.business}:${r.id}`}
                       r={r}
                       showStage={!single}
-                      draggable={!!single}
+                      draggable={!!single && (single !== "legal" || !firms || !!firms.onMove)}
                       onDragStart={() => setDragId(r.id)}
-                      onOpen={() => setOpenId({ business: r.business, id: r.id })}
+                      onOpen={() => openRecord(r)}
                     />
                   ))}
                   {col.rows.length > 150 && (
@@ -398,7 +400,7 @@ function PipelineView() {
           </div>
         </div>
       ) : (
-        <ListView rows={all.filter((r) => showLost || phaseOf(r) !== "lost")} onOpen={(r) => setOpenId({ business: r.business, id: r.id })} />
+        <ListView rows={all.filter((r) => showLost || phaseOf(r) !== "lost")} onOpen={openRecord} />
       )}
 
       {open && <RecordDrawer r={open} onClose={() => setOpenId(null)} onMove={move} />}
@@ -650,17 +652,17 @@ function RecordDrawer({ r, onClose, onMove }: { r: CrmRecord; onClose: () => voi
             >
               Open full record — call, log, email <ExternalLink className="h-3.5 w-3.5" />
             </Link>
-          ) : (
+          ) : legalAppLink("/firms").external ? (
             <a
               href={legalAppLink("/firms").href}
-              target={legalAppLink("/firms").external ? "_blank" : undefined}
+              target="_blank"
               rel="noreferrer"
               className="inline-flex items-center gap-1.5 rounded-md px-3 py-2 text-sm font-medium text-white"
               style={{ background: c.fg }}
             >
               Open in Legal firm pipeline — call, SMS, proposal <ExternalLink className="h-3.5 w-3.5" />
             </a>
-          )}
+          ) : null}
 
           <div>
             <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.12em]" style={{ color: "#8a8a86" }}>Activity</div>

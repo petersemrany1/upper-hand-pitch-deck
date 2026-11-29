@@ -48,7 +48,7 @@ export function legalAppLink(path: string): { href: string; external: boolean } 
   if (!legalLiveNow()) return { href: `${LEGAL_APP_ORIGIN}${path}`, external: true };
   const inside: Record<string, string> = {
     "/booked-appointments": "/booked-appointments?biz=legal",
-    "/firms": "/legal/firms",
+    "/firms": "/crm?biz=legal",
     "/dashboard": "/legal/dashboard",
   };
   return { href: inside[path] ?? `/legal${path}`, external: false };

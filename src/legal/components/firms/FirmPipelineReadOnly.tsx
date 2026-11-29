@@ -1,5 +1,6 @@
 // Ported from the Legal app (family-law-floater/src/components/firms/FirmPipelineReadOnly.tsx). Re-run the port script to refresh.
-import { useMemo, useState } from "react";
+import { CrmPipelineContext } from "./CrmPipelineContext";
+import { useContext, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Input } from "@/legal/components/ui/input";
 import { Badge } from "@/legal/components/ui/badge";
@@ -16,6 +17,7 @@ import { FirmDuplicateBadge, FirmDuplicateNotice } from "./FirmDuplicateNotice";
 
 /** Staff can view a granted pipeline without receiving account-wide admin powers. */
 export function FirmPipelineReadOnly() {
+  const Pipeline = useContext(CrmPipelineContext);
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
   const firms = useQuery({
@@ -28,7 +30,10 @@ export function FirmPipelineReadOnly() {
     queryFn: () => fetchNotes(selected!),
     enabled: !!selected,
   });
-  const duplicates = useMemo(() => findFirmDuplicates(firms.data ?? []), [firms.data]);
+  const duplicates = useMemo(
+    () => findFirmDuplicates(firms.data ?? []),
+    [firms.data],
+  );
   const matches = selected ? (duplicates.get(selected) ?? []) : [];
   const duplicateIds = matches.map(({ application }) => application.id).sort();
   const history = useQuery({
@@ -38,40 +43,70 @@ export function FirmPipelineReadOnly() {
     enabled: duplicateIds.length > 0,
     refetchInterval: 15_000,
   });
+  if (Pipeline && !selected) {
+    return (
+      <Pipeline
+        applications={firms.data ?? []}
+        loading={firms.isPending}
+        error={firms.error?.message ?? null}
+        onOpen={setSelected}
+      />
+    );
+  }
   return (
     <div className="flex-1 space-y-5 overflow-y-auto p-6">
-      <header>
-        <h1 className="text-2xl font-semibold">Firm Pipeline</h1>
-        <p className="text-sm text-muted-foreground">
-          View firm applications and notes. Pipeline management is available to admins.
-        </p>
-      </header>
-      <Input
-        aria-label="Search firm applications"
-        placeholder="Search firms, contacts or cities…"
-        value={search}
-        onChange={(e) => setSearch(e.target.value)}
-      />
+      {Pipeline ? (
+        <button
+          type="button"
+          className="text-sm underline"
+          onClick={() => setSelected(null)}
+        >
+          Back to pipeline
+        </button>
+      ) : (
+        <>
+          <header>
+            <h1 className="text-2xl font-semibold">Firm Pipeline</h1>
+            <p className="text-sm text-muted-foreground">
+              View firm applications and notes. Pipeline management is available
+              to admins.
+            </p>
+          </header>
+          <Input
+            aria-label="Search firm applications"
+            placeholder="Search firms, contacts or cities…"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        </>
+      )}
       {firms.isPending && <p role="status">Loading firms…</p>}
       {firms.error && <p role="alert">{firms.error.message}</p>}
       <div className="grid gap-3 md:grid-cols-2">
         {(firms.data ?? [])
           .filter((firm) =>
-            [displayName(firm), firm.email, firm.city]
-              .join(" ")
-              .toLowerCase()
-              .includes(search.toLowerCase()),
+            Pipeline
+              ? firm.id === selected
+              : [displayName(firm), firm.email, firm.city]
+                  .join(" ")
+                  .toLowerCase()
+                  .includes(search.toLowerCase()),
           )
           .map((firm) => (
             <div key={firm.id} className="space-y-2 rounded-lg border p-4">
               <button
                 className="flex w-full items-center justify-between gap-3 text-left font-medium"
-                onClick={() => setSelected(selected === firm.id ? null : firm.id)}
+                onClick={() =>
+                  setSelected(selected === firm.id ? null : firm.id)
+                }
                 aria-expanded={selected === firm.id}
               >
-                {displayName(firm)} <Badge variant="secondary">{stageLabel(firm.stage)}</Badge>
+                {displayName(firm)}{" "}
+                <Badge variant="secondary">{stageLabel(firm.stage)}</Badge>
               </button>
-              <FirmDuplicateBadge count={duplicates.get(firm.id)?.length ?? 0} />
+              <FirmDuplicateBadge
+                count={duplicates.get(firm.id)?.length ?? 0}
+              />
               <p className="text-sm text-muted-foreground">
                 {[firm.first_name, firm.last_name].filter(Boolean).join(" ")} ·{" "}
                 {firm.city || "City not set"}

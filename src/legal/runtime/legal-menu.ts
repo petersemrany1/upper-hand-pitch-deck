@@ -9,7 +9,7 @@ export type LegalMenuItem = { title: string; url: string; legalPath: string };
 
 export const LEGAL_MENU: LegalMenuItem[] = [
   { title: "Legal Dashboard", url: "/legal/dashboard", legalPath: "/dashboard" },
-  { title: "Firms", url: "/legal/firms", legalPath: "/firms" },
+  { title: "Firms", url: "/crm?biz=legal", legalPath: "/firms" },
   { title: "Firm Cold Calling", url: "/legal/firm-cold-calling", legalPath: "/firm-cold-calling" },
   { title: "Firm Portal", url: "/legal/firm-portal", legalPath: "/firm-portal" },
   { title: "Ad Briefing", url: "/legal/ad-briefing", legalPath: "/ad-briefing" },
@@ -21,9 +21,10 @@ export const LEGAL_MENU: LegalMenuItem[] = [
  * loading, null when they have no Legal staff access.
  */
 export function useLegalRole(): PortalRole | null | undefined {
-  const { live } = useLegalLive();
+  const { live, loaded } = useLegalLive();
   const [role, setRole] = useState<PortalRole | null | undefined>(undefined);
   useEffect(() => {
+    if (!loaded) return;
     if (!live) return setRole(null);
     let alive = true;
     void (legalDb().rpc("current_portal_access") as unknown as Promise<{ data: unknown; error: unknown }>).then(
@@ -36,7 +37,7 @@ export function useLegalRole(): PortalRole | null | undefined {
     return () => {
       alive = false;
     };
-  }, [live]);
+  }, [live, loaded]);
   return role;
 }
 

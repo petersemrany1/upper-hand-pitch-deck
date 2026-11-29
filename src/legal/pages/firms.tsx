@@ -1,6 +1,7 @@
 // Ported from the Legal app (family-law-floater/src/routes/_authenticated/firms.tsx). Re-run the port script to refresh.
 import { FirmPipelineReadOnly } from "@/legal/components/firms/FirmPipelineReadOnly";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { CrmPipelineContext } from "@/legal/components/firms/CrmPipelineContext";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@/legal/runtime/router";
 import { ArrowLeft, ChevronRight, Search } from "lucide-react";
@@ -69,6 +70,7 @@ function FirmsRoute() {
 }
 
 function FirmsPage() {
+  const Pipeline = useContext(CrmPipelineContext);
   const { user, role } = Route.useRouteContext();
   const staff = useQuery({ queryKey: ["current-staff"], queryFn: fetchCurrentStaff });
   const queryClient = useQueryClient();
@@ -275,31 +277,40 @@ function FirmsPage() {
   );
 
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto bg-background text-foreground">
-      <header className="sticky top-0 z-20 border-b border-border bg-background/95 backdrop-blur">
-        <div className="flex items-center gap-3 px-4 py-3 sm:px-6">
-          <Link
-            to={landingPathFor(role) ?? "/auth"}
-            aria-label="Back to your home page"
-            className="rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-          >
-            <ArrowLeft className="h-4 w-4" />
-          </Link>
-          <h1 className="text-sm font-semibold tracking-tight">Firm applications</h1>
-          <span className="rounded bg-muted px-1.5 py-0.5 text-[11px] font-medium tabular-nums text-muted-foreground">
-            {apps.length}
-          </span>
-          <label className="relative ml-auto w-40 sm:w-72">
-            <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-            <span className="sr-only">Search applications</span>
-            <input
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder="Search"
-              className="w-full rounded-md border border-border bg-card py-1.5 pr-2 pl-8 text-[13px] outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring"
-            />
-          </label>
-        </div>
+    <div
+      className={cn(
+        "min-h-0 flex-1 overflow-y-auto bg-background text-foreground",
+        Pipeline && view === "pipeline" && "flex flex-col",
+      )}
+    >
+      <header className="sticky top-0 shrink-0 z-20 border-b border-border bg-background/95 backdrop-blur">
+        {(!Pipeline || view !== "pipeline") && (
+          <div className="flex items-center gap-3 px-4 py-3 sm:px-6">
+            <Link
+              to={landingPathFor(role) ?? "/auth"}
+              aria-label="Back to your home page"
+              className="rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            >
+              <ArrowLeft className="h-4 w-4" />
+            </Link>
+            <h1 className="text-sm font-semibold tracking-tight">
+              Firm applications
+            </h1>
+            <span className="rounded bg-muted px-1.5 py-0.5 text-[11px] font-medium tabular-nums text-muted-foreground">
+              {apps.length}
+            </span>
+            <label className="relative ml-auto w-40 sm:w-72">
+              <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+              <span className="sr-only">Search applications</span>
+              <input
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder="Search"
+                className="w-full rounded-md border border-border bg-card py-1.5 pr-2 pl-8 text-[13px] outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring"
+              />
+            </label>
+          </div>
+        )}
         {callbackSettings.data?.allowed && (
           <FirmCallbackSetting
             enabled={callbackSettings.data.enabled}
@@ -316,7 +327,7 @@ function FirmsPage() {
             {callbackSettings.error.message}
           </p>
         )}
-        <nav className="flex gap-2 px-6 pb-3" aria-label="Firm views">
+        <nav className="flex flex-wrap gap-2 px-4 py-2 sm:px-6" aria-label="Firm views">
           <button
             className={cn(
               "rounded-md px-3 py-2 text-sm",
@@ -333,7 +344,7 @@ function FirmsPage() {
             )}
             onClick={() => setView("inbox")}
           >
-            Inbox{" "}
+            {Pipeline ? "Firm inbox" : "Inbox"}{" "}
             {unreadCount > 0 && (
               <span className="ml-1 rounded-full bg-primary px-2 py-0.5 text-primary-foreground">
                 {unreadCount}
@@ -419,6 +430,18 @@ function FirmsPage() {
               </p>
             )}
         </div>
+      ) : Pipeline ? (
+        <Pipeline
+          applications={apps}
+          loading={isLoading}
+          error={error?.message ?? null}
+          onOpen={selectFirm}
+          onMove={(id, stage) => {
+            const app = apps.find((item) => item.id === id);
+            const target = STAGES.find((item) => item.value === stage);
+            if (app && target) move(app, target.value);
+          }}
+        />
       ) : error ? (
         <p className="px-6 py-16 text-center text-sm text-destructive">
           You do not have access to this pipeline, or it could not be loaded.

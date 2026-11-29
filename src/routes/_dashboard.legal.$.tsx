@@ -1,4 +1,5 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Navigate } from "@tanstack/react-router";
+import { useLegalLive } from "@/legal/runtime/trial";
 import { hasNativeLegalPage, LegalView } from "@/legal/LegalView";
 
 // Legal-only screens (firms, dashboard, settings, cold calling…) while they are
@@ -11,6 +12,8 @@ export const Route = createFileRoute("/_dashboard/legal/$")({
 function LegalOnlyPage() {
   const { _splat } = Route.useParams();
   const path = `/legal/${_splat ?? ""}`.replace(/\/$/, "");
+  const { live } = useLegalLive();
+  if (path === "/legal/firms" && live) return <Navigate to="/crm" search={{ biz: "legal" }} replace />;
   if (!hasNativeLegalPage(path))
     return (
       <div className="p-6 text-sm" style={{ color: "#6b6b68" }}>

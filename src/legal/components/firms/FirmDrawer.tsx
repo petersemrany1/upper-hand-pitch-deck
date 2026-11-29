@@ -65,7 +65,7 @@ export function FirmDrawer({
   onOpenApplication?: (id: string) => void;
 }) {
   const [offerOpen, setOfferOpen] = useState(false);
-  const [mobilePanel, setMobilePanel] = useState<"guide" | "notes">("guide");
+  const [mobilePanel, setMobilePanel] = useState<"guide" | "notes">("notes");
   const [historyTab, setHistoryTab] = useState<"activity" | "calls">("activity");
   const [showConversation, setShowConversation] = useState(true);
   const [contactEditors, setContactEditors] = useState<Record<string, boolean>>({});
