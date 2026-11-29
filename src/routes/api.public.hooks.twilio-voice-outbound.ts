@@ -15,7 +15,7 @@ export const Route = createFileRoute("/api/public/hooks/twilio-voice-outbound")(
           twimlResponse,
           xmlEscape,
           toAuE164,
-          claimPoolNumber,
+          claimClientCallerId,
           publicBaseUrl,
         } = await import("@/legal/lib/twilio.server");
 
@@ -88,7 +88,9 @@ export const Route = createFileRoute("/api/public/hooks/twilio-voice-outbound")(
           );
         }
 
-        const from = await claimPoolNumber(excludeNumber);
+        // The client's own number (the one their automatic text came from);
+        // a retry after a routing failure uses another one for this call only.
+        const from = await claimClientCallerId(to, { exclude: excludeNumber });
         if (!from) {
           return twimlResponse(
             attempt > 1

@@ -6,10 +6,12 @@ import {
   contactCardPath,
   countMissedCalls,
   decideAutoText,
+  defaultSettingsFor,
   fillTemplate,
   isAutoTextOptOut,
   isWithinSendingHours,
   nextSendingTime,
+  nudgeCountFrom,
   zonedDayStart,
   type AutoTextCall,
   type AutoTextContext,
@@ -197,5 +199,49 @@ describe("skip rules", () => {
     const night = utc("2026-11-29T11:00:00");
     expect(reason(base({ kind: "reply_ack", now: night, autoTextsSentToday: 2, repFree: false }))).toBe("send");
     expect(reason(base({ kind: "reply_ack", autoTextOptedOut: true }))).toBe("opted_out");
+  });
+});
+
+describe("Legal", () => {
+  const now = utc("2026-12-01T02:00:00"); // 13:00 Sydney
+  const LEGAL = { ...defaultSettingsFor("legal"), enabled: true };
+  const lead = (status: string) => ({ id: "c1", status, created_at: now.toISOString(), callback_scheduled_at: null, first_name: "Jo", phone: "0412 345 678" });
+  const base = (o: Partial<AutoTextContext> = {}): AutoTextContext => ({
+    kind: "intro", now, dueAt: now, settings: LEGAL, lead: lead("new") as AutoTextContext["lead"],
+    isTestLead: false, doNotContact: false, autoTextOptedOut: false, smsOptedOut: false,
+    recentIntroToPhone: false, autoTextsSentToday: 0, calls: [], repFree: true,
+    leadState: { status: "new", excluded: false, callbackBooked: false }, ...o,
+  });
+  const reason = (c: AutoTextContext) => { const d = decideAutoText(c); return d.action === "send" ? "send" : d.reason; };
+  const missed = (at: string) => call({ called_at: at });
+
+  test("wording never names family law and fits one text", () => {
+    for (const body of [LEGAL.intro_body, LEGAL.nudge_body, LEGAL.no_rep_reply_body]) {
+      expect(body).not.toMatch(/family|divorce|separat|law|lawyer|settlement|custody/i);
+      expect(fillTemplate(body, "Alexandrina").length).toBeLessThanOrEqual(160);
+    }
+    expect(LEGAL.nudge_body).toMatch(/reply NO/);
+    expect(LEGAL.intro_body).not.toMatch(/STOP/);
+  });
+  test("intro sends for a new client; the database's queue view decides closed and callbacks", () => {
+    expect(reason(base())).toBe("send");
+    expect(reason(base({ leadState: { status: "dropped", excluded: true, callbackBooked: false } }))).toBe("not_in_queue");
+    expect(reason(base({ leadState: { status: "callback_scheduled", excluded: false, callbackBooked: true } }))).toBe("callback_booked");
+    expect(reason(base({ leadState: { status: "had_convo_chase_up", excluded: false, callbackBooked: false } }))).toBe("status_changed");
+  });
+  test("nudge: no_answer clients only, counting calls from 30 Nov 2026 Sydney", () => {
+    const nudge = (calls: AutoTextCall[], status = "no_answer") =>
+      reason(base({ kind: "nudge", calls, leadState: { status, excluded: false, callbackBooked: false } }));
+    const four = ["2026-11-30T01:00:00Z", "2026-11-30T03:00:00Z", "2026-11-30T05:00:00Z", "2026-11-30T23:00:00Z"].map(missed);
+    expect(nudge(four)).toBe("send");
+    expect(nudge(four, "new")).toBe("status_changed");
+    // Calls on 29 Nov (before Legal's start) don't count.
+    const old = ["2026-11-29T01:00:00Z", "2026-11-29T02:00:00Z", "2026-11-29T03:00:00Z", "2026-11-30T01:00:00Z"].map(missed);
+    expect(nudge(old)).toBe("answered_since");
+    expect(nudgeCountFrom("legal").toISOString()).toBe("2026-11-29T13:00:00.000Z");
+    expect(nudgeCountFrom("hair").toISOString()).toBe("2026-11-28T13:00:00.000Z");
+  });
+  test("a missing client is treated as closed", () => {
+    expect(reason(base({ leadState: { status: null, excluded: true, callbackBooked: false } }))).toBe("not_in_queue");
   });
 });

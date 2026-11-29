@@ -76,6 +76,36 @@ export async function claimPoolNumber(exclude?: string | null): Promise<string |
   return data.number;
 }
 
+/**
+ * The number that calls and texts this client: the same one every time
+ * (legal_caller_id_for keeps one sticky number per client phone), so the
+ * automatic "expect our call" text, manual texts and calls all match.
+ * `exclude` is the retry after a routing failure: another number for this
+ * one call only. Falls back to plain rotation if the lookup fails, so a call
+ * is never blocked by it.
+ */
+export async function claimClientCallerId(
+  to: string,
+  opts: { exclude?: string | null; isCall?: boolean } = {},
+): Promise<string | null> {
+  try {
+    const { supabaseAdmin: portalAdmin } = await import("@/integrations/supabase/client.server");
+    const { data, error } = await (portalAdmin.rpc as unknown as (
+      fn: string,
+      args: Record<string, unknown>,
+    ) => Promise<{ data: unknown; error: { message: string } | null }>)("legal_caller_id_for", {
+      p_phone: to,
+      p_exclude: opts.exclude ?? null,
+      p_count: opts.isCall !== false,
+    });
+    if (error) throw new Error(error.message);
+    if (typeof data === "string" && data) return data;
+  } catch (error) {
+    console.error("[twilio] sticky caller lookup failed; rotating", (error as Error).message);
+  }
+  return claimPoolNumber(opts.exclude);
+}
+
 export async function twilioForm(
   path: string,
   body: Record<string, string>,
@@ -104,7 +134,7 @@ export async function twilioForm(
 
 export type SendSmsResult = { ok: boolean; sid?: string; error?: string; from?: string };
 
-/** Send an SMS from a rotating pool number and record it on the lead's thread. */
+/** Send an SMS from the client's own caller number and record it on the lead's thread. */
 export async function sendSmsToLead(
   leadId: string | null,
   toRaw: string | null,
@@ -113,7 +143,8 @@ export async function sendSmsToLead(
   const to = toAuE164(toRaw);
   if (!to) return { ok: false, error: "Could not parse that phone number" };
 
-  const from = await claimPoolNumber();
+  // From the number that calls this client, so replies and calls line up.
+  const from = await claimClientCallerId(to, { isCall: false });
   if (!from) return { ok: false, error: "No active number in the pool" };
 
   const statusCallback = `${publicBaseUrl()}/api/public/hooks/twilio-sms-status`;

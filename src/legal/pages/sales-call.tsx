@@ -285,6 +285,32 @@ function SalesCallWorkspace() {
     enabled: Boolean(activeId),
   });
 
+  // Replied to an automatic text since our last dial: "call now" banner.
+  // Read on its own so the page still works before the column exists.
+  const repliedQuery = useQuery({
+    queryKey: ["auto-text-replied", activeId],
+    enabled: Boolean(activeId),
+    refetchInterval: 15000,
+    queryFn: async () => {
+      const { data, error } = await (supabase.from("client_leads") as unknown as {
+        select: (columns: string) => {
+          eq: (column: string, value: string) => {
+            maybeSingle: () => Promise<{ data: { auto_text_replied_at?: string | null } | null; error: unknown }>;
+          };
+        };
+      })
+        .select("auto_text_replied_at")
+        .eq("id", activeId!)
+        .maybeSingle();
+      return error ? null : (data?.auto_text_replied_at ?? null);
+    },
+  });
+  const repliedAt = repliedQuery.data ?? null;
+  const lastDialAt = (callsQuery.data ?? [])
+    .filter((c) => (c.direction ?? "outbound") === "outbound" && c.call_status !== "skipped")
+    .reduce<string | null>((latest, c) => (!latest || c.created_at > latest ? c.created_at : latest), null);
+  const repliedToText = Boolean(repliedAt && (!lastDialAt || new Date(repliedAt) > new Date(lastDialAt)));
+
   const firmsQuery = useQuery({
     queryKey: ["firms"],
     queryFn: fetchFirms,
@@ -1445,6 +1471,12 @@ function SalesCallWorkspace() {
       </SessionBar>
 
       {salesQueue.error && lead && <p role="alert" className="border-b px-4 py-2 text-sm text-destructive">{salesQueue.error}</p>}
+      {lead && repliedToText && repliedAt && (
+        <p className="border-b px-4 py-2 text-[13px] font-semibold" style={{ background: "#ecfdf5", color: "#065f46" }}>
+          Replied to text — call now ·{" "}
+          {new Date(repliedAt).toLocaleTimeString("en-AU", { hour: "numeric", minute: "2-digit", timeZone: "Australia/Sydney" })}
+        </p>
+      )}
 
       <Tabs value={mobilePanel} onValueChange={setMobilePanel} className="flex min-h-0 flex-1 flex-col gap-0 overflow-hidden">
         <TabsList className="mx-3 my-2 shrink-0 self-start lg:hidden">

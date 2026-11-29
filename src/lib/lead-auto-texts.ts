@@ -53,6 +53,25 @@ export const DEFAULT_SETTINGS: AutoTextSettings = {
   timezone: "Australia/Sydney",
 };
 
+/** Legal's wording never names family law: the text may be seen by an ex-partner. */
+export const LEGAL_INTRO_BODY =
+  "Hi {first_name}, it's Legal Group. Thanks for your enquiry! One of our team will call you shortly from this number - save it so you know it's us.";
+export const LEGAL_NUDGE_BODY =
+  "Hi {first_name}, it's Legal Group. One of our team is free right now - want a quick call? Not keen? Just reply NO.";
+export const LEGAL_NO_REP_REPLY_BODY =
+  "Thanks {first_name}! One of our team will call you as soon as someone's free.";
+
+export function defaultSettingsFor(business: AutoTextBusiness): AutoTextSettings {
+  if (business === "hair") return DEFAULT_SETTINGS;
+  return {
+    ...DEFAULT_SETTINGS,
+    business,
+    intro_body: LEGAL_INTRO_BODY,
+    nudge_body: LEGAL_NUDGE_BODY,
+    no_rep_reply_body: LEGAL_NO_REP_REPLY_BODY,
+  };
+}
+
 export const CONTACT_CARD_NAME = "Hair Transplant Group";
 /** A repeat enquiry from the same phone inside this window gets no second intro. */
 export const INTRO_REPEAT_DAYS = 30;
@@ -180,6 +199,12 @@ export function isConnectedCall(c: AutoTextCall): boolean {
  * are never texted in a backfill.
  */
 export const NUDGE_COUNT_CALLS_FROM = new Date("2026-11-28T13:00:00Z");
+/** Legal switched on a day later: only calls from 30 Nov 2026 (Sydney) count. */
+export const LEGAL_NUDGE_COUNT_CALLS_FROM = new Date("2026-11-29T13:00:00Z");
+
+export function nudgeCountFrom(business: AutoTextBusiness): Date {
+  return business === "legal" ? LEGAL_NUDGE_COUNT_CALLS_FROM : NUDGE_COUNT_CALLS_FROM;
+}
 
 export function countMissedCalls(calls: AutoTextCall[], now: Date, since: Date = NUDGE_COUNT_CALLS_FROM): number {
   const sorted = calls.filter((c) => Number.isFinite(ms(c.called_at)) && ms(c.called_at) >= since.getTime())
@@ -223,6 +248,11 @@ export type AutoTextContext = {
   calls: AutoTextCall[];
   /** A rep is in a live Sales Call session and not on a call. */
   repFree: boolean;
+  /**
+   * Legal leads: the queue's own view of the lead, worked out by the database
+   * (Hair's status names and queue rules don't apply to Legal clients).
+   */
+  leadState?: { status: string | null; excluded: boolean; callbackBooked: boolean } | null;
 };
 
 export type AutoTextDecision =
@@ -252,9 +282,10 @@ export function decideAutoText(c: AutoTextContext): AutoTextDecision {
   // The "thanks, we'll call you" answer to their own message: no hours/day cap.
   if (kind === "reply_ack") return { action: "send" };
 
-  if (isExcluded(lead, now)) return { action: "skip", reason: "not_in_queue" };
-  if (callbackWindow(lead, now) === "future") return { action: "skip", reason: "callback_booked" };
-  const status = normaliseStatus(lead.status, lead);
+  const state = c.leadState;
+  if (state ? state.excluded : isExcluded(lead, now)) return { action: "skip", reason: "not_in_queue" };
+  if (state ? state.callbackBooked : callbackWindow(lead, now) === "future") return { action: "skip", reason: "callback_booked" };
+  const status = state ? (state.status ?? "") : normaliseStatus(lead.status, lead);
   if (kind === "intro") {
     if (!SENDABLE_INTRO.has(status)) return { action: "skip", reason: "status_changed" };
     // Only a conversation about THIS enquiry counts: someone we spoke to
@@ -266,7 +297,7 @@ export function decideAutoText(c: AutoTextContext): AutoTextDecision {
   } else {
     // Only leads the team has marked "no answer".
     if (status !== "no_answer") return { action: "skip", reason: "status_changed" };
-    if (countMissedCalls(c.calls, now) < s.nudge_after_missed) return { action: "skip", reason: "answered_since" };
+    if (countMissedCalls(c.calls, now, nudgeCountFrom(s.business)) < s.nudge_after_missed) return { action: "skip", reason: "answered_since" };
     if (now.getTime() - c.dueAt.getTime() > NUDGE_EXPIRY_MS) return { action: "skip", reason: "no_rep_free_in_time" };
   }
 

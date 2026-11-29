@@ -232,6 +232,7 @@ function SettingsWorkspace() {
               {folder === "partners" && admin && <PartnerViewSection hair={hair} legal={legal === true} />}
               {folder === "phones" && admin && <PhoneDirectory hair={hair} legal={legal === true} />}
               {folder === "messages" && hair && byBusiness("Hair Transplants", <AutoLeadTextsSection />)}
+              {folder === "messages" && hair && byBusiness("Legal", <AutoLeadTextsSection business="legal" />)}
               {folder === "notifications" && (
                 <>
                   <CrmCallAlerts />

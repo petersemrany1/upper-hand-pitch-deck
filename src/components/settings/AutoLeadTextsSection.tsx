@@ -3,9 +3,9 @@ import { toast } from "sonner";
 import { MessageSquareText, Loader2 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { APP_TIMEZONE } from "@/lib/timezone";
-import { DEFAULT_SETTINGS, fillTemplate, zonedDayStart, type AutoTextSettings } from "@/lib/lead-auto-texts";
+import { defaultSettingsFor, fillTemplate, zonedDayStart, type AutoTextBusiness, type AutoTextSettings } from "@/lib/lead-auto-texts";
 
-// Settings → "Automatic lead texts" (Hair). Admin-only; RLS enforces it too.
+// Settings → Messages → "Automatic lead texts" (Hair and Legal, one card each). Admin-only; RLS enforces it too.
 // The worker re-reads these on every run, so changes apply within a minute.
 
 type Editable = Omit<AutoTextSettings, "business" | "timezone">;
@@ -48,7 +48,9 @@ function Row({ title, help, children }: { title: string; help: string; children:
   );
 }
 
-export function AutoLeadTextsSection() {
+export function AutoLeadTextsSection({ business = "hair" }: { business?: AutoTextBusiness }) {
+  const legal = business === "legal";
+  const defaults = defaultSettingsFor(business);
   const [saved, setSaved] = useState<Editable | null>(null);
   const [draft, setDraft] = useState<Editable | null>(null);
   const [counts, setCounts] = useState<Counts | null>(null);
@@ -58,7 +60,7 @@ export function AutoLeadTextsSection() {
   useEffect(() => {
     let current = true;
     (async () => {
-      const { data, error } = await supabase.from("lead_auto_text_settings").select("*").eq("business", "hair").maybeSingle();
+      const { data, error } = await supabase.from("lead_auto_text_settings").select("*").eq("business", business).maybeSingle();
       if (!current) return;
       if (error || !data) { setLoadError(error?.message ?? "Settings not found"); return; }
       const { business: _b, timezone: _t, updated_at: _u, updated_by: _by, ...rest } = data;
@@ -66,16 +68,16 @@ export function AutoLeadTextsSection() {
       const since = zonedDayStart(new Date(), APP_TIMEZONE).toISOString();
       const [sent, replies, optOuts] = await Promise.all([
         supabase.from("lead_auto_texts").select("id", { count: "exact", head: true })
-          .eq("business", "hair").eq("status", "sent").gte("sent_at", since),
+          .eq("business", business).eq("status", "sent").gte("sent_at", since),
         supabase.from("lead_auto_text_replies").select("provider_id", { count: "exact", head: true })
-          .eq("business", "hair").eq("opted_out", false).gte("received_at", since),
+          .eq("business", business).eq("opted_out", false).gte("received_at", since),
         supabase.from("lead_auto_text_replies").select("provider_id", { count: "exact", head: true })
-          .eq("business", "hair").eq("opted_out", true).gte("received_at", since),
+          .eq("business", business).eq("opted_out", true).gte("received_at", since),
       ]);
       if (current) setCounts({ sent: sent.count ?? 0, replies: replies.count ?? 0, optOuts: optOuts.count ?? 0 });
     })();
     return () => { current = false; };
-  }, []);
+  }, [business]);
 
   const save = async (patch: Partial<Editable>, message?: string) => {
     if (!draft) return;
@@ -85,7 +87,7 @@ export function AutoLeadTextsSection() {
     }
     if (next.send_until_hour <= next.send_from_hour) { toast.error("The finish time must be after the start time"); return; }
     setSaving(true);
-    const { error } = await supabase.from("lead_auto_text_settings").update(patch).eq("business", "hair");
+    const { error } = await supabase.from("lead_auto_text_settings").update(patch).eq("business", business);
     setSaving(false);
     if (error) { toast.error(error.message); return; }
     setSaved(next); setDraft(next);
@@ -98,7 +100,7 @@ export function AutoLeadTextsSection() {
       <div>
         <h2 className="text-lg font-bold text-foreground">Automatic lead texts</h2>
         <p className="text-xs text-muted-foreground mt-0.5">
-          Hair leads get a text from the same number that will call them, so they know it’s us and pick up.
+          {legal ? "Legal clients" : "Hair leads"} get a text from the same number that will call them, so they know it’s us and pick up.
           Leads who text back go to the top of the Sales Call queue.
         </p>
       </div>
@@ -178,11 +180,18 @@ export function AutoLeadTextsSection() {
           </select>
         </div>
       </Row>
-      <Row title="Attach contact card" help="Adds a “Hair Transplant Group” contact card to Text 1 as a picture message. Off until we’ve confirmed Australian phones show it properly.">
-        <Toggle checked={draft.vcard_enabled} disabled={saving} onChange={(v) => void save({ vcard_enabled: v })} />
-      </Row>
+      {!legal && (
+        <Row title="Attach contact card" help="Adds a “Hair Transplant Group” contact card to Text 1 as a picture message. Off until we’ve confirmed Australian phones show it properly.">
+          <Toggle checked={draft.vcard_enabled} disabled={saving} onChange={(v) => void save({ vcard_enabled: v })} />
+        </Row>
+      )}
 
       <div className="pt-5 space-y-5" style={{ borderTop: "0.5px solid #f0f0ee" }}>
+        {legal && (
+          <p className="text-xs text-muted-foreground">
+            Keep Legal texts discreet: don’t mention family law, separation or divorce. Someone else may see their phone.
+          </p>
+        )}
         <p className="text-xs text-muted-foreground">
           Wording: type <code className="px-1 rounded bg-muted">{"{first_name}"}</code> where their first name goes. If we don’t have one it reads “there”.
         </p>
@@ -193,9 +202,9 @@ export function AutoLeadTextsSection() {
               <div className="flex items-center justify-between mb-1">
                 <label className="block text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{w.label}</label>
                 <div className="flex items-center gap-3">
-                  {draft[w.key] !== DEFAULT_SETTINGS[w.key] && (
+                  {draft[w.key] !== defaults[w.key] && (
                     <button type="button" className="text-[11px] text-muted-foreground underline"
-                      onClick={() => setDraft({ ...draft, [w.key]: DEFAULT_SETTINGS[w.key] })}>Use default</button>
+                      onClick={() => setDraft({ ...draft, [w.key]: defaults[w.key] })}>Use default</button>
                   )}
                   {changed && (
                     <button type="button" disabled={saving}
