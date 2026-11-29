@@ -2722,7 +2722,10 @@ export type Database = {
           auto_text_id: string
           body: string | null
           business: string
+          classified_at: string | null
           created_at: string
+          intent: string | null
+          intent_source: string | null
           lead_id: string
           opted_out: boolean
           provider_id: string
@@ -2732,7 +2735,10 @@ export type Database = {
           auto_text_id: string
           body?: string | null
           business: string
+          classified_at?: string | null
           created_at?: string
+          intent?: string | null
+          intent_source?: string | null
           lead_id: string
           opted_out: boolean
           provider_id: string
@@ -2742,7 +2748,10 @@ export type Database = {
           auto_text_id?: string
           body?: string | null
           business?: string
+          classified_at?: string | null
           created_at?: string
+          intent?: string | null
+          intent_source?: string | null
           lead_id?: string
           opted_out?: boolean
           provider_id?: string
@@ -9445,6 +9454,10 @@ export type Database = {
           upcoming: number
         }[]
       }
+      apply_lead_auto_text_reply_intent: {
+        Args: { p_intent: string; p_provider_id: string; p_source: string }
+        Returns: Json
+      }
       apply_voice_status: {
         Args: {
           p_answered_rep?: string
@@ -10248,6 +10261,19 @@ export type Database = {
       legal_staff_portal_pages: {
         Args: { p_rep_id: string }
         Returns: string[]
+      }
+      legal_store_reminder_inbound: {
+        Args: {
+          p_body: string
+          p_from: string
+          p_lead: string
+          p_opt_out: string
+          p_phone: string
+          p_sid: string
+          p_thread: string
+          p_to: string
+        }
+        Returns: boolean
       }
       legal_sync_firm_calendly_booking: {
         Args: {
