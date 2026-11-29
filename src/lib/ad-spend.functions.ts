@@ -235,13 +235,16 @@ export const getHeadlineNumbers = createServerFn({ method: "GET" })
     const from = data.from ?? undefined;
     const to = data.to ?? undefined;
     const { readActivityTotals } = await import("./numbers-ad-report.server");
-    const [activity, locs, sync] = await Promise.all([
+    const { readHairHeadlineCounts } = await import("./headline-counts.server");
+    const [activity, locs, sync, headlineCounts] = await Promise.all([
       readActivityTotals(db, reportingWindow({ from: data.from, to: data.to })),
       db.rpc("ad_location_summary", { p_from: from, p_to: to }),
       db.from("ad_spend_sync_state").select("last_synced_at, last_status, last_message").eq("id", 1).maybeSingle(),
+      readHairHeadlineCounts(db, { from: data.from ?? null, to: data.to ?? null }),
     ]);
     if (locs.error) throw new Error(`Report query failed: ${locs.error.message}`);
     return {
+      headlineCounts,
       locations: locationsWithWebsite(locs.data, activity.totals),
       firstLeadDate: activity.firstLeadDate,
       spendCoverage: activity.spendCoverage,
@@ -279,12 +282,13 @@ export const getNumbersReport = createServerFn({ method: "GET" })
     }
 
     const { readAdActivity } = await import("./numbers-ad-report.server");
+    const { readHairHeadlineCounts } = await import("./headline-counts.server");
     const today = new Date().toLocaleDateString("en-CA", { timeZone: "Australia/Sydney" });
     // Everything below is independent, so it all runs at once. The call log
     // and the unresolved-outcome list used to wait for the rest to finish,
     // which added several seconds to every load. Only what the page shows is
     // fetched: the per-ad labour/revenue and the monthly series had no reader.
-    const [activity, perfAll, locs, sync, labLoc, revLoc, labLocP, packEcon, callsResult, unresolvedResult] = await Promise.all([
+    const [activity, perfAll, locs, sync, labLoc, revLoc, labLocP, packEcon, callsResult, unresolvedResult, headlineCounts] = await Promise.all([
       readAdActivity(db, reportingWindow(data)),
       // Unfiltered: every lead and every spend row in the window, city or not.
       // "All cities" is measured against this so nothing can fall out of it.
@@ -304,9 +308,13 @@ export const getNumbersReport = createServerFn({ method: "GET" })
         .lt("appointment_date", today)
         .order("appointment_date", { ascending: false })
         .limit(200),
+      // The headline strip's Bookings (made in the window) and Shows (appointments in the window).
+      readHairHeadlineCounts(db, { from: data.from ?? null, to: data.to ?? null })
+        .catch((e: Error) => ({ error: e.message })),
     ]);
     // Anything that is not the money figures must never take the page down.
     const warnings: string[] = [];
+    if ("error" in headlineCounts) warnings.push(`The headline bookings and shows could not be loaded (${headlineCounts.error}).`);
     let pipelines: Record<string, Pipeline> = {};
     if (callsResult.calls) {
       const calls = callsResult.calls;
@@ -385,6 +393,7 @@ export const getNumbersReport = createServerFn({ method: "GET" })
     const labourLocRows = subLabour(mapLabour(labLoc.data), labLocP.data);
 
     return {
+      headlineCounts: "error" in headlineCounts ? null : headlineCounts,
       peterExcluded,
       spendCoverage: activity.spendCoverage,
       firstLeadDate: activity.firstLeadDate,
@@ -442,6 +451,7 @@ export const listAdLeads = createServerFn({ method: "GET" })
   .handler(async ({ data, context }) => {
     const db = await assertAdmin(context.claims as Record<string, unknown>);
     const { readAdActivity } = await import("./numbers-ad-report.server");
+    const { readHairHeadlineCounts } = await import("./headline-counts.server");
     const { members } = await readAdActivity(db, reportingWindow(data));
     const leads = members.get(data.adKey) ?? [];
     if (!leads.length) return [];

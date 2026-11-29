@@ -35,6 +35,7 @@ export const getNumbersReport = createServerFn({ method: "POST" })
     const { loadReportingData, readAll } = await import("./reporting-data.server");
     const { supabaseAdmin } = await import("@/legal/integrations/supabase/client.server");
     const { makeNumbersReport } = await import("./numbers");
+    const { legalHeadlineCounts } = await import("./headline-counts");
     const [records, spend, rates, sync, corrections] = await Promise.all([
       loadReportingData({ includeInbound: true }),
       readAll("ad_spend_daily"),
@@ -108,6 +109,12 @@ export const getNumbersReport = createServerFn({ method: "POST" })
       );
     return {
       ...report,
+      // The headline strip's Bookings (made in the requested days) and Shows
+      // (appointments in them). Through today, not the spend cut-off above.
+      headlineCounts: legalHeadlineCounts(records.appointments, {
+        from: data.from ?? null,
+        to: requestedEnd,
+      }),
       syncState: sync.data,
       manualSyncAvailable: !!(
         legalEnv["LEGAL_META_ACCESS_TOKEN"] || legalEnv["META_ACCESS_TOKEN"]

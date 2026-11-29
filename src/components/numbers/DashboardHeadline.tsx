@@ -8,7 +8,9 @@ import { hairHeadlineInput, wholeAccount } from "./headline-input";
 
 // The Numbers page's four headline figures, at the top of the Hair dashboard.
 // Same maths as the Numbers page (hairHeadlineInput), fed by a light server
-// call instead of the full report so the home page opens quickly. Admins
+// call instead of the full report so the home page opens quickly. Bookings
+// are bookings made in the period (as the old "This month" card counted);
+// Shows are appointments in the period. Admins
 // only: anyone else simply gets no strip.
 
 const RANGES: [RangeKey, string][] = [
@@ -57,6 +59,7 @@ export function DashboardHeadline() {
         firstLeadDate: res.firstLeadDate,
         spendCoverage: res.spendCoverage,
         syncState: res.syncState,
+        counts: res.headlineCounts,
       })));
       shown.current = key;
       setFailed(false);

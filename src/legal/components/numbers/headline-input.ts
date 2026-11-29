@@ -18,9 +18,10 @@ export function legalHeadlineInput(data: LegalNumbersReport): HeadlineInput {
     from: data.reportingRange.from,
     to: data.reportingRange.to,
     leads: all.leads,
-    booked: all.booked,
-    showed: all.showed,
-    stillToCome: all.upcoming + all.needsOutcome,
+    leadsBooked: all.booked,
+    bookingsMade: data.headlineCounts?.bookingsMade ?? null,
+    showed: data.headlineCounts?.showed ?? null,
+    stillToCome: data.headlineCounts?.stillToCome ?? 0,
     spend: all.spend,
     spendComplete: data.coverageComplete,
   };

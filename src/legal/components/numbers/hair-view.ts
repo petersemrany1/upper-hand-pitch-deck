@@ -11,6 +11,7 @@ import type {
   Diagnosis as HairDiagnosis,
 } from "@/components/numbers/model";
 import type { HeadlineInput } from "@/lib/headline-strip";
+import type { HeadlineCounts } from "@/lib/headline-counts";
 import type { makeNumbersReport } from "@/legal/lib/numbers";
 import type { LabourRow } from "@/legal/lib/numbers.types";
 import {
@@ -38,6 +39,8 @@ export type LegalNumbersReport = Pick<
 > & {
   coverageComplete: boolean;
   reportingRange: { from: string; to: string };
+  /** Headline Bookings (made in the period) and Shows (appointments in it); absent in older fixtures. */
+  headlineCounts?: HeadlineCounts | null;
 };
 
 export type LegalNumbersView = {
@@ -99,9 +102,10 @@ export function legalNumbersView(report: LegalNumbersReport | undefined, city: s
         from: report.reportingRange.from,
         to: report.reportingRange.to,
         leads: all.leads,
-        booked: all.booked,
-        showed: all.showed,
-        stillToCome: all.upcoming + all.needsOutcome,
+        leadsBooked: all.booked,
+        bookingsMade: report.headlineCounts?.bookingsMade ?? null,
+        showed: report.headlineCounts?.showed ?? null,
+        stillToCome: report.headlineCounts?.stillToCome ?? 0,
         spend: all.spend,
         spendComplete: report.coverageComplete,
       }

@@ -1,16 +1,24 @@
-// The four headline figures at the top of both Numbers pages (Hair and Legal).
-// Pure maths and wording only: each page feeds in the figures it already
-// shows lower down, so the strip can never disagree with the page.
+// The four headline figures at the top of both Numbers pages and both
+// dashboards (Hair and Legal). Pure maths and wording only.
+//
+// Bookings and Shows are the plain monthly counts (bookings MADE in the
+// period; consults whose appointment falls in the period, see
+// headline-counts.ts). Cost per lead and Lead → booking stay on the leads that
+// arrived in the period, like the rest of the Numbers page.
 
 export type HeadlineInput = {
   /** First and last day the figures cover, YYYY-MM-DD (Sydney). */
   from: string | null;
   to: string | null;
+  /** Leads that arrived in the period. */
   leads: number;
-  booked: number;
-  /** Confirmed attendances only. */
-  showed: number;
-  /** Bookings still to happen plus past ones with no outcome saved yet. */
+  /** Of those leads, how many booked (Lead → booking only). */
+  leadsBooked: number;
+  /** Bookings made in the period, by the day they were booked (null: could not load). */
+  bookingsMade: number | null;
+  /** Appointments in the period marked attended (null: could not load). */
+  showed: number | null;
+  /** Appointments in the period with no outcome yet (today on, or past and unrecorded). */
   stillToCome: number;
   spend: number;
   /** False when the spend for the period is not all in yet. */
@@ -78,7 +86,11 @@ export function buildHeadline(i: HeadlineInput): HeadlineTile[] {
   const totalLine = (n: number) => (perMonth ? `avg/month · ${whole(n)} total` : "");
 
   const toCome = i.stillToCome > 0 ? `+${whole(i.stillToCome)} still to come` : "";
-  const showsSub = [totalLine(i.showed), toCome].filter(Boolean).join(" · ");
+  const unavailable = { value: "—", sub: "could not load" };
+  const bookings = i.bookingsMade === null ? unavailable : { value: count(i.bookingsMade), sub: totalLine(i.bookingsMade) };
+  const shows = i.showed === null
+    ? unavailable
+    : { value: count(i.showed), sub: [totalLine(i.showed), toCome].filter(Boolean).join(" · ") };
 
   let cpl: Pick<HeadlineTile, "value" | "sub">;
   if (!i.spendComplete) cpl = { value: "—", sub: "spend still coming in" };
@@ -87,18 +99,18 @@ export function buildHeadline(i: HeadlineInput): HeadlineTile[] {
   else cpl = { value: dollars(i.spend / i.leads), sub: `${dollars(i.spend)} ÷ ${whole(i.leads)} leads` };
 
   let conv: Pick<HeadlineTile, "value" | "sub">;
-  if (i.booked === 0 || i.leads === 0) conv = { value: "—", sub: i.leads === 0 ? "no leads yet" : "no bookings yet" };
+  if (i.leadsBooked === 0 || i.leads === 0) conv = { value: "—", sub: i.leads === 0 ? "no leads yet" : "no bookings yet" };
   else {
-    const oneIn = Math.round(i.leads / i.booked);
+    const oneIn = Math.round(i.leads / i.leadsBooked);
     conv = {
-      value: percent(i.booked / i.leads),
+      value: percent(i.leadsBooked / i.leads),
       sub: oneIn <= 1 ? "nearly every lead books" : `1 in ${oneIn} leads books`,
     };
   }
 
   return [
-    { key: "bookings", label: "Bookings", value: count(i.booked), sub: totalLine(i.booked) },
-    { key: "shows", label: "Shows", value: count(i.showed), sub: showsSub },
+    { key: "bookings", label: "Bookings", ...bookings },
+    { key: "shows", label: "Shows", ...shows },
     { key: "cpl", label: "Cost per lead", ...cpl },
     { key: "conversion", label: "Lead → booking", ...conv },
   ];

@@ -1,4 +1,5 @@
 import type { HeadlineInput } from "@/lib/headline-strip";
+import type { HeadlineCounts } from "@/lib/headline-counts";
 import { evaluateSpendStaleness } from "@/lib/spend-staleness";
 import type { LocationSummaryRow } from "@/lib/ad-spend.functions";
 import { buildAllCities, leadsPredateSpend } from "./model";
@@ -16,6 +17,8 @@ export function hairHeadlineInput(a: {
   firstLeadDate: string | null;
   spendCoverage: { from: string | null; to: string | null };
   syncState: { last_status: string | null; last_message: string | null } | null;
+  /** Bookings made and appointments in the window (null: could not load). */
+  counts: HeadlineCounts | null;
 }): HeadlineInput {
   // A dead spend feed, or leads older than the first spend day, means the
   // cost figures read low, so cost per lead is held back rather than shown.
@@ -29,9 +32,10 @@ export function hairHeadlineInput(a: {
     from: a.range.from ?? a.firstLeadDate?.slice(0, 10) ?? null,
     to: a.range.to ?? todaySydney(),
     leads: a.all.leads,
-    booked: a.all.booked,
-    showed: a.all.showed,
-    stillToCome: a.all.upcoming + a.all.needsOutcome,
+    leadsBooked: a.all.booked,
+    bookingsMade: a.counts?.bookingsMade ?? null,
+    showed: a.counts?.showed ?? null,
+    stillToCome: a.counts?.stillToCome ?? 0,
     spend: a.all.spend,
     spendComplete: !staleness.stale && !spendGap,
   };

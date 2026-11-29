@@ -35,6 +35,7 @@ import { AdsTab } from "@/components/numbers/AdsTab";
 import { CostPerLeadStrip } from "@/components/numbers/CostPerLeadStrip";
 import { HeadlineStrip } from "@/components/numbers/HeadlineStrip";
 import { HEADLINE_LOADING, buildHeadline, periodLabel } from "@/lib/headline-strip";
+import type { HeadlineCounts } from "@/lib/headline-counts";
 import { hairHeadlineInput } from "@/components/numbers/headline-input";
 import { Note } from "@/components/numbers/primitives";
 import { evaluateSpendStaleness } from "@/lib/spend-staleness";
@@ -114,6 +115,7 @@ function NumbersPage() {
 
   const [spendCoverage, setSpendCoverage] = useState<{ from: string | null; to: string | null }>({ from: null, to: null });
   const [firstLeadDate, setFirstLeadDate] = useState<string | null>(null);
+  const [headlineCounts, setHeadlineCounts] = useState<HeadlineCounts | null>(null);
   const [spendDuplicates, setSpendDuplicates] = useState(0);
   const [spendPartialDays, setSpendPartialDays] = useState<string[]>([]);
   const [warnings, setWarnings] = useState<string[]>([]);
@@ -193,6 +195,7 @@ function NumbersPage() {
       setWarnings(res.warnings ?? []);
       setPeterExcluded(!!res.peterExcluded);
       setSyncState(res.syncState);
+      setHeadlineCounts(res.headlineCounts);
       setLoadedOnce(true);
     } catch (e) {
       if (request === latestReport.current) {
@@ -313,7 +316,7 @@ function NumbersPage() {
 
   // Whole account, never the city filter: this is the owner's top line.
   const headline = loadedOnce
-    ? buildHeadline(hairHeadlineInput({ range, all, firstLeadDate, spendCoverage, syncState }))
+    ? buildHeadline(hairHeadlineInput({ range, all, firstLeadDate, spendCoverage, syncState, counts: headlineCounts }))
     : HEADLINE_LOADING;
 
   const useSpendWindow = () => {

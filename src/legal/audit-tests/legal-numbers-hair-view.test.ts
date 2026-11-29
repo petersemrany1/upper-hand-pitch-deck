@@ -2,12 +2,13 @@ import { expect, test } from "bun:test";
 import { makeNumbersReport } from "@/legal/lib/numbers";
 import { buildAdStats, buildAllCities, withReportingCoverage } from "@/legal/components/numbers/model";
 import { legalNumbersView } from "@/legal/components/numbers/hair-view";
+import { legalHeadlineCounts } from "@/legal/lib/headline-counts";
 import { buildHeadline } from "@/lib/headline-strip";
 import type { ReportingData } from "@/legal/lib/reporting-data.server";
 import type { SpendRow } from "@/legal/lib/numbers.types";
 
-// November 2026 as the owner saw it on the old Legal strip:
-// 30 enquiries, $3,125 of Meta spend, 2 bookings, 0 attended (+2 to come).
+// November 2026: 30 enquiries, $3,125 of Meta spend, 2 bookings made in
+// November, no consult attended yet (one on 20 Nov, one in December).
 const now = new Date("2026-11-29T02:00:00Z");
 const cities = ["Brisbane", "Sydney", "Townsville"];
 
@@ -66,16 +67,23 @@ function report(excludePeter = false) {
     { from: "2026-11-01", to: "2026-11-28", excludePeter },
     now,
   );
-  return { ...r, coverageComplete: true, reportingRange: { from: "2026-11-01", to: "2026-11-28" } };
+  return {
+    ...r,
+    coverageComplete: true,
+    reportingRange: { from: "2026-11-01", to: "2026-11-28" },
+    headlineCounts: legalHeadlineCounts(data.appointments, { from: "2026-11-01", to: "2026-11-29" }, now),
+  };
 }
 
-test("the Hair-style strip reads the same as the old Legal strip for November", () => {
+test("the strip counts November's bookings made and appointments, and keeps the lead cohort for conversion", () => {
   const view = legalNumbersView(report(), "");
   const tiles = buildHeadline(view.headline!);
   const byKey = Object.fromEntries(tiles.map((t) => [t.key, t]));
   expect(byKey.bookings!.value).toBe("2");
   expect(byKey.shows!.value).toBe("0");
-  expect(byKey.shows!.sub).toBe("+2 still to come");
+  // Shows are appointments dated in November: the 20 Nov consult has no
+  // outcome yet; the 3 Dec one belongs to December.
+  expect(byKey.shows!.sub).toBe("+1 still to come");
   expect(byKey.cpl!.value).toBe("$104");
   expect(byKey.cpl!.sub).toBe("$3,125 ÷ 30 leads");
   expect(byKey.conversion!.value).toBe("6.7%");
