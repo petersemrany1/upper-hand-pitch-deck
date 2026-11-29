@@ -1,3 +1,5 @@
+import { useLegalRole } from "@/legal/runtime/legal-menu";
+import { roleMayOpen } from "@/legal/lib/roles";
 import { createFileRoute, Outlet, useLocation, useNavigate } from "@tanstack/react-router";
 import { lazy, Suspense, useEffect, useRef } from "react";
 import { SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
@@ -12,36 +14,13 @@ import { NotificationsProvider } from "@/hooks/useNotifications";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAuth } from "@/hooks/useAuth";
 import { supabase } from "@/integrations/supabase/client";
-import { TAB_TO_URL, type TabKey } from "@/lib/tab-access";
+import { TAB_TO_URL, tabForPath } from "@/lib/tab-access";
 import { sectionForPath } from "@/lib/business";
 import { BusinessSection } from "@/components/business/BusinessSection";
 
 const MiniMessenger = lazy(() =>
   import("@/components/MiniMessenger").then((module) => ({ default: module.MiniMessenger })),
 );
-
-// Map current pathname → TabKey it belongs to. Returns null for pages that
-// aren't tab-gated (settings, clients, logs, clinic-portal, etc.).
-function tabForPath(pathname: string): TabKey | null {
-  if (pathname.startsWith("/meta-ads")) return "meta_ads";
-  if (pathname.startsWith("/invoices")) return "invoices";
-  if (pathname === "/") return "dashboard";
-  if (pathname.startsWith("/training")) return "training";
-  if (pathname.startsWith("/partner-clinics")) return "partner_clinics";
-  if (pathname.startsWith("/sales-call")) return "sales_portal";
-  if (pathname.startsWith("/leaderboard")) return "leaderboard";
-  if (pathname.startsWith("/booked-appointments")) return "appointments";
-  if (pathname.startsWith("/leads")) return "leads";
-  if (pathname.startsWith("/analytics")) return "analytics";
-  if (pathname.startsWith("/inbox")) return "phone";
-  if (pathname.startsWith("/pitch-deck")) return "pitch_deck";
-  if (pathname.startsWith("/clinics")) return "clinics";
-  if (pathname.startsWith("/sent-links")) return "sent_links";
-  if (pathname.startsWith("/todo") || pathname.startsWith("/chase-queue")) return "todo";
-  if (pathname.startsWith("/crm")) return "clinics";
-  if (pathname.startsWith("/reclassifications")) return "partner_clinics";
-  return null;
-}
 
 export const Route = createFileRoute("/_dashboard")({
   component: DashboardLayout,
@@ -57,6 +36,13 @@ function DashboardLayout() {
   const isTrainingRoute = location.pathname.startsWith("/training");
   const businessSection = sectionForPath(location.pathname);
   const isClinicSetter = role === "caller";
+
+  const legalRole = useLegalRole();
+  const tab = tabForPath(location.pathname);
+  const hairAllowed = userType !== "unknown" && (role === "admin" || !tab || allowedTabs.includes(tab));
+  const legalPath = businessSection?.legalPath ?? (crm ? "/firms" : location.pathname.startsWith("/legal/") ? location.pathname.slice(6) : null);
+  const legalAllowed = Boolean(legalRole && ((legalPath && roleMayOpen(legalRole, legalPath)) || location.pathname === "/settings"));
+  const blocked = !hairAllowed && !legalAllowed;
 
   // Redirect unauthenticated users once the session check has resolved.
   useEffect(() => {
@@ -103,15 +89,10 @@ function DashboardLayout() {
     // Wait until the role lookup finishes — otherwise userType is briefly
     // "unknown" with allowedTabs=[] and we'd wrongly redirect off the page.
     if (userType === "unknown") return;
-    if (role === "admin") return;
-    if (userType === "clinic") return;
-    const tab = tabForPath(location.pathname);
-    if (!tab) return; // page isn't tab-gated
-    if (allowedTabs.includes(tab)) return;
-    // Redirect to first allowed tab, or dashboard fallback.
-    const fallback = allowedTabs[0] ? TAB_TO_URL[allowedTabs[0]] : "/";
+    if (userType === "clinic" || !blocked || legalRole === undefined) return;
+    const fallback = allowedTabs[0] ? TAB_TO_URL[allowedTabs[0]] : "/settings";
     navigate({ to: fallback, replace: true });
-  }, [ready, session, role, userType, allowedTabs, location.pathname, navigate]);
+  }, [ready, session, blocked, legalRole, userType, allowedTabs, location.pathname, navigate]);
 
   // While the session restores from localStorage, render the dashboard chrome
   // immediately with skeleton placeholders instead of a blank spinner.
@@ -142,12 +123,12 @@ function DashboardLayout() {
     return <div className="min-h-screen" style={{ background: "#f7f7f5" }} />;
   }
 
-  const currentTab = tabForPath(location.pathname);
-  if (userType === "clinic" || userType === "unknown" || (role !== "admin" && currentTab && !allowedTabs.includes(currentTab))) {
+  if (userType === "clinic" || blocked) {
     return <div className="min-h-screen" style={{ background: "#f7f7f5" }} />;
   }
 
   if (isClinicSetter && location.pathname !== "/clinics") {
+    if (!allowedTabs.includes("clinics")) return <main className="p-6">Your account has no clinic pages assigned. Contact your administrator.</main>;
     return <div className="min-h-screen" style={{ background: "#f7f7f5" }} />;
   }
 
@@ -156,7 +137,7 @@ function DashboardLayout() {
       <NotificationsProvider>
         {/* PROTECTED — pitch-deck-root scope restores original dark theme tokens */}
         <div className="pitch-deck-root">
-          <BusinessSection section={sectionForPath(location.pathname)!} floating>
+          <BusinessSection section={sectionForPath(location.pathname)!} hairAllowed={hairAllowed} floating>
             <Outlet />
           </BusinessSection>
         </div>
@@ -185,7 +166,7 @@ function DashboardLayout() {
             )}
             <main className={`min-h-0 min-w-0 flex-1 overflow-y-auto ${crm ? "" : "pt-14 md:pt-0"}`}>
               {businessSection ? (
-                <BusinessSection section={businessSection}>
+                <BusinessSection section={businessSection} hairAllowed={hairAllowed}>
                   <Outlet />
                 </BusinessSection>
               ) : (

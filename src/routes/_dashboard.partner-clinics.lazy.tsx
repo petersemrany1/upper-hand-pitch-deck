@@ -31,6 +31,7 @@ type PartnerClinic = {
   email: string | null;
   website: string | null;
   is_active: boolean;
+  price_per_booking?: number;
   consult_price_original: number | null;
   consult_price_deposit: number | null;
   handover_cc: string | null;
@@ -594,6 +595,7 @@ function ClinicPanel({ mode, initial, onClose, onSaved }: {
       email: emailTrimmed,
       handover_cc: (form.handover_cc ?? "").trim() || null,
       website: form.website || null,
+      ...(form.price_per_booking !== undefined && { price_per_booking: form.price_per_booking }),
       consult_price_original: form.consult_price_original ?? null,
       consult_price_deposit: form.consult_price_deposit ?? null,
       parking_info: form.parking_info || null,
@@ -669,6 +671,9 @@ function ClinicPanel({ mode, initial, onClose, onSaved }: {
         <TextInput value={form.website ?? ""} onChange={(e) => set("website", e.target.value)} placeholder="https://..." />
       </Field>
       <div className="grid grid-cols-2 gap-3">
+        <Field label="Revenue per booking ($)">
+          <TextInput type="number" min="0.01" step="0.01" value={form.price_per_booking ?? ""} onChange={(e) => set("price_per_booking", e.target.value === "" ? undefined : Number(e.target.value))} />
+        </Field>
         <Field label="Consult Price ($)">
           <TextInput type="number" value={form.consult_price_original ?? ""} onChange={(e) => set("consult_price_original", e.target.value === "" ? null : Number(e.target.value))} />
         </Field>

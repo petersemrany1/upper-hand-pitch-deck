@@ -1,3 +1,6 @@
+import { TrainingVideosCard } from "@/legal/components/settings/training-videos-card";
+import { LinkingEducationCard } from "@/legal/components/settings/linking-education-card";
+import { useState } from "react";
 // Ported from the Legal app (family-law-floater/src/routes/_authenticated/training/index.tsx). Re-run the port script to refresh.
 import { Link, useNavigate } from "@/legal/runtime/router";
 import { useQuery } from "@tanstack/react-query";
@@ -24,6 +27,8 @@ export const Route = legalRoute({
 });
 
 function TrainingPage() {
+  const { role } = Route.useRouteContext();
+  const [manage, setManage] = useState(false);
   const navigate = useNavigate();
   const status = useTrainingStatus();
   const quizTotalFn = useServerFn(getQuizTotalFn);
@@ -47,6 +52,7 @@ function TrainingPage() {
       <h1 className="mb-1.5 text-[28px] font-bold tracking-tight text-foreground">
         Your Training Journey
       </h1>
+      {role.isAdmin && <div><button className="rounded-md border px-3 py-2 text-sm font-medium" aria-expanded={manage} onClick={() => setManage(!manage)}>Manage training content</button>{manage && <div className="mt-3 space-y-3"><TrainingVideosCard /><LinkingEducationCard /></div>}</div>}
       <p className="mb-4 text-sm text-muted-foreground">
         {s ? `${doneCount} of ${total} modules complete` : " "}
       </p>

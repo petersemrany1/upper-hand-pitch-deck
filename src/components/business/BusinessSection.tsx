@@ -67,18 +67,20 @@ export function BusinessSection({
   section,
   children,
   floating,
+  hairAllowed = true,
 }: {
   section: SwitchableSection;
   children: ReactNode;
   floating?: boolean;
+  hairAllowed?: boolean;
 }) {
   const [chosen, setView] = useBusinessView(section);
   const { pathname } = useLocation();
   // Whole-page screens (dashboard, partner portal) only offer Legal to people
   // whose Legal role includes that screen; everyone else just sees Hair.
   const legalOk = useLegalMayOpen(section.legalPath);
-  const hairOnly = !!section.stacked && legalOk === false;
-  const view: BusinessView = hairOnly ? "hair" : chosen;
+  const hairOnly = legalOk !== true;
+  const view: BusinessView = !hairAllowed ? "legal" : hairOnly ? "hair" : chosen;
   useLegalLive(); // after switch-over every Legal page opens here, not in a frame
   const title = sectionTitle(section);
   // Sub-pages (training modules) open their own Legal page when there is one.
@@ -114,12 +116,13 @@ export function BusinessSection({
       </div>
     );
 
+  if (!hairAllowed && !legalOk) return null;
   if (floating) {
     // Full-screen pages (pitch deck) keep their layout; the switch floats.
     return (
       <div className="relative h-screen w-full">
         <div className="fixed left-1/2 top-3 z-[60] -translate-x-1/2">
-          <BusinessSwitch value={view} onChange={setView} size="sm" />
+          {hairAllowed && !hairOnly && <BusinessSwitch value={view} onChange={setView} size="sm" />}
         </div>
         {view === "legal" && !hasNativeLegalPage(section.path) ? <div className="h-screen w-full bg-white pt-12">{body}</div> : body}
       </div>
@@ -135,7 +138,7 @@ export function BusinessSection({
           borderBottom: `2px solid ${view === "both" ? "#ebebeb" : BUSINESS_COLOR[view].fg}`,
         }}
       >
-        {!hairOnly && <BusinessSwitch value={view} onChange={setView} allowBoth={section.both} />}
+        {hairAllowed && !hairOnly && <BusinessSwitch value={view} onChange={setView} allowBoth={section.both} />}
         <span
           className="hidden items-center gap-2 text-xs sm:inline-flex"
           style={{ color: view === "both" ? "#6b6b68" : BUSINESS_COLOR[view].fg }}

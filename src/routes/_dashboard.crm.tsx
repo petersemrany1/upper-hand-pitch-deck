@@ -79,9 +79,10 @@ type LegalRow = DealFields & {
   campaign_name: string | null;
 };
 
-function useHairRecords() {
+function useHairRecords(enabled: boolean) {
   const [state, setState] = useState<{ rows: CrmRecord[]; loading: boolean; error: string | null }>({ rows: [], loading: true, error: null });
   const load = useCallback(async () => {
+    if (!enabled) return;
     try {
       const rows = await pageAll<HairRow>((from, to) =>
         supabase
@@ -113,7 +114,7 @@ function useHairRecords() {
     } catch (e) {
       setState({ rows: [], loading: false, error: (e as Error).message });
     }
-  }, []);
+  }, [enabled]);
   useEffect(() => {
     void load();
   }, [load]);
@@ -188,11 +189,12 @@ const LegalFirmsView = lazy(() => import("@/legal/LegalView").then((m) => ({ def
 function CrmPage() {
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
-  const { role } = useAuth();
+  const { role, allowedTabs } = useAuth();
+  const hairOk = role === "admin" || allowedTabs.includes("clinics");
   const compact = useCompactCrm();
   const [showAlerts, setShowAlerts] = useState(false);
   const firmsOk = useLegalMayOpen("/firms");
-  const view = search.biz ?? "both";
+  const view = !hairOk ? "legal" : firmsOk === false ? "hair" : search.biz ?? "both";
   const metaLeads = role === "admin" && search.tab === "meta-leads";
   return (
     <div className={compact ? "crm-phone" : "flex h-full min-h-0 flex-col"}>
@@ -217,7 +219,7 @@ function CrmPage() {
       {!metaLeads ? (
         <>
           <div className="px-4 pt-3 md:px-6">
-            <BusinessSwitch value={view} allowBoth onChange={(biz) => navigate({ search: (s) => ({ ...s, biz }), replace: true })} />
+            {hairOk && firmsOk && <BusinessSwitch value={view} allowBoth onChange={(biz) => navigate({ search: (s) => ({ ...s, biz }), replace: true })} />}
           </div>
           {view !== "hair" && firmsOk === undefined ? (
             <div className="p-6 text-sm">Loading pipeline…</div>
@@ -230,7 +232,7 @@ function CrmPage() {
               </div>
             </CrmPipelineContext.Provider>
           ) : (
-            <PipelineView />
+            <PipelineView hairOnly />
           )}
         </>
       ) : (
@@ -246,13 +248,14 @@ function FirmPipeline(props: FirmPipelineProps) {
   return <PipelineView firms={props} />;
 }
 
-function PipelineView({ firms }: { firms?: FirmPipelineProps }) {
+function PipelineView({ firms, hairOnly = false }: { firms?: FirmPipelineProps; hairOnly?: boolean }) {
   const search = Route.useSearch();
-  const view: BusinessView = search.biz ?? "both";
-
+  const { role, allowedTabs } = useAuth();
+  const hairOk = role === "admin" || allowedTabs.includes("clinics");
+  const view: BusinessView = !hairOk ? "legal" : hairOnly ? "hair" : search.biz ?? "both";
   const legal = useLegalSession();
-  const hair = useHairRecords();
-  const legacyRows = useLegalRecords(!firms && view !== "hair" && !!legal.session);
+  const hair = useHairRecords(hairOk && view !== "legal");
+  const legacyRows = useLegalRecords(!firms && !hairOnly && view !== "hair" && !!legal.session);
   const applications = firms?.applications;
   const firmRows = useMemo(() => applications?.map(firmRecord), [applications]);
   const legalRows = firmRows && firms ? { rows: firmRows, loading: firms.loading, error: firms.error } : legacyRows;

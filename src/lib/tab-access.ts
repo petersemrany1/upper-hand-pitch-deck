@@ -121,3 +121,47 @@ export function resolveAllowedTabs(role: RoleKey, override: string[] | null | un
 export function isTabAllowed(tabs: TabKey[], tab: TabKey): boolean {
   return tabs.includes(tab);
 }
+
+// Empty legacy overrides inherit the role defaults. Use an explicit stored
+// marker when an administrator removes the last page.
+export const NO_HAIR_PAGES = "no_pages";
+export function canConfigureHairTab(role: RoleKey, tab: TabKey) {
+  if (role === "admin") return false;
+  if (role === "caller") return tab === "clinics";
+  return !["partner_clinics", "meta_ads", "numbers", "numbers_game", "sales_test_leads", "chase_queue"].includes(tab);
+}
+export function changeHairTab(role: RoleKey, before: string[] | null, tab: TabKey, checked: boolean): string[] {
+  if (!canConfigureHairTab(role, tab)) throw new Error("This page is controlled by the account role.");
+  const next = new Set<string>(before?.length ? before : defaultTabsForRole(role));
+  next.delete(NO_HAIR_PAGES);
+  if (tab === "todo") next.delete("chase_queue");
+  if (checked) next.add(tab); else next.delete(tab);
+  return next.size ? [...next] : [NO_HAIR_PAGES];
+}
+
+// Map current pathname → TabKey it belongs to. Returns null for pages that
+// aren't tab-gated (settings, clients, logs, clinic-portal, etc.).
+export function tabForPath(pathname: string): TabKey | null {
+  if (pathname === "/my-recordings") return "recordings";
+  if (pathname === "/sales-test-leads") return "sales_test_leads";
+  if (pathname === "/numbers-game") return "numbers_game";
+  if (pathname === "/numbers") return "numbers";
+  if (pathname.startsWith("/meta-ads")) return "meta_ads";
+  if (pathname.startsWith("/invoices")) return "invoices";
+  if (pathname === "/") return "dashboard";
+  if (pathname.startsWith("/training")) return "training";
+  if (pathname.startsWith("/partner-clinics")) return "partner_clinics";
+  if (pathname.startsWith("/sales-call")) return "sales_portal";
+  if (pathname.startsWith("/leaderboard")) return "leaderboard";
+  if (pathname.startsWith("/booked-appointments")) return "appointments";
+  if (pathname.startsWith("/leads")) return "leads";
+  if (pathname.startsWith("/analytics")) return "analytics";
+  if (pathname.startsWith("/inbox")) return "phone";
+  if (pathname.startsWith("/pitch-deck")) return "pitch_deck";
+  if (pathname.startsWith("/clinics")) return "clinics";
+  if (pathname.startsWith("/sent-links")) return "sent_links";
+  if (pathname.startsWith("/todo") || pathname.startsWith("/chase-queue")) return "todo";
+  if (pathname.startsWith("/crm")) return "clinics";
+  if (pathname.startsWith("/reclassifications")) return "partner_clinics";
+  return null;
+}

@@ -74,6 +74,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const { data: rep } = await supabase
         .from("sales_reps")
         .select("role, allowed_tabs")
+        .eq("is_active", true)
         .ilike("email", email)
         .maybeSingle();
       if (cancelled) return;

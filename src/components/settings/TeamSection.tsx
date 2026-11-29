@@ -14,6 +14,7 @@ import {
 } from "@/utils/sales-call.functions";
 import { supabase } from "@/integrations/supabase/client";
 import {
+  NO_HAIR_PAGES,
   TAB_GROUPS,
   TAB_LABELS,
   defaultTabsForRole,
@@ -329,7 +330,7 @@ function InviteRepDialog({ onClose, onDone }: { onClose: () => void; onDone: () 
     }
     setLoading(true);
     try {
-      const r = await inviteRep({ data: { firstName, lastName, email, role: inviteRole, password: mode === "password" ? trimmedPassword : undefined, allowedTabs: inviteRole === "admin" ? null : tabs } });
+      const r = await inviteRep({ data: { firstName, lastName, email, role: inviteRole, password: mode === "password" ? trimmedPassword : undefined, allowedTabs: inviteRole === "admin" ? null : tabs.length ? tabs : [NO_HAIR_PAGES] } });
       if (r.success) {
         toast.success(mode === "password" ? `${email} created — share their password securely` : `Invite sent to ${email}`);
         onDone();
@@ -485,12 +486,6 @@ export function EditRepDialog({ rep, onClose, onDone }: { rep: Rep; onClose: () 
   const [pwLoading, setPwLoading] = useState(false);
   const [email, setEmail] = useState(rep.email ?? "");
   const [emailLoading, setEmailLoading] = useState(false);
-  const repRoleKey: "admin" | "rep" | "caller" = rep.role === "admin" ? "admin" : ["caller", "clinic_setter"].includes(rep.role) ? "caller" : "rep";
-  const initialTabs: TabKey[] = (rep.allowed_tabs && rep.allowed_tabs.length > 0)
-    ? ALL_TAB_KEYS.filter((t) => rep.allowed_tabs!.includes(t))
-    : defaultTabsForRole(repRoleKey);
-  const [tabs, setTabs] = useState<TabKey[]>(initialTabs);
-
   const submitEmail = async () => {
     const trimmed = email.trim().toLowerCase();
     if (!trimmed || trimmed === (rep.email ?? "").toLowerCase()) return;
@@ -507,12 +502,7 @@ export function EditRepDialog({ rep, onClose, onDone }: { rep: Rep; onClose: () 
       return;
     }
     setLoading(true);
-    const changed = JSON.stringify(tabs) !== JSON.stringify(initialTabs);
-    if (changed && tabs.length === 0) {
-      toast.error("Choose a tab or disable the account to remove all access.");
-      setLoading(false); return;
-    }
-    const r = await updateRep({ data: { id: rep.id, firstName, lastName, ...(changed && repRoleKey !== "admin" ? {allowedTabs: tabs} : {}) } });
+    const r = await updateRep({ data: { id: rep.id, firstName, lastName } });
     setLoading(false);
     if (r.success) { toast.success("Rep updated"); onDone(); }
     else toast.error(r.error);
@@ -575,12 +565,7 @@ export function EditRepDialog({ rep, onClose, onDone }: { rep: Rep; onClose: () 
             </div>
             <p className="text-[11px] text-muted-foreground mt-1">Changes the login email immediately. The rep must use the new email next time they sign in.</p>
           </div>
-          {repRoleKey !== "admin" && (
-            <div>
-              <label className="block text-[11px] font-semibold uppercase tracking-wider text-muted-foreground mb-2">Tab access</label>
-              <TabAccessPicker role={repRoleKey} value={tabs} onChange={setTabs} />
-            </div>
-          )}
+
         </div>
 
 

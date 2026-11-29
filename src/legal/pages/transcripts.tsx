@@ -1,3 +1,5 @@
+import { PracticeReviewCard } from "@/legal/components/settings/practice-review-card";
+import { ExampleCallsCard } from "@/legal/components/settings/example-calls-card";
 // Ported from the Legal app (family-law-floater/src/routes/_authenticated/transcripts.tsx). Re-run the port script to refresh.
 import { useState } from "react";
 import { Link } from "@/legal/runtime/router";
@@ -32,11 +34,14 @@ export const Route = legalRoute({
 });
 
 function TranscriptPage() {
+  const { role } = Route.useRouteContext();
+  const [manage, setManage] = useState(false);
   const { lead, q } = Route.useSearch();
   return (
     <main className="min-h-0 flex-1 overflow-y-auto px-4 py-6 sm:px-8">
       <div className="mx-auto max-w-3xl space-y-5">
         <h1 className="text-2xl font-semibold">Client transcripts</h1>
+      {role.isAdmin && <div><button className="rounded-md border px-3 py-2 text-sm font-medium" aria-expanded={manage} onClick={() => setManage(!manage)}>Practice and example calls</button>{manage && <div className="mt-3 space-y-3"><PracticeReviewCard /><ExampleCallsCard /></div>}</div>}
         {lead ? (
           <>
             <Button asChild variant="outline" size="sm">

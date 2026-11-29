@@ -4,10 +4,9 @@ export const folders = [
   { id: "training", name: "Team training" },
   { id: "partners", name: "View as partner" },
   { id: "phones", name: "Phone numbers" },
+  { id: "messages", name: "Automatic lead texts" },
   { id: "notifications", name: "Notifications" },
   { id: "routing", name: "Lead routing" },
-  { id: "prices", name: "Booking prices" },
-  { id: "recordings", name: "Call recordings" },
   { id: "tools", name: "Data & logs" },
 ] as const;
 

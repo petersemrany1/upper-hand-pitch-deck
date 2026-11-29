@@ -1,3 +1,4 @@
+import { ALL_TAB_KEYS, changeHairTab, type TabKey } from "@/lib/tab-access";
 import { getUserSmsSender, ensureSmsConversation } from "./sms-sender.server";
 import { saveSalesOutcome, stampLatestCallOutcome } from "./sales-outcome.server";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -27,6 +28,7 @@ async function assertAdmin(userId: string): Promise<string> {
   const { data: rep } = await supabaseAdmin
     .from("sales_reps")
     .select("role")
+    .eq("is_active", true)
     .ilike("email", email)
     .maybeSingle();
   if (rep?.role !== "admin") throw new Error("Forbidden: admin only");
@@ -861,6 +863,28 @@ export const listReps = createServerFn({ method: "POST" })
       .select("*").order("created_at", { ascending: true });
     if (error) return { success: false as const, error: error.message, reps: [] };
     return { success: true as const, reps: data ?? [] };
+  });
+
+export const setRepPage = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((data: { id: string; tab: TabKey; checked: boolean }) => {
+    if (!ALL_TAB_KEYS.includes(data.tab) || typeof data.checked !== "boolean") throw new Error("Invalid permission");
+    return data;
+  })
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context.userId);
+    const { data: rep, error } = await supabaseAdmin.from("sales_reps").select("role,allowed_tabs")
+      .eq("id", data.id).eq("is_active", true).single();
+    if (error) throw error;
+    const role = ["caller", "clinic_setter"].includes(rep.role) ? "caller" : rep.role === "admin" ? "admin" : "rep";
+    const next = changeHairTab(role, rep.allowed_tabs, data.tab, data.checked);
+    let update = supabaseAdmin.from("sales_reps").update({ allowed_tabs: next })
+      .eq("id", data.id).eq("role", rep.role).eq("is_active", true);
+    update = rep.allowed_tabs === null ? update.is("allowed_tabs", null) : update.filter("allowed_tabs", "eq", "{" + rep.allowed_tabs.map(v => JSON.stringify(v)).join(",") + "}");
+    const saved = await update.select("id").maybeSingle();
+    if (saved.error) throw saved.error;
+    if (!saved.data) throw new Error("Access changed in another session. Refresh and try again.");
+    return next;
   });
 
 /* Update an existing rep's name fields — admin only */

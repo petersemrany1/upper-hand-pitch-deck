@@ -1,3 +1,5 @@
+import { useAuth } from "@/hooks/useAuth";
+import { PracticeRecordingsSection, RepBookingsSection } from "@/components/RecordingReviews";
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { FileAudio, Loader2, Search } from "lucide-react";
@@ -6,7 +8,7 @@ import { useCurrentRepId } from "@/hooks/useCurrentRepId";
 import { formatSydney } from "@/lib/timezone";
 
 export const Route = createFileRoute("/_dashboard/my-recordings")({
-  component: MyRecordingsPage,
+  component: RecordingLibrary,
 });
 
 const FONT = `"DM Sans", system-ui, -apple-system, sans-serif`;
@@ -28,6 +30,18 @@ function formatDuration(seconds: number | null | undefined): string {
   const s = Math.round(seconds % 60);
   if (m === 0) return `${s}s`;
   return `${m}m ${s.toString().padStart(2, "0")}s`;
+}
+
+function RecordingLibrary() {
+  const { role } = useAuth();
+  const [view, setView] = useState("My calls");
+  const views = ["My calls", "Practice calls", ...(role === "admin" ? ["Team bookings"] : [])];
+  return <div className="min-h-0 flex-1 overflow-auto">
+    <nav aria-label="Recording type" className="flex flex-wrap gap-2 px-5 pt-4">
+      {views.map(item => <button key={item} aria-pressed={view === item} onClick={() => setView(item)} className="rounded-md border px-3 py-2 text-sm aria-pressed:bg-slate-800 aria-pressed:text-white">{item}</button>)}
+    </nav>
+    {view === "My calls" ? <MyRecordingsPage /> : <div className="mx-auto max-w-5xl p-4">{view === "Practice calls" ? <PracticeRecordingsSection /> : role === "admin" && <RepBookingsSection />}</div>}
+  </div>;
 }
 
 function MyRecordingsPage() {

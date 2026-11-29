@@ -290,3 +290,130 @@
     margin-top: 20px;
   }
 }
+
+.settings-bar,
+.settings-city-form {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.settings-bar [role="status"],
+.settings-bar [role="alert"] {
+  font-size: 13px;
+}
+.settings-checks {
+  min-width: 0;
+  border: 1px solid #dde1de;
+  border-radius: 10px;
+  padding: 8px 14px 12px;
+}
+.settings-checks legend {
+  font-weight: 650;
+  padding: 0 6px;
+}
+.settings-checks p {
+  margin-bottom: 8px;
+}
+.settings-checks label,
+.settings-city-grid label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+  font-size: 14px;
+  cursor: pointer;
+}
+.settings-checks label:has(input:disabled) {
+  color: #657078;
+}
+.settings-checks input,
+.settings-city-grid input {
+  width: 17px;
+  height: 17px;
+  accent-color: #203b5c;
+}
+.settings-city-grid {
+  margin-top: 12px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
+}
+.settings-city-form {
+  justify-content: flex-start;
+  margin-top: 14px;
+}
+.settings-city-form input,
+.settings-control select {
+  min-height: 42px;
+  min-width: 0;
+  border: 1px solid #cfd3d0;
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 16px;
+  background: white;
+}
+.settings-control {
+  display: grid;
+  gap: 5px;
+  max-width: 320px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.settings-secondary {
+  border: 1px solid #cfd3d0;
+  border-radius: 8px;
+  padding: 8px 12px;
+  min-height: 42px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.settings-secondary:disabled {
+  opacity: 0.5;
+}
+.settings-numbers {
+  margin-top: 12px;
+}
+.settings-numbers button > span:last-child {
+  text-transform: capitalize;
+}
+.settings-dialog {
+  max-height: 85dvh;
+  overflow: auto;
+  max-width: min(500px, calc(100vw - 24px));
+  border-radius: 12px;
+  font:
+    14px/1.5 "DM Sans",
+    sans-serif;
+}
+.settings-dialog [role="alert"],
+.settings-bar [role="alert"] {
+  color: #a02929;
+}
+.settings-facts {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+}
+.settings-facts dt {
+  color: #5b6369;
+}
+.settings-picker:first-child {
+  margin-top: 0;
+}
+@media (max-width: 767px) {
+  .settings-access-grid {
+    grid-template-columns: 1fr;
+  }
+  .settings-checks label,
+  .settings-city-grid label {
+    min-height: 44px;
+  }
+  .settings-picker label,
+  .settings-picker button {
+    width: 100%;
+    flex-basis: 100%;
+  }
+}
+.settings-checks details { margin-top: 8px; }
+.settings-checks summary { font-size: 13px; color: #536071; padding: 6px 0; }

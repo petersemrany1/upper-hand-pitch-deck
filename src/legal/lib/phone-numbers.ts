@@ -20,7 +20,7 @@ export async function fetchPoolNumbers(): Promise<PoolNumber[]> {
 }
 
 export async function setPoolNumberStatus(id: string, status: "active" | "inactive"): Promise<void> {
-  const { error } = await supabase.from("phone_numbers").update({ status }).eq("id", id);
+  const { error } = await supabase.from("phone_numbers").update({ status }).eq("id", id).select("id").single();
   if (error) throw new Error(error.message);
 }
 

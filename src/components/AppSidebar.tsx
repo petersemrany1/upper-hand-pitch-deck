@@ -1,3 +1,6 @@
+import { useLegalRole } from "@/legal/runtime/legal-menu";
+import { roleMayOpen } from "@/legal/lib/roles";
+import { sectionForPath } from "@/lib/business";
 import { DollarSign, Presentation, LayoutDashboard, Phone, Building2, LogOut, Settings as SettingsIcon, Users, Headphones, Trophy, ChevronDown, Calendar, GraduationCap, FileAudio, Megaphone, ListTodo, KanbanSquare, RefreshCcw } from "lucide-react";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import { useState, useEffect } from "react";
@@ -126,17 +129,29 @@ export function AppSidebar() {
   // Filter folders/items by the user's allowed tabs. Admins see everything;
   // clinic portal users / unknown roles get the empty default and see nothing here
   // (they're routed through their own portal anyway).
+  const legalRole = useLegalRole();
+  const legalCanSee = (item: NavItem) => {
+    const path = item.url === "/crm" ? "/firms" : sectionForPath(item.url)?.legalPath;
+    return !!(path && legalRole && roleMayOpen(legalRole, path));
+  };
   const allowed = new Set<TabKey>(allowedTabs);
   const canSee = (tab: TabKey) => tab === "meta_ads" ? role === "admin" : role === "admin" || allowed.has(tab);
   const folders: NavFolder[] = ALL_FOLDERS
     .map((f) => ({
       ...f,
       items: f.items
-        .filter((i) => canSee(i.tab) && !(role === "caller" && i.tab === "dashboard"))
+        .filter((i) => role === "caller" ? i.tab === "clinics" && canSee(i.tab) : (canSee(i.tab) || legalCanSee(i)))
         // Clinic setters only work the clinic list, so their CRM link opens it directly.
         .map((i) => (role === "caller" && i.url === "/crm" ? { ...i, url: "/clinics" } : i)),
     }))
     .filter((f) => f.items.length > 0);
+
+  if (role !== "caller" && legalRole && roleMayOpen(legalRole, "/firm-cold-calling")) {
+    const coldCalling: NavItem = { title: "Firm Cold Calling", url: "/legal/firm-cold-calling", icon: Phone, tab: "clinics" };
+    const growth = folders.find(folder => folder.title === "Growth");
+    if (growth) growth.items.push(coldCalling);
+    else folders.push({ title: "Growth", items: [coldCalling], repIcon: Phone, repUrl: coldCalling.url });
+  }
 
   const isActive = (path: string) =>
     pathMatchesItem(currentPath, path) || (path === "/crm" && pathMatchesItem(currentPath, "/clinics"));

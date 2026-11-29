@@ -101,3 +101,28 @@ export const setStaffTabAccessFn = createServerFn({ method: "POST" })
     if (error) throw new Error(error.message);
     return { ok: true };
   });
+
+/** Change only the selected grant and reject a stale update from another admin. */
+export const setStaffPageFn = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: { repId: string; page: PortalPage; checked: boolean }) =>
+    z.object({repId:z.string().uuid(), page:z.enum(PORTAL_PAGE_URLS as [PortalPage,...PortalPage[]]), checked:z.boolean()}).parse(input))
+  .handler(async ({data, context}) => {
+    await assertAdmin(context.supabase as never);
+    const db = context.supabase;
+    const result = await db.from("sales_reps").select("role,portal_pages,user_id")
+      .eq("id",data.repId).eq("is_active",true).neq("role","admin").single();
+    if(result.error || !result.data.user_id) throw new Error("This staff account is unavailable.");
+    const rep = result.data;
+    const effective = rep.portal_pages ?? (await db.rpc("list_staff_portal_access").eq("id",data.repId).single().throwOnError()).data.pages;
+    if(!Array.isArray(effective)) throw new Error("Could not load the current permissions.");
+    const pages = new Set(effective);
+    if(data.checked) pages.add(data.page); else pages.delete(data.page);
+    let update = db.from("sales_reps").update({portal_pages:[...pages]}).eq("id",data.repId)
+      .eq("role",rep.role).eq("user_id",result.data.user_id).eq("is_active",true);
+    update = rep.portal_pages === null ? update.is("portal_pages",null) : update.filter("portal_pages","eq","{" + rep.portal_pages.map(v=>JSON.stringify(v)).join(",") + "}");
+    const saved = await update.select("id").maybeSingle();
+    if(saved.error) throw saved.error;
+    if(!saved.data) throw new Error("Access changed in another session. Refresh and try again.");
+    return {ok:true};
+  });
