@@ -257,7 +257,10 @@ export function decideAutoText(c: AutoTextContext): AutoTextDecision {
   const status = normaliseStatus(lead.status, lead);
   if (kind === "intro") {
     if (!SENDABLE_INTRO.has(status)) return { action: "skip", reason: "status_changed" };
-    if (c.calls.some(isConnectedCall)) return { action: "skip", reason: "already_spoke" };
+    // Only a conversation about THIS enquiry counts: someone we spoke to
+    // months ago who enquires again still gets the "expect our call" text.
+    const since = ms(lead.created_at) || 0;
+    if (c.calls.some((x) => isConnectedCall(x) && ms(x.called_at) >= since)) return { action: "skip", reason: "already_spoke" };
     if (c.recentIntroToPhone) return { action: "skip", reason: "repeat_enquiry" };
     if (now.getTime() - c.dueAt.getTime() > INTRO_STALE_MS) return { action: "skip", reason: "too_late" };
   } else {

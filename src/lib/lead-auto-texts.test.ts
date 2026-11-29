@@ -143,6 +143,11 @@ describe("skip rules", () => {
   const noAnswer = { id: "l1", status: "no_answer", created_at: now.toISOString(), callback_scheduled_at: null, first_name: "Sam", phone: "0412 345 678" };
 
   test("sends a fresh intro", () => expect(reason(base())).toBe("send"));
+  test("intro: only a conversation since this enquiry counts as already spoken", () => {
+    const talk = (at: string) => call({ called_at: at, status: "completed", duration: 240 });
+    expect(reason(base({ calls: [talk("2026-08-01T01:00:00Z")] }))).toBe("send");
+    expect(reason(base({ calls: [talk(new Date(now.getTime() + 1000).toISOString())], now: new Date(now.getTime() + 60_000) }))).toBe("already_spoke");
+  });
   test("master and per-text switches", () => {
     expect(reason(base({ settings: { ...ON, enabled: false } }))).toBe("switched_off");
     expect(reason(base({ settings: { ...ON, intro_enabled: false } }))).toBe("switched_off");
@@ -161,7 +166,7 @@ describe("skip rules", () => {
     expect(reason(base({ lead: { ...base().lead!, status: "no_answer" } }))).toBe("send");
     expect(reason(base({ lead: { ...base().lead!, status: "had_convo_chase_up" } }))).toBe("status_changed");
     expect(reason(base({ lead: { ...base().lead!, status: "booked_deposit_paid" } }))).toBe("not_in_queue");
-    expect(reason(base({ calls: [call({ called_at: "2026-11-29T01:00:00Z", status: "completed", duration: 120 })] }))).toBe("already_spoke");
+    expect(reason(base({ lead: { ...base().lead!, created_at: "2026-11-29T00:30:00Z" }, calls: [call({ called_at: "2026-11-29T01:00:00Z", status: "completed", duration: 120 })] }))).toBe("already_spoke");
     expect(reason(base({ dueAt: new Date(now.getTime() - 4 * 3600_000) }))).toBe("too_late");
   });
   test("quiet hours defer to 8:00; one auto text per day; not mid-call", () => {
