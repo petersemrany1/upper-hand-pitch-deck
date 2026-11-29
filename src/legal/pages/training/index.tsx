@@ -19,7 +19,7 @@ import { getQuizTotalFn } from "@/legal/lib/training/training.functions";
 import { legalRoute } from "@/legal/bridge/route";
 export { TrainingPage as LegalPage };
 export const Route = legalRoute({
-  head: () => ({ meta: [{ title: "Training — Legal Group Portal" }] }),
+  head: () => ({ meta: [{ title: "Training — Bold Portal" }] }),
   component: TrainingPage,
 });
 

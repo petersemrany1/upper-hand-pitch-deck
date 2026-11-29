@@ -11,7 +11,7 @@ export { LeaderboardPage as LegalPage };
 export const Route = legalRoute({
   head: () => ({
     meta: [
-      { title: "Leaderboard — Legal Group Portal" },
+      { title: "Leaderboard — Bold Portal" },
       {
         name: "description",
         content: "How the sales team is going: calls, conversations, bookings.",

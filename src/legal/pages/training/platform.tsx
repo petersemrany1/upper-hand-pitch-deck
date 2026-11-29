@@ -6,7 +6,7 @@ import { VideoModule } from "@/legal/components/training/video-module";
 import { legalRoute } from "@/legal/bridge/route";
 export { Page as LegalPage };
 export const Route = legalRoute({
-  head: () => ({ meta: [{ title: "Platform Training — Legal Group Portal" }] }),
+  head: () => ({ meta: [{ title: "Platform Training — Bold Portal" }] }),
   component: Page,
 });
 

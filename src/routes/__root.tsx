@@ -11,7 +11,7 @@ import { toast } from "sonner";
 
 import appCss from "../styles.css?url";
 import htgLogo from "@/assets/htg-logo.png?url";
-import { isLegalHost, LEGAL_BRAND } from "@/lib/legal-host";
+import { isClientFacingPath, isLegalHost, LEGAL_BRAND, PORTAL_BRAND } from "@/lib/legal-host";
 
 // Attach Supabase JWT to all server function calls so requireSupabaseAuth middleware passes.
 if (typeof window !== "undefined" && !(window as unknown as { __serverFnAuthPatched?: boolean }).__serverFnAuthPatched) {
@@ -84,16 +84,16 @@ export const Route = createRootRoute({
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" },
-      { title: "Hair Transplant Group Portal" },
-      { name: "description", content: "Hair Transplant Group Portal is a web app for hair transplant clinics to acquire new patients." },
+      { title: "Bold Portal" },
+      { name: "description", content: "Bold Portal: the Bold team and partner portal." },
       { name: "author", content: "Lovable" },
-      { property: "og:title", content: "Hair Transplant Group Portal" },
-      { property: "og:description", content: "Hair Transplant Group Portal is a web app for hair transplant clinics to acquire new patients." },
+      { property: "og:title", content: "Bold Portal" },
+      { property: "og:description", content: "Bold Portal: the Bold team and partner portal." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
       { name: "twitter:site", content: "@Lovable" },
-      { name: "twitter:title", content: "Hair Transplant Group Portal" },
-      { name: "twitter:description", content: "Hair Transplant Group Portal is a web app for hair transplant clinics to acquire new patients." },
+      { name: "twitter:title", content: "Bold Portal" },
+      { name: "twitter:description", content: "Bold Portal: the Bold team and partner portal." },
       { property: "og:image", content: "https://pub-bb2e103a32db4e198524a2e9ed8f35b4.r2.dev/b3623e69-825b-4ea0-9f1e-954fb164b4b2/id-preview-d5f0506f--1d2b5d82-7b6e-4a9c-9899-a64f78717875.lovable.app-1776646147165.png" },
       { name: "twitter:image", content: "https://pub-bb2e103a32db4e198524a2e9ed8f35b4.r2.dev/b3623e69-825b-4ea0-9f1e-954fb164b4b2/id-preview-d5f0506f--1d2b5d82-7b6e-4a9c-9899-a64f78717875.lovable.app-1776646147165.png" },
     ],
@@ -113,8 +113,8 @@ export const Route = createRootRoute({
       },
       {
         rel: "icon",
-        href: htgLogo,
-        type: "image/png",
+        href: PORTAL_BRAND.logo,
+        type: "image/jpeg",
       },
       {
         rel: "stylesheet",
@@ -141,22 +141,26 @@ function RootShell({ children }: { children: React.ReactNode }) {
   );
 }
 
-// On boldfamilylaw.com.au the tab shows Legal Group's name and icon.
-function useLegalHostBranding() {
+// Staff and partner screens show the Bold Portal icon. Pages clients open from
+// a text keep the white-label icon: Hair Transplant Group, or Legal Group on
+// boldfamilylaw.com.au.
+function useClientBranding() {
   const { pathname } = useLocation();
   useEffect(() => {
-    if (!isLegalHost()) return;
     const icon = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
-    if (icon && icon.href !== new URL(LEGAL_BRAND.logo, window.location.origin).href) {
-      icon.href = LEGAL_BRAND.logo;
-      icon.type = "image/jpeg";
+    if (!icon) return;
+    const client = isClientFacingPath(pathname);
+    const want = client ? (isLegalHost() ? LEGAL_BRAND.logo : htgLogo) : PORTAL_BRAND.logo;
+    const href = new URL(want, window.location.origin).href;
+    if (icon.href !== href) {
+      icon.href = want;
+      icon.type = want.endsWith(".png") ? "image/png" : "image/jpeg";
     }
-    if (document.title.includes("Hair Transplant Group")) document.title = LEGAL_BRAND.name;
   }, [pathname]);
 }
 
 function RootComponent() {
-  useLegalHostBranding();
+  useClientBranding();
   const demo = isDemoClinicPath(useLocation().pathname);
   useEffect(() => {
     // Demo text and actions must never enter the production error log.

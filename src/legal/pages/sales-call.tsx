@@ -95,9 +95,9 @@ export const Route = legalRoute({
   }),
   head: () => ({
     meta: [
-      { title: "Sales Call — Legal Group Portal" },
+      { title: "Sales Call — Legal Group" },
       { name: "description", content: "The rep calling workspace for divorce enquiry leads." },
-      { property: "og:title", content: "Sales Call — Legal Group Portal" },
+      { property: "og:title", content: "Sales Call — Legal Group" },
       {
         property: "og:description",
         content: "The rep calling workspace for divorce enquiry leads.",

@@ -19,7 +19,7 @@ import {
 export const Route = createFileRoute("/_dashboard/rep-hours")({
   head: () => ({
     meta: [
-      { title: "Rep Hours & Rates | Hair Transplant Group" },
+      { title: "Rep Hours & Rates | Bold Portal" },
       {
         name: "description",
         content:

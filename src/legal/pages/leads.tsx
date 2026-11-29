@@ -50,9 +50,9 @@ export { LeadsPage as LegalPage };
 export const Route = legalRoute({
   head: () => ({
     meta: [
-      { title: "Leads — Legal Group Portal" },
+      { title: "Leads — Bold Portal" },
       { name: "description", content: "Assign incoming divorce enquiry leads to sales reps." },
-      { property: "og:title", content: "Leads — Legal Group Portal" },
+      { property: "og:title", content: "Leads — Bold Portal" },
       {
         property: "og:description",
         content: "Assign incoming divorce enquiry leads to sales reps.",

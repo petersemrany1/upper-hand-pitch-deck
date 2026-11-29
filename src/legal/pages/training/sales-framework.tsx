@@ -42,7 +42,7 @@ import { legalRoute } from "@/legal/bridge/route";
 export { LegalRoutePage as LegalPage };
 export const Route = legalRoute({
   validateSearch: z.object({ step: z.enum(["hill", "beats", "drill"]).optional() }),
-  head: () => ({ meta: [{ title: "Sales Framework — Legal Group Portal" }] }),
+  head: () => ({ meta: [{ title: "Sales Framework — Bold Portal" }] }),
   component: LegalRoutePage,
 });
 

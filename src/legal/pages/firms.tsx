@@ -43,13 +43,13 @@ export { FirmsRoute as LegalPage };
 export const Route = legalRoute({
   head: () => ({
     meta: [
-      { title: "Firm Applications — Legal Group Portal" },
+      { title: "Firm Applications — Bold Portal" },
       {
         name: "description",
         content:
           "Track law firms applying to partner with Legal Group through every stage from new lead to signed.",
       },
-      { property: "og:title", content: "Firm Applications — Legal Group Portal" },
+      { property: "og:title", content: "Firm Applications — Bold Portal" },
       {
         property: "og:description",
         content: "Pipeline of law firms applying to partner with Legal Group.",

@@ -18,7 +18,7 @@ const LegalRoutePage = () => (
 import { legalRoute } from "@/legal/bridge/route";
 export { LegalRoutePage as LegalPage };
 export const Route = legalRoute({
-  head: () => ({ meta: [{ title: "Sales Call Example — Legal Group Portal" }] }),
+  head: () => ({ meta: [{ title: "Sales Call Example — Bold Portal" }] }),
   component: LegalRoutePage,
 });
 

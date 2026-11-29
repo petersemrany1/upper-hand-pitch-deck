@@ -39,7 +39,7 @@ import { evaluateSpendStaleness } from "@/lib/spend-staleness";
 export const Route = createFileRoute("/_dashboard/numbers")({
   head: () => ({
     meta: [
-      { title: "Numbers — Ad Spend vs Bookings | Hair Transplant Group" },
+      { title: "Numbers — Ad Spend vs Bookings | Bold Portal" },
       {
         name: "description",
         content:

@@ -22,7 +22,7 @@ const LegalRoutePage = () => (
 import { legalRoute } from "@/legal/bridge/route";
 export { LegalRoutePage as LegalPage };
 export const Route = legalRoute({
-  head: () => ({ meta: [{ title: "Knowledge Quiz — Legal Group Portal" }] }),
+  head: () => ({ meta: [{ title: "Knowledge Quiz — Bold Portal" }] }),
   component: LegalRoutePage,
 });
 

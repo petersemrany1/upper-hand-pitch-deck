@@ -433,7 +433,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
 
   // Tab title + favicon dot show only new notifications since the bell was last opened.
   useEffect(() => {
-    const baseTitle = "Hair Transplant Group Portal";
+    const baseTitle = "Bold Portal";
     document.title = unseenCount > 0 ? `(${unseenCount}) ${baseTitle}` : baseTitle;
   }, [unseenCount]);
 

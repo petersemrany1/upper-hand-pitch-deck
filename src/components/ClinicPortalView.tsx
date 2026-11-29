@@ -917,7 +917,7 @@ function NotesTrail({ appointmentId, clinicId, isAdmin }: {
             const badgeLabel = isAdminNote ? "Admin" : "Clinic";
             const shownName = isAdminNote ? null : n.author_name;
             const shownBody = !isAdmin
-              ? n.body.replace(/Rescheduled by [^:()]+ \(sales\):/g, "Rescheduled by Hair Transplant Group:")
+              ? n.body.replace(/Rescheduled by [^:()]+ \(sales\):/g, "Rescheduled by Bold:")
               : n.body;
             return (
               <div key={n.id} style={{ background: bg, border: `1px solid ${border}`, borderRadius: 8, padding: 10 }}>

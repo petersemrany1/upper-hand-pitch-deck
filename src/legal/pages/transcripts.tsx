@@ -24,7 +24,7 @@ export const Route = legalRoute({
   },
   head: () => ({
     meta: [
-      { title: "Client transcripts — Legal Group Portal" },
+      { title: "Client transcripts — Bold Portal" },
       { name: "robots", content: "noindex" },
     ],
   }),

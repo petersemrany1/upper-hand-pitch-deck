@@ -65,9 +65,9 @@ function ClinicPortalPage() {
       </div>}
       <header className="clinic-portal-header" style={{ height: 60, background: NAVY, display: "flex", alignItems: "center", justifyContent: "space-between", padding: "0 20px" }}>
         <div className="clinic-header-group" style={{ display: "flex", alignItems: "center", gap: 12 }}>
-          <div style={{ flexShrink: 0, width: 34, height: 34, background: "#fff", color: NAVY, borderRadius: 6, fontWeight: 700, fontSize: 14, display: "flex", alignItems: "center", justifyContent: "center" }}>HT</div>
+          <img src="/media/bold-logo.jpeg" alt="Bold" style={{ flexShrink: 0, width: 34, height: 34, borderRadius: 6, objectFit: "cover", background: "#fff" }} />
           <div>
-            <div style={{ color: "#fff", fontSize: 14, fontWeight: 600, lineHeight: 1.2 }}>Hair Transplant Group</div>
+            <div style={{ color: "#fff", fontSize: 14, fontWeight: 600, lineHeight: 1.2 }}>Bold Portal</div>
             <div style={{ color: "rgba(255,255,255,0.7)", fontSize: 11 }}>Clinic Partner Portal</div>
           </div>
         </div>

@@ -2,8 +2,7 @@ import { createFileRoute, useNavigate, useLocation } from "@tanstack/react-route
 import { useEffect, useState, type FormEvent } from "react";
 import { Loader2 } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
-import htgLogo from "@/assets/htg-logo.png";
-import { isLegalHost, LEGAL_BRAND } from "@/lib/legal-host";
+import { PORTAL_BRAND } from "@/lib/legal-host";
 
 export const Route = createFileRoute("/login")({
   component: LoginPage,
@@ -46,7 +45,6 @@ function LoginPage() {
     // Redirect handled by the effect once userType resolves.
   };
 
-  const legal = isLegalHost();
   return (
     <div className="flex min-h-screen items-center justify-center px-4" style={{ background: "#f7f7f5" }}>
       <div
@@ -55,11 +53,11 @@ function LoginPage() {
       >
         <div className="mb-6 flex flex-col items-center text-center">
           <img
-            src={legal ? LEGAL_BRAND.logo : htgLogo}
-            alt={legal ? LEGAL_BRAND.alt : "Hair Transplant Group"}
+            src={PORTAL_BRAND.logo}
+            alt={PORTAL_BRAND.alt}
             className="mb-3 h-14 w-14 rounded-full object-cover"
           />
-          <h1 className="text-xl font-bold text-[#111111]">{legal ? LEGAL_BRAND.name : "Hair Transplant Group Portal"}</h1>
+          <h1 className="text-xl font-bold text-[#111111]">{PORTAL_BRAND.name}</h1>
           <p className="mt-1 text-sm text-[#111111]">Sign in to continue</p>
         </div>
 
@@ -106,7 +104,7 @@ function LoginPage() {
             type="submit"
             disabled={submitting}
             className="flex w-full items-center justify-center gap-2 rounded-md py-2.5 text-sm font-semibold transition active:scale-[0.99] disabled:opacity-50"
-            style={legal ? { background: "oklch(0.5 0.28 268)", color: "#ffffff" } : { background: "#f4522d", color: "#111111" }}
+            style={{ background: "oklch(0.5 0.28 268)", color: "#ffffff" }}
           >
             {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
             Sign in

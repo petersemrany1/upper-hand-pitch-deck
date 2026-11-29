@@ -13,7 +13,7 @@ import { SCENE_BUNDLE } from "@/components/numbers-game/scene-bundle";
 export const Route = createFileRoute("/_dashboard/numbers-game")({
   head: () => ({
     meta: [
-      { title: "Operations Map | Hair Transplant Group" },
+      { title: "Operations Map | Bold Portal" },
       { name: "description", content: "The business as an industrial water network: ads feed the reservoirs, advisors run the depot, clinics fill their tanks." },
     ],
   }),

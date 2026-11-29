@@ -67,7 +67,7 @@ export const Route = legalRoute({
       : {},
   head: () => ({
     meta: [
-      { title: "Booked Appointments — Legal Group Portal" },
+      { title: "Booked Appointments — Bold Portal" },
       { name: "description", content: "Consults booked with partner firms and their outcomes." },
       { name: "robots", content: "noindex" },
     ],

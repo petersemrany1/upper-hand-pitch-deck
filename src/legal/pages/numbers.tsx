@@ -6,7 +6,7 @@ import { legalRoute } from "@/legal/bridge/route";
 export { NumbersGate as LegalPage };
 export const Route = legalRoute({
   head: () => ({
-    meta: [{ title: "Numbers — Legal Group Portal" }, { name: "robots", content: "noindex" }],
+    meta: [{ title: "Numbers — Bold Portal" }, { name: "robots", content: "noindex" }],
   }),
   component: NumbersGate,
 });

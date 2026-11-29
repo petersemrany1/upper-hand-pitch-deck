@@ -20,12 +20,12 @@ export { SettingsPage as LegalPage };
 export const Route = legalRoute({
   head: () => ({
     meta: [
-      { title: "Settings — Legal Group Portal" },
+      { title: "Settings — Bold Portal" },
       {
         name: "description",
         content: "Manage the Legal Group portal: outbound number pool and account settings.",
       },
-      { property: "og:title", content: "Settings — Legal Group Portal" },
+      { property: "og:title", content: "Settings — Bold Portal" },
       {
         property: "og:description",
         content: "Manage the Legal Group portal: outbound number pool and account settings.",

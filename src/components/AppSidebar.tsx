@@ -14,7 +14,7 @@ import {
 } from "@/components/ui/sidebar";
 
 import { useAuth } from "@/hooks/useAuth";
-import htgLogo from "@/assets/htg-logo.png";
+import { PORTAL_BRAND } from "@/lib/legal-host";
 import { useNotifications } from "@/hooks/useNotifications";
 import { supabase } from "@/integrations/supabase/client";
 
@@ -224,8 +224,8 @@ export function AppSidebar() {
         >
           <div className="flex items-center gap-2">
             <img
-              src={htgLogo}
-              alt="Hair Transplant Group"
+              src={PORTAL_BRAND.logo}
+              alt={PORTAL_BRAND.alt}
               className="flex-shrink-0 rounded-md object-cover"
               style={{ width: 26, height: 26 }}
             />
@@ -233,7 +233,7 @@ export function AppSidebar() {
               className="group-data-[collapsible=icon]:hidden"
               style={{ fontSize: 13, fontWeight: 500, color: "#111", letterSpacing: "-0.01em" }}
             >
-              Upper Hand Portal
+              Bold Portal
               <span className="block" style={{ fontSize: 11, fontWeight: 400, color: "#8a8a86" }}>Hair Transplants · Legal</span>
             </span>
           </div>

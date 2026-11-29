@@ -36,7 +36,7 @@ export function DemoClinicPortal({ partnerView = false }: { partnerView?: boolea
         </div>
       </div>
       <header style={{ background: "#1a3a6b", color: "#fff", padding: "14px 24px", display: "flex", justifyContent: "space-between", gap: 12, alignItems: "center" }}>
-        <div style={{ display: "flex", gap: 12, alignItems: "center" }}><div style={{ width: 32, height: 32, display: "grid", placeItems: "center", background: "#ffffff20", borderRadius: 6, fontWeight: 700 }}>HT</div><div><strong style={{ fontSize: 14 }}>Hair Transplant Group</strong><div style={{ fontSize: 11, opacity: .75 }}>Clinic Partner Portal</div></div></div>
+        <div style={{ display: "flex", gap: 12, alignItems: "center" }}><img src="/media/bold-logo.jpeg" alt="Bold" style={{ width: 32, height: 32, borderRadius: 6, objectFit: "cover", background: "#fff" }} /><div><strong style={{ fontSize: 14 }}>Bold Portal</strong><div style={{ fontSize: 11, opacity: .75 }}>Clinic Partner Portal</div></div></div>
         <span style={{ padding: "5px 12px", borderRadius: 20, background: "#ffffff20", fontSize: 12, fontWeight: 600 }}>{DEMO_CLINIC_NAME}</span>
       </header>
       <ClinicPackBalanceCard clinicId={DEMO_CLINIC_ID} isAdmin={false} demoData={balance} />

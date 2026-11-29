@@ -35,9 +35,9 @@ export { InboxPage as LegalPage };
 export const Route = legalRoute({
   head: () => ({
     meta: [
-      { title: "Inbox — Legal Group Portal" },
+      { title: "Inbox — Bold Portal" },
       { name: "description", content: "Every text message and phone call with your leads in one place." },
-      { property: "og:title", content: "Inbox — Legal Group Portal" },
+      { property: "og:title", content: "Inbox — Bold Portal" },
       {
         property: "og:description",
         content: "Every text message and phone call with your leads in one place.",

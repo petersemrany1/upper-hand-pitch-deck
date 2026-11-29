@@ -111,7 +111,7 @@ export { FirmColdCallPortal as LegalPage };
 export const Route = legalRoute({
   head: () => ({
     meta: [
-      { title: "Firm Cold Call Portal — Legal Group Portal" },
+      { title: "Firm Cold Call Portal — Bold Portal" },
       {
         name: "description",
         content:
