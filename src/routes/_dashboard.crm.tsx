@@ -453,6 +453,7 @@ function DealCardDetails({ r }: {r: CrmRecord}) {
     {meeting && <div className={meetingLabel(meeting)==="Next meeting" ? "font-semibold text-indigo-800" : ""}>{meetingLabel(meeting)} · {dealTime(meeting.at,meeting.zone)}</div>}
     {d.crm_task_title && d.crm_task_due && <div className={Date.parse(d.crm_task_due)<Date.now() ? "font-medium text-amber-800" : ""}>{Date.parse(d.crm_task_due)<Date.now()?"Overdue":"Next task"} · {d.crm_task_title} · {dealTime(d.crm_task_due)}{d.crm_task_owner && " · "+d.crm_task_owner}</div>}
     {note && <div className="line-clamp-2 text-neutral-700" title={note}>{d.crm_pin_id ? "Pinned" : "Latest note"} · {note}</div>}
+    {d.crm_last_contact_at && <div className="line-clamp-2" title={d.crm_last_contact_preview ?? undefined}>Latest contact · {fmtDay(d.crm_last_contact_at)}{d.crm_last_contact_preview && " · " + d.crm_last_contact_preview}</div>}
   </div>;
 }
 function RecordCard({

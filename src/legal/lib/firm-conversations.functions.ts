@@ -14,7 +14,7 @@ export const getFirmConversation = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((data: { applicationId: string; before?: string }) =>
     z
-      .object({ applicationId: z.string().uuid(), before: z.string().datetime().optional() })
+      .object({ applicationId: z.string().uuid(), before: z.string().datetime({ offset: true }).optional() })
       .parse(data),
   )
   .handler(async ({ context, data }) => {

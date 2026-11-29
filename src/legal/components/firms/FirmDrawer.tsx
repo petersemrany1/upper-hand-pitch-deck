@@ -3,7 +3,14 @@ import { useCallback, useEffect, useState } from "react";
 import { FirmOfferPanel } from "../firm-offers/FirmOfferPanel";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { ArrowUpRight, BookOpen, Clock3, Mail, MessageSquare, Phone, X } from "lucide-react";
+import {
+  ArrowUpRight,
+  BookOpen,
+  Mail,
+  MessageSquare,
+  Phone,
+  X,
+} from "lucide-react";
 import { toast } from "sonner";
 import {
   STAGES,
@@ -13,13 +20,18 @@ import {
   displayName,
   formatDateTime,
   personName,
-  relativeTime,
   fetchFirmDuplicateHistory,
 } from "@/legal/lib/firm-applications";
-import { getFirmCallWorkspace, retryFirmCallNotes } from "@/legal/lib/firm-calling.functions";
+import {
+  getFirmCallWorkspace,
+  retryFirmCallNotes,
+} from "@/legal/lib/firm-calling.functions";
 import { FirmContactEditor } from "./FirmContactEditor";
 import { FirmDealOverview } from "./FirmDealOverview";
-import { FirmConversation } from "./FirmConversation";
+import {
+  FirmConversation,
+  useFirmConversationHistory,
+} from "./FirmConversation";
 import { FirmCallSheet } from "./FirmCallSheet";
 import { FirmCallControls } from "./FirmCallControls";
 import { StageDot } from "./firm-ui";
@@ -34,6 +46,8 @@ export function FirmDrawer({
   app,
   notes,
   notesLoading,
+  notesError,
+  onRetryNotes,
   onClose,
   onMove,
   userId,
@@ -51,6 +65,8 @@ export function FirmDrawer({
   app: FirmApplication;
   notes: FirmNote[];
   notesLoading: boolean;
+  notesError?: string;
+  onRetryNotes: () => void;
   onClose: () => void;
   onMove: (stage: StageValue) => void;
   userId: string;
@@ -67,11 +83,15 @@ export function FirmDrawer({
 }) {
   const [offerOpen, setOfferOpen] = useState(false);
   const [mobilePanel, setMobilePanel] = useState<"guide" | "notes">("notes");
-  const [historyTab, setHistoryTab] = useState<"activity" | "calls">("activity");
-  const [showConversation, setShowConversation] = useState(true);
-  const [contactEditors, setContactEditors] = useState<Record<string, boolean>>({});
+  const conversation = useFirmConversationHistory(app.id);
+  const [noteDirty, setNoteDirty] = useState(false);
+  const [contactEditors, setContactEditors] = useState<Record<string, boolean>>(
+    {},
+  );
   const contactDirty = Object.values(contactEditors).some(Boolean);
-  const [syncingContacts, setSyncingContacts] = useState<Record<string, boolean>>({});
+  const [syncingContacts, setSyncingContacts] = useState<
+    Record<string, boolean>
+  >({});
   const setContactSyncing = useCallback(
     (key: string, syncing: boolean) =>
       setSyncingContacts((current) => ({ ...current, [key]: syncing })),
@@ -85,7 +105,9 @@ export function FirmDrawer({
   const [messageDirty, setMessageDirty] = useState(false);
   const [sheetDirty, setSheetDirty] = useState(false);
   const queryClient = useQueryClient();
-  const duplicateIds = duplicates.map(({ application }) => application.id).sort();
+  const duplicateIds = duplicates
+    .map(({ application }) => application.id)
+    .sort();
   const duplicateHistory = useQuery({
     queryKey: ["firm-duplicate-history", duplicateIds, true],
     queryFn: () => fetchFirmDuplicateHistory(duplicateIds),
@@ -103,20 +125,24 @@ export function FirmDrawer({
     mutationFn: (callId: string) => retryNotes({ data: { callId } }),
     onSuccess: () => {
       void workspace.refetch();
-      void queryClient.invalidateQueries({ queryKey: ["firm-application-notes", app.id] });
+      void queryClient.invalidateQueries({
+        queryKey: ["firm-application-notes", app.id],
+      });
     },
     onError: (error: Error) =>
       toast.error("Could not generate notes", { description: error.message }),
   });
   useEffect(() => {
-    onDirtyChange(contactDirty || sheetDirty || messageDirty);
-  }, [contactDirty, sheetDirty, messageDirty, onDirtyChange]);
+    onDirtyChange(contactDirty || sheetDirty || messageDirty || noteDirty);
+  }, [contactDirty, sheetDirty, messageDirty, noteDirty, onDirtyChange]);
   const completedCalls = workspace.data?.calls.filter(
     (call) => call.analysis_status === "complete",
   ).length;
   useEffect(() => {
     // Refresh the activity when a background summary arrives.
-    void queryClient.invalidateQueries({ queryKey: ["firm-application-notes", app.id] });
+    void queryClient.invalidateQueries({
+      queryKey: ["firm-application-notes", app.id],
+    });
     void queryClient.invalidateQueries({ queryKey: ["firm-note-summaries"] });
   }, [completedCalls, app.id, queryClient]);
   useEffect(() => {
@@ -125,7 +151,10 @@ export function FirmDrawer({
       if (
         event.key === "Escape" &&
         !event.defaultPrevented &&
-        !(event.target instanceof Element && event.target.closest('[role="dialog"]'))
+        !(
+          event.target instanceof Element &&
+          event.target.closest('[role="dialog"]')
+        )
       )
         onClose();
     };
@@ -291,12 +320,18 @@ export function FirmDrawer({
         </div>
         <div className="crm-workspace" data-mobile-panel={mobilePanel}>
           <div className="crm-guide-panel">
-            {workspace.isLoading || (!workspace.isFetchedAfterMount && !workspace.error) ? (
-              <p className="p-5 text-sm text-muted-foreground">Loading call sheet…</p>
+            {workspace.isLoading ||
+            (!workspace.isFetchedAfterMount && !workspace.error) ? (
+              <p className="p-5 text-sm text-muted-foreground">
+                Loading call sheet…
+              </p>
             ) : workspace.error && !workspace.data ? (
               <div className="p-5 text-sm text-destructive">
                 <p>Could not load the call sheet. {workspace.error.message}</p>
-                <button className="mt-2 underline" onClick={() => void workspace.refetch()}>
+                <button
+                  className="mt-2 underline"
+                  onClick={() => void workspace.refetch()}
+                >
                   Retry
                 </button>
               </div>
@@ -314,57 +349,28 @@ export function FirmDrawer({
             )}
           </div>
           <div className="crm-notes-panel">
-            {app.crm_ready && <FirmDealOverview app={app} notes={notes} editable />}
-            <div className="deal-communications">
-            <div className="crm-history-tabs" role="tablist" aria-label="Communication workspace">
-              <button
-                role="tab"
-                aria-selected={showConversation}
-                onClick={() => setShowConversation(true)}
-              >
-                Messages & calls
-              </button>
-              <button
-                role="tab"
-                aria-selected={!showConversation}
-                onClick={() => setShowConversation(false)}
-              >
-                Notes & history
-              </button>
-            </div>
-            <div hidden={!showConversation} className="min-h-0 flex-1">
-              <FirmConversation
-                app={app}
-                userId={userId}
-                calls={workspace.data?.calls ?? []}
-                callsError={workspace.error?.message}
-                onDirtyChange={setMessageDirty}
-              />
-            </div>
-            <div hidden={showConversation} className="overflow-y-auto">
-              <div className="crm-history-tabs" role="tablist" aria-label="Firm history">
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={historyTab === "activity"}
-                  onClick={() => setHistoryTab("activity")}
-                >
-                  <Clock3 size={14} />
-                  Activity <span>{notes.length}</span>
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={historyTab === "calls"}
-                  onClick={() => setHistoryTab("calls")}
-                >
-                  <Phone size={14} />
-                  Calls <span>{workspace.data?.calls.length ?? 0}</span>
-                </button>
-              </div>
-              {historyTab === "calls" && (
-                <section className="crm-history-content space-y-3" aria-label="Calls">
-                  {!workspace.data?.calls.length && (
+            <FirmDealOverview
+              app={app}
+              notes={notes}
+              loading={notesLoading}
+              error={notesError}
+              onRetry={onRetryNotes}
+              onDraftChange={setNoteDirty}
+              editable
+              conversation={conversation}
+              calls={workspace.data?.calls}
+              callHistory={
+                <div className="deal-calls space-y-3">
+                  {workspace.isLoading && <p role="status">Loading calls…</p>}
+                  {workspace.error && (
+                    <p role="alert">
+                      Could not load calls.{" "}
+                      <button onClick={() => void workspace.refetch()}>
+                        Retry
+                      </button>
+                    </p>
+                  )}
+                  {workspace.isSuccess && !workspace.data?.calls.length && (
                     <p className="text-xs text-muted-foreground">
                       <Phone size={24} className="mb-3 opacity-40" />
                       Your call history starts here.
@@ -379,18 +385,28 @@ export function FirmDrawer({
                     >
                       <div className="flex justify-between gap-2">
                         <span className="font-medium capitalize">
-                          {call.direction === "inbound" ? "Incoming · " : "Outgoing · "}
+                          {call.direction === "inbound"
+                            ? "Incoming · "
+                            : "Outgoing · "}
                           {call.status.replaceAll("-", " ")}
                         </span>
                         <span className="text-muted-foreground">
-                          {call.duration_seconds != null ? `${call.duration_seconds}s` : ""}
+                          {call.duration_seconds != null
+                            ? `${call.duration_seconds}s`
+                            : ""}
                         </span>
                       </div>
-                      <p className="text-muted-foreground">{formatDateTime(call.created_at)}</p>
+                      <p className="text-muted-foreground">
+                        {formatDateTime(call.created_at)}
+                      </p>
                       {call.summary ? (
                         <details>
-                          <summary className="cursor-pointer font-medium">AI call notes</summary>
-                          <p className="mt-2 whitespace-pre-wrap leading-relaxed">{call.summary}</p>
+                          <summary className="cursor-pointer font-medium">
+                            AI call notes
+                          </summary>
+                          <p className="mt-2 whitespace-pre-wrap leading-relaxed">
+                            {call.summary}
+                          </p>
                         </details>
                       ) : (
                         <p className="text-muted-foreground">
@@ -400,9 +416,13 @@ export function FirmDrawer({
                               ? "Automatic notes need a retry."
                               : call.has_recording
                                 ? "Recording ready for notes."
-                                : ["completed", "busy", "no-answer", "failed", "canceled"].includes(
-                                      call.status,
-                                    )
+                                : [
+                                      "completed",
+                                      "busy",
+                                      "no-answer",
+                                      "failed",
+                                      "canceled",
+                                    ].includes(call.status)
                                   ? "Recording unavailable. Automatic notes need a recording."
                                   : "Waiting for the call to finish."}
                         </p>
@@ -437,32 +457,9 @@ export function FirmDrawer({
                       )}
                     </article>
                   ))}
-                </section>
-              )}
-              {historyTab === "activity" && (
-                <section className="crm-history-content space-y-3" aria-label="Activity">
-                  {notesLoading && (
-                    <p className="text-xs text-muted-foreground">Loading activity…</p>
-                  )}
-                  {!notesLoading && !notes.length && (
-                    <p className="text-xs text-muted-foreground">No notes yet.</p>
-                  )}
-                  {notes.map((note) => (
-                    <article
-                      key={note.id}
-                      className={`crm-timeline-item ${note.kind === "system" ? "is-system" : ""}`}
-                    >
-                      <p className="text-xs whitespace-pre-wrap leading-relaxed">{note.body}</p>
-                      <p
-                        className="mt-1 text-[11px] text-muted-foreground"
-                        title={formatDateTime(note.created_at)}
-                      >
-                        {relativeTime(note.created_at)}
-                      </p>
-                    </article>
-                  ))}
-                </section>
-              )}
+                </div>
+              }
+            >
               <details className="crm-source text-xs text-muted-foreground">
                 <summary className="cursor-pointer">Application source</summary>
                 <dl className="mt-2 space-y-2">
@@ -479,7 +476,16 @@ export function FirmDrawer({
                   ))}
                 </dl>
               </details>
-            </div>
+            </FirmDealOverview>
+            <div className="deal-communications">
+              <FirmConversation
+                app={app}
+                userId={userId}
+                history={conversation}
+                calls={workspace.data?.calls ?? []}
+                callsError={workspace.error?.message}
+                onDirtyChange={setMessageDirty}
+              />
             </div>
           </div>
         </div>

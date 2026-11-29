@@ -44,6 +44,13 @@ export async function saveDealNote(
   body: string,
   pin: boolean,
 ) {
+  if (!app.crm_ready) {
+    const { error } = await legalDb().from("firm_application_notes").upsert(
+      { id, application_id: app.id, body, kind: "user" }, { onConflict: "id", ignoreDuplicates: true }
+    );
+    if (error) throw error;
+    return;
+  }
   const { error } = await legalDb().rpc("legal_crm_save_firm_note", {
     p_firm: app.id,
     p_id: id,

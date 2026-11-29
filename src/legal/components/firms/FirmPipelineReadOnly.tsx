@@ -115,7 +115,7 @@ export function FirmPipelineReadOnly() {
               <p className="text-sm">
                 {firm.email} {firm.phone}
               </p>
-              {selected === firm.id && firm.crm_ready ? <FirmDealOverview app={firm} notes={notes.data??[]}/> : <FirmCalendlyBooking app={firm} />}
+              {selected === firm.id && firm.crm_ready ? <FirmDealOverview app={firm} notes={notes.data ?? []} loading={notes.isPending} error={notes.error?.message} onRetry={() => void notes.refetch()} /> : <FirmCalendlyBooking app={firm} />}
               {selected === firm.id && (
                 <div className="space-y-2 border-t pt-3 text-sm">
                   <FirmDuplicateNotice
@@ -129,7 +129,7 @@ export function FirmPipelineReadOnly() {
                       setSelected(id);
                     }}
                   />
-                  {notes.isPending ? (
+                  {!firm.crm_ready && (notes.isPending ? (
                     "Loading notes…"
                   ) : notes.error ? (
                     <p role="alert">{notes.error.message}</p>
@@ -141,7 +141,7 @@ export function FirmPipelineReadOnly() {
                     ))
                   ) : (
                     "No notes yet."
-                  )}
+                  ))}
                 </div>
               )}
             </div>

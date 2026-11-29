@@ -44,6 +44,8 @@ export type FirmNote = {
   application_id: string;
   body: string;
   kind: NoteKind;
+  author_name?: string | null;
+  firm_call_id?: string | null;
   created_at: string;
 };
 
@@ -116,7 +118,7 @@ export async function fetchNotes(applicationId: string): Promise<FirmNote[]> {
   return collectPages((from, to) =>
     supabase
       .from("firm_application_notes")
-      .select("id, application_id, body, kind, created_at")
+      .select("*")
       .eq("application_id", applicationId)
       .order("created_at", { ascending: false })
       .order("id")

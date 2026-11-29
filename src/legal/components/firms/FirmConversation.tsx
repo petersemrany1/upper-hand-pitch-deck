@@ -23,20 +23,52 @@ import {
   sendFirmMessage,
 } from "@/legal/lib/firm-conversations.functions";
 
+export function useFirmConversationHistory(applicationId: string) {
+  const get = useServerFn(getFirmConversation);
+  const [older, setOlder] = useState<FirmMessage[]>([]);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const [more, setMore] = useState(true);
+  const query = useQuery({
+    queryKey: ["firm-conversation", applicationId],
+    queryFn: () => get({ data: { applicationId } }),
+    refetchInterval: 5000,
+  });
+  const messages = [
+    ...new Map([...older, ...(query.data?.messages ?? [])].map((m) => [m.id, m])).values(),
+  ];
+  const loadOlder = async () => {
+    const before = messages.map((m) => m.created_at).sort()[0];
+    if (!before) return;
+    setLoadingOlder(true);
+    try {
+      const result = await get({ data: { applicationId, before } });
+      setOlder((v) => [...v, ...result.messages]);
+      setMore(result.hasMore);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not load older texts");
+    } finally {
+      setLoadingOlder(false);
+    }
+  };
+  return { query, messages, setOlder, more, loadingOlder, loadOlder };
+}
+
 export function FirmConversation({
   app,
   calls,
   onDirtyChange,
   callsError,
   userId,
+  history,
 }: {
+  history: ReturnType<typeof useFirmConversationHistory>;
   app: FirmApplication;
   calls: FirmCall[];
   onDirtyChange: (dirty: boolean) => void;
   callsError?: string | undefined;
   userId?: string;
 }) {
-  const get = useServerFn(getFirmConversation);
+  const { query, messages, setOlder, more, loadingOlder, loadOlder } = history;
   const send = useServerFn(sendFirmMessage);
   const reconnect = useServerFn(reconnectFirmNumber);
   const review = useServerFn(readFirmConversation);
@@ -44,9 +76,6 @@ export function FirmConversation({
   const { draft, setDraft, attempt, setAttempt, protectedDraft } = useFirmTextDraft(
     userId ? `firm-text-draft:v1:${userId}:${app.id}` : null,
   );
-  const [older, setOlder] = useState<FirmMessage[]>([]);
-  const [loadingOlder, setLoadingOlder] = useState(false);
-  const [more, setMore] = useState(true);
   const sendLock = useRef(false);
   const feedRef = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
@@ -57,11 +86,6 @@ export function FirmConversation({
     callThrough: string | null;
     reviewedAt: string;
   } | null>(null);
-  const query = useQuery({
-    queryKey: ["firm-conversation", app.id],
-    queryFn: () => get({ data: { applicationId: app.id } }),
-    refetchInterval: 5000,
-  });
   const refresh = () => {
     void client.invalidateQueries({ queryKey: ["firm-conversation", app.id] });
     void client.invalidateQueries({ queryKey: ["firm-conversation-inbox"] });
@@ -79,9 +103,6 @@ export function FirmConversation({
   useEffect(() => {
     onDirtyChange((!protectedDraft && (!!draft.trim() || !!attempt)) || mutation.isPending);
   }, [draft, mutation.isPending, attempt, protectedDraft, onDirtyChange]);
-  const messages = [
-    ...new Map([...older, ...(query.data?.messages ?? [])].map((m) => [m.id, m])).values(),
-  ];
   const events = [
     ...messages.map((m) => ({ id: m.id, date: m.created_at, message: m, call: null })),
     ...calls.map((c) => ({ id: c.id, date: c.created_at, message: null, call: c })),
@@ -218,20 +239,6 @@ export function FirmConversation({
       sendLock.current = false;
     }
   };
-  const loadOlder = async () => {
-    const before = messages.map((m) => m.created_at).sort()[0];
-    if (!before) return;
-    setLoadingOlder(true);
-    try {
-      const result = await get({ data: { applicationId: app.id, before } });
-      setOlder((v) => [...v, ...result.messages]);
-      setMore(result.hasMore);
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Could not load older texts");
-    } finally {
-      setLoadingOlder(false);
-    }
-  };
   return (
     <section className="firm-conversation" aria-label="Messages and calls">
       <div className="firm-conversation-heading">
@@ -358,7 +365,7 @@ export function FirmConversation({
                     <p>
                       {call.status === "voicemail" ? "Voicemail transcript" : "Call transcript"}{" "}
                       {call.analysis_status === "failed"
-                        ? "needs a retry in Notes & call sheet history."
+                        ? "needs a retry in Deal overview under Calls."
                         : "is being prepared."}
                     </p>
                   )}

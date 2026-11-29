@@ -164,7 +164,7 @@ function FirmsPage() {
   const selectFirm = (id: string | null) => {
     if (detailDirty) {
       toast.info(
-        "Some changes could not be backed up. Wait for them to save, or finish checking the pending text send before closing.",
+        "Save or clear any open draft and finish any pending send before closing this firm.",
       );
       return;
     }
@@ -219,7 +219,7 @@ function FirmsPage() {
 
   const selected = apps.find((app) => app.id === selectedId) ?? null;
 
-  const { data: notes = [], isLoading: notesLoading } = useQuery({
+  const { data: notes = [], isLoading: notesLoading, error: notesError, refetch: reloadNotes } = useQuery({
     queryKey: ["firm-application-notes", selectedId],
     queryFn: () => fetchNotes(selectedId as string),
     enabled: Boolean(selectedId),
@@ -603,6 +603,8 @@ function FirmsPage() {
           onOpenApplication={selectFirm}
           notes={notes}
           notesLoading={notesLoading}
+          notesError={notesError?.message}
+          onRetryNotes={() => void reloadNotes()}
           onClose={() => selectFirm(null)}
           onMove={(stage) => move(selected, stage)}
           userId={user.id}

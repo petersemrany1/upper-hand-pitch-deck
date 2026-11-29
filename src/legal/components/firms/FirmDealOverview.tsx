@@ -1,4 +1,16 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import {
+  FirmDealHistory,
+  NoteTime,
+  type FirmHistoryProps,
+} from "./FirmDealHistory";
+import { noteAuthor } from "@/legal/lib/firm-history";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   CalendarDays,
@@ -55,68 +67,94 @@ function OwnerSelect({
     </select>
   );
 }
-export function FirmDealOverview({ app, notes, editable = false }: Props) {
+export function FirmDealOverview({
+  children,
+  ...history
+}: FirmHistoryProps & { children?: ReactNode }) {
+  const { app, notes, editable = false } = history;
   const [editor, setEditor] = useState<{
     panel: Panel;
     app: FirmApplication;
   } | null>(null);
   const m = dealMeeting(app);
-  const latestNote = notes.find(n => n.kind === "user")?.body ?? app.crm_latest_note;
   const pinned = notes.find((n) => n.id === app.crm_pin_id);
   const open = (panel: Panel) => setEditor({ panel, app });
   return (
     <section className="deal-overview" aria-label="Deal overview">
       <div className="deal-overview-heading">
         <h3>Deal overview</h3>
-        <button onClick={() => open("owner")} disabled={!editable}>
-          <UserRound size={13} />
-          {app.crm_owner_name || "Assign owner"}
-        </button>
+        {app.crm_ready && (
+          <button onClick={() => open("owner")} disabled={!editable}>
+            <UserRound size={13} />
+            {app.crm_owner_name || "Assign owner"}
+          </button>
+        )}
       </div>
-      <div className="deal-schedule">
+      {app.crm_ready && (
+        <div className="deal-schedule">
+          <button
+            type="button"
+            onClick={() => open("meeting")}
+            disabled={!editable}
+          >
+            <CalendarDays size={16} />
+            <span>
+              <small>{m ? meetingLabel(m) : "Appointment"}</small>
+              <strong>{m ? dealTime(m.at, m.zone) : "Set meeting time"}</strong>
+              {m && m.zone !== SYDNEY && (
+                <small>{dealTime(m.at, SYDNEY, false)}</small>
+              )}
+            </span>
+          </button>
+          <button type="button" onClick={() => open("tasks")}>
+            <CheckSquare size={16} />
+            <span>
+              <small>
+                {app.crm_task_due && Date.parse(app.crm_task_due) < Date.now()
+                  ? "Overdue task"
+                  : "Next task"}
+              </small>
+              <strong>{app.crm_task_title || "No open tasks"}</strong>
+              {app.crm_task_due && (
+                <small>
+                  {dealTime(app.crm_task_due)}
+                  {app.crm_task_owner && " · " + app.crm_task_owner}
+                </small>
+              )}
+            </span>
+          </button>
+        </div>
+      )}
+      <FirmDealHistory
+        {...history}
+        pinnedNote={
+          app.crm_pin_id && (
+            <div className="deal-pin">
+              <Pin size={15} />
+              <div>
+                <strong>Pinned note</strong>
+                <p>{pinned?.body ?? app.crm_pin_preview}</p>
+                {pinned && (
+                  <small>
+                    {noteAuthor(pinned) ?? "Activity"} ·{" "}
+                    <NoteTime at={pinned.created_at} />
+                  </small>
+                )}
+              </div>
+            </div>
+          )
+        }
+      />
+      {app.crm_ready && notes.length > 0 && (
         <button
           type="button"
-          onClick={() => open("meeting")}
-          disabled={!editable}
+          className="deal-manage"
+          onClick={() => open("notes")}
         >
-          <CalendarDays size={16} />
-          <span>
-            <small>{m ? meetingLabel(m) : "Appointment"}</small>
-            <strong>{m ? dealTime(m.at, m.zone) : "Set meeting time"}</strong>
-            {m && m.zone !== SYDNEY && (
-              <small>{dealTime(m.at, SYDNEY, false)}</small>
-            )}
-          </span>
+          {editable ? "Manage pinned notes" : "View saved notes"}
         </button>
-        <button type="button" onClick={() => open("tasks")}>
-          <CheckSquare size={16} />
-          <span>
-            <small>
-              {app.crm_task_due && Date.parse(app.crm_task_due) < Date.now()
-                ? "Overdue task"
-                : "Next task"}
-            </small>
-            <strong>{app.crm_task_title || "No open tasks"}</strong>
-            {app.crm_task_due && (
-              <small>
-                {dealTime(app.crm_task_due)}
-                {app.crm_task_owner && " · " + app.crm_task_owner}
-              </small>
-            )}
-          </span>
-        </button>
-      </div>
-      <div className="deal-pin">
-        <Pin size={15} />
-        <div>
-          <strong>{app.crm_pin_id ? "Pinned note" : "Latest note"}</strong>
-          <p>{pinned?.body ?? app.crm_pin_preview ?? latestNote ?? "No notes recorded yet."}</p>
-        </div>
-        <button type="button" onClick={() => open("notes")}>
-          {editable ? "Manage notes" : "View notes"}
-        </button>
-      </div>
-      {app.crm_last_contact_at && <div className="deal-last"><strong>Latest activity</strong><small>{dealTime(app.crm_last_contact_at)}</small><p>{app.crm_last_contact_preview}</p></div>}
+      )}
+      {children}
       {editor && (
         <DealEditor
           key={editor.panel}
@@ -215,7 +253,9 @@ function DealEditor({
   };
   const save = (ev: FormEvent<HTMLFormElement>) => {
     ev.preventDefault();
-    const localTime = String(new FormData(ev.currentTarget).get("localTime") ?? "");
+    const localTime = String(
+      new FormData(ev.currentTarget).get("localTime") ?? "",
+    );
     if (panel === "owner")
       void run(() => updateDeal(app, { crm_owner_id: owner || null }), onClose);
     if (panel === "meeting")
@@ -382,7 +422,11 @@ function DealEditor({
                     required
                     type="datetime-local"
                     name="localTime"
-                    defaultValue={initialMeeting ? wallTime(initialMeeting.at, initialMeeting.zone) : ""}
+                    defaultValue={
+                      initialMeeting
+                        ? wallTime(initialMeeting.at, initialMeeting.zone)
+                        : ""
+                    }
                   />
                 </label>
                 <label>
@@ -474,7 +518,9 @@ function DealEditor({
                       type="datetime-local"
                       key={editing?.id ?? taskKey}
                       name="localTime"
-                      defaultValue={editing ? wallTime(editing.due_at, SYDNEY) : ""}
+                      defaultValue={
+                        editing ? wallTime(editing.due_at, SYDNEY) : ""
+                      }
                     />
                   </label>
                 </div>
@@ -515,47 +561,55 @@ function DealEditor({
               <FileText size={15} /> Notes & activity
             </h3>
             {notes.length === 0 && <p>No notes recorded yet.</p>}
-            {[...notes].sort((a,b) => Number(b.id===app.crm_pin_id)-Number(a.id===app.crm_pin_id)).map((n) => (
-              <article className="deal-item deal-note" key={n.id}>
-                <small>
-                  {n.id === app.crm_pin_id ? "Pinned · " : ""}
-                  {n.kind === "system" ? "Activity" : "Note"} ·{" "}
-                  {dealTime(n.created_at)}
-                </small>
-                <p>{n.body}</p>
-                {editable && (
-                  <div className="deal-links">
-                    <button
-                      disabled={saving}
-                      onClick={() =>
-                        void run(
-                          () =>
-                            updateDeal(app, {
-                              crm_pin_id: n.id === app.crm_pin_id ? null : n.id,
-                            }),
-                          onClose,
-                        )
-                      }
-                    >
-                      {n.id === app.crm_pin_id ? "Unpin" : "Pin this note"}
-                    </button>
-                    {n.id === app.crm_pin_id && (
+            {[...notes]
+              .sort(
+                (a, b) =>
+                  Number(b.id === app.crm_pin_id) -
+                  Number(a.id === app.crm_pin_id),
+              )
+              .map((n) => (
+                <article className="deal-item deal-note" key={n.id}>
+                  <small>
+                    {n.id === app.crm_pin_id ? "Pinned · " : ""}
+                    {n.kind === "system" ? "Activity" : "Note"} ·{" "}
+                    {noteAuthor(n) && noteAuthor(n) + " · "}
+                    <NoteTime at={n.created_at} />
+                  </small>
+                  <p>{n.body}</p>
+                  {editable && (
+                    <div className="deal-links">
                       <button
                         disabled={saving}
-                        onClick={() => {
-                          setText(n.body);
-                          setPin(true);
-                          setNoteKey(crypto.randomUUID());
-                          dialog.current?.querySelector("textarea")?.focus();
-                        }}
+                        onClick={() =>
+                          void run(
+                            () =>
+                              updateDeal(app, {
+                                crm_pin_id:
+                                  n.id === app.crm_pin_id ? null : n.id,
+                              }),
+                            onClose,
+                          )
+                        }
                       >
-                        Edit pinned note
+                        {n.id === app.crm_pin_id ? "Unpin" : "Pin this note"}
                       </button>
-                    )}
-                  </div>
-                )}
-              </article>
-            ))}
+                      {n.id === app.crm_pin_id && (
+                        <button
+                          disabled={saving}
+                          onClick={() => {
+                            setText(n.body);
+                            setPin(true);
+                            setNoteKey(crypto.randomUUID());
+                            dialog.current?.querySelector("textarea")?.focus();
+                          }}
+                        >
+                          Edit pinned note
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </article>
+              ))}
           </section>
         )}
       </div>
