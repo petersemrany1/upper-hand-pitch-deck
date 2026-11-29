@@ -61,6 +61,7 @@ export function CreativeInsights({ range }: { range: { from: string | null; to: 
     [rows, grouping, split, complete, sort],
   );
   const totals = aggregateAdMetrics(rows, complete);
+  const filtered = !!selectedLocation || !!search;
   const stale =
     !data?.lastSynced ||
     !Number.isFinite(Date.parse(data.lastSynced)) ||
@@ -213,7 +214,9 @@ export function CreativeInsights({ range }: { range: { from: string | null; to: 
               )}
             </details>
           </article>
-          <div className="numbers-kpi-grid ad-totals">
+          {/* Unfiltered, the account's cost per lead is the headline strip at the
+              top of the page, so it only shows here for a location or search. */}
+          <div className={`numbers-kpi-grid ad-totals${filtered ? "" : " numbers-two"}`}>
             <Metric
               label="Ad spend"
               value={cash(complete ? totals.spend : null)}
@@ -224,11 +227,13 @@ export function CreativeInsights({ range }: { range: { from: string | null; to: 
               value={n(totals.metaLeads)}
               note={complete ? "Enquiries attributed by Meta" : "From imported records only"}
             />
-            <Metric
-              label="Average cost per lead"
-              value={cash(totals.costPerLead)}
-              note="Ad spend ÷ Meta-reported leads"
-            />
+            {filtered && (
+              <Metric
+                label="Average cost per lead"
+                value={cash(totals.costPerLead)}
+                note="Ad spend ÷ Meta-reported leads"
+              />
+            )}
           </div>
           <details className="numbers-disclosure ad-source-library">
             <summary>

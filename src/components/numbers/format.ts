@@ -46,7 +46,7 @@ export const th2r: CSSProperties = { ...th2, textAlign: "right" };
 export const td2: CSSProperties = { padding: "9px 8px", whiteSpace: "nowrap", fontSize: 13 };
 export const td2r: CSSProperties = { ...td2, textAlign: "right", fontVariantNumeric: "tabular-nums" };
 
-export type RangeKey = "month" | "30d" | "60d" | "90d" | "all" | "custom";
+export type RangeKey = "month" | "lastmonth" | "30d" | "60d" | "90d" | "all" | "custom";
 
 export function todaySydney(): string {
   return new Date().toLocaleDateString("en-CA", { timeZone: APP_TIMEZONE });
@@ -61,6 +61,13 @@ export function shiftDays(iso: string, days: number): string {
 export function resolveRange(key: RangeKey, cf: string, ct: string): { from: string | null; to: string | null } {
   const today = todaySydney();
   if (key === "month") return { from: `${today.slice(0, 7)}-01`, to: today };
+  if (key === "lastmonth") {
+    const y = Number(today.slice(0, 4)), m = Number(today.slice(5, 7));
+    const py = m === 1 ? y - 1 : y, pm = m === 1 ? 12 : m - 1;
+    const last = new Date(Date.UTC(py, pm, 0)).getUTCDate();
+    const mm = String(pm).padStart(2, "0");
+    return { from: `${py}-${mm}-01`, to: `${py}-${mm}-${String(last).padStart(2, "0")}` };
+  }
   if (key === "30d") return { from: shiftDays(today, -29), to: today };
   if (key === "60d") return { from: shiftDays(today, -59), to: today };
   if (key === "90d") return { from: shiftDays(today, -89), to: today };

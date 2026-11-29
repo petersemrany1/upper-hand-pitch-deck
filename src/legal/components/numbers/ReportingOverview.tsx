@@ -66,27 +66,34 @@ export function ReportingOverview({
             <p>{selectedCity || "All locations"} · enquiries received in the selected period</p>
           </div>
         </div>
-        <div className="numbers-journey">
+        {/* All locations: bookings, attendance and the booking rate are in the
+            headline strip at the top of the page, so only a single location
+            repeats them here. */}
+        <div className={`numbers-journey${selectedCity ? "" : " numbers-journey-single"}`}>
           <NumberCard
             label="Client enquiries"
             value={s.leads.toLocaleString("en-AU")}
             note={`${s.disqualified} disqualified`}
           />
-          <NumberCard
-            label="Booked consultations"
-            value={s.booked.toLocaleString("en-AU")}
-            note={`${pctOrDash(s.bookRate)} of enquiries booked`}
-          />
-          <NumberCard
-            label="Confirmed attendance"
-            value={s.showed.toLocaleString("en-AU")}
-            note={`${s.noshow} confirmed ${s.noshow === 1 ? "no-show" : "no-shows"}`}
-          />
+          {selectedCity && (
+            <>
+              <NumberCard
+                label="Booked consultations"
+                value={s.booked.toLocaleString("en-AU")}
+                note={`${pctOrDash(s.bookRate)} of enquiries booked`}
+              />
+              <NumberCard
+                label="Confirmed attendance"
+                value={s.showed.toLocaleString("en-AU")}
+                note={`${s.noshow} confirmed ${s.noshow === 1 ? "no-show" : "no-shows"}`}
+              />
+            </>
+          )}
         </div>
         <div className="numbers-attendance numbers-booking-cost">
           <div>
             <strong>{moneyOrDash(s.costPerBooked)} ad cost per booked consultation</strong>
-            <span>{pctOrDash(s.bookRate)} of enquiries book</span>
+            {selectedCity && <span>{pctOrDash(s.bookRate)} of enquiries book</span>}
           </div>
           <p>
             {s.booked} booked from {s.leads} enquiries

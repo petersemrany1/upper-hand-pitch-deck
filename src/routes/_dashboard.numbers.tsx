@@ -33,6 +33,8 @@ import { CityDetail } from "@/components/numbers/CityDetail";
 import { CompareTable } from "@/components/numbers/CompareTable";
 import { AdsTab } from "@/components/numbers/AdsTab";
 import { CostPerLeadStrip } from "@/components/numbers/CostPerLeadStrip";
+import { HeadlineStrip } from "@/components/numbers/HeadlineStrip";
+import { HEADLINE_LOADING, buildHeadline, periodLabel } from "@/lib/headline-strip";
 import { Note } from "@/components/numbers/primitives";
 import { evaluateSpendStaleness } from "@/lib/spend-staleness";
 
@@ -90,7 +92,7 @@ function NumbersPage() {
   const saveSpend = useServerFn(upsertManualSpend);
   const removeSpend = useServerFn(deleteSpendRow);
 
-  const [rangeKey, setRangeKey] = useState<RangeKey>("90d");
+  const [rangeKey, setRangeKey] = useState<RangeKey>("month");
   const [customFrom, setCustomFrom] = useState("");
   const [customTo, setCustomTo] = useState("");
   const [locFilter, setLocFilter] = useState("");
@@ -308,6 +310,20 @@ function NumbersPage() {
     lastMessage: syncState?.last_message ?? null,
   });
 
+  // Whole account, never the city filter: this is the owner's top line.
+  const headline = loadedOnce
+    ? buildHeadline({
+        from: range.from ?? firstLeadDate?.slice(0, 10) ?? null,
+        to: range.to ?? todaySydney(),
+        leads: all.leads,
+        booked: all.booked,
+        showed: all.showed,
+        stillToCome: all.upcoming + all.needsOutcome,
+        spend: all.spend,
+        spendComplete: !staleness.stale && !spendGap,
+      })
+    : HEADLINE_LOADING;
+
   const useSpendWindow = () => {
     if (!spendCoverage.from) return;
     setCustomFrom(spendCoverage.from);
@@ -352,42 +368,52 @@ function NumbersPage() {
           </button>
         </div>
 
-        {/* Range + secondary controls */}
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
-          <div style={{ display: "flex", gap: 4, background: "#f0f0ee", padding: 4, borderRadius: 10 }}>
-            {([
-              ["month", "This month"],
-              ["30d", "Last 30 days"],
-              ["60d", "Last 60 days"],
-              ["90d", "Last 90 days"],
-              ["all", "All time"],
-              ["custom", "Custom"],
-            ] as [RangeKey, string][]).map(([k, label]) => (
-              <button
-                key={k}
-                onClick={() => setRangeKey(k)}
-                style={{
-                  fontSize: 12,
-                  padding: "6px 12px",
-                  borderRadius: 8,
-                  border: "none",
-                  cursor: "pointer",
-                  background: rangeKey === k ? "#fff" : "transparent",
-                  fontWeight: rangeKey === k ? 600 : 400,
-                  color: INK,
-                }}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-          {rangeKey === "custom" && (
-            <>
-              <input type="date" value={customFrom} onChange={(e) => setCustomFrom(e.target.value)} style={{ ...CARD, padding: "6px 10px", fontSize: 12 }} />
-              <input type="date" value={customTo} onChange={(e) => setCustomTo(e.target.value)} style={{ ...CARD, padding: "6px 10px", fontSize: 12 }} />
-            </>
-          )}
+        {/* Headline: the four numbers for the whole account in the chosen period. */}
+        <HeadlineStrip
+          period={periodLabel(range.from, range.to, todaySydney())}
+          tiles={headline}
+          controls={
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 4, background: "#f0f0ee", padding: 4, borderRadius: 10 }}>
+                {([
+                  ["month", "This month"],
+                  ["lastmonth", "Last month"],
+                  ["30d", "Last 30 days"],
+                  ["60d", "Last 60 days"],
+                  ["90d", "Last 90 days"],
+                  ["all", "All time"],
+                  ["custom", "Custom"],
+                ] as [RangeKey, string][]).map(([k, label]) => (
+                  <button
+                    key={k}
+                    onClick={() => setRangeKey(k)}
+                    style={{
+                      fontSize: 12,
+                      padding: "6px 12px",
+                      borderRadius: 8,
+                      border: "none",
+                      cursor: "pointer",
+                      background: rangeKey === k ? "#fff" : "transparent",
+                      fontWeight: rangeKey === k ? 600 : 400,
+                      color: INK,
+                    }}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              {rangeKey === "custom" && (
+                <>
+                  <input type="date" value={customFrom} onChange={(e) => setCustomFrom(e.target.value)} style={{ ...CARD, padding: "6px 10px", fontSize: 12 }} />
+                  <input type="date" value={customTo} onChange={(e) => setCustomTo(e.target.value)} style={{ ...CARD, padding: "6px 10px", fontSize: 12 }} />
+                </>
+              )}
+            </div>
+          }
+        />
 
+        {/* Secondary controls */}
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
           <label
             style={{
               ...CARD,
@@ -513,7 +539,7 @@ function NumbersPage() {
         )}
 
         {loadedOnce && (
-          <CostPerLeadStrip scope={scope} city={locFilter || "All cities"} loading={loading} spendStale={staleness.stale} partialSpendDays={spendPartialDays} />
+          <CostPerLeadStrip scope={scope} city={locFilter || "All cities"} isAll={!locFilter} loading={loading} spendStale={staleness.stale} partialSpendDays={spendPartialDays} />
         )}
 
         {audit && (

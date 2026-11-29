@@ -28,6 +28,8 @@ import { ReportingOverview } from "./ReportingOverview";
 import { Ideation, type CreativeDraft } from "./Ideation";
 import type { HookListItem } from "@/legal/lib/call-hooks";
 import { ReportingSettings, type SettingsPanel } from "./ReportingSettings";
+import { HeadlineStrip } from "./HeadlineStrip";
+import { HEADLINE_LOADING, buildHeadline, periodLabel } from "@/lib/headline-strip";
 import {
   Dialog,
   DialogContent,
@@ -122,8 +124,8 @@ export function NumbersDashboard({
       });
     setView("ideation");
   };
-  const [rangeKey, setRangeKey] = useState<RangeKey>("30d");
-  const [from, setFrom] = useState(resolveRange("30d", "", "").from!);
+  const [rangeKey, setRangeKey] = useState<RangeKey>("month");
+  const [from, setFrom] = useState(resolveRange("month", "", "").from!);
   const [to, setTo] = useState(sydneyTodayISO());
   const [city, setCity] = useState("");
   const [countMyPay, setCountMyPay] = useState(true);
@@ -132,7 +134,6 @@ export function NumbersDashboard({
   const range = useMemo(() => resolveRange(rangeKey, from, to), [rangeKey, from, to]);
   const validRange =
     rangeKey !== "custom" || (!!from && !!to && from <= to && to <= sydneyTodayISO());
-  const usesRange = view === "tracking";
   const queryRange = range;
   const queryValid = validRange;
   const load = useServerFn(getNumbersReport);
@@ -141,7 +142,8 @@ export function NumbersDashboard({
     queryFn: () => load({ data: { ...queryRange, excludePeter: !countMyPay } }),
     staleTime: 60_000,
     refetchInterval: business ? 60_000 : false,
-    enabled: business && queryValid,
+    // Always on: the headline strip above the tabs reads this report too.
+    enabled: queryValid,
   });
   const data = queryValid ? report.data : undefined;
   const { cities, all, unallocated, website } = useMemo(() => {
@@ -182,11 +184,24 @@ export function NumbersDashboard({
       Date.now() - Date.parse(data.syncState.last_synced_at) > 26 * 3600000);
   const selectRange = (key: RangeKey) => {
     if (key === "custom") {
-      setFrom(range.from ?? resolveRange("30d", "", "").from!);
+      setFrom(range.from ?? resolveRange("month", "", "").from!);
       setTo(range.to ?? sydneyTodayISO());
     }
     setRangeKey(key);
   };
+  // Every location, never the city filter: this is the owner's top line.
+  const headline = data
+    ? buildHeadline({
+        from: data.reportingRange.from,
+        to: data.reportingRange.to,
+        leads: all.leads,
+        booked: all.booked,
+        showed: all.showed,
+        stillToCome: all.upcoming + all.needsOutcome,
+        spend: all.spend,
+        spendComplete: data.coverageComplete,
+      })
+    : HEADLINE_LOADING;
   return (
     <main className="legal-reporting legal-numbers">
       <div className="numbers-page">
@@ -211,6 +226,58 @@ export function NumbersDashboard({
             )}
           </div>
         </header>
+        <HeadlineStrip
+          period={
+            rangeKey === "custom" && !validRange
+              ? "Choose dates"
+              : periodLabel(range.from, range.to, sydneyTodayISO())
+          }
+          tiles={headline}
+          controls={
+            <div className="numbers-headline-controls">
+              <label className="numbers-period">
+                <CalendarDays size={16} aria-hidden="true" />
+                <span className="sr-only">Date range</span>
+                <select
+                  aria-label="Date range"
+                  value={rangeKey}
+                  onChange={(e) => selectRange(e.target.value as RangeKey)}
+                >
+                  <option value="month">This month</option>
+                  <option value="lastmonth">Last month</option>
+                  <option value="30d">Last 30 days</option>
+                  <option value="60d">Last 60 days</option>
+                  <option value="90d">Last 90 days</option>
+                  <option value="all">All time</option>
+                  <option value="custom">Custom dates</option>
+                </select>
+              </label>
+              {rangeKey === "custom" && (
+                <div className="numbers-custom-dates">
+                  <label>
+                    From
+                    <input
+                      type="date"
+                      value={from}
+                      max={to || sydneyTodayISO()}
+                      onChange={(e) => setFrom(e.target.value)}
+                    />
+                  </label>
+                  <label>
+                    To
+                    <input
+                      type="date"
+                      value={to}
+                      min={from}
+                      max={sydneyTodayISO()}
+                      onChange={(e) => setTo(e.target.value)}
+                    />
+                  </label>
+                </div>
+              )}
+            </div>
+          }
+        />
         <nav className="numbers-navigation" aria-label="Numbers sections">
           {sections.map(([key, label, description, Icon]) => (
             <button
@@ -249,73 +316,26 @@ export function NumbersDashboard({
                 Business results
               </button>
             </div>
-            <div className="numbers-filterbar">
-              <label className="numbers-period">
-                <CalendarDays size={16} aria-hidden="true" />
-                <span className="sr-only">Date range</span>
-                <select
-                  aria-label="Date range"
-                  value={rangeKey}
-                  onChange={(e) => selectRange(e.target.value as RangeKey)}
-                >
-                  <option value="30d">Last 30 days</option>
-                  <option value="month">This month</option>
-                  <option value="60d">Last 60 days</option>
-                  <option value="90d">Last 90 days</option>
-                  <option value="all">All time</option>
-                  <option value="custom">Custom dates</option>
-                </select>
-              </label>
-              {rangeKey === "custom" ? (
-                <div className="numbers-custom-dates">
-                  <label>
-                    From
-                    <input
-                      type="date"
-                      value={from}
-                      max={to || sydneyTodayISO()}
-                      onChange={(e) => setFrom(e.target.value)}
-                    />
-                  </label>
-                  <label>
-                    To
-                    <input
-                      type="date"
-                      value={to}
-                      min={from}
-                      max={sydneyTodayISO()}
-                      onChange={(e) => setTo(e.target.value)}
-                    />
-                  </label>
-                </div>
-              ) : (
-                <span className="numbers-range-label">
-                  {range.from && range.to
-                    ? `${dayLabel(range.from)} – ${dayLabel(range.to)}`
-                    : "All available history"}
-                </span>
-              )}
-              {business && (
-                <>
-                  <label className="numbers-city">
-                    <span className="sr-only">Location</span>
-                    <select
-                      aria-label="Location"
-                      value={selectedCity}
-                      onChange={(e) => setCity(e.target.value)}
-                    >
-                      <option value="">All locations</option>
-                      {cities.map((c) => (
-                        <option key={c.key}>{c.key}</option>
-                      ))}
-                    </select>
-                  </label>
-                </>
-              )}
-            </div>
+            {business && (
+              <div className="numbers-filterbar">
+                <label className="numbers-city">
+                  <span className="sr-only">Location</span>
+                  <select
+                    aria-label="Location"
+                    value={selectedCity}
+                    onChange={(e) => setCity(e.target.value)}
+                  >
+                    <option value="">All locations</option>
+                    {cities.map((c) => (
+                      <option key={c.key}>{c.key}</option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+            )}
           </div>
         )}
-        {usesRange && !validRange && (
+        {!validRange && (
           <div className="numbers-notice" role="alert">
             <AlertCircle size={17} /> Choose a start and end date, with the start first and neither
             date in the future.

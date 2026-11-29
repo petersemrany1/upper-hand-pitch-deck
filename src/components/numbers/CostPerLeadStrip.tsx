@@ -34,7 +34,10 @@ export function partialSpendCaveat(days: string[]): string | null {
   return `Ad spend for ${label} is only part of the day so far (Meta's figure is pulled again every 15 minutes and settles after midnight), while every lead from that day is counted, so the marketing figures read a little low until then.`;
 }
 
-export function CostPerLeadStrip({ scope, city, loading, spendStale = false, partialSpendDays = [] }: { scope: CityStats; city: string; loading: boolean; spendStale?: boolean; partialSpendDays?: string[] }) {
+// With every city selected, the leads/booked/shows totals and the per-lead
+// marketing figure are already in the headline strip at the top of the page,
+// so they are not repeated here; a single city still shows its own.
+export function CostPerLeadStrip({ scope, city, isAll = false, loading, spendStale = false, partialSpendDays = [] }: { scope: CityStats; city: string; isAll?: boolean; loading: boolean; spendStale?: boolean; partialSpendDays?: string[] }) {
   const shows = scope.shows;
   const noShowsYet = shows === 0;
   const noHours = !scope.hoursOk;
@@ -67,7 +70,9 @@ export function CostPerLeadStrip({ scope, city, loading, spendStale = false, par
       <div style={{ display: "flex", alignItems: "baseline", gap: 8, flexWrap: "wrap" }}>
         <div style={{ fontSize: 15, fontWeight: 600, color: INK }}>Estimated cost per expected attendance</div>
         <div style={{ fontSize: 12.5, color: MUTED }}>
-          {city} · {n(scope.leads)} leads → {n(scope.booked)} booked → {n(shows)} expected attendances ({n(scope.showed)} confirmed){loading ? " · updating…" : ""}
+          {city}
+          {isAll ? "" : ` · ${n(scope.leads)} leads → ${n(scope.booked)} booked → ${n(shows)} expected attendances (${n(scope.showed)} confirmed)`}
+          {loading ? " · updating…" : ""}
         </div>
       </div>
 
@@ -97,10 +102,12 @@ export function CostPerLeadStrip({ scope, city, loading, spendStale = false, par
       </div>
 
       <div style={{ fontSize: 12, color: MUTED, lineHeight: 1.5 }}>
-        <div>
-          · Per lead, for reference: {moneyOrDash(scope.costPerLead)} marketing, {moneyOrDash(scope.labourPerLead)} labour,{" "}
-          {moneyOrDash(scope.totalCostPerLead)} all in.
-        </div>
+        {!isAll && (
+          <div>
+            · Per lead, for reference: {moneyOrDash(scope.costPerLead)} marketing, {moneyOrDash(scope.labourPerLead)} labour,{" "}
+            {moneyOrDash(scope.totalCostPerLead)} all in.
+          </div>
+        )}
         <div>
           · Per booking: {moneyOrDash(scope.costPerBooked)} marketing
           {scope.hoursOk && scope.hoursPerBooking !== null
