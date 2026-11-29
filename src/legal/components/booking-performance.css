@@ -18,6 +18,24 @@
   gap: 16px;
   margin-bottom: 28px;
 }
+/* Three cards when "This month" is left to the headline strip; stays one row on phones. */
+.booking-summary.three {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+@media (max-width: 480px) {
+  .booking-summary.three {
+    gap: 8px;
+  }
+  .booking-summary.three .booking-stat {
+    padding: 14px 11px;
+  }
+  .booking-summary.three .booking-stat-icon {
+    display: none;
+  }
+  .booking-summary.three .booking-stat-value strong {
+    font-size: 28px;
+  }
+}
 .booking-stat {
   display: flex;
   flex-direction: column;

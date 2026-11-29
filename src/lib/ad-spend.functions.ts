@@ -196,6 +196,61 @@ async function callCountsByLead(
   return out;
 }
 
+const FUNNEL = ["spend", "leads", "booked", "showed", "noshow", "upcoming", "needs_outcome", "disqualified"] as const;
+type FunnelTotals = Record<(typeof FUNNEL)[number], number>;
+const toNum = (v: unknown) => Number(v ?? 0);
+
+/** Every lead and every spend row in the window, added up across all ads. */
+function funnelTotals(rows: Partial<Record<(typeof FUNNEL)[number], unknown>>[]): FunnelTotals {
+  return Object.fromEntries(FUNNEL.map((k) => [k, rows.reduce((s: number, r) => s + toNum(r[k]), 0)])) as FunnelTotals;
+}
+
+/**
+ * The per-city rows, plus one "Website" row for whatever the window holds that
+ * no city claims: leads with no city on them and spend on campaigns that name
+ * no city. So the All-cities total is the whole window, never just the cities.
+ * Shared by the Numbers report and the dashboard headline so they always agree.
+ */
+function locationsWithWebsite(locData: unknown, whole: FunnelTotals): LocationSummaryRow[] {
+  const locRows = ((locData ?? []) as LocationSummaryRow[]).filter((r) => r.location);
+  const remainder = Object.fromEntries(FUNNEL.map((k) => {
+    const diff = whole[k] - locRows.reduce((s, r) => s + toNum(r[k]), 0);
+    return [k, Math.max(0, k === "spend" ? Math.round(diff * 100) / 100 : diff)];
+  })) as FunnelTotals;
+  const websiteRow: LocationSummaryRow | null = FUNNEL.some((k) => remainder[k] > 0) ? { location: WEBSITE_LABEL, ...remainder } : null;
+  return [...locRows.map((r) => ({ ...r, spend: Number(r.spend ?? 0) })), ...(websiteRow ? [websiteRow] : [])];
+}
+
+/**
+ * Just what the dashboard headline needs, from the same sources and with the
+ * same definitions as getNumbersReport (ad_location_summary, ad_lead_outcomes
+ * and ad_spend_daily for the window, cut on the same Sydney days), without the
+ * per-ad, labour, revenue and call-log work that makes the full report slow.
+ */
+export const getHeadlineNumbers = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input) => RangeSchema.parse(input ?? {}))
+  .handler(async ({ data, context }) => {
+    const db = await assertAdmin(context.claims as Record<string, unknown>);
+    const from = data.from ?? undefined;
+    const to = data.to ?? undefined;
+    const { readActivityTotals } = await import("./numbers-ad-report.server");
+    const [activity, locs, sync] = await Promise.all([
+      readActivityTotals(db, reportingWindow({ from: data.from, to: data.to })),
+      db.rpc("ad_location_summary", { p_from: from, p_to: to }),
+      db.from("ad_spend_sync_state").select("last_synced_at, last_status, last_message").eq("id", 1).maybeSingle(),
+    ]);
+    if (locs.error) throw new Error(`Report query failed: ${locs.error.message}`);
+    return {
+      locations: locationsWithWebsite(locs.data, activity.totals),
+      firstLeadDate: activity.firstLeadDate,
+      spendCoverage: activity.spendCoverage,
+      syncState: sync.data
+        ? { last_synced_at: sync.data.last_synced_at, last_status: sync.data.last_status, last_message: sync.data.last_message }
+        : null,
+    };
+  });
+
 export const getNumbersReport = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input) => RangeSchema.parse(input ?? {}))
@@ -288,13 +343,7 @@ export const getNumbersReport = createServerFn({ method: "GET" })
     // and spend on campaigns that name no city. It goes into one "Website" row
     // so the All-cities total is the whole window, never just the cities.
     const perfRows = (perfAll?.data ?? activity.ads) as unknown as AdPerformanceRow[];
-    const locRows = ((locs.data ?? []) as unknown as LocationSummaryRow[]).filter((r) => r.location);
-    const FUNNEL = ["spend", "leads", "booked", "showed", "noshow", "upcoming", "needs_outcome", "disqualified"] as const;
-    const remainder = Object.fromEntries(FUNNEL.map((k) => {
-      const diff = perfRows.reduce((s, r) => s + num(r[k]), 0) - locRows.reduce((s, r) => s + num(r[k]), 0);
-      return [k, Math.max(0, k === "spend" ? Math.round(diff * 100) / 100 : diff)];
-    })) as Record<(typeof FUNNEL)[number], number>;
-    const websiteRow: LocationSummaryRow | null = FUNNEL.some((k) => remainder[k] > 0) ? { location: WEBSITE_LABEL, ...remainder } : null;
+    const locations = locationsWithWebsite(locs.data, funnelTotals(perfRows));
     const mapLabour = (rows: unknown): LabourRow[] =>
       ((rows ?? []) as Record<string, unknown>[]).map((r) => ({
         key: String(r.key ?? ""),
@@ -363,7 +412,7 @@ export const getNumbersReport = createServerFn({ method: "GET" })
       })) as PackEconomicsRow[],
       ads: activity.ads,
       pipelines,
-      locations: [...locRows.map((r) => ({ ...r, spend: Number(r.spend ?? 0) })), ...(websiteRow ? [websiteRow] : [])],
+      locations,
       warnings,
       needsOutcome: (unresolved ?? []).map((a) => ({
         appointment_id: a.id,

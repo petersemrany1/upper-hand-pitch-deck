@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { AlertTriangle } from "lucide-react";
 import type { AdPerformanceRow } from "@/lib/ad-spend.functions";
 import { pipelineSentence, type AdStats, type AdVerdictKey, type Pipeline } from "./model";
@@ -14,6 +14,8 @@ const TONE_FOR: Record<AdVerdictKey, Tone> = {
   early: "grey",
   unassigned: "grey",
   noName: "grey",
+  pending: "grey",
+  unmatched: "grey",
 };
 
 // "Called": how much of an ad's leads have had at least one call, as one
@@ -42,10 +44,20 @@ export function AdsTab({
   rows,
   loading,
   onDrill,
+  isWebsiteRow = (r) => r.unattributed,
+  websiteLabel = "Website & untracked leads",
+  websiteNote = "No ad or campaign recorded; enquiries with a known city still count in its totals.",
+  footnote,
 }: {
   rows: AdStats[];
   loading: boolean;
   onDrill: (ad: AdPerformanceRow) => void;
+  /** Which rows are the website / untracked bucket. Hair: every unattributed row. */
+  isWebsiteRow?: (r: AdStats) => boolean;
+  websiteLabel?: string;
+  websiteNote?: string;
+  /** Replaces the standard footnote (Legal explains its own matching rules). */
+  footnote?: ReactNode;
 }) {
   const [sortKey, setSortKey] = useState<SortKey>("verdict");
   const [sortAsc, setSortAsc] = useState(true);
@@ -82,7 +94,7 @@ export function AdsTab({
   }, [rows, sortKey, sortAsc]);
 
   const counts = useMemo(() => {
-    const c: Record<AdVerdictKey, number> = { winning: 0, ok: 0, poor: 0, notBooking: 0, uncalled: 0, early: 0, unassigned: 0, noName: 0 };
+    const c: Record<AdVerdictKey, number> = { winning: 0, ok: 0, poor: 0, notBooking: 0, uncalled: 0, early: 0, unassigned: 0, noName: 0, pending: 0, unmatched: 0 };
     for (const r of rows) c[r.verdict.key] += 1;
     return c;
   }, [rows]);
@@ -116,6 +128,8 @@ export function AdsTab({
               <Pill tone="red">{counts.poor + counts.notBooking} poor</Pill>
               {counts.uncalled > 0 && <Pill tone="amber">{counts.uncalled} not called yet</Pill>}
               <Pill tone="grey">{counts.early} too early</Pill>
+              {counts.pending > 0 && <Pill tone="grey">{counts.pending} awaiting spend</Pill>}
+              {counts.unmatched > 0 && <Pill tone="grey">{counts.unmatched} unmatched</Pill>}
             </span>
           }
         >
@@ -141,6 +155,7 @@ export function AdsTab({
             <tbody>
               {sorted.map((r) => {
                 const dim = r.verdict.key === "early" || r.verdict.key === "noName";
+                const web = isWebsiteRow(r);
                 return (
                   <tr
                     key={r.ad_key}
@@ -148,8 +163,8 @@ export function AdsTab({
                     style={{ borderTop: "0.5px solid #f0f0ee", cursor: "pointer", opacity: dim ? 0.6 : 1 }}
                   >
                     <td style={{ ...td2, paddingLeft: 18, whiteSpace: "normal", minWidth: 220, maxWidth: 380, fontWeight: 600, color: INK }}>
-                      {r.unattributed ? "Website & untracked leads" : r.ad_name}
-                      {!r.unattributed && <div style={{ fontSize: 11, color: MUTED, fontWeight: 400 }}>
+                      {web ? websiteLabel : r.ad_name}
+                      {!web && <div style={{ fontSize: 11, color: MUTED, fontWeight: 400 }}>
                         {[r.adset_name && `Ad set: ${r.adset_name}`, r.ad_id && `ID: ${r.ad_id}`].filter(Boolean).join(" · ")}
                       </div>}
                       {r.name_collision && (
@@ -157,12 +172,12 @@ export function AdsTab({
                           <AlertTriangle className="inline h-3 w-3" /> Ad not identified
                         </span>
                       )}
-                      {r.unattributed && (
-                        <div style={{ fontSize: 11, color: MUTED, fontWeight: 400 }}>No ad or campaign recorded; enquiries with a known city still count in its totals.</div>
+                      {web && (
+                        <div style={{ fontSize: 11, color: MUTED, fontWeight: 400 }}>{websiteNote}</div>
                       )}
                     </td>
                     <td style={td2}>{r.location ?? "—"}</td>
-                    <td style={td2r}>{r.unattributed ? "—" : r.spend ? money(r.spend) : "—"}</td>
+                    <td style={td2r}>{r.unattributed || r.spendVerified === false ? "—" : r.spend ? money(r.spend) : "—"}</td>
                     <td style={td2r}>{r.leads}</td>
                     <CalledCell p={r.pipeline} />
                     <td style={td2r}>{moneyOrDash(r.costPerLead)}</td>
@@ -182,10 +197,10 @@ export function AdsTab({
             </tbody>
           </table>
         </div>
-        <Footnote>
+        {footnote ?? <Footnote>
           A show is any booking not marked no-show. Winning = cost per show at least 20% under the average shown above. Poor = 20% over. Too early = fewer than 3 shows.
           Not booking = 10+ leads, none booked, and the leads have been called. Not called yet = 10+ leads, none booked, most still to call. Leads are matched by Meta ad ID when available. Older leads use the campaign, ad name and available ad set; ambiguous matches stay separate.
-        </Footnote>
+        </Footnote>}
       </div>
     </div>
   );

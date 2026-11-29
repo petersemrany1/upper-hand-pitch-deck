@@ -70,6 +70,8 @@ type ViewProps = {
   end: string;
   onStart: (start: string) => void;
   onEnd: (end: string) => void;
+  /** Drop the "This month" card where the headline strip above already shows this month's bookings. */
+  hideMonthCard?: boolean;
 };
 
 export function BookingPerformanceView({
@@ -86,6 +88,7 @@ export function BookingPerformanceView({
   onEnd,
   tab,
   onTab,
+  hideMonthCard = false,
 }: ViewProps) {
   const [repId, setRepId] = useState("");
   const [grouping, setGrouping] = useState<BookingGrouping>(
@@ -135,6 +138,9 @@ export function BookingPerformanceView({
       note: "Month to date",
     },
   ] as const;
+  const shownCards = hideMonthCard
+    ? summaryCards.filter((card) => card.key !== "month")
+    : summaryCards;
   const rangeLabel =
     !report || report.start > report.end
       ? "Selected period"
@@ -151,8 +157,8 @@ export function BookingPerformanceView({
 
   return (
     <section className="booking-performance" aria-label="Booking performance">
-      <div className="booking-summary">
-        {summaryCards.map(({ Icon, ...card }) => (
+      <div className={`booking-summary ${hideMonthCard ? "three" : ""}`}>
+        {shownCards.map(({ Icon, ...card }) => (
           <button
             key={card.key}
             type="button"

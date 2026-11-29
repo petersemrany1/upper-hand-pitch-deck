@@ -30,9 +30,11 @@ type ViewProps = {
   end: string;
   onStart: (start: string) => void;
   onEnd: (end: string) => void;
+  /** Drop the "This month" card where the headline strip above already shows this month's bookings. */
+  hideMonthCard?: boolean;
 };
 
-export function BookingPerformanceView({ report, isAdmin, loading, error, onRetry, period, onPeriod, start, end, onStart, onEnd, tab, onTab }: ViewProps) {
+export function BookingPerformanceView({ report, isAdmin, loading, error, onRetry, period, onPeriod, start, end, onStart, onEnd, tab, onTab, hideMonthCard = false }: ViewProps) {
   const [repId, setRepId] = useState("");
   const [grouping, setGrouping] = useState<BookingGrouping>(period === "all" || period === "year" ? "month" : "day");
   const changePeriod = (next: ReportingPeriod) => {
@@ -56,6 +58,7 @@ export function BookingPerformanceView({ report, isAdmin, loading, error, onRetr
     { key: "week", label: "This week", period: "week", Icon: TrendingUp, note: "Monday to today" },
     { key: "month", label: "This month", period: "month", Icon: CalendarDays, note: "Month to date" },
   ] as const;
+  const shownCards = hideMonthCard ? summaryCards.filter((card) => card.key !== "month") : summaryCards;
   const rangeLabel = !report || report.start > report.end ? "Selected period"
     : report.start === report.end ? `${dateLabel(report.start)} ${report.start.slice(0, 4)}`
     : report.start.slice(0, 4) !== report.end.slice(0, 4) ? `${dateLabel(report.start)} ${report.start.slice(0, 4)} – ${dateLabel(report.end)} ${report.end.slice(0, 4)}`
@@ -67,8 +70,8 @@ export function BookingPerformanceView({ report, isAdmin, loading, error, onRetr
   const lastMonth = currentMonth ? addDays(`${currentMonth}-01`, -1).slice(0, 7) : "";
 
   return <section className="booking-performance" aria-label="Booking performance">
-    <div className="booking-summary">
-      {summaryCards.map(({ Icon, ...card }) => <button key={card.key} type="button" className={`booking-stat ${period === card.period ? "selected" : ""}`} onClick={() => changePeriod(card.period)} aria-label={`Bookings ${card.label.toLowerCase()}`} aria-pressed={period === card.period}>
+    <div className={`booking-summary ${hideMonthCard ? "three" : ""}`}>
+      {shownCards.map(({ Icon, ...card }) => <button key={card.key} type="button" className={`booking-stat ${period === card.period ? "selected" : ""}`} onClick={() => changePeriod(card.period)} aria-label={`Bookings ${card.label.toLowerCase()}`} aria-pressed={period === card.period}>
         <span className="booking-stat-top"><span>{card.label}</span><span className="booking-stat-icon"><Icon size={16} strokeWidth={1.6} /></span></span>
         <span className="booking-stat-value"><strong>{report ? number(report.summary[card.key]) : <span className="booking-skeleton-number" />}</strong><span>bookings</span></span>
         <span className="booking-stat-bottom"><span>{!isAdmin && report ? `$${number(report.summary[card.key] * 50)} booking bonus` : card.note}</span><ArrowUpRight size={14} /></span>

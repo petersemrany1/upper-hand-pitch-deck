@@ -6,6 +6,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { ArrowUpRight, CalendarDays, Target, Users, PhoneCall, Info } from "lucide-react";
 import { toast } from "sonner";
 import { BookingPerformanceView } from "@/legal/components/BookingPerformanceView";
+import { DashboardHeadline } from "@/legal/components/dashboard/DashboardHeadline";
 import { ReportingPeriodSelect } from "@/legal/components/ReportingPeriodSelect";
 import { getBookingPerformance, saveBookingTarget } from "@/legal/lib/reporting.functions";
 import { type ReportingPeriod, periodDates } from "@/legal/lib/reporting-period";
@@ -65,6 +66,8 @@ function DashboardPage() {
   return (
     <main className="legal-reporting dashboard-overview">
       <div className="dashboard-overview-shell">
+        {/* The four headline numbers, exactly as on the Numbers page. Admins only. */}
+        {role.isAdmin && <DashboardHeadline />}
         <header className="dashboard-overview-heading">
           <div>
             <div className="dashboard-breadcrumb">
@@ -113,6 +116,7 @@ function DashboardPage() {
           onTab={setBookingTab}
           report={report}
           isAdmin={role.isAdmin}
+          hideMonthCard={role.isAdmin}
           loading={performance.isPending}
           error={performance.error?.message}
           onRetry={() => void performance.refetch()}

@@ -7,7 +7,7 @@ import type { ReportingPeriod } from "@/lib/reporting-period";
 import { BookingConversionCard } from "./BookingConversionCard";
 import { BookingPerformanceView, type BookingPerformanceTab } from "./BookingPerformanceView";
 
-export function BookingPerformancePanel({ compact = false }: { compact?: boolean }) {
+export function BookingPerformancePanel({ compact = false, hideMonthCard = false }: { compact?: boolean; hideMonthCard?: boolean }) {
   const { ready, session, role } = useAuth();
   const [tab, setTab] = useState<BookingPerformanceTab>("bookings");
   const [bookingPeriod, setBookingPeriod] = useState<ReportingPeriod>("all");
@@ -33,5 +33,5 @@ export function BookingPerformancePanel({ compact = false }: { compact?: boolean
   if (compact) return <BookingConversionCard report={data} loading={loading} error={error?.message} onRetry={reload}
     period={period} onPeriod={setPeriod} start={start} end={end} onStart={setStart} onEnd={setEnd} />;
   return <BookingPerformanceView report={data} loading={loading} error={error?.message} onRetry={reload}
-    isAdmin={role === "admin"} tab={tab} onTab={setTab} period={period} onPeriod={setPeriod} start={start} end={end} onStart={setStart} onEnd={setEnd} />;
+    isAdmin={role === "admin"} hideMonthCard={hideMonthCard} tab={tab} onTab={setTab} period={period} onPeriod={setPeriod} start={start} end={end} onStart={setStart} onEnd={setEnd} />;
 }

@@ -35,6 +35,7 @@ import { AdsTab } from "@/components/numbers/AdsTab";
 import { CostPerLeadStrip } from "@/components/numbers/CostPerLeadStrip";
 import { HeadlineStrip } from "@/components/numbers/HeadlineStrip";
 import { HEADLINE_LOADING, buildHeadline, periodLabel } from "@/lib/headline-strip";
+import { hairHeadlineInput } from "@/components/numbers/headline-input";
 import { Note } from "@/components/numbers/primitives";
 import { evaluateSpendStaleness } from "@/lib/spend-staleness";
 
@@ -312,16 +313,7 @@ function NumbersPage() {
 
   // Whole account, never the city filter: this is the owner's top line.
   const headline = loadedOnce
-    ? buildHeadline({
-        from: range.from ?? firstLeadDate?.slice(0, 10) ?? null,
-        to: range.to ?? todaySydney(),
-        leads: all.leads,
-        booked: all.booked,
-        showed: all.showed,
-        stillToCome: all.upcoming + all.needsOutcome,
-        spend: all.spend,
-        spendComplete: !staleness.stale && !spendGap,
-      })
+    ? buildHeadline(hairHeadlineInput({ range, all, firstLeadDate, spendCoverage, syncState }))
     : HEADLINE_LOADING;
 
   const useSpendWindow = () => {

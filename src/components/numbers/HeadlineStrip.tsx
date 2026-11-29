@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import type { HeadlineTile } from "@/lib/headline-strip";
 import { CARD, FAINT, INK, LABEL, MUTED } from "./format";
 
@@ -17,9 +17,9 @@ const CSS = `
 }
 `;
 
-export function HeadlineStrip({ period, tiles, controls }: { period: string; tiles: HeadlineTile[]; controls?: ReactNode }) {
+export function HeadlineStrip({ period, tiles, controls, style }: { period: string; tiles: HeadlineTile[]; controls?: ReactNode; style?: CSSProperties }) {
   return (
-    <section aria-label="Headline numbers" style={{ ...CARD, padding: "16px 22px 20px" }}>
+    <section aria-label="Headline numbers" style={{ ...CARD, padding: "16px 22px 20px", ...style }}>
       <style>{CSS}</style>
       <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 10, marginBottom: 16 }}>
         <div style={{ fontSize: 14, fontWeight: 600, color: INK }}>{period}</div>

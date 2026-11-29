@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { groupAdActivity, partialSpendDays } from "./numbers-ad-report.server";
+import { activityTotals, groupAdActivity, partialSpendDays } from "./numbers-ad-report.server";
 import { dailySpendKey } from "./numbers-ad-identity";
 import { buildAdStats } from "../components/numbers/model";
 
@@ -123,5 +123,25 @@ describe("part-day spend", () => {
     expect(partialSpendDays([{ date: "2026-11-28" }])).toEqual([]);
     const rows = [spend({ date: "2026-11-15", updated_at: "2026-11-15T02:00:00Z" }), spend({ date: "2026-11-20", ad_id: "9", updated_at: "2026-11-19T20:00:00Z" })];
     expect(groupAdActivity(rows, [], { from: "2026-11-16", to: "2026-11-30" }).spendPartialDays).toEqual(["2026-11-20"]);
+  });
+});
+
+describe("dashboard headline totals", () => {
+  test("add up to exactly what the Numbers report's ad rows add up to, inside the window only", () => {
+    const history = [spend({ date: "2026-10-31", spend_aud: 40 }), spend(), explainer, spend({ ad_id: "303", date: "2026-11-29", spend_aud: 12.35 })];
+    const leads = [
+      lead("a", { ad_id: "101", is_booked: true, is_showed: true }),
+      lead("b", { is_booked: true, is_upcoming: true }),
+      lead("c", { unattributed: true, is_booked: true, needs_outcome: true }),
+      lead("d", { ad_id: "303", is_noshow: true, is_booked: true }),
+      lead("e", { is_disqualified: true }),
+    ];
+    const w = { from: "2026-11-01", to: "2026-11-30" };
+    const { ads } = groupAdActivity(history, leads, w);
+    const keys = ["spend", "leads", "booked", "showed", "noshow", "upcoming", "needs_outcome", "disqualified"] as const;
+    const fromAds = Object.fromEntries(keys.map((k) => [k, ads.reduce((n, r) => n + Number(r[k]), 0)]));
+    const inWindow = history.filter((s) => s.date >= w.from && s.date <= w.to);
+    expect(activityTotals(leads, inWindow)).toEqual(fromAds as ReturnType<typeof activityTotals>);
+    expect(activityTotals(leads, inWindow)).toMatchObject({ spend: 86.35, leads: 5, booked: 4, showed: 1, upcoming: 1, needs_outcome: 1 });
   });
 });

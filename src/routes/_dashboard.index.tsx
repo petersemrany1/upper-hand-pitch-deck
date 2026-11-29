@@ -5,6 +5,7 @@ import { conversionPercent } from "@/lib/leaderboard-metrics";
 import { getDashboardConversion } from "@/utils/sales-call.functions";
 import { MyBookingResults } from "@/components/MyBookingResults";
 import { BookingPerformancePanel } from "@/components/BookingPerformancePanel";
+import { DashboardHeadline } from "@/components/numbers/DashboardHeadline";
 import { ReportingPeriodSelect } from "@/components/ReportingPeriodSelect";
 import { periodDates, periodInstants, type ReportingPeriod } from "@/lib/reporting-period";
 import { isReturningLead } from "@/components/sales-call/status";
@@ -630,12 +631,15 @@ function DashboardHome() {
   return (
     <div className="dashboard-overview">
       <div className={`dashboard-overview-shell ${!isAdmin ? "personal" : ""}`}>
+        {/* The four headline numbers, exactly as on the Numbers page. Admins only. */}
+        {isAdmin && <DashboardHeadline />}
+
         <header className="dashboard-overview-heading">
           <div><div className="dashboard-breadcrumb">Workspace <span>/</span> Overview</div><h1>{isAdmin ? "Performance overview" : "Your performance"}<span>.</span></h1><p>{getGreeting()}, {firstName}. {isAdmin ? "Here’s how your team is tracking." : "Every call is a step towards your next booking."}</p></div>
           <div className="dashboard-heading-actions"><span><CalendarDays size={14} />{formatDate()}</span><Link to="/booked-appointments" className="dashboard-action-link">View appointments <ArrowUpRight size={15} /></Link></div>
         </header>
 
-        <BookingPerformancePanel />
+        <BookingPerformancePanel hideMonthCard={isAdmin} />
 
         <section className="dashboard-overview-card dashboard-conversion-card" aria-labelledby="dashboard-conversion-title">
           <div className="dashboard-card-heading"><div className="dashboard-heading-with-icon"><span className="dashboard-small-icon"><ArrowUpRight size={18} /></span><div><h2 id="dashboard-conversion-title">Lead & conversation conversion</h2><p>Understand each step from first contact to booking.</p></div></div>

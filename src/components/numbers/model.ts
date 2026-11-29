@@ -13,6 +13,10 @@ export const expectedShows = (r: { showed: number; upcoming: number; needs_outco
 
 export type CityStats = {
   key: string;
+  /** Legal only: false while imported spend is incomplete. Hair never sets it. */
+  spendVerified?: boolean;
+  /** Legal only: false while pack revenue is incomplete. Hair never sets it. */
+  revenueVerified?: boolean;
   // Funnel
   spend: number;
   leads: number;
@@ -243,11 +247,14 @@ export function mostlyUncalled(p: Pipeline | null | undefined): boolean {
 
 // ---- Ads
 
-export type AdVerdictKey = "winning" | "ok" | "poor" | "notBooking" | "uncalled" | "early" | "unassigned" | "noName";
+// "pending" and "unmatched" are only produced by the Legal Numbers model.
+export type AdVerdictKey = "winning" | "ok" | "poor" | "notBooking" | "uncalled" | "early" | "unassigned" | "noName" | "pending" | "unmatched";
 
 export type AdVerdict = { key: AdVerdictKey; label: string; rank: number };
 
 export type AdStats = AdPerformanceRow & {
+  /** Legal only: false while imported spend is incomplete. Hair never sets it. */
+  spendVerified?: boolean;
   /** Bookings not marked no-show. See expectedShows. */
   shows: number;
   /** Where this ad's leads are in the calling pipeline; null when not loaded. */
@@ -269,6 +276,8 @@ const VERDICTS: Record<AdVerdictKey, AdVerdict> = {
   early: { key: "early", label: "Too early", rank: 4 },
   unassigned: { key: "unassigned", label: "Unassigned", rank: 5 },
   noName: { key: "noName", label: "Website", rank: 5 },
+  pending: { key: "pending", label: "Awaiting spend", rank: 4 },
+  unmatched: { key: "unmatched", label: "Unmatched ad", rank: 4 },
 };
 
 /**
@@ -355,7 +364,8 @@ export type Signal = {
   bad: boolean;
 };
 
-export type DiagnosisKey = "healthy" | "marketing" | "labour" | "shows" | "mixed" | "early" | "nodata";
+// "pending" (awaiting verified spend) is only produced by the Legal Numbers model.
+export type DiagnosisKey = "healthy" | "marketing" | "labour" | "shows" | "mixed" | "early" | "nodata" | "pending";
 
 export type Diagnosis = {
   key: DiagnosisKey;
@@ -553,3 +563,10 @@ export function leadsPredateSpend(firstLeadDate: string | null, spendFrom: strin
 export function freeShowsPurchased(p: Pick<PackEconomicsRow, "shows_purchased" | "shows_paid_purchased">): number {
   return Math.max(0, p.shows_purchased - p.shows_paid_purchased);
 }
+
+/** Ad spend can be shown as a complete figure. Always true on Hair. */
+export const spendKnown = (c: Pick<CityStats, "spendVerified">): boolean => c.spendVerified !== false;
+
+/** Cost, revenue and profit are all complete. On Hair this is just hoursOk. */
+export const contributionKnown = (c: Pick<CityStats, "hoursOk" | "spendVerified" | "revenueVerified">): boolean =>
+  c.hoursOk && c.spendVerified !== false && c.revenueVerified !== false;

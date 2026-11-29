@@ -1,6 +1,9 @@
 .booking-performance { --bp-ink:#22262f; --bp-muted:#818591; --bp-border:#e9eaee; --bp-accent:#df5939; color:var(--bp-ink); min-width:0; font-family:"DM Sans",system-ui,-apple-system,sans-serif; }
 .booking-performance button,.booking-performance select,.booking-performance input { font:inherit; }
 .booking-summary { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:16px; margin-bottom:28px; }
+/* Three cards when "This month" is left to the headline strip; stays one row on phones. */
+.booking-summary.three { grid-template-columns:repeat(3,minmax(0,1fr)); }
+@media(max-width:480px){.booking-summary.three{gap:8px}.booking-summary.three .booking-stat{padding:14px 11px}.booking-summary.three .booking-stat-icon{display:none}.booking-summary.three .booking-stat-value strong{font-size:28px}}
 .booking-stat { display:flex; flex-direction:column; gap:15px; text-align:left; padding:20px 22px 18px; border:1px solid var(--bp-border); border-radius:16px; background:#fff; cursor:pointer; box-shadow:0 2px 3px #19203102; transition:border-color .18s,box-shadow .18s,transform .18s; }
 .booking-stat.selected { border-color:#e8b6a8; background:linear-gradient(115deg,#fffaf7,#fff 80%); box-shadow:0 0 0 1px #e9613e08; }
 .booking-stat:hover { border-color:#d7a698; transform:translateY(-2px); box-shadow:0 6px 18px #24293606; }

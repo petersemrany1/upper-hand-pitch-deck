@@ -1,5 +1,5 @@
 import type { CityStats, Diagnosis } from "./model";
-import { compareToAvg, oneIn } from "./model";
+import { compareToAvg, contributionKnown, oneIn, spendKnown } from "./model";
 import { CARD, FAINT, GREEN, INK, MUTED, RED, TONE, money, moneyOrDash, oneDp, pctOrDash, rowStyle, td2, td2r, th2, th2r } from "./format";
 import { Dot } from "./primitives";
 
@@ -23,7 +23,7 @@ export function CompareTable({
     const b = compareToAvg(value, avg, lowerIsBetter);
     return b.tone === "red" || b.tone === "amber" ? { background: TONE[b.tone].bg, color: TONE[b.tone].text, fontWeight: 600 } : b.tone === "green" ? { color: GREEN } : {};
   };
-  const order: Record<Diagnosis["key"], number> = { mixed: 0, marketing: 1, labour: 1, shows: 1, healthy: 2, early: 3, nodata: 4 };
+  const order: Record<Diagnosis["key"], number> = { mixed: 0, marketing: 1, labour: 1, shows: 1, healthy: 2, early: 3, pending: 3, nodata: 4 };
   const sorted = [...rows].sort((a, b) => {
     const d = order[a.diagnosis.key] - order[b.diagnosis.key];
     if (d !== 0) return d;
@@ -72,11 +72,11 @@ export function CompareTable({
                   </td>
                   <td style={{ ...td2r, ...tint(c.showed + c.noshow >= 5 ? c.showRate : null, all.showRate, false) }}>{pctOrDash(c.showRate)}</td>
                   <td style={{ ...td2r, ...tint(c.adCostPerShow, all.adCostPerShow, true) }}>{moneyOrDash(c.adCostPerShow)}</td>
-                  <td style={td2r}>{c.spend ? money(c.spend) : "—"}</td>
+                  <td style={td2r}>{c.spend && spendKnown(c) ? money(c.spend) : "—"}</td>
                   <td style={td2r}>{c.hoursOk ? money(c.labourCost) : "—"}</td>
                   <td style={{ ...td2r, ...tint(c.hoursPerBooking, all.hoursPerBooking, true) }}>{oneDp(c.hoursPerBooking)}</td>
                   <td style={{ ...td2r, fontWeight: 600, ...tint(c.trueCostPerShow, all.trueCostPerShow, true) }}>{moneyOrDash(c.trueCostPerShow)}</td>
-                  <td style={{ ...td2r, paddingRight: 18, fontWeight: 600, color: !c.hoursOk ? INK : c.profit >= 0 ? GREEN : RED }}>{c.hoursOk ? money(c.profit) : "—"}</td>
+                  <td style={{ ...td2r, paddingRight: 18, fontWeight: 600, color: !contributionKnown(c) ? INK : c.profit >= 0 ? GREEN : RED }}>{contributionKnown(c) ? money(c.profit) : "—"}</td>
                 </tr>
               );
             })}
@@ -92,11 +92,11 @@ export function CompareTable({
                 <td style={td2r}>{pctOrDash(all.bookRate)}<span style={{ color: FAINT, fontWeight: 400 }}> · {oneIn(all.bookRate)}</span></td>
                 <td style={td2r}>{pctOrDash(all.showRate)}</td>
                 <td style={td2r}>{moneyOrDash(all.adCostPerShow)}</td>
-                <td style={td2r}>{money(all.spend)}</td>
+                <td style={td2r}>{spendKnown(all) ? money(all.spend) : "—"}</td>
                 <td style={td2r}>{all.hoursOk ? money(all.labourCost) : "—"}</td>
                 <td style={td2r}>{oneDp(all.hoursPerBooking)}</td>
                 <td style={td2r}>{moneyOrDash(all.trueCostPerShow)}</td>
-                <td style={{ ...td2r, paddingRight: 18, color: !all.hoursOk ? INK : all.profit >= 0 ? GREEN : RED }}>{all.hoursOk ? money(all.profit) : "—"}</td>
+                <td style={{ ...td2r, paddingRight: 18, color: !contributionKnown(all) ? INK : all.profit >= 0 ? GREEN : RED }}>{contributionKnown(all) ? money(all.profit) : "—"}</td>
               </tr>
             )}
           </tbody>

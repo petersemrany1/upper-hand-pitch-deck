@@ -1,6 +1,6 @@
 import { Fragment } from "react";
 import type { LabourRow } from "@/lib/ad-spend.functions";
-import { type CityStats, type Diagnosis, compareToAvg, labourSentence, oneIn } from "./model";
+import { type CityStats, type Diagnosis, compareToAvg, contributionKnown, labourSentence, oneIn, spendKnown } from "./model";
 import { CARD, FAINT, GREEN, INK, LABEL, MUTED, RED, TONE, money, moneyOrDash, oneDp, pctOrDash } from "./format";
 import { Delta, Dot, SplitBar } from "./primitives";
 
@@ -27,6 +27,9 @@ export function CityDetail({
   countMyPay: boolean;
 }) {
   const s = scope;
+  // Hair always knows its spend and revenue; Legal withholds them while imports are incomplete.
+  const spendOk = spendKnown(s);
+  const profitOk = contributionKnown(s);
   const bm = (value: number | null, a: number | null, lowerIsBetter: boolean) => compareToAvg(value, a, lowerIsBetter);
   const unallocCost = unallocated ? unallocated.hourly_cost + unallocated.bonus_cost : 0;
   const sentence = labourSentence(s, avg, s.key, isAll, { oneDp });
@@ -75,7 +78,7 @@ export function CityDetail({
       <div style={{ ...CARD, padding: 0 }}>
         <div style={{ padding: "14px 22px 0", display: "flex", justifyContent: "space-between", alignItems: "baseline", flexWrap: "wrap", gap: 8 }}>
           <div style={{ fontSize: 14, fontWeight: 600, color: INK }}>What do leads cost?</div>
-          <div style={{ fontSize: 12, color: MUTED }}>{money(s.spend)} ad spend in this range</div>
+          <div style={{ fontSize: 12, color: MUTED }}>{spendOk ? `${money(s.spend)} ad spend in this range` : "ad spend for this range is still importing"}</div>
         </div>
         <div className="numbers-funnel" style={{ display: "grid", gridTemplateColumns: "1fr auto 1fr auto 1fr", alignItems: "stretch", padding: "12px 22px 18px", columnGap: 8 }}>
           <Stage
@@ -136,11 +139,11 @@ export function CityDetail({
           <div style={{ fontSize: 12.5, color: MUTED }}>
             {s.hoursOk ? (
               <>
-                Cost <b style={{ color: INK }}>{money(s.totalCost)}</b>
+                Cost <b style={{ color: INK }}>{spendOk ? money(s.totalCost) : "—"}</b>
                 {s.revenue > 0 && (
                   <>
-                    {" · "}Revenue <b style={{ color: INK }}>{money(s.revenue)}</b>
-                    {" · "}Profit <b style={{ color: s.profit >= 0 ? GREEN : RED }}>{s.profit >= 0 ? "+" : ""}{money(s.profit)}</b>
+                    {" · "}Revenue <b style={{ color: INK }}>{s.revenueVerified === false ? "—" : money(s.revenue)}</b>
+                    {" · "}Profit {profitOk ? <b style={{ color: s.profit >= 0 ? GREEN : RED }}>{s.profit >= 0 ? "+" : ""}{money(s.profit)}</b> : <b style={{ color: INK }}>—</b>}
                   </>
                 )}
               </>
@@ -156,7 +159,7 @@ export function CityDetail({
           <Side
             title="Marketing"
             share={s.marketingShare}
-            big={s.spend ? money(s.spend) : "—"}
+            big={s.spend && spendOk ? money(s.spend) : "—"}
             sub={s.leads ? `${s.leads} leads from ads · ${moneyOrDash(s.costPerLead)} each` : "no leads from ads"}
             dotColor={INK}
           />

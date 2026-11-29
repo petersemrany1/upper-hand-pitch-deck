@@ -80,6 +80,15 @@ export function partialSpendDays(rows: { date: string; updated_at?: string | nul
   return [...lastWrite].filter(([day, written]) => written <= day).map(([day]) => day).sort();
 }
 
+// Earliest Sydney day with a lead in the window: the "spend only recorded
+// from …" warning is only true when leads predate the first spend row.
+function firstLeadDay(leads: { created_at: string }[]): string | null {
+  return leads.reduce<string | null>((first, l) => {
+    const day = new Date(l.created_at).toLocaleDateString("en-CA", { timeZone: "Australia/Sydney" });
+    return first === null || day < first ? day : first;
+  }, null);
+}
+
 export function groupAdActivity(history: Spend[], leads: Lead[], w: Window) {
   const identify = indexAds([...history, ...leads.filter(l => !l.unattributed && l.ad_id)]);
   const rows = new Map<string, AdPerformanceRow>();
@@ -115,12 +124,7 @@ export function groupAdActivity(history: Spend[], leads: Lead[], w: Window) {
     list.push(l);
     members.set(r.ad_key!, list);
   }
-  // Earliest Sydney day with a lead in the window: the "spend only recorded
-  // from …" warning is only true when leads predate the first spend row.
-  const firstLeadDate = leads.reduce<string | null>((first, l) => {
-    const day = new Date(l.created_at).toLocaleDateString("en-CA", { timeZone: "Australia/Sydney" });
-    return first === null || day < first ? day : first;
-  }, null);
+  const firstLeadDate = firstLeadDay(leads);
   return {
     ads: [...rows.values()], members, spendDuplicates: manualOverlapDays(inScope), firstLeadDate,
     spendPartialDays: partialSpendDays(inScope),
@@ -131,4 +135,53 @@ export function groupAdActivity(history: Spend[], leads: Lead[], w: Window) {
 export async function readAdActivity(db: Db, w: Window) {
   const [history, leads] = await Promise.all([readSpend(db), readLeads(db, w)]);
   return groupAdActivity(history, leads, w);
+}
+
+/**
+ * The whole-account totals readAdActivity would give, without the per-ad
+ * work: the same lead rows (ad_lead_outcomes cut to the same Sydney days) and
+ * the same spend rows (ad_spend_daily by date), but only the columns the
+ * totals need, and only the spend inside the window plus its first and last
+ * day. Used by the dashboard headline, which must match the Numbers page
+ * exactly but cannot wait for the full report.
+ */
+export async function readActivityTotals(db: Db, w: Window) {
+  const [leads, spend, first, last] = await Promise.all([
+    pages((lo, hi) => {
+      let q = db.from("ad_lead_outcomes").select("lead_id, created_at, is_booked, is_showed, is_noshow, is_upcoming, needs_outcome, is_disqualified")
+        .order("created_at", { ascending: false }).order("lead_id").range(lo, hi);
+      if (w.start) q = q.gte("created_at", w.start);
+      if (w.endExclusive) q = q.lt("created_at", w.endExclusive);
+      return q;
+    }),
+    pages((lo, hi) => {
+      let q = db.from("ad_spend_daily").select("date, spend_aud").order("date").order("id").range(lo, hi);
+      if (w.from) q = q.gte("date", w.from);
+      if (w.to) q = q.lte("date", w.to);
+      return q;
+    }),
+    db.from("ad_spend_daily").select("date").order("date", { ascending: true }).limit(1).maybeSingle(),
+    db.from("ad_spend_daily").select("date").order("date", { ascending: false }).limit(1).maybeSingle(),
+  ]);
+  if (first.error) throw new Error(first.error.message);
+  if (last.error) throw new Error(last.error.message);
+  const kept = leads.filter((l) => l.lead_id) as TotalsLead[];
+  return {
+    totals: activityTotals(kept, spend),
+    firstLeadDate: firstLeadDay(kept),
+    spendCoverage: { from: first.data?.date ?? null, to: last.data?.date ?? null },
+  };
+}
+
+type TotalsLead = Pick<Lead, "lead_id" | "created_at" | "is_booked" | "is_showed" | "is_noshow" | "is_upcoming" | "needs_outcome" | "is_disqualified">;
+
+/** Leads and spend in the window, added up: what every ad row of groupAdActivity sums to. */
+export function activityTotals(leads: TotalsLead[], spend: { spend_aud: number | string }[]) {
+  const totals = { spend: 0, leads: leads.length, booked: 0, showed: 0, noshow: 0, upcoming: 0, needs_outcome: 0, disqualified: 0 };
+  for (const s of spend) totals.spend += Number(s.spend_aud);
+  for (const l of leads) {
+    totals.booked += +!!l.is_booked; totals.showed += +!!l.is_showed; totals.noshow += +!!l.is_noshow;
+    totals.upcoming += +!!l.is_upcoming; totals.needs_outcome += +!!l.needs_outcome; totals.disqualified += +!!l.is_disqualified;
+  }
+  return totals;
 }

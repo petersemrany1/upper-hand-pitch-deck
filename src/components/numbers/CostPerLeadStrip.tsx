@@ -1,4 +1,4 @@
-import type { CityStats } from "./model";
+import { spendKnown, type CityStats } from "./model";
 import { BIG, CARD, FAINT, INK, LABEL, MUTED, money, moneyOrDash, oneDp } from "./format";
 
 // The three headline costs, in plain language: what a show costs in ad money,
@@ -81,7 +81,7 @@ export function CostPerLeadStrip({ scope, city, isAll = false, loading, spendSta
           warn={spendStale}
           label="Marketing per expected attendance"
           value={moneyOrDash(scope.adCostPerShow)}
-          sub={`${money(scope.spend)} of ad spend ÷ ${n(shows)} expected attendances`}
+          sub={spendKnown(scope) ? `${money(scope.spend)} of ad spend ÷ ${n(shows)} expected attendances` : "Waiting for every day's ad spend to import"}
         />
         <Tile
           label="Labour per expected attendance"
@@ -97,7 +97,7 @@ export function CostPerLeadStrip({ scope, city, isAll = false, loading, spendSta
           warn={spendStale}
           label="Marketing + labour per expected attendance"
           value={moneyOrDash(scope.trueCostPerShow)}
-          sub={noHours ? "Needs rep hours to work out" : `${money(scope.totalCost)} all in ÷ ${n(shows)} expected attendances`}
+          sub={noHours ? "Needs rep hours to work out" : !spendKnown(scope) ? "Waiting for every day's ad spend to import" : `${money(scope.totalCost)} all in ÷ ${n(shows)} expected attendances`}
         />
       </div>
 
