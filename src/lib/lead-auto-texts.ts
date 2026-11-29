@@ -174,8 +174,15 @@ export function isConnectedCall(c: AutoTextCall): boolean {
  * lasted SHORT_CALL_SECONDS or less — the dialler's own "nobody answered".
  * Blocked reservations and the lead ringing us are not dials.
  */
-export function countMissedCalls(calls: AutoTextCall[], now: Date): number {
-  const sorted = calls.filter((c) => Number.isFinite(ms(c.called_at)))
+/**
+ * The "consultant free" text only counts calls from the day it was switched on
+ * (29 Nov 2026, Sydney): leads with a long history of missed calls before then
+ * are never texted in a backfill.
+ */
+export const NUDGE_COUNT_CALLS_FROM = new Date("2026-11-28T13:00:00Z");
+
+export function countMissedCalls(calls: AutoTextCall[], now: Date, since: Date = NUDGE_COUNT_CALLS_FROM): number {
+  const sorted = calls.filter((c) => Number.isFinite(ms(c.called_at)) && ms(c.called_at) >= since.getTime())
     .sort((a, b) => ms(a.called_at) - ms(b.called_at));
   let missed = 0;
   for (const c of sorted) {
@@ -254,6 +261,8 @@ export function decideAutoText(c: AutoTextContext): AutoTextDecision {
     if (c.recentIntroToPhone) return { action: "skip", reason: "repeat_enquiry" };
     if (now.getTime() - c.dueAt.getTime() > INTRO_STALE_MS) return { action: "skip", reason: "too_late" };
   } else {
+    // Only leads the team has marked "no answer".
+    if (status !== "no_answer") return { action: "skip", reason: "status_changed" };
     if (countMissedCalls(c.calls, now) < s.nudge_after_missed) return { action: "skip", reason: "answered_since" };
     if (now.getTime() - c.dueAt.getTime() > NUDGE_EXPIRY_MS) return { action: "skip", reason: "no_rep_free_in_time" };
   }
