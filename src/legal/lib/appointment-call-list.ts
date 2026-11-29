@@ -7,7 +7,11 @@ import {
   previousStaffedDay,
   shiftDate,
 } from "./appointment-reminders";
-import type { Attendance, ReminderJob, ReminderSettings } from "./appointment-reminders";
+import type {
+  Attendance,
+  ReminderJob,
+  ReminderSettings,
+} from "./appointment-reminders";
 
 export type CallListAppointment = {
   appointment_date: string | null;
@@ -24,18 +28,30 @@ export type AppointmentCallTask = {
   appointmentAt: number;
 };
 
-export function appointmentTimestamp(a: CallListAppointment, timezone: string): number | null {
+export function appointmentTimestamp(
+  a: CallListAppointment,
+  timezone: string,
+): number | null {
   if (!a.appointment_date || !a.appointment_time) return null;
   try {
-    return localInstant(a.appointment_date, a.appointment_time, timezone).getTime();
+    return localInstant(
+      a.appointment_date,
+      a.appointment_time,
+      timezone,
+    ).getTime();
   } catch {
     return null;
   }
 }
 
-export function consultationDay(date: string, now: Date, timezone: string): string {
+export function consultationDay(
+  date: string,
+  now: Date,
+  timezone: string,
+): string {
   const today = localDate(now, timezone);
-  const relative = date === today ? "Today" : date === shiftDate(today, 1) ? "Tomorrow" : null;
+  const relative =
+    date === today ? "Today" : date === shiftDate(today, 1) ? "Tomorrow" : null;
   const full = new Date(`${date}T12:00:00Z`).toLocaleDateString("en-AU", {
     timeZone: "UTC",
     weekday: "long",
@@ -79,7 +95,10 @@ export function appointmentCallTask(input: {
   } else {
     if (cfg.mode === "off") return null;
     const failed = current.some(
-      (j) => j.kind !== "call" && j.kind !== "ack" && ["failed", "uncertain"].includes(j.state),
+      (j) =>
+        j.kind !== "call" &&
+        j.kind !== "ack" &&
+        ["failed", "uncertain"].includes(j.state),
     );
     if (failed) {
       reason = "Reminder delivery needs checking — confirm by phone.";
@@ -90,9 +109,12 @@ export function appointmentCallTask(input: {
         "09:00",
         cfg.timezone,
       ).getTime();
-      reason = "Confirm they’re coming — their reminder texts do not ask for a reply.";
+      reason =
+        "Confirm they’re coming — their reminder texts do not ask for a reply.";
     } else {
-      const call = current.find((j) => j.kind === "call" && j.state !== "cancelled");
+      const call = current.find(
+        (j) => j.kind === "call" && j.state !== "cancelled",
+      );
       const planned =
         call ??
         planReminders({
@@ -101,18 +123,19 @@ export function appointmentCallTask(input: {
           changedAt: s?.booking_changed_at ?? a.created_at,
           settings: cfg,
         }).find((j) => j.kind === "call");
-      if (!planned) return null;
-      due = Date.parse(planned.due_at);
-      if (s?.status === "awaiting") {
-        const followup = current.find((j) => j.kind === "followup" && j.state === "pending");
-        if (followup) due = Math.max(due, Date.parse(followup.due_at) + 2 * 3600000);
-        for (const j of current.filter(
-          (j) => j.kind !== "call" && ["sent", "sending", "uncertain"].includes(j.state),
-        )) {
-          const at = j.sent_at ?? j.claimed_at;
-          if (at) due = Math.max(due, Date.parse(at) + 2 * 3600000);
-        }
-      }
+      // Short-notice bookings still need human follow-up, even without an email or text.
+      if (
+        !planned &&
+        localDate(now, cfg.timezone) <
+          previousStaffedDay(a.appointment_date!, cfg)
+      )
+        return null;
+      due = planned
+        ? Date.parse(planned.due_at)
+        : Math.max(
+            now.getTime(),
+            Date.parse(s?.booking_changed_at ?? a.created_at) + 600000,
+          );
       reason =
         due > now.getTime()
           ? "Only call if they still haven’t confirmed by this time."

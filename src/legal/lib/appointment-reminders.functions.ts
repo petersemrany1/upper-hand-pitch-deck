@@ -15,7 +15,8 @@ export const getAppointmentRemindersFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
     await requireAdmin(context.supabase);
-    const { appointmentReminderDashboard } = await import("./appointment-reminders.server");
+    const { appointmentReminderDashboard } =
+      await import("./appointment-reminders.server");
     const [dashboard, { data: rep, error }] = await Promise.all([
       appointmentReminderDashboard(),
       context.supabase
@@ -34,7 +35,10 @@ const isoDate = z
   .regex(/^\d{4}-\d{2}-\d{2}$/)
   .refine((value) => {
     const date = new Date(`${value}T12:00:00Z`);
-    return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+    return (
+      Number.isFinite(date.getTime()) &&
+      date.toISOString().slice(0, 10) === value
+    );
   }, "Enter real closure dates in YYYY-MM-DD format");
 
 export const saveReminderSettingsFn = createServerFn({ method: "POST" })
@@ -55,23 +59,39 @@ export const saveReminderSettingsFn = createServerFn({ method: "POST" })
           }
         }, "Choose a valid timezone"),
       reminder_time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d(?::00)?$/),
-      alert_email: z.string().trim().email().max(254),
+      alert_email: z
+        .string()
+        .trim()
+        .max(1000)
+        .refine(
+          (value) =>
+            value
+              .split(",")
+              .every(
+                (email) => z.string().email().safeParse(email.trim()).success,
+              ),
+          "Enter email addresses separated by commas",
+        ),
       staffed_days: z.array(z.number().int().min(0).max(6)).min(1).max(7),
       closure_dates: z.array(isoDate).max(366),
     }),
   )
   .handler(async ({ context, data }) => {
     await requireAdmin(context.supabase);
-    const { supabaseAdmin } = await import("@/legal/integrations/supabase/client.server");
-    const { error } = await (supabaseAdmin as SupabaseClient).rpc("save_firm_reminder_settings", {
-      p_firm_id: data.firm_id,
-      p_mode: data.mode,
-      p_timezone: data.timezone,
-      p_time: data.reminder_time,
-      p_email: data.alert_email,
-      p_days: [...new Set(data.staffed_days)],
-      p_closures: [...new Set(data.closure_dates)],
-    });
+    const { supabaseAdmin } =
+      await import("@/legal/integrations/supabase/client.server");
+    const { error } = await (supabaseAdmin as SupabaseClient).rpc(
+      "save_firm_reminder_settings",
+      {
+        p_firm_id: data.firm_id,
+        p_mode: data.mode,
+        p_timezone: data.timezone,
+        p_time: data.reminder_time,
+        p_email: data.alert_email,
+        p_days: [...new Set(data.staffed_days)],
+        p_closures: [...new Set(data.closure_dates)],
+      },
+    );
     if (error) throw new Error(error.message);
     return { ok: true };
   });
@@ -87,13 +107,17 @@ export const recordAttendanceCallFn = createServerFn({ method: "POST" })
   )
   .handler(async ({ context, data }) => {
     await requireAdmin(context.supabase);
-    const { supabaseAdmin } = await import("@/legal/integrations/supabase/client.server");
-    const { error } = await (supabaseAdmin as SupabaseClient).rpc("record_appointment_call", {
-      p_appointment_id: data.appointmentId,
-      p_version: data.version,
-      p_outcome: data.outcome,
-      p_actor: context.userId,
-    });
+    const { supabaseAdmin } =
+      await import("@/legal/integrations/supabase/client.server");
+    const { error } = await (supabaseAdmin as SupabaseClient).rpc(
+      "record_appointment_call",
+      {
+        p_appointment_id: data.appointmentId,
+        p_version: data.version,
+        p_outcome: data.outcome,
+        p_actor: context.userId,
+      },
+    );
     if (error) throw new Error(error.message);
     return { ok: true };
   });

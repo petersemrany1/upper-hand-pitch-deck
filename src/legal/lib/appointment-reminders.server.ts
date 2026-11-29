@@ -4,22 +4,25 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { supabaseAdmin } from "@/legal/integrations/supabase/client.server";
 import { INTERNAL_ALERT_TO, sendEmail } from "./email.server";
 import {
-  claimPoolNumber,
+  claimClientCallerId,
   publicBaseUrl,
   recordOutboundSms,
   toAuE164,
   twilioEnv,
 } from "./twilio.server";
 import {
-  contactWindow,
-  localDate,
+  nextLegalReminder,
+  reminderWindowEnded,
   localInstant,
   planReminders,
   reminderText,
   shiftDate,
-  staffed,
 } from "./appointment-reminders";
-import type { Attendance, ReminderJob, ReminderSettings } from "./appointment-reminders";
+import type {
+  Attendance,
+  ReminderJob,
+  ReminderSettings,
+} from "./appointment-reminders";
 
 // New tables are isolated here until the generated Supabase schema is refreshed.
 const db: SupabaseClient = supabaseAdmin;
@@ -34,7 +37,15 @@ export type ReminderAppointment = AppointmentOffice & {
   client_name: string | null;
   client_phone: string | null;
   consult_mode: string | null;
-  firms: { firm_name: string; address: string | null; city?: string | null; state?: string | null; parking_info?: string | null; nearby_landmarks?: string | null; phone: string | null } | null;
+  firms: {
+    firm_name: string;
+    address: string | null;
+    city?: string | null;
+    state?: string | null;
+    parking_info?: string | null;
+    nearby_landmarks?: string | null;
+    phone: string | null;
+  } | null;
   firm_lawyers: { name: string } | null;
   client_leads: { first_name: string | null; phone: string | null } | null;
 };
@@ -61,7 +72,10 @@ async function allRows<T>(
   }
 }
 
-async function jobsFor(appointmentId: string, version: string): Promise<ReminderJob[]> {
+async function jobsFor(
+  appointmentId: string,
+  version: string,
+): Promise<ReminderJob[]> {
   const { data, error } = await db
     .from("appointment_reminder_jobs")
     .select("*")
@@ -71,7 +85,11 @@ async function jobsFor(appointmentId: string, version: string): Promise<Reminder
   return data as ReminderJob[];
 }
 
-async function needCall(appointmentId: string, version: string, reason: string) {
+async function needCall(
+  appointmentId: string,
+  version: string,
+  reason: string,
+) {
   const { error } = await db
     .from("appointment_attendance")
     .update({ status: "needs_call", reason })
@@ -89,7 +107,11 @@ async function reconcile(
   now: Date,
 ) {
   const jobs = await jobsFor(a.id, s.booking_version);
-  const start = localInstant(a.appointment_date, a.appointment_time, settings.timezone);
+  const start = localInstant(
+    a.appointment_date,
+    a.appointment_time,
+    settings.timezone,
+  );
   let planned =
     start > now
       ? planReminders({
@@ -100,7 +122,10 @@ async function reconcile(
         })
       : [];
   const failure = jobs.find(
-    (j) => ["failed", "uncertain"].includes(j.state) && j.kind !== "call" && j.kind !== "ack",
+    (j) =>
+      ["failed", "uncertain"].includes(j.state) &&
+      j.kind !== "call" &&
+      j.kind !== "ack",
   );
   const phone = toAuE164(a.client_phone || a.client_leads?.phone);
   const issue = optedOut
@@ -110,62 +135,34 @@ async function reconcile(
       : failure
         ? "Reminder delivery failed or is uncertain"
         : null;
-  if (settings.mode === "confirmation" && s.status !== "confirmed" && start > now) {
-    if (issue) {
-      await needCall(a.id, s.booking_version, issue);
-      s = { ...s, status: s.status === "review" ? "review" : "needs_call" };
-    }
-    if (s.status === "review" || s.status === "needs_call") {
-      planned = planned.filter((j) => !["request", "followup", "call"].includes(j.kind));
-      planned.push({
-        kind: "call",
-        due_at: new Date(
-          Math.max(now.getTime(), Date.parse(s.booking_changed_at) + 600000),
-        ).toISOString(),
-      });
-    }
+  if (
+    issue &&
+    settings.mode === "confirmation" &&
+    s.status !== "confirmed" &&
+    start > now
+  ) {
+    await needCall(a.id, s.booking_version, issue);
   }
-  if (s.status === "confirmed")
-    planned = planned.filter((j) => !["request", "followup", "call"].includes(j.kind));
-  if (optedOut) planned = planned.filter((j) => j.kind === "call");
-  // Actual send times, not just scheduled times, establish the two-hour spacing.
-  const request = jobs.find((j) => j.kind === "request" && j.sent_at);
-  const followup = jobs.find((j) => j.kind === "followup" && j.sent_at);
-  let nextFollowup: number | null = null;
-  let cannotFinish = false;
-  for (const p of planned) {
-    const previous =
-      p.kind === "followup"
-        ? request?.sent_at
-          ? Date.parse(request.sent_at)
-          : null
-        : p.kind === "call" && !issue && s.status !== "review" && s.status !== "needs_call"
-          ? followup?.sent_at
-            ? Date.parse(followup.sent_at)
-            : nextFollowup
-          : null;
-    if (previous !== null) {
-      const next = contactWindow(
-        Math.max(Date.parse(p.due_at), previous + 7200000),
-        start.getTime(),
-        settings,
-      );
-      if (next === null) cannotFinish = true;
-      else p.due_at = new Date(next).toISOString();
-    }
-    if (p.kind === "followup") nextFollowup = Date.parse(p.due_at);
-  }
-  if (cannotFinish && s.status !== "confirmed") {
-    await needCall(
-      a.id,
-      s.booking_version,
-      "Not enough staffed time remains for further confirmation texts",
-    );
-    planned = planned.filter((p) => !["request", "followup", "call"].includes(p.kind));
-    planned.push({ kind: "call", due_at: now.toISOString() });
+  if (
+    issue ||
+    s.called_at ||
+    s.latest_reply_at ||
+    ["confirmed", "review", "needs_call"].includes(s.status)
+  )
+    planned = [];
+  // A delayed request shifts the follow-up; actual delivery is gated again immediately before claiming.
+  const request = jobs.find((j) => j.kind === "request" && j.state === "sent");
+  const followup = planned.find((p) => p.kind === "followup");
+  if (request?.sent_at && followup) {
+    followup.due_at = new Date(
+      Math.max(
+        Date.parse(followup.due_at),
+        Date.parse(request.sent_at) + 7200000,
+      ),
+    ).toISOString();
   }
   for (const job of jobs.filter(
-    (j) => j.state === "pending" && j.kind !== "ack" && !planned.some((p) => p.kind === j.kind),
+    (j) => j.state === "pending" && !planned.some((p) => p.kind === j.kind),
   )) {
     const { error } = await db
       .from("appointment_reminder_jobs")
@@ -181,7 +178,10 @@ async function reconcile(
         .from("appointment_reminder_jobs")
         .upsert(
           { appointment_id: a.id, booking_version: s.booking_version, ...p },
-          { onConflict: "appointment_id,booking_version,kind", ignoreDuplicates: true },
+          {
+            onConflict: "appointment_id,booking_version,kind",
+            ignoreDuplicates: true,
+          },
         );
       errorIf(error);
     } else if (
@@ -201,10 +201,18 @@ async function reconcile(
 export async function appointmentReminderDashboard() {
   const [settings, attendance, jobs, firms] = await Promise.all([
     allRows<ReminderSettings>((f, t) =>
-      db.from("firm_reminder_settings").select("*").order("firm_id").range(f, t),
+      db
+        .from("firm_reminder_settings")
+        .select("*")
+        .order("firm_id")
+        .range(f, t),
     ),
     allRows<Attendance>((f, t) =>
-      db.from("appointment_attendance").select("*").order("appointment_id").range(f, t),
+      db
+        .from("appointment_attendance")
+        .select("*")
+        .order("appointment_id")
+        .range(f, t),
     ),
     allRows<ReminderJob>((f, t) =>
       db
@@ -215,7 +223,12 @@ export async function appointmentReminderDashboard() {
         .range(f, t),
     ),
     allRows<{ id: string; firm_name: string }>((f, t) =>
-      db.from("firms").select("id,firm_name").eq("is_active", true).order("id").range(f, t),
+      db
+        .from("firms")
+        .select("id,firm_name")
+        .eq("is_active", true)
+        .order("id")
+        .range(f, t),
     ),
   ]);
   return { settings, attendance, jobs, firms };
@@ -225,7 +238,11 @@ export async function appointmentReminderDashboard() {
 export async function runAppointmentReminders(now = new Date()) {
   const [settingsRows, appointments, attendance, optOuts] = await Promise.all([
     allRows<ReminderSettings>((f, t) =>
-      db.from("firm_reminder_settings").select("*").order("firm_id").range(f, t),
+      db
+        .from("firm_reminder_settings")
+        .select("*")
+        .order("firm_id")
+        .range(f, t),
     ),
     allRows<ReminderAppointment>((f, t) =>
       db
@@ -238,10 +255,18 @@ export async function runAppointmentReminders(now = new Date()) {
         .range(f, t),
     ),
     allRows<Attendance>((f, t) =>
-      db.from("appointment_attendance").select("*").order("appointment_id").range(f, t),
+      db
+        .from("appointment_attendance")
+        .select("*")
+        .order("appointment_id")
+        .range(f, t),
     ),
     allRows<{ phone: string }>((f, t) =>
-      db.from("appointment_sms_opt_outs").select("phone").order("phone").range(f, t),
+      db
+        .from("appointment_sms_opt_outs")
+        .select("phone")
+        .order("phone")
+        .range(f, t),
     ),
   ]);
   const settings = new Map(settingsRows.map((s) => [s.firm_id, s]));
@@ -260,7 +285,11 @@ export async function runAppointmentReminders(now = new Date()) {
   errorIf(abandonedError);
   for (const j of (abandoned ?? []) as ReminderJob[])
     if (j.kind !== "call" && j.kind !== "ack")
-      await needCall(j.appointment_id, j.booking_version, "Reminder delivery is uncertain");
+      await needCall(
+        j.appointment_id,
+        j.booking_version,
+        "Reminder delivery is uncertain",
+      );
   const errors: string[] = [];
   for (const a of appointments) {
     const s = states.get(a.id),
@@ -275,7 +304,9 @@ export async function runAppointmentReminders(now = new Date()) {
         now,
       );
     } catch (error) {
-      errors.push(`${a.id}: ${error instanceof Error ? error.message : "Planning failed"}`);
+      errors.push(
+        `${a.id}: ${error instanceof Error ? error.message : "Planning failed"}`,
+      );
     }
   }
   const { data: due, error } = await db
@@ -291,12 +322,15 @@ export async function runAppointmentReminders(now = new Date()) {
     try {
       if (await deliverJob(job, now)) sent++;
     } catch (error) {
-      errors.push(`${job.id}: ${error instanceof Error ? error.message : "Delivery failed"}`);
+      errors.push(
+        `${job.id}: ${error instanceof Error ? error.message : "Delivery failed"}`,
+      );
       const { error: holdError } = await db
         .from("appointment_reminder_jobs")
         .update({
           state: "failed",
-          last_error: "Reminder could not be prepared; review appointment details",
+          last_error:
+            "Reminder could not be prepared; review appointment details",
         })
         .eq("id", job.id)
         .eq("state", "pending");
@@ -315,10 +349,19 @@ export async function runAppointmentReminders(now = new Date()) {
 }
 
 async function deliverJob(job: ReminderJob, now: Date): Promise<boolean> {
-  const [{ data: a, error: aError }, { data: s, error: sError }] = await Promise.all([
-    db.from("firm_appointments").select(APPOINTMENT_SELECT).eq("id", job.appointment_id).single(),
-    db.from("appointment_attendance").select("*").eq("appointment_id", job.appointment_id).single(),
-  ]);
+  const [{ data: a, error: aError }, { data: s, error: sError }] =
+    await Promise.all([
+      db
+        .from("firm_appointments")
+        .select(APPOINTMENT_SELECT)
+        .eq("id", job.appointment_id)
+        .single(),
+      db
+        .from("appointment_attendance")
+        .select("*")
+        .eq("appointment_id", job.appointment_id)
+        .single(),
+    ]);
   errorIf(aError);
   errorIf(sError);
   const appointment = a as unknown as ReminderAppointment,
@@ -352,67 +395,66 @@ async function deliverJob(job: ReminderJob, now: Date): Promise<boolean> {
   )
     return cancel("Appointment changed or passed");
   if (settings.mode === "off") return cancel("Schedule changed");
-  if (job.kind === "ack" && attendance.status !== "confirmed")
-    return cancel("Acknowledgement no longer appropriate");
   if (
-    ["request", "followup", "call"].includes(job.kind) &&
-    (settings.mode !== "confirmation" || attendance.status === "confirmed")
+    job.kind === "ack" ||
+    ["confirmed", "needs_call", "review"].includes(attendance.status) ||
+    attendance.called_at ||
+    attendance.latest_reply_at
   )
-    return cancel("Confirmation no longer required");
-  if (
-    ["request", "followup"].includes(job.kind) &&
-    ["needs_call", "review"].includes(attendance.status)
-  )
-    return cancel("Team is handling confirmation");
-  // Do not deliver stale ordinary reminders on a different date after an outage.
-  const today = localDate(now, settings.timezone);
-  if (
-    ["3d", "1d"].includes(job.kind) &&
-    localDate(new Date(job.due_at), settings.timezone) !== today
-  )
+    return cancel("Attendance follow-up stopped");
+  if (reminderWindowEnded(job.kind, job.due_at, now, settings))
     return cancel("Reminder window passed");
-  if (["request", "followup"].includes(job.kind)) {
-    const hour = Number(
-      new Intl.DateTimeFormat("en-GB", {
-        timeZone: settings.timezone,
-        hour: "2-digit",
-        hourCycle: "h23",
-      }).format(now),
-    );
-    if (
-      !staffed(today, settings) ||
-      hour < 9 ||
-      hour >= 17 ||
-      start.getTime() - now.getTime() < (job.kind === "request" ? 4 : 2) * 3600000
-    ) {
-      await needCall(
-        job.appointment_id,
-        job.booking_version,
-        "Too little staffed time remains for confirmation texts",
-      );
-      return cancel("Confirmation window passed; call required");
-    }
+  const history = await jobsFor(job.appointment_id, job.booking_version);
+  if (
+    job.kind !==
+    nextLegalReminder(
+      appointment.appointment_date,
+      appointment.appointment_time,
+      attendance,
+      settings,
+      history,
+      now,
+    )
+  ) {
+    // A job can become eligible later today (e.g. a delayed first request). Let the next tick reconsider it.
+    return false;
   }
-  const to = toAuE164(appointment.client_phone || appointment.client_leads?.phone);
+  const to = toAuE164(
+    appointment.client_phone || appointment.client_leads?.phone,
+  );
   if (job.kind !== "call") {
     const { data: optOut, error } = to
-      ? await db.from("appointment_sms_opt_outs").select("phone").eq("phone", to).maybeSingle()
+      ? await db
+          .from("appointment_sms_opt_outs")
+          .select("phone")
+          .eq("phone", to)
+          .maybeSingle()
       : { data: null, error: null };
     errorIf(error);
     if (!to || optOut) {
       if (settings.mode === "confirmation")
-        await needCall(job.appointment_id, job.booking_version, "Text unavailable; call required");
+        await needCall(
+          job.appointment_id,
+          job.booking_version,
+          "Text unavailable; call required",
+        );
       if (optOut) return cancel("Client opted out of reminder texts");
       const { error: invalidPhoneError } = await db
         .from("appointment_reminder_jobs")
-        .update({ state: "failed", last_error: "Client has no valid phone number" })
+        .update({
+          state: "failed",
+          last_error: "Client has no valid phone number",
+        })
         .eq("id", job.id)
         .eq("state", "pending");
       errorIf(invalidPhoneError);
       return false;
     }
   }
-  const from = job.kind === "call" ? null : await claimPoolNumber();
+  const from =
+    job.kind === "call"
+      ? null
+      : await claimClientCallerId(to!, { isCall: false });
   if (job.kind !== "call" && !from) {
     const { error } = await db
       .from("appointment_reminder_jobs")
@@ -428,12 +470,15 @@ async function deliverJob(job: ReminderJob, now: Date): Promise<boolean> {
       );
     return false;
   }
-  const { data: claimed, error: claimError } = await db.rpc("claim_appointment_reminder", {
-    p_id: job.id,
-    p_from: from,
-    p_to: to,
-    p_settings_updated_at: settings.updated_at ?? null,
-  });
+  const { data: claimed, error: claimError } = await db.rpc(
+    "claim_appointment_reminder",
+    {
+      p_id: job.id,
+      p_from: from,
+      p_to: to,
+      p_settings_updated_at: settings.updated_at ?? null,
+    },
+  );
   errorIf(claimError);
   if (!claimed) return false;
   let accepted = false;
@@ -443,7 +488,9 @@ async function deliverJob(job: ReminderJob, now: Date): Promise<boolean> {
       const format = (date: string) =>
         new Date(date).toLocaleString("en-AU", { timeZone: settings.timezone });
       const result = await sendEmail({
-        to: [settings.alert_email || INTERNAL_ALERT_TO],
+        to: (settings.alert_email || INTERNAL_ALERT_TO)
+          .split(",")
+          .map((email) => email.trim()),
         subject: `Confirmation call needed — ${appointment.firms?.firm_name ?? "Consultation"}`,
         text: [
           `${appointment.client_name || appointment.client_leads?.first_name || "Client"}: ${to || "No valid phone number"}`,
@@ -458,13 +505,17 @@ async function deliverJob(job: ReminderJob, now: Date): Promise<boolean> {
           attendance.latest_reply
             ? `Latest reply: ${attendance.latest_reply}`
             : "No reply recorded.",
-          `${publicBaseUrl()}/booked-appointments?appointment=${appointment.id}`,
+          `${publicBaseUrl()}/booked-appointments?biz=legal&appointment=${appointment.id}`,
           "Check the latest appointment status before calling; the client may have confirmed since this email was sent.",
         ].join("\n"),
         redactErrors: true,
       });
       if (!result.ok) {
-        await finishJob(job.id, "failed", result.error ?? "Call alert email failed");
+        await finishJob(
+          job.id,
+          "failed",
+          result.error ?? "Call alert email failed",
+        );
         return false;
       }
       accepted = true;
@@ -474,7 +525,9 @@ async function deliverJob(job: ReminderJob, now: Date): Promise<boolean> {
     const office = appointmentOffice(appointment, appointment.firms);
     const body = reminderText(job.kind, {
       firstName:
-        appointment.client_leads?.first_name || appointment.client_name?.split(" ")[0] || "there",
+        appointment.client_leads?.first_name ||
+        appointment.client_name?.split(" ")[0] ||
+        "there",
       firmName: appointment.firms?.firm_name || "your law firm",
       lawyerName: appointment.firm_lawyers?.name ?? null,
       date: appointment.appointment_date,
@@ -513,15 +566,24 @@ async function deliverJob(job: ReminderJob, now: Date): Promise<boolean> {
         `SMS provider returned ${response.status}`,
       );
       if (settings.mode === "confirmation")
-        await needCall(job.appointment_id, job.booking_version, "SMS failed; call required");
+        await needCall(
+          job.appointment_id,
+          job.booking_version,
+          "SMS failed; call required",
+        );
       return false;
     }
     accepted = true;
     const result = (await response.json()) as { sid?: string };
-    if (!result.sid) throw new Error("SMS accepted without a message reference");
+    if (!result.sid)
+      throw new Error("SMS accepted without a message reference");
     const { error } = await db
       .from("appointment_reminder_jobs")
-      .update({ state: "sent", sent_at: new Date().toISOString(), twilio_sid: result.sid })
+      .update({
+        state: "sent",
+        sent_at: new Date().toISOString(),
+        twilio_sid: result.sid,
+      })
       .eq("id", job.id)
       .eq("state", "sending");
     errorIf(error);
@@ -535,7 +597,7 @@ async function deliverJob(job: ReminderJob, now: Date): Promise<boolean> {
         ? "Provider accepted send; delivery history needs review"
         : "Send outcome unknown; check provider before retrying",
     );
-    if (settings.mode === "confirmation" && job.kind !== "call" && job.kind !== "ack")
+    if (settings.mode === "confirmation" && job.kind !== "call")
       await needCall(
         job.appointment_id,
         job.booking_version,
@@ -562,21 +624,27 @@ async function finishJob(
   errorIf(writeError);
 }
 
-export async function recordAppointmentReply(input: {
+export async function storeReminderInbound(input: {
   sid: string;
+  threadId: string | null;
+  leadId: string | null;
   from: string;
   to: string;
   body: string;
   optOut: string;
-}) {
-  const { error } = await db.rpc("record_appointment_reply", {
+}): Promise<boolean> {
+  const { data, error } = await db.rpc("legal_store_reminder_inbound", {
     p_sid: input.sid,
+    p_thread: input.threadId,
+    p_lead: input.leadId,
+    p_phone: input.from,
     p_from: toAuE164(input.from),
     p_to: toAuE164(input.to),
     p_body: input.body,
     p_opt_out: input.optOut,
   });
   errorIf(error);
+  return data === true;
 }
 
 export async function recordAppointmentDelivery(
@@ -585,7 +653,12 @@ export async function recordAppointmentDelivery(
   id: string | null,
   errorCode: string | null,
 ) {
-  if (!/^(queued|accepted|sending|sent|delivered|undelivered|failed|read)$/.test(status)) return;
+  if (
+    !/^(queued|accepted|sending|sent|delivered|undelivered|failed|read)$/.test(
+      status,
+    )
+  )
+    return;
   const { error } = await db.rpc("record_appointment_delivery", {
     p_id: id && /^[0-9a-f-]{36}$/i.test(id) ? id : null,
     p_sid: sid,

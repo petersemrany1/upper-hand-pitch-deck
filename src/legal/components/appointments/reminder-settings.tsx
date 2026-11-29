@@ -18,7 +18,8 @@ const ZONES = [
   "Australia/Hobart",
 ];
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-const selectClass = "h-9 w-full rounded-md border border-input bg-background px-3 text-sm";
+const selectClass =
+  "h-9 w-full rounded-md border border-input bg-background px-3 text-sm";
 
 export function FirmReminderSettings({
   settings,
@@ -37,8 +38,8 @@ export function FirmReminderSettings({
         <ChevronDown className="ml-auto h-4 w-4" />
       </summary>
       <p className="mt-3 text-sm text-muted-foreground">
-        Choose how each firm confirms client consultations. Changes apply to future sends for the
-        whole team.
+        Choose how each firm confirms client consultations. Changes apply to
+        future sends for the whole team.
       </p>
       <label className="mt-4 block max-w-md text-xs font-medium">
         Law firm
@@ -56,9 +57,14 @@ export function FirmReminderSettings({
         </select>
       </label>
       {current ? (
-        <SettingsForm key={`${current.firm_id}:${JSON.stringify(current)}`} current={current} />
+        <SettingsForm
+          key={`${current.firm_id}:${JSON.stringify(current)}`}
+          current={current}
+        />
       ) : (
-        <p className="mt-3 text-sm">No reminder settings are available for this firm.</p>
+        <p className="mt-3 text-sm">
+          No reminder settings are available for this firm.
+        </p>
       )}
     </details>
   );
@@ -69,7 +75,8 @@ function SettingsForm({ current }: { current: ReminderSettings }) {
   const [draft, setDraft] = useState(current);
   const [closures, setClosures] = useState(current.closure_dates.join("\n"));
   const save = useMutation({
-    mutationFn: (value: ReminderSettings) => saveReminderSettingsFn({ data: value }),
+    mutationFn: (value: ReminderSettings) =>
+      saveReminderSettingsFn({ data: value }),
     onSuccess: () => {
       toast.success("Firm reminder settings saved");
       void qc.invalidateQueries({ queryKey: ["appointment-attendance"] });
@@ -86,7 +93,10 @@ function SettingsForm({ current }: { current: ReminderSettings }) {
           disabled={save.isPending}
           value={current.mode}
           onChange={(e) =>
-            save.mutate({ ...current, mode: e.target.value as ReminderSettings["mode"] })
+            save.mutate({
+              ...current,
+              mode: e.target.value as ReminderSettings["mode"],
+            })
           }
         >
           <option value="off">Off</option>
@@ -96,7 +106,7 @@ function SettingsForm({ current }: { current: ReminderSettings }) {
       </label>
       <p className="text-xs text-muted-foreground">
         {current.mode === "confirmation"
-          ? "3-day reminder, then 9am YES request, 1pm follow-up and 3pm call alert on the previous staffed day. A request replaces an ordinary reminder on the same date."
+          ? "On the previous staffed day, clients get a 9am YES request and a 1pm follow-up if needed, in the firm’s timezone. A YES or phone confirmation stops reminders. At 4:30pm Sydney time, the team gets an email for clients who haven’t replied to the second text."
           : current.mode === "texts"
             ? "Reminder texts three days before and the day before. No reply required."
             : "Reminder texts, YES requests and call-alert emails are off. Booking messages are controlled separately."}
@@ -122,7 +132,9 @@ function SettingsForm({ current }: { current: ReminderSettings }) {
               <select
                 className={`${selectClass} mt-1`}
                 value={draft.timezone}
-                onChange={(e) => setDraft({ ...draft, timezone: e.target.value })}
+                onChange={(e) =>
+                  setDraft({ ...draft, timezone: e.target.value })
+                }
               >
                 {[...new Set([...ZONES, draft.timezone])].map((z) => (
                   <option key={z} value={z}>
@@ -138,17 +150,22 @@ function SettingsForm({ current }: { current: ReminderSettings }) {
                 className="mt-1"
                 value={draft.reminder_time.slice(0, 5)}
                 required
-                onChange={(e) => setDraft({ ...draft, reminder_time: e.target.value })}
+                onChange={(e) =>
+                  setDraft({ ...draft, reminder_time: e.target.value })
+                }
               />
             </label>
             <label className="text-xs font-medium">
-              Call-alert email
+              Call-alert emails
               <Input
                 type="email"
+                multiple
                 className="mt-1"
                 value={draft.alert_email}
                 required
-                onChange={(e) => setDraft({ ...draft, alert_email: e.target.value })}
+                onChange={(e) =>
+                  setDraft({ ...draft, alert_email: e.target.value })
+                }
               />
             </label>
           </div>
@@ -185,11 +202,16 @@ function SettingsForm({ current }: { current: ReminderSettings }) {
             />
           </label>
           <p className="text-xs text-muted-foreground">
-            Add public holidays and closures here. Confirmation times are 9am, 1pm and 3pm in this
-            timezone. Late bookings may go straight to the call list. The scheduler checks every 15
-            minutes; delivery may be later than the scheduled time.
+            Add public holidays and closures here. Confirmation texts use this
+            timezone. Late bookings may go straight to the call list. The
+            scheduler checks every 15 minutes; delivery may be later than the
+            scheduled time.
           </p>
-          <Button type="submit" size="sm" disabled={save.isPending || !draft.staffed_days.length}>
+          <Button
+            type="submit"
+            size="sm"
+            disabled={save.isPending || !draft.staffed_days.length}
+          >
             {save.isPending ? "Saving…" : "Save timing & contact details"}
           </Button>
         </form>

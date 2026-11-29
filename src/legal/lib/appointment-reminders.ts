@@ -1,8 +1,24 @@
-// Ported from the Legal app (family-law-floater/src/lib/appointment-reminders.ts). Re-run the port script to refresh.
-/** Shared, side-effect-free appointment reminder rules. All times are firm-local. */
+import {
+  localClock,
+  nextReminderAction,
+} from "../../../supabase/functions/_shared/appointment-confirmation";
+import type { ReminderAction } from "../../../supabase/functions/_shared/appointment-confirmation";
+
+/** Appointment texts use firm time. Team call alerts use Sydney time. */
 export type ReminderMode = "off" | "texts" | "confirmation";
-export type AttendanceStatus = "unrequested" | "awaiting" | "confirmed" | "needs_call" | "review";
-export type ReminderKind = "3d" | "1d" | "request" | "followup" | "call" | "ack";
+export type AttendanceStatus =
+  | "unrequested"
+  | "awaiting"
+  | "confirmed"
+  | "needs_call"
+  | "review";
+export type ReminderKind =
+  | "3d"
+  | "1d"
+  | "request"
+  | "followup"
+  | "call"
+  | "ack";
 export type ReminderSettings = {
   firm_id: string;
   mode: ReminderMode;
@@ -45,7 +61,7 @@ export type ReminderJob = {
 export function defaultReminderSettings(firmId: string): ReminderSettings {
   return {
     firm_id: firmId,
-    mode: "texts",
+    mode: "confirmation",
     timezone: "Australia/Sydney",
     reminder_time: "15:00",
     alert_email: "peter@gobold.com.au",
@@ -67,11 +83,17 @@ export function localDate(at: Date, timezone: string): string {
 }
 
 export function shiftDate(date: string, days: number): string {
-  return new Date(Date.parse(`${date}T12:00:00Z`) + days * 86400000).toISOString().slice(0, 10);
+  return new Date(Date.parse(`${date}T12:00:00Z`) + days * 86400000)
+    .toISOString()
+    .slice(0, 10);
 }
 
 /** Converts a wall-clock appointment time without depending on the server timezone. */
-export function localInstant(date: string, time: string, timezone: string): Date {
+export function localInstant(
+  date: string,
+  time: string,
+  timezone: string,
+): Date {
   const m = /^(\d{1,2})(?::(\d{2}))?(?::\d{2})?\s*(am|pm)?$/i.exec(time.trim());
   if (!m) throw new Error("Invalid appointment time");
   let hour = Number(m[1]);
@@ -94,7 +116,8 @@ export function localInstant(date: string, time: string, timezone: string): Date
       .find((p) => p.type === "timeZoneName")!.value;
     const match = /GMT([+-])(\d{1,2})(?::(\d{2}))?/.exec(offset);
     const minutes = match
-      ? (Number(match[2]) * 60 + Number(match[3] ?? 0)) * (match[1] === "-" ? -1 : 1)
+      ? (Number(match[2]) * 60 + Number(match[3] ?? 0)) *
+        (match[1] === "-" ? -1 : 1)
       : 0;
     result = wall - minutes * 60000;
   }
@@ -108,7 +131,10 @@ export function staffed(date: string, settings: ReminderSettings): boolean {
   );
 }
 
-export function previousStaffedDay(date: string, settings: ReminderSettings): string {
+export function previousStaffedDay(
+  date: string,
+  settings: ReminderSettings,
+): string {
   for (let i = 1; i <= 370; i++) {
     const candidate = shiftDate(date, -i);
     if (staffed(candidate, settings)) return candidate;
@@ -116,102 +142,171 @@ export function previousStaffedDay(date: string, settings: ReminderSettings): st
   throw new Error("No staffed day is available in the reminder calendar");
 }
 
-/** Move a late contact into a staffed 9am–5pm window, or return null. */
-export function contactWindow(
-  at: number,
-  start: number,
-  settings: ReminderSettings,
-): number | null {
-  let date = localDate(new Date(at), settings.timezone);
-  for (let i = 0; i < 370; i++, date = shiftDate(date, 1)) {
-    const open = localInstant(date, "09:00", settings.timezone).getTime();
-    if (open >= start) return null;
-    const close = localInstant(date, "17:00", settings.timezone).getTime();
-    const candidate = Math.max(at, open);
-    if (staffed(date, settings) && candidate < close && candidate < start) return candidate;
-  }
-  return null;
-}
+export type PlannedReminder = {
+  kind: Exclude<ReminderKind, "ack">;
+  due_at: string;
+};
 
-export type PlannedReminder = { kind: Exclude<ReminderKind, "ack">; due_at: string };
-export function planReminders(input: {
+/** Materialise the upcoming schedule for the portal. Delivery also checks the shared Hair rules. */
+export function planReminders({
+  date,
+  time,
+  changedAt,
+  settings,
+}: {
   date: string;
   time: string;
   changedAt: string;
   settings: ReminderSettings;
 }): PlannedReminder[] {
-  const { date, time, changedAt, settings } = input;
   if (settings.mode === "off") return [];
   const start = localInstant(date, time, settings.timezone).getTime();
-  const changed = Date.parse(changedAt) + 10 * 60000;
-  const result: PlannedReminder[] = [];
-  const add = (kind: PlannedReminder["kind"], at: number) => {
-    if (at < start) result.push({ kind, due_at: new Date(at).toISOString() });
-  };
-  const day3 = shiftDate(date, -3),
-    day1 = shiftDate(date, -1);
-  const confirmationDay =
-    settings.mode === "confirmation" ? previousStaffedDay(date, settings) : null;
+  const earliest = Date.parse(changedAt) + 10 * 60000;
+  const plan: PlannedReminder[] = [];
+  function add(kind: PlannedReminder["kind"], at: number) {
+    if (at >= earliest && at < start)
+      plan.push({ kind, due_at: new Date(at).toISOString() });
+  }
+  const yesDay =
+    settings.mode === "confirmation"
+      ? previousStaffedDay(date, settings)
+      : null;
   for (const [kind, day] of [
-    ["3d", day3],
-    ["1d", day1],
+    ["3d", shiftDate(date, -3)],
+    ["1d", shiftDate(date, -1)],
   ] as const) {
-    // The confirmation request already contains the appointment details.
-    if (day === confirmationDay) continue;
-    const at = localInstant(day, settings.reminder_time, settings.timezone).getTime();
-    if (at >= changed) add(kind, at);
-  }
-  if (!confirmationDay) return result;
-  const enabled = settings.confirmation_enabled_at
-    ? Date.parse(settings.confirmation_enabled_at) + 10 * 60000
-    : changed;
-  const earliest = Math.max(changed, enabled);
-  const request = contactWindow(
-    Math.max(earliest, localInstant(confirmationDay, "09:00", settings.timezone).getTime()),
-    start,
-    settings,
-  );
-  const followup =
-    request === null
-      ? null
-      : contactWindow(
-          Math.max(
-            request + 2 * 3600000,
-            localInstant(confirmationDay, "13:00", settings.timezone).getTime(),
-          ),
-          start,
-          settings,
-        );
-  const call =
-    followup === null
-      ? null
-      : contactWindow(
-          Math.max(
-            followup + 2 * 3600000,
-            localInstant(confirmationDay, "15:00", settings.timezone).getTime(),
-          ),
-          start,
-          settings,
-        );
-  if (request === null || followup === null || call === null) {
-    // Too little time for the full sequence: give staff a call task, without a burst of texts.
-    add(
-      "call",
-      Math.max(
-        earliest,
-        Math.min(localInstant(confirmationDay, "09:00", settings.timezone).getTime(), start - 1),
-      ),
+    if (day === yesDay) continue;
+    const clock = yesDay && kind === "1d" ? "09:00" : settings.reminder_time;
+    const at = Math.max(
+      earliest,
+      localInstant(day, clock, settings.timezone).getTime(),
     );
-  } else {
-    add("request", request);
-    add("followup", followup);
-    add("call", call);
+    const local = localClock(new Date(at), settings.timezone);
+    if (local.date === day && local.minute < 19 * 60) add(kind, at);
   }
-  return result.sort((a, b) => a.due_at.localeCompare(b.due_at));
+  if (yesDay) {
+    const enabled = settings.confirmation_enabled_at
+      ? Date.parse(settings.confirmation_enabled_at) + 600000
+      : earliest;
+    const request = Math.max(
+      earliest,
+      enabled,
+      localInstant(yesDay, "09:00", settings.timezone).getTime(),
+    );
+    const limit = localInstant(yesDay, "15:00", settings.timezone).getTime();
+    if (request < limit) {
+      add("request", request);
+      const followup = Math.max(
+        request + 7200000,
+        localInstant(yesDay, "13:00", settings.timezone).getTime(),
+      );
+      if (followup <= limit) add("followup", followup);
+    }
+    add("call", localInstant(yesDay, "16:30", "Australia/Sydney").getTime());
+  }
+  return plan.sort((a, b) => a.due_at.localeCompare(b.due_at));
+}
+
+export function reminderWindowEnded(
+  kind: ReminderKind,
+  due: string,
+  now: Date,
+  settings: ReminderSettings,
+) {
+  const zone = kind === "call" ? "Australia/Sydney" : settings.timezone;
+  const cutoff =
+    kind === "call"
+      ? 17 * 60
+      : kind === "request"
+        ? 15 * 60
+        : kind === "followup"
+          ? 15 * 60 + 1
+          : 19 * 60;
+  const local = localClock(now, zone);
+  return (
+    local.date > localDate(new Date(due), zone) ||
+    (local.minute >= cutoff && local.date === localDate(new Date(due), zone))
+  );
+}
+
+const jobKinds: Record<ReminderAction, PlannedReminder["kind"]> = {
+  "3day": "3d",
+  "24h": "1d",
+  request: "request",
+  followup: "followup",
+  call_email: "call",
+};
+
+export function nextLegalReminder(
+  date: string,
+  time: string,
+  state: Attendance,
+  settings: ReminderSettings,
+  jobs: ReminderJob[],
+  now: Date,
+): PlannedReminder["kind"] | null {
+  if (
+    ["confirmed", "needs_call", "review"].includes(state.status) ||
+    state.called_at ||
+    state.latest_reply_at
+  )
+    return null;
+  const current = jobs.filter(
+    (j) => j.booking_version === state.booking_version,
+  );
+  const sent = (kind: ReminderKind) =>
+    current.find((j) => j.kind === kind && j.state === "sent")?.sent_at ?? null;
+  const start = localInstant(date, time, settings.timezone);
+  const minute = localClock(start, settings.timezone).minute;
+  const changed = Math.max(
+    Date.parse(state.booking_changed_at),
+    settings.mode === "confirmation" && settings.confirmation_enabled_at
+      ? Date.parse(settings.confirmation_enabled_at)
+      : 0,
+  );
+  const action = nextReminderAction(
+    {
+      id: state.appointment_id,
+      booking_date: date,
+      booking_time: [Math.floor(minute / 60), minute % 60]
+        .map((n) => String(n).padStart(2, "0"))
+        .join(":"),
+      status: "confirmed", // Hair's booking status; attendance is tracked separately below.
+      schedule_changed_at: new Date(changed).toISOString(),
+      confirmation_revision: state.booking_version,
+      confirmation_state:
+        state.status === "awaiting" ? "awaiting_reply" : "not_requested",
+      confirmation_requested_at: sent("request"),
+      confirmation_followup_at: sent("followup"),
+      confirmation_email_at: sent("call"),
+      confirmation_ack_at: null,
+      confirmation_method: null,
+      confirmation_confirmed_at: state.confirmed_at,
+      confirmation_reason: state.reason,
+      confirmation_last_reply: state.latest_reply,
+      confirmation_last_reply_at: state.latest_reply_at,
+      confirmation_call_result: state.call_outcome,
+      confirmation_last_call_at: state.called_at,
+      three_day_sms_sent: Boolean(sent("3d")),
+      twentyfour_hour_sms_sent: Boolean(sent("1d")),
+    },
+    {
+      clinic_id: settings.firm_id,
+      mode: settings.mode === "texts" ? "reminders" : settings.mode,
+      timezone: settings.timezone,
+      normal_send_time: settings.reminder_time,
+      alert_email: settings.alert_email,
+      call_days: settings.staffed_days,
+      closed_dates: settings.closure_dates,
+      updated_at: settings.updated_at ?? "",
+    },
+    now,
+  );
+  return action ? jobKinds[action] : null;
 }
 
 export function reminderText(
-  kind: Exclude<ReminderKind, "call">,
+  kind: Exclude<ReminderKind, "call" | "ack">,
   input: {
     firstName: string;
     firmName: string;
@@ -234,11 +329,14 @@ export function reminderText(
     month: "long",
     year: "numeric",
   });
-  const zone = new Intl.DateTimeFormat("en-AU", { timeZone: input.timezone, timeZoneName: "short" })
+  const zone = new Intl.DateTimeFormat("en-AU", {
+    timeZone: input.timezone,
+    timeZoneName: "short",
+  })
     .formatToParts(localInstant(input.date, input.time, input.timezone))
     .find((p) => p.type === "timeZoneName")!.value;
   return [
-    `Hi ${input.firstName}, ${kind === "ack" ? "thank you for confirming" : kind === "followup" ? "we haven’t received confirmation for" : "a reminder about"} your consultation with ${input.firmName}${input.lawyerName ? ` (${input.lawyerName})` : ""} on ${date} at ${input.time} ${zone}.`,
+    `Hi ${input.firstName}, ${kind === "followup" ? "we haven’t received confirmation for" : "a reminder about"} your consultation with ${input.firmName}${input.lawyerName ? ` (${input.lawyerName})` : ""} on ${date} at ${input.time} ${zone}.`,
     !input.zoom && input.officeName ? `Office: ${input.officeName}.` : "",
     input.zoom
       ? "This is a Zoom consultation; the firm will send your link."
