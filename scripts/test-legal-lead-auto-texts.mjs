@@ -211,4 +211,28 @@ assert.equal(r.matched, true);
 assert.ok((await one(`SELECT auto_text_replied_at FROM meta_leads WHERE id='${id(10)}'`)).auto_text_replied_at);
 const hmsg = await one(`SELECT * FROM sms_messages WHERE twilio_message_sid='SMH1'`);
 assert.equal(hmsg.from_number, hnum); assert.equal(hmsg.lead_id, id(10));
+// ───────── Reading replies (20261130100000) ─────────
+await db.exec(`UPDATE lead_auto_text_settings SET no_rep_reply_body='Custom answer' WHERE business='legal'`);
+await db.exec(mig('20261130100000_lead_auto_text_reply_intents.sql'));
+assert.match((await one(`SELECT no_rep_reply_body b FROM lead_auto_text_settings WHERE business='hair'`)).b, /^No worries \{first_name\}/, 'friendlier default');
+assert.equal((await one(`SELECT no_rep_reply_body b FROM lead_auto_text_settings WHERE business='legal'`)).b, 'Custom answer', 'edited wording kept');
+// "Thanks" (Hair): stays top of the queue.
+let ap = (await one(`SELECT apply_lead_auto_text_reply_intent('SMHIN1','thanks','ai') r`)).r;
+assert.equal(ap.applied, true);
+assert.ok((await one(`SELECT auto_text_replied_at FROM meta_leads WHERE id='${id(10)}'`)).auto_text_replied_at, 'thanks: still call next');
+assert.equal((await one(`SELECT apply_lead_auto_text_reply_intent('SMHIN1','not_interested','ai') r`)).r.applied, false, 'read once');
+assert.equal((await one(`SELECT intent FROM lead_auto_text_replies WHERE provider_id='SMHIN1'`)).intent, 'thanks');
+// "Call me later" (Legal): off the top of the queue, texts continue.
+await db.exec(`UPDATE legal_client_leads SET auto_text_replied_at=now()-interval '1 minute' WHERE id='${id(101)}'`);
+await db.exec(`UPDATE lead_auto_text_replies SET received_at=now() WHERE provider_id='SMLIN1'`);
+await one(`SELECT apply_lead_auto_text_reply_intent('SMLIN1','later','rules') r`);
+assert.equal((await one(`SELECT auto_text_replied_at FROM legal_client_leads WHERE id='${id(101)}'`)).auto_text_replied_at, null, 'later: not pushed to the top');
+assert.equal((await one(`SELECT count(*)::int n FROM lead_auto_text_opt_outs WHERE business='legal'`)).n, 0);
+// "Wrong number": no more automatic texts.
+await db.exec(`INSERT INTO lead_auto_text_replies(provider_id,business,lead_id,auto_text_id,opted_out,body,received_at)
+  SELECT 'SMLIN9','legal',lead_id,id,false,'who is this',now() FROM lead_auto_texts WHERE business='legal' AND kind='intro' AND lead_id='${id(101)}';
+  INSERT INTO lead_auto_texts(business,lead_id,phone,kind,due_at) VALUES('legal','${id(101)}','61412000101','nudge',now()+interval '1 hour');`);
+await one(`SELECT apply_lead_auto_text_reply_intent('SMLIN9','wrong_number','ai') r`);
+assert.equal((await one(`SELECT count(*)::int n FROM lead_auto_text_opt_outs WHERE business='legal' AND phone='61412000101'`)).n, 1);
+assert.equal((await one(`SELECT status FROM lead_auto_texts WHERE business='legal' AND kind='nudge' AND lead_id='${id(101)}'`)).status, 'skipped');
 console.log('legal + same-number lead auto texts: all database checks passed');

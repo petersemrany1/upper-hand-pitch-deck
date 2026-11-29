@@ -36,7 +36,7 @@ export const DEFAULT_INTRO_BODY =
 export const DEFAULT_NUDGE_BODY =
   "Hey {first_name}, it's Hair Transplant Group. A consultant is free right now - want them to give you a quick call? Not keen? Just reply NO.";
 export const DEFAULT_NO_REP_REPLY_BODY =
-  "Thanks {first_name}! A consultant will call you as soon as one's free.";
+  "No worries {first_name}, I'll get one of the team to give you a call shortly.";
 
 export const DEFAULT_SETTINGS: AutoTextSettings = {
   business: "hair",
@@ -59,7 +59,7 @@ export const LEGAL_INTRO_BODY =
 export const LEGAL_NUDGE_BODY =
   "Hi {first_name}, it's Legal Group. One of our team is free right now - want a quick call? Not keen? Just reply NO.";
 export const LEGAL_NO_REP_REPLY_BODY =
-  "Thanks {first_name}! One of our team will call you as soon as someone's free.";
+  "No worries {first_name}, I'll get one of the team to give you a call shortly.";
 
 export function defaultSettingsFor(business: AutoTextBusiness): AutoTextSettings {
   if (business === "hair") return DEFAULT_SETTINGS;
@@ -106,7 +106,7 @@ export function fillTemplate(body: string, firstName: string | null | undefined)
   let out = body;
   if (!name) {
     // "Thanks {first_name}!" reads badly as "Thanks there!"; drop the name instead.
-    out = out.replace(/\b(thanks|thank you|cheers)\s+\{first_name\}/gi, "$1");
+    out = out.replace(/\b(thanks|thank you|cheers|no worries)\s+\{first_name\}/gi, "$1");
   }
   out = out.replace(/\{\s*first_name\s*\}/gi, name ?? "there");
   return out.replace(/[ \t]{2,}/g, " ").trim();

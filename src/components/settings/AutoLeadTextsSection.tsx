@@ -14,7 +14,7 @@ type Counts = { sent: number; replies: number; optOuts: number };
 const WORDING: { key: "intro_body" | "nudge_body" | "no_rep_reply_body"; label: string; help: string }[] = [
   { key: "intro_body", label: "Text 1 — expect our call", help: "Sent within a minute of a new enquiry, from the number that will call them." },
   { key: "nudge_body", label: "Text 2 — consultant free now", help: "Sent once, after the missed calls below, only while a rep is free. Keep the “reply NO” line: the Spam Act needs an unsubscribe option." },
-  { key: "no_rep_reply_body", label: "Answer when they reply and nobody is free", help: "Sent once if they text back while no rep is in a session. They stay at the top of the queue." },
+  { key: "no_rep_reply_body", label: "Answer when they ask for a call and nobody is free", help: "Every reply is read first. This goes out (once, after a minute or two) only when they ask for a call and no rep is free. “Thanks”, questions and “call me later” get no automatic answer: a person replies from the Inbox." },
 ];
 
 function Toggle({ checked, onChange, disabled }: { checked: boolean; onChange: (v: boolean) => void; disabled?: boolean }) {

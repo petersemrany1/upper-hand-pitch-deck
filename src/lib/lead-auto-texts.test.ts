@@ -61,7 +61,7 @@ describe("templates", () => {
       expect(fillTemplate(DEFAULT_SETTINGS.intro_body, n)).toStartWith("Hi there, it's Hair Transplant Group.");
     }
     expect(fillTemplate(DEFAULT_SETTINGS.nudge_body, null)).toStartWith("Hey there, it's");
-    expect(fillTemplate(DEFAULT_SETTINGS.no_rep_reply_body, null)).toBe("Thanks! A consultant will call you as soon as one's free.");
+    expect(fillTemplate(DEFAULT_SETTINGS.no_rep_reply_body, null)).toBe("No worries, I'll get one of the team to give you a call shortly.");
     expect(cleanFirstName("Zoë")).toBe("Zoë");
   });
   test("defaults: no STOP line on Text 1, NO line on Text 2", () => {

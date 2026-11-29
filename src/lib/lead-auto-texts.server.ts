@@ -23,6 +23,8 @@ import {
   type AutoTextLead,
   type AutoTextSettings,
 } from "./lead-auto-texts";
+import { replyPlan, ruleIntent, type ReplyIntent } from "./lead-auto-text-replies";
+import { classifyReply } from "./lead-auto-text-replies.server";
 
 // Same stable public host the manual SMS paths give Twilio for callbacks.
 const PUBLIC_BASE = "https://hairtransplantgroup.lovable.app";
@@ -52,6 +54,7 @@ type Context = {
 };
 
 export type AutoTextRunResult = {
+  repliesRead: number;
   nudgesQueued: number;
   claimed: number;
   sent: number;
@@ -87,6 +90,71 @@ async function queueNudges(business: AutoTextBusiness): Promise<number> {
     .upsert(rows, { onConflict: "business,lead_id,kind", ignoreDuplicates: true });
   if (error) throw new Error(`queue nudges: ${error.message}`);
   return rows.length;
+}
+
+// ───────── Replies: understand each one before anything is sent back ─────────
+
+/** A person's answer shouldn't arrive within seconds of their text. */
+const REPLY_DELAY_MS = 90 * 1000;
+/** How long a "thanks, we'll call you" waits for the reply to be read. */
+const READ_WAIT_MS = 10 * 60 * 1000;
+
+type ReplyRow = {
+  provider_id: string;
+  business: AutoTextBusiness;
+  lead_id: string;
+  body: string | null;
+  received_at: string;
+  intent: ReplyIntent | null;
+  lead_auto_texts: { kind: AutoTextKind; body: string | null } | null;
+};
+const REPLY_COLS = "provider_id, business, lead_id, body, received_at, intent, lead_auto_texts(kind, body)";
+
+async function readReply(r: ReplyRow): Promise<ReplyIntent> {
+  const answered = r.lead_auto_texts?.kind ?? "intro";
+  const { intent, source } = await classifyReply({
+    body: r.body ?? "", sentText: r.lead_auto_texts?.body ?? null, answered, business: r.business,
+  });
+  await rpc("apply_lead_auto_text_reply_intent", { p_provider_id: r.provider_id, p_intent: intent, p_source: source });
+  return intent;
+}
+
+async function readNewReplies(): Promise<number> {
+  const since = new Date(Date.now() - 2 * 24 * 3600_000).toISOString();
+  const { data, error } = await db().from("lead_auto_text_replies").select(REPLY_COLS)
+    .is("intent", null).gte("received_at", since).order("received_at", { ascending: true }).limit(20);
+  if (error) throw new Error(`read replies: ${error.message}`);
+  let n = 0;
+  for (const r of (data ?? []) as unknown as ReplyRow[]) {
+    try {
+      await readReply(r);
+      n++;
+    } catch (e) {
+      console.error("lead-auto-texts: reading a reply failed", r.provider_id, (e as Error).message);
+    }
+  }
+  return n;
+}
+
+/** null = go ahead and answer; otherwise why not (or wait until when). */
+async function replyAnswerCheck(row: ClaimedRow, now: Date): Promise<{ skip: string } | { wait: Date; reason: string } | null> {
+  const { data, error } = await db().from("lead_auto_text_replies").select(REPLY_COLS)
+    .eq("business", row.business).eq("lead_id", row.lead_id).order("received_at", { ascending: false }).limit(1);
+  if (error) throw new Error(`reply for answer: ${error.message}`);
+  const reply = (data?.[0] ?? null) as unknown as ReplyRow | null;
+  if (!reply) return { skip: "no_reply_found" };
+  const received = new Date(reply.received_at);
+  let intent = reply.intent;
+  if (!intent) {
+    if (now.getTime() - received.getTime() < READ_WAIT_MS) return { wait: new Date(now.getTime() + 60_000), reason: "reading_reply" };
+    intent = ruleIntent(reply.body, reply.lead_auto_texts?.kind ?? "intro");
+    await rpc("apply_lead_auto_text_reply_intent", { p_provider_id: reply.provider_id, p_intent: intent, p_source: "rules" });
+  }
+  // "Thanks", questions, "call me later", "not interested": a person handles it.
+  if (!replyPlan(intent).autoAnswer) return { skip: `reply_${intent}` };
+  const earliest = received.getTime() + REPLY_DELAY_MS;
+  if (now.getTime() < earliest) return { wait: new Date(earliest), reason: "human_delay" };
+  return null;
 }
 
 async function twilioSend(input: { from: string; to: string; body: string; mediaUrl?: string; statusCallback: string }) {
@@ -133,6 +201,11 @@ async function processRow(row: ClaimedRow, out: AutoTextRunResult) {
     await finish(row, "pending", { p_due_at: decision.until.toISOString(), p_reason: decision.reason });
     out.deferred++; return;
   }
+  if (row.kind === "reply_ack") {
+    const check = await replyAnswerCheck(row, now);
+    if (check && "skip" in check) { await finish(row, "skipped", { p_reason: check.skip }); out.skipped++; return; }
+    if (check) { await finish(row, "pending", { p_due_at: check.wait.toISOString(), p_reason: check.reason }); out.deferred++; return; }
+  }
 
   // The texted number is the number that calls them (Hair: voice_destination_routes,
   // Legal: legal_voice_destination_routes); the reserve functions write it.
@@ -169,7 +242,12 @@ async function processRow(row: ClaimedRow, out: AutoTextRunResult) {
 }
 
 export async function runLeadAutoTexts(): Promise<AutoTextRunResult> {
-  const out: AutoTextRunResult = { nudgesQueued: 0, claimed: 0, sent: 0, skipped: 0, deferred: 0, failed: 0 };
+  const out: AutoTextRunResult = { repliesRead: 0, nudgesQueued: 0, claimed: 0, sent: 0, skipped: 0, deferred: 0, failed: 0 };
+  try {
+    out.repliesRead = await readNewReplies();
+  } catch (e) {
+    console.error("lead-auto-texts: reading replies failed", (e as Error).message);
+  }
   for (const business of BUSINESSES) {
     try {
       out.nudgesQueued += await queueNudges(business);
