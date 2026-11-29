@@ -169,12 +169,12 @@ function DashboardLayout() {
           <AppSidebar />
           <div className="flex-1 flex flex-col overflow-hidden">
             <SidebarTrigger
-              className="md:hidden fixed top-3 left-3 z-50 h-9 w-9 rounded-md"
+              className="dashboard-corner-control md:hidden fixed top-3 left-3 z-50 h-9 w-9 rounded-md"
               style={{ background: "#ffffff", border: "0.5px solid #ebebeb", color: "#111" }}
               aria-label="Open navigation"
             />
             {!isClinicSetter && !pageOwnsNotificationBell && !isTrainingRoute && (
-              <div className="fixed top-3 right-3 z-50">
+              <div className="dashboard-corner-control fixed top-3 right-3 z-50">
                 <NotificationBell />
               </div>
             )}

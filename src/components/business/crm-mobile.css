@@ -127,3 +127,8 @@
   .clinics-phone [class~="hidden"][class~="md:flex"] { display: none; }
   .clinics-phone [class~="md:hidden"] { display: block; }
 }
+
+/* Keep dashboard controls from intercepting taps on a phone record's close button. */
+.dashboard-corner-control:has(~ main :is(.crm-phone .firm-crm, .crm-phone .crm-record, .clinics-phone .clinic-detail)) {
+  visibility: hidden;
+}
