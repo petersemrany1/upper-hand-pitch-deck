@@ -259,9 +259,12 @@ export async function buildConfirmationSms(leadId: string): Promise<{
         .eq("id", lead.firm_id)
         .maybeSingle()
     : { data: null };
-  const { data: lawyer } = lead.lawyer_id
-    ? await supabaseAdmin.from("firm_lawyers").select("name").eq("id", lead.lawyer_id).maybeSingle()
+  // Only a lawyer at the lead's own firm is named (a stale lawyer from an
+  // earlier firm must never reach a client or another firm).
+  const { data: lawyerRow } = lead.lawyer_id
+    ? await supabaseAdmin.from("firm_lawyers").select("name, firm_id").eq("id", lead.lawyer_id).maybeSingle()
     : { data: null };
+  const lawyer = lawyerRow && (!lead.firm_id || lawyerRow.firm_id === lead.firm_id) ? lawyerRow : null;
 
   const { data: appointment, error: appointmentError } = await supabaseAdmin
     .from("firm_appointments")

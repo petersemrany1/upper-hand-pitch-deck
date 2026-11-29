@@ -33,7 +33,7 @@ export const sendDepositLink = createServerFn({ method: "POST" })
     // The rep's Step 10 selections are the source of truth — the lead row may not
     // have firm_id/lawyer_id saved yet, so persist them now and use them directly.
     const firmId = data.firmId ?? lead.firm_id ?? null;
-    const lawyerId = data.lawyerId ?? lead.lawyer_id ?? null;
+    let lawyerId = data.lawyerId ?? lead.lawyer_id ?? null;
 
     let firmName: string | null = null;
     let firmAddress: string | null = null;
@@ -48,14 +48,17 @@ export const sendDepositLink = createServerFn({ method: "POST" })
         [firm?.address, firm?.city, firm?.state].filter(Boolean).join(", ").trim() || null;
     }
 
+    // A lawyer is only named if they belong to the chosen firm: a lawyer saved
+    // against an earlier firm must never appear on another firm's booking.
     let lawyerName: string | null = null;
     if (lawyerId) {
       const { data: lawyer } = await supabase
         .from("firm_lawyers")
-        .select("name")
+        .select("name, firm_id")
         .eq("id", lawyerId)
         .maybeSingle();
-      lawyerName = lawyer?.name ?? null;
+      if (lawyer && (!firmId || lawyer.firm_id === firmId)) lawyerName = lawyer.name ?? null;
+      else lawyerId = null;
     }
 
     if (firmId !== lead.firm_id || lawyerId !== lead.lawyer_id) {

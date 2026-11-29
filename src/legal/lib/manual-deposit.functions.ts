@@ -48,10 +48,11 @@ export const createManualDepositIntentFn = createServerFn({ method: "POST" })
     if (lead.lawyer_id) {
       const { data: lawyer } = await supabase
         .from("firm_lawyers")
-        .select("name")
+        .select("name, firm_id")
         .eq("id", lead.lawyer_id)
         .maybeSingle();
-      lawyerName = lawyer?.name ?? null;
+      // Only a lawyer at the lead's own firm is named on the booking.
+      if (lawyer && (!lead.firm_id || lawyer.firm_id === lead.firm_id)) lawyerName = lawyer.name ?? null;
     }
 
     const description = ["Refundable booking fee", firmName, lawyerName, firmAddress]
