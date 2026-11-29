@@ -286,6 +286,7 @@ function FirmsPage() {
     <div
       className={cn(
         "min-h-0 flex-1 overflow-y-auto bg-background text-foreground",
+        Pipeline && "crm-firms",
         Pipeline && view === "pipeline" && "flex flex-col",
       )}
     >

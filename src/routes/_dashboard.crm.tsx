@@ -1,6 +1,8 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useAuth } from "@/hooks/useAuth";
+import { useCompactCrm } from "@/hooks/use-compact-crm";
+import "@/components/business/crm-mobile.css";
 import { ClinicMetaLeads } from "@/components/ClinicMetaLeads";
 import { dealMeeting, dealTime, meetingLabel, type DealFields } from "@/legal/lib/firm-deal";
 import { CrmPipelineContext, type FirmPipelineProps } from "@/legal/components/firms/CrmPipelineContext";
@@ -184,11 +186,12 @@ function CrmPage() {
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
   const { role } = useAuth();
+  const compact = useCompactCrm();
   const firmsOk = useLegalMayOpen("/firms");
   const view = search.biz ?? "both";
   const metaLeads = role === "admin" && search.tab === "meta-leads";
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div className={compact ? "crm-phone" : "flex h-full min-h-0 flex-col"}>
       <header className="flex shrink-0 flex-wrap items-center gap-3 px-4 pt-4 md:px-6 md:pr-16">
         <KanbanSquare className="h-6 w-6" style={{ color: "#f4522d" }} />
         <h1 className="text-2xl font-extrabold" style={{ color: "#111" }}>CRM</h1>
@@ -211,7 +214,7 @@ function CrmPage() {
             <div className="p-6 text-sm">Loading pipeline…</div>
           ) : view !== "hair" && firmsOk ? (
             <CrmPipelineContext.Provider value={FirmPipeline}>
-              <div className="flex min-h-0 flex-1 flex-col overflow-hidden pt-2">
+              <div className="crm-firms-host flex min-h-0 flex-1 flex-col overflow-hidden pt-2">
                 <Suspense fallback={<div className="p-6 text-sm">Loading pipeline…</div>}>
                   <LegalFirmsView />
                 </Suspense>
@@ -244,6 +247,8 @@ function PipelineView({ firms }: { firms?: FirmPipelineProps }) {
   const applications = firms?.applications;
   const firmRows = useMemo(() => applications?.map(firmRecord), [applications]);
   const legalRows = firmRows && firms ? { rows: firmRows, loading: firms.loading, error: firms.error } : legacyRows;
+  const compact = useCompactCrm();
+  const [stageFilter, setStageFilter] = useState({ business: view, key: "" });
   const [q, setQ] = useState("");
   const [layout, setLayout] = useState<"board" | "list">("board");
   const [showLost, setShowLost] = useState(false);
@@ -303,16 +308,34 @@ function PipelineView({ firms }: { firms?: FirmPipelineProps }) {
     }
   };
 
+  const selectedStage = stageFilter.business === view && columns.some(col => col.key === stageFilter.key)
+    ? stageFilter.key : "";
+  const visibleColumns = compact
+    ? columns.filter(col => selectedStage ? col.key === selectedStage : col.rows.length > 0)
+    : columns;
+  const summary = (
+    <div className="grid shrink-0 gap-3 px-4 pb-3 md:grid-cols-2 md:px-6">
+      {view !== "legal" && <SummaryCard business="hair" label="Clinics" s={hairSummary} loading={hair.loading} />}
+      {view !== "hair" &&
+        (firms || legal.session ? (
+          <SummaryCard business="legal" label="Law firms" s={legalSummary} loading={legalRows.loading} />
+        ) : legal.ready ? (
+          <LegalConnectCard compact />
+        ) : null)}
+    </div>
+  );
+
   const loading = (view !== "legal" && hair.loading) || (view !== "hair" && (!!firms || !!legal.session) && legalRows.loading);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <header className="flex shrink-0 flex-wrap items-center gap-3 px-4 pb-3 pt-3 md:px-6 md:pr-16">
+      <header className="crm-toolbar flex shrink-0 flex-wrap items-center gap-3 px-4 pb-3 pt-3 md:px-6 md:pr-16">
         <div className="relative">
           <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2" style={{ color: "#8a8a86" }} />
           <input
             value={q}
             onChange={(e) => setQ(e.target.value)}
+            aria-label="Search records"
             placeholder="Search name, person, phone…"
             className="w-56 rounded-md py-1.5 pl-8 pr-2 text-sm outline-none"
             style={{ border: "1px solid #e6e6e3", background: "#fff" }}
@@ -324,6 +347,7 @@ function PipelineView({ firms }: { firms?: FirmPipelineProps }) {
               key={l}
               type="button"
               onClick={() => setLayout(l)}
+              aria-pressed={layout === l}
               aria-label={l === "board" ? "Board view" : "List view"}
               className="rounded px-2 py-1"
               style={{ background: layout === l ? "#f1f1ef" : "transparent" }}
@@ -337,15 +361,12 @@ function PipelineView({ firms }: { firms?: FirmPipelineProps }) {
         </label>
       </header>
 
-      <div className="grid shrink-0 gap-3 px-4 pb-3 md:grid-cols-2 md:px-6">
-        {view !== "legal" && <SummaryCard business="hair" label="Clinics" s={hairSummary} loading={hair.loading} />}
-        {view !== "hair" &&
-          (firms || legal.session ? (
-            <SummaryCard business="legal" label="Law firms" s={legalSummary} loading={legalRows.loading} />
-          ) : legal.ready ? (
-            <LegalConnectCard compact />
-          ) : null)}
-      </div>
+      {compact ? (
+        <details className="crm-totals">
+          <summary>Pipeline totals</summary>
+          {summary}
+        </details>
+      ) : summary}
 
       {(hair.error || legalRows.error) && (
         <div className="mx-4 mb-2 rounded-md px-3 py-2 text-xs md:mx-6" style={{ background: "#fdf0f0", color: "#b83232" }}>
@@ -359,12 +380,22 @@ function PipelineView({ firms }: { firms?: FirmPipelineProps }) {
           <Loader2 className="h-4 w-4 animate-spin" /> Loading pipeline…
         </div>
       ) : layout === "board" ? (
-        <div className="min-h-0 flex-1 overflow-x-auto px-4 pb-4 md:px-6">
-          <div className="flex h-full min-h-[420px] gap-3">
-            {columns.map((col) => (
+        <div className="crm-board min-h-0 flex-1 overflow-x-auto px-4 pb-4 md:px-6">
+          {compact && (
+            <label className="crm-stage-filter">
+              Stage
+              <select aria-label="Pipeline stage filter" value={selectedStage}
+                onChange={(e) => setStageFilter({ business: view, key: e.target.value })}>
+                <option value="">All stages</option>
+                {columns.map(col => <option key={col.key} value={col.key}>{col.label} ({col.rows.length})</option>)}
+              </select>
+            </label>
+          )}
+          <div className="crm-columns flex h-full min-h-[420px] gap-3">
+            {visibleColumns.map((col) => (
               <div
                 key={col.key}
-                className="flex w-[264px] shrink-0 flex-col rounded-xl"
+                className="crm-column flex w-[264px] shrink-0 flex-col rounded-xl"
                 style={{ background: "#f1f1ef" }}
                 onDragOver={(e) => {
                   if (single && dragId) e.preventDefault();
@@ -386,11 +417,12 @@ function PipelineView({ firms }: { firms?: FirmPipelineProps }) {
                       key={`${r.business}:${r.id}`}
                       r={r}
                       showStage={!single}
-                      draggable={!!single && (single !== "legal" || !firms || !!firms.onMove)}
+                      draggable={!compact && !!single && (single !== "legal" || !firms || !!firms.onMove)}
                       onDragStart={() => setDragId(r.id)}
                       onOpen={() => openRecord(r)}
                     />
                   ))}
+                  {compact && col.rows.length === 0 && <p className="p-2 text-sm">No matching records in this stage.</p>}
                   {col.rows.length > 150 && (
                     <div className="px-1 py-1 text-center text-[11px]" style={{ color: "#8a8a86" }}>
                       +{col.rows.length - 150} more — search to narrow
@@ -399,10 +431,11 @@ function PipelineView({ firms }: { firms?: FirmPipelineProps }) {
                 </div>
               </div>
             ))}
+            {compact && visibleColumns.length === 0 && <p className="py-3 text-sm">No matching records.</p>}
           </div>
         </div>
       ) : (
-        <ListView rows={all.filter((r) => showLost || phaseOf(r) !== "lost")} onOpen={openRecord} />
+        <ListView compact={compact} rows={all.filter((r) => showLost || phaseOf(r) !== "lost")} onOpen={openRecord} />
       )}
 
       {open && <RecordDrawer r={open} onClose={() => setOpenId(null)} onMove={move} />}
@@ -419,7 +452,7 @@ function SummaryCard({ business, label, s, loading }: { business: Business; labe
     { k: "Lost", v: s.lost },
   ];
   return (
-    <div className="flex items-center gap-4 rounded-xl px-4 py-3" style={{ background: "#fff", border: `1px solid ${c.border}` }}>
+    <div className="crm-summary-card flex items-center gap-4 rounded-xl px-4 py-3" style={{ background: "#fff", border: `1px solid ${c.border}` }}>
       <div className="flex items-center gap-2">
         <span className="h-2.5 w-2.5 rounded-full" style={{ background: c.fg }} />
         <div>
@@ -498,9 +531,24 @@ function RecordCard({
   );
 }
 
-function ListView({ rows, onOpen }: { rows: CrmRecord[]; onOpen: (r: CrmRecord) => void }) {
+function ListView({ rows, onOpen, compact }: { compact: boolean; rows: CrmRecord[]; onOpen: (r: CrmRecord) => void }) {
   const showDeal = rows.some(r=>r.deal);
   const sorted = [...rows].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 1000);
+  if (compact) return (
+    <div className="crm-list px-4 pb-4">
+      {sorted.length === 0 && <p className="py-3 text-sm">No matching records.</p>}
+      {sorted.map(r => (
+        <button className="crm-list-row" key={`${r.business}:${r.id}`} onClick={() => onOpen(r)}>
+          <span className="min-w-0">
+            <strong className="block">{r.name}</strong>
+            {r.person && <span className="block text-xs text-neutral-600">{r.person}</span>}
+            <span className="block text-xs text-neutral-700">{stageDef(r.business, r.stage).label}</span>
+          </span>
+          <span className="text-right"><BusinessChip business={r.business} /><small className="block text-neutral-500">{fmtDay(r.createdAt)}</small></span>
+        </button>
+      ))}
+    </div>
+  );
   return (
     <div className="min-h-0 flex-1 overflow-auto px-4 pb-4 md:px-6">
       <table className="w-full overflow-hidden rounded-xl text-sm" style={{ background: "#fff", border: "1px solid #ebebeb" }}>
@@ -593,7 +641,7 @@ function RecordDrawer({ r, onClose, onMove }: { r: CrmRecord; onClose: () => voi
   }, [onClose]);
 
   const addNote = async () => {
-    if (!note.trim()) return;
+    if (saving || !note.trim()) return;
     setSaving(true);
     const { error } =
       r.business === "legal"
@@ -611,7 +659,9 @@ function RecordDrawer({ r, onClose, onMove }: { r: CrmRecord; onClose: () => voi
   return (
     <div className="fixed inset-0 z-[70] flex justify-end" style={{ background: "rgba(17,17,17,0.18)" }} onClick={onClose}>
       <aside
-        className="flex h-full w-full max-w-md flex-col overflow-hidden"
+        aria-label={r.name}
+        role="dialog" aria-modal="true"
+        className="crm-record flex h-full w-full max-w-md flex-col overflow-hidden"
         style={{ background: "#fff", borderLeft: `3px solid ${c.fg}` }}
         onClick={(e) => e.stopPropagation()}
       >
@@ -630,6 +680,7 @@ function RecordDrawer({ r, onClose, onMove }: { r: CrmRecord; onClose: () => voi
           <div>
             <div className="mb-1 text-[11px] font-semibold uppercase tracking-[0.12em]" style={{ color: "#8a8a86" }}>Stage</div>
             <select
+              aria-label="Record stage"
               value={r.stage}
               onChange={(e) => void onMove(r, e.target.value)}
               className="w-full rounded-md px-3 py-2 text-sm"
@@ -687,6 +738,7 @@ function RecordDrawer({ r, onClose, onMove }: { r: CrmRecord; onClose: () => voi
             <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.12em]" style={{ color: "#8a8a86" }}>Activity</div>
             <div className="mb-3 flex gap-2">
               <input
+                aria-label="Add a note"
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
                 onKeyDown={(e) => e.key === "Enter" && void addNote()}

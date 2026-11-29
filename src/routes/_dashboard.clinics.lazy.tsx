@@ -13,6 +13,8 @@ import {
 import { sendPaymentLinkSMS } from "@/utils/twilio.functions";
 import { sendBoldContractEmail } from "@/utils/bold-contract.functions";
 import { useServerFn } from "@tanstack/react-start";
+import { useCompactCrm } from "@/hooks/use-compact-crm";
+import "@/components/business/crm-mobile.css";
 import { useTwilioDevice } from "@/hooks/useTwilioDevice";
 import { useCurrentRepId } from "@/hooks/useCurrentRepId";
 import { toast } from "sonner";
@@ -242,6 +244,7 @@ function truncateNote(text: string | null | undefined): string {
 }
 
 function ClinicsPage() {
+  const compact = useCompactCrm();
   const [clinics, setClinics] = useState<Clinic[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
@@ -785,16 +788,15 @@ function ClinicsPage() {
   // Auto-open the clinic detail panel when ?clinic=<id> is in the URL.
   // This lets the dashboard activity items deep-link straight into a clinic.
   const routeSearch = routeApi.useSearch();
+  const navigate = routeApi.useNavigate();
   useEffect(() => {
     if (!routeSearch.clinic || clinics.length === 0) return;
     const target = clinics.find((c) => c.id === routeSearch.clinic);
-    if (target && (!selectedClinic || selectedClinic.id !== target.id)) {
+    if (target) {
       openDetail(target);
-      const url = new URL(window.location.href);
-      url.searchParams.delete("clinic");
-      window.history.replaceState(window.history.state, "", url);
+      void navigate({ search: (current) => ({ ...current, clinic: undefined }), replace: true });
     }
-  }, [routeSearch.clinic, clinics, selectedClinic, openDetail]);
+  }, [routeSearch.clinic, clinics, openDetail, navigate]);
 
   const updateClinicField = async (field: keyof Clinic, value: string | boolean) => {
     if (!selectedClinic) return;
@@ -1077,8 +1079,105 @@ function ClinicsPage() {
     );
   }
 
+  const clinicTools = (
+    <div className="flex items-center gap-2 flex-wrap w-full md:w-auto">
+      <FilterDropdown label="State" options={STATES} value={filterState} onChange={setFilterState} />
+      <FilterDropdown label="Stage" options={[...PIPELINE_STAGES]} value={filterStatus} onChange={setFilterStatus} />
+      <Button onClick={() => setShowAddModal(true)} size="sm" className="border-0 text-xs" style={{ background: "#f4522d", color: "#111111" }}>
+        <Plus className="w-3 h-3 mr-1" /> Add
+      </Button>
+      {batchEnrich.running ? (
+        <Button onClick={cancelBatchEnrich} size="sm" variant="ghost" className="text-xs h-9 border" style={{ color: "#111111", borderColor: "#ebebeb" }}>
+          <Loader2 className="w-3 h-3 mr-1 animate-spin" /> Researching {batchEnrich.current} / {batchEnrich.total}… (cancel)
+        </Button>
+      ) : (
+        <Button
+          onClick={startBatchEnrich}
+          disabled={pendingEnrichClinics.length === 0}
+          size="sm"
+          variant="ghost"
+          className="text-xs h-9 border"
+          style={{ color: "#111111", borderColor: "#ebebeb" }}
+          title="Web search to find each clinic's owner / principal surgeon"
+        >
+          <Sparkles className="w-3 h-3 mr-1" /> Find owners ({pendingEnrichClinics.length} pending)
+        </Button>
+      )}
+      <Button
+        onClick={() => setOwnerFilter("all")}
+        size="sm"
+        variant="ghost"
+        className="text-xs h-9 border"
+        style={{
+          color: ownerFilter === "all" ? "#ffffff" : "#111111",
+          background: ownerFilter === "all" ? "#111111" : "transparent",
+          borderColor: ownerFilter === "all" ? "#111111" : "#ebebeb",
+        }}
+      >
+        All
+      </Button>
+      <Button
+        onClick={() => setOwnerFilter("hasOwner")}
+        size="sm"
+        variant="ghost"
+        className="text-xs h-9 border"
+        style={{
+          color: ownerFilter === "hasOwner" ? "#ffffff" : "#111111",
+          background: ownerFilter === "hasOwner" ? "#10b981" : "transparent",
+          borderColor: ownerFilter === "hasOwner" ? "#10b981" : "#ebebeb",
+        }}
+      >
+        Has owner ({clinics.filter((c) => c.owner_enrichment_status === "confirmed").length})
+      </Button>
+      <Button
+        onClick={() => setOwnerFilter("missingOwner")}
+        size="sm"
+        variant="ghost"
+        className="text-xs h-9 border"
+        style={{
+          color: ownerFilter === "missingOwner" ? "#ffffff" : "#111111",
+          background: ownerFilter === "missingOwner" ? "#f59e0b" : "transparent",
+          borderColor: ownerFilter === "missingOwner" ? "#f59e0b" : "#ebebeb",
+        }}
+      >
+        Missing owner ({clinics.filter((c) => c.owner_enrichment_status !== "confirmed").length})
+      </Button>
+      <Link
+        to="/clinic-owner-review"
+        className="text-xs h-9 border inline-flex items-center px-3 rounded-md"
+        style={{ color: "#ffffff", background: "#7c3aed", borderColor: "#7c3aed", textDecoration: "none", fontWeight: 500 }}
+      >
+        <Sparkles className="w-3.5 h-3.5 mr-1.5" /> Bulk owner review
+      </Link>
+      <Link
+        to="/clinic-contact-review"
+        className="text-xs h-9 border inline-flex items-center px-3 rounded-md"
+        style={{ color: "#ffffff", background: "#0ea5e9", borderColor: "#0ea5e9", textDecoration: "none", fontWeight: 500 }}
+      >
+        <Sparkles className="w-3.5 h-3.5 mr-1.5" /> Bulk contact review
+      </Link>
+      <input ref={fileInputRef} type="file" accept=".csv" onChange={handleBulkUpload} className="hidden" />
+      <Button
+        onClick={() => fileInputRef.current?.click()}
+        disabled={importing}
+        size="sm"
+        variant="ghost"
+        className="text-xs h-9 w-9 p-0"
+        style={{ color: "#111111" }}
+        title={importing ? "Importing..." : "Bulk Upload CSV"}
+        aria-label="Bulk Upload CSV"
+      >
+        {importing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
+      </Button>
+      <CallReviewInbox />
+      <span className="text-xs ml-auto" style={{ color: "#111111" }}>
+        {activeFiltered.length} active{notApplicableFiltered.length > 0 && ` · ${notApplicableFiltered.length} N/A`}
+      </span>
+    </div>
+  );
+
   return (
-    <div className="h-full flex flex-col overflow-hidden" style={{ background: "#f7f7f5" }}>
+    <div className={compact ? "clinics-phone" : "h-full flex flex-col overflow-hidden"} style={{ background: "#f7f7f5" }}>
 
       {/* Top bar */}
       <div className="flex flex-wrap items-center gap-2 md:gap-3 px-3 md:px-5 py-3" style={{ borderBottom: "1px solid #f9f9f9" }}>
@@ -1092,100 +1191,12 @@ function ClinicsPage() {
             style={{ background: "#f9f9f9", color: "#111111", height: 36 }}
           />
         </div>
-        <div className="flex items-center gap-2 flex-wrap w-full md:w-auto">
-          <FilterDropdown label="State" options={STATES} value={filterState} onChange={setFilterState} />
-          <FilterDropdown label="Stage" options={[...PIPELINE_STAGES]} value={filterStatus} onChange={setFilterStatus} />
-          <Button onClick={() => setShowAddModal(true)} size="sm" className="border-0 text-xs" style={{ background: "#f4522d", color: "#111111" }}>
-            <Plus className="w-3 h-3 mr-1" /> Add
-          </Button>
-          {batchEnrich.running ? (
-            <Button onClick={cancelBatchEnrich} size="sm" variant="ghost" className="text-xs h-9 border" style={{ color: "#111111", borderColor: "#ebebeb" }}>
-              <Loader2 className="w-3 h-3 mr-1 animate-spin" /> Researching {batchEnrich.current} / {batchEnrich.total}… (cancel)
-            </Button>
-          ) : (
-            <Button
-              onClick={startBatchEnrich}
-              disabled={pendingEnrichClinics.length === 0}
-              size="sm"
-              variant="ghost"
-              className="text-xs h-9 border"
-              style={{ color: "#111111", borderColor: "#ebebeb" }}
-              title="Web search to find each clinic's owner / principal surgeon"
-            >
-              <Sparkles className="w-3 h-3 mr-1" /> Find owners ({pendingEnrichClinics.length} pending)
-            </Button>
-          )}
-          <Button
-            onClick={() => setOwnerFilter("all")}
-            size="sm"
-            variant="ghost"
-            className="text-xs h-9 border"
-            style={{
-              color: ownerFilter === "all" ? "#ffffff" : "#111111",
-              background: ownerFilter === "all" ? "#111111" : "transparent",
-              borderColor: ownerFilter === "all" ? "#111111" : "#ebebeb",
-            }}
-          >
-            All
-          </Button>
-          <Button
-            onClick={() => setOwnerFilter("hasOwner")}
-            size="sm"
-            variant="ghost"
-            className="text-xs h-9 border"
-            style={{
-              color: ownerFilter === "hasOwner" ? "#ffffff" : "#111111",
-              background: ownerFilter === "hasOwner" ? "#10b981" : "transparent",
-              borderColor: ownerFilter === "hasOwner" ? "#10b981" : "#ebebeb",
-            }}
-          >
-            Has owner ({clinics.filter((c) => c.owner_enrichment_status === "confirmed").length})
-          </Button>
-          <Button
-            onClick={() => setOwnerFilter("missingOwner")}
-            size="sm"
-            variant="ghost"
-            className="text-xs h-9 border"
-            style={{
-              color: ownerFilter === "missingOwner" ? "#ffffff" : "#111111",
-              background: ownerFilter === "missingOwner" ? "#f59e0b" : "transparent",
-              borderColor: ownerFilter === "missingOwner" ? "#f59e0b" : "#ebebeb",
-            }}
-          >
-            Missing owner ({clinics.filter((c) => c.owner_enrichment_status !== "confirmed").length})
-          </Button>
-          <Link
-            to="/clinic-owner-review"
-            className="text-xs h-9 border inline-flex items-center px-3 rounded-md"
-            style={{ color: "#ffffff", background: "#7c3aed", borderColor: "#7c3aed", textDecoration: "none", fontWeight: 500 }}
-          >
-            <Sparkles className="w-3.5 h-3.5 mr-1.5" /> Bulk owner review
-          </Link>
-          <Link
-            to="/clinic-contact-review"
-            className="text-xs h-9 border inline-flex items-center px-3 rounded-md"
-            style={{ color: "#ffffff", background: "#0ea5e9", borderColor: "#0ea5e9", textDecoration: "none", fontWeight: 500 }}
-          >
-            <Sparkles className="w-3.5 h-3.5 mr-1.5" /> Bulk contact review
-          </Link>
-          <input ref={fileInputRef} type="file" accept=".csv" onChange={handleBulkUpload} className="hidden" />
-          <Button
-            onClick={() => fileInputRef.current?.click()}
-            disabled={importing}
-            size="sm"
-            variant="ghost"
-            className="text-xs h-9 w-9 p-0"
-            style={{ color: "#111111" }}
-            title={importing ? "Importing..." : "Bulk Upload CSV"}
-            aria-label="Bulk Upload CSV"
-          >
-            {importing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
-          </Button>
-          <CallReviewInbox />
-          <span className="text-xs ml-auto" style={{ color: "#111111" }}>
-            {activeFiltered.length} active{notApplicableFiltered.length > 0 && ` · ${notApplicableFiltered.length} N/A`}
-          </span>
-        </div>
+        {compact ? (
+          <details className="clinic-tools w-full">
+            <summary>Filters and clinic tools</summary>
+            {clinicTools}
+          </details>
+        ) : clinicTools}
       </div>
 
       {/* Tabs: List + Pipeline */}
@@ -1613,6 +1624,7 @@ function ClinicsPage() {
 
         <TabsContent value="pipeline" className="flex-1 overflow-hidden mt-0 data-[state=inactive]:hidden">
           <PipelineBoard
+            compact={compact}
             clinics={(() => {
               // Pipeline view: ONE CARD PER CHAIN. Show only flagships (top-level rows with no parent).
               // Branches are surfaced inside the flagship's card so the rep can see which
@@ -1662,14 +1674,15 @@ function ClinicsPage() {
         <div className="fixed inset-0 z-50 flex justify-end" onClick={closeDetail}>
           <div className="absolute inset-0 bg-black/60" />
           <div
-            className="relative w-full max-w-md h-full overflow-y-auto"
+            role="dialog" aria-modal="true" aria-label={selectedClinic.clinic_name}
+            className="clinic-detail relative w-full max-w-md h-full overflow-y-auto"
             style={{ background: "#f7f7f5", borderLeft: "1px solid #ebebeb" }}
             onClick={(e) => e.stopPropagation()}
           >
             <div className="p-5 space-y-4">
               {/* Close button */}
               <div className="flex justify-end">
-                <button onClick={closeDetail} className="p-1 rounded hover:bg-[#f9f9f9]">
+                <button aria-label="Close clinic record" onClick={closeDetail} className="p-1 rounded hover:bg-[#f9f9f9]">
                   <X className="w-4 h-4" style={{ color: "#111111" }} />
                 </button>
               </div>
@@ -2201,10 +2214,11 @@ function FieldRow({ label, children }: { label: string; children: React.ReactNod
 function FilterDropdown({ label, options, value, onChange }: { label: string; options: string[]; value: string; onChange: (v: string) => void }) {
   return (
     <select
+      aria-label={label}
       value={value}
       onChange={(e) => onChange(e.target.value)}
       className="rounded px-2 py-1.5 text-xs border-0"
-      style={{ background: "#f9f9f9", color: value ? "#fff" : "#111111", minWidth: 90 }}
+      style={{ background: "#f9f9f9", color: "#111111", minWidth: 90 }}
     >
       <option value="">{label}</option>
       {options.map((o) => <option key={o} value={o}>{o}</option>)}
@@ -2252,12 +2266,14 @@ function PipelineCardContent({ c, overlay = false }: { c: Clinic; overlay?: bool
 }
 
 function DraggableClinicCard({
+  compact,
   c,
   onOpenDetail,
   onMoveStage,
   onCall,
   callingId,
 }: {
+  compact: boolean;
   c: Clinic;
   onOpenDetail: (c: Clinic) => void;
   onMoveStage: (c: Clinic, newStage: string) => void;
@@ -2266,6 +2282,7 @@ function DraggableClinicCard({
 }) {
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
     id: c.id,
+    disabled: compact,
     data: { clinic: c, status: c.status },
   });
   const doctor = (c as Clinic & { doctor_name?: string | null }).doctor_name || c.owner_name;
@@ -2279,9 +2296,9 @@ function DraggableClinicCard({
     <div
       ref={setNodeRef}
       {...listeners}
-      {...attributes}
+      {...(compact ? {} : attributes)}
       className="rounded-md p-2.5 cursor-pointer hover:shadow-sm transition-shadow"
-      style={{ background: "#ffffff", border: "1px solid #ebebeb", opacity: isDragging ? 0.4 : 1, touchAction: "none" }}
+      style={{ background: "#ffffff", border: "1px solid #ebebeb", opacity: isDragging ? 0.4 : 1, touchAction: compact ? "pan-y" : "none" }}
       onClick={() => onOpenDetail(c)}
     >
       <div className="text-xs font-bold mb-1 truncate flex items-center gap-1.5" style={{ color: "#111111" }}>
@@ -2418,12 +2435,14 @@ function StageColumn({
 }
 
 function PipelineBoard({
+  compact,
   clinics,
   onOpenDetail,
   onMoveStage,
   onCall,
   callingId,
 }: {
+  compact: boolean;
   clinics: Clinic[];
   onOpenDetail: (c: Clinic) => void;
   onMoveStage: (c: Clinic, newStage: string) => void;
@@ -2460,14 +2479,16 @@ function PipelineBoard({
         onMoveStage(clinic, newStage);
       }}
     >
-      <div className="h-full overflow-x-auto overflow-y-hidden">
+      <div className="clinic-board h-full overflow-x-auto overflow-y-hidden">
         <div className="flex gap-3 p-4 h-full">
+          {compact && !clinics.some(c => byStage[c.status]?.length) && <p className="text-sm">No clinics in these stages.</p>}
           {PIPELINE_BOARD_STAGES.map((stage) => {
             const items = byStage[stage] || [];
+            if (compact && items.length === 0) return null;
             return (
               <StageColumn key={stage} stage={stage} items={items}>
                 {items.map((c) => (
-                  <DraggableClinicCard key={c.id} c={c} onOpenDetail={onOpenDetail} onMoveStage={onMoveStage} onCall={onCall} callingId={callingId} />
+                  <DraggableClinicCard compact={compact} key={c.id} c={c} onOpenDetail={onOpenDetail} onMoveStage={onMoveStage} onCall={onCall} callingId={callingId} />
                 ))}
               </StageColumn>
             );

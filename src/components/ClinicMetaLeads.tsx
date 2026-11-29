@@ -63,7 +63,7 @@ export function ClinicMetaLeads() {
   if (role !== "admin") return null;
 
   return (
-    <div style={{ padding: "8px 24px 24px" }}>
+    <div className="crm-meta" style={{ padding: "8px 24px 24px" }}>
       <div style={{ marginBottom: 16 }}>
         <h2 style={{ fontSize: 18, fontWeight: 600, color: "#111" }}>
           Clinic Meta Leads
@@ -116,17 +116,17 @@ export function ClinicMetaLeads() {
               const loc = [r.city, r.state].filter(Boolean).join(", ") || "—";
               return (
                 <tr key={r.id} style={{ borderTop: "1px solid #f0f0f0" }}>
-                  <td style={td}>{fmtDate(r.created_at)}</td>
-                  <td style={td}>{name}</td>
-                  <td style={td}>{r.company || "—"}</td>
-                  <td style={td}>{r.phone || "—"}</td>
-                  <td style={td}>{r.email || "—"}</td>
-                  <td style={td}>{loc}</td>
-                  <td style={{ ...td, maxWidth: 280, whiteSpace: "pre-wrap" }}>
+                  <td data-label="Received" style={td}>{fmtDate(r.created_at)}</td>
+                  <td data-label="Name" style={td}>{name}</td>
+                  <td data-label="Company" style={td}>{r.company || "—"}</td>
+                  <td data-label="Phone" style={td}>{r.phone || "—"}</td>
+                  <td data-label="Email" style={td}>{r.email || "—"}</td>
+                  <td data-label="City / State" style={td}>{loc}</td>
+                  <td data-label="Message" style={{ ...td, maxWidth: 280, whiteSpace: "pre-wrap" }}>
                     {r.message || "—"}
                   </td>
-                  <td style={td}>{r.source || "—"}</td>
-                  <td style={td}>
+                  <td data-label="Source" style={td}>{r.source || "—"}</td>
+                  <td data-label="Status" style={td}>
                     <span
                       style={{
                         display: "inline-block",

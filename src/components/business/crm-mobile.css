@@ -1,0 +1,129 @@
+.crm-phone, .clinics-phone {
+  min-width: 0;
+  min-height: 100%;
+  overflow-wrap: anywhere;
+}
+.crm-phone .crm-firms-host, .crm-phone .crm-firms, .crm-phone .crm-board {
+  display: block;
+  overflow: visible;
+}
+.crm-phone .crm-firms-host > .legal-scope { min-height: 0; }
+.crm-phone .crm-firms > header { position: static; }
+.crm-phone .crm-firms > header > div:has(label input) { flex-wrap: wrap; }
+.crm-phone .crm-firms > header > div > label:has(input) { width: 100%; }
+.crm-phone .crm-firms > header > div:has(#firm-callbacks-enabled) {
+  align-items: center;
+  gap: .35rem .5rem;
+  margin-bottom: 0;
+}
+.crm-phone .crm-firms > header > div:has(#firm-callbacks-enabled) > div { flex: 1 1 8rem; }
+.crm-phone .crm-firms nav[aria-label="Firm views"] { gap: .2rem; }
+.crm-phone .crm-firms nav[aria-label="Firm views"] button { flex: 1; padding-inline: .3rem; }
+.crm-phone > header > button, .crm-phone [role="tablist"] button,
+.crm-phone .crm-firms nav button, .crm-phone .crm-toolbar button, .crm-phone .crm-toolbar label {
+  min-height: 44px;
+}
+.crm-phone .crm-toolbar {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: .25rem .75rem;
+  padding: .5rem 1rem 0;
+}
+.crm-phone .crm-toolbar > :first-child { grid-column: 1 / -1; }
+.crm-phone .crm-toolbar button { min-width: 44px; }
+.crm-phone .crm-toolbar label { justify-self: start; }
+.crm-phone .crm-toolbar input:not([type="checkbox"]), .crm-phone .crm-firms > header input:not([type="checkbox"]) {
+  width: 100%;
+  min-height: 44px;
+  font-size: 16px;
+}
+.crm-phone .crm-toolbar input[type="checkbox"] { width: 18px; height: 18px; }
+.crm-totals > summary, .clinic-tools > summary {
+  cursor: pointer;
+  padding: .65rem 0;
+  min-height: 44px;
+  font-size: .875rem;
+  font-weight: 600;
+}
+.crm-totals > summary { margin-inline: 1rem; }
+.crm-phone .crm-summary-card { flex-wrap: wrap; gap: .75rem; }
+.crm-phone .crm-summary-card > div:last-child { flex: 1 1 15rem; gap: .35rem; }
+.crm-phone .crm-columns { display: grid; min-height: 0; height: auto; }
+.crm-phone .crm-column { width: 100%; min-width: 0; }
+.crm-phone .crm-column > div:last-child { overflow: visible; }
+.crm-phone .crm-stage-filter {
+  display: flex;
+  align-items: center;
+  gap: .6rem;
+  margin-bottom: .5rem;
+  font-size: .875rem;
+  font-weight: 600;
+}
+.crm-stage-filter select {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  border: 1px solid #d8d8d4;
+  border-radius: .5rem;
+  background: white;
+  padding: .45rem .6rem;
+  font-size: 16px;
+}
+.crm-phone .crm-list-row {
+  display: flex;
+  width: 100%;
+  justify-content: space-between;
+  align-items: center;
+  gap: .5rem;
+  padding: .65rem .75rem;
+  border: 1px solid #e6e6e3;
+  border-bottom-width: 0;
+  background: white;
+  text-align: left;
+  font-size: .875rem;
+}
+.crm-list-row:first-child { border-radius: .6rem .6rem 0 0; }
+.crm-phone .crm-list-row:last-child { border-bottom-width: 1px; border-radius: 0 0 .6rem .6rem; }
+.crm-phone .crm-record { max-height: 100dvh; }
+.crm-phone .crm-record h2, .crm-phone .crm-record a { white-space: normal; }
+.crm-phone .crm-record button, .crm-phone .crm-record select, .crm-phone .crm-record input,
+.crm-phone .crm-record a { min-height: 44px; }
+.crm-phone .crm-record button[aria-label="Close"] { min-width: 44px; display: grid; place-items: center; }
+.crm-phone .crm-record input, .crm-phone .crm-record select { min-width: 0; font-size: 16px; }
+
+.crm-phone .crm-meta { padding: .5rem 1rem 1.5rem !important; }
+.crm-phone .crm-meta table, .crm-phone .crm-meta tbody, .crm-phone .crm-meta tr { display: block; }
+.crm-phone .crm-meta thead { display: none; }
+.crm-phone .crm-meta tr { padding: .65rem; }
+.crm-phone .crm-meta td { display: block; }
+.crm-phone .crm-meta td[data-label] {
+  display: grid;
+  grid-template-columns: 5.5rem minmax(0, 1fr);
+  gap: .5rem;
+  max-width: none !important;
+  padding: .2rem 0 !important;
+}
+.crm-phone .crm-meta td[data-label]::before { content: attr(data-label); color: #61615e; font-weight: 500; }
+.crm-phone .crm-meta td[data-label] > span { justify-self: start; }
+
+.clinics-phone [role="tabpanel"], .clinics-phone .clinic-board,
+.clinics-phone .clinic-board > div, .clinics-phone .clinic-board > div > div {
+  height: auto;
+  overflow: visible;
+}
+.clinics-phone .clinic-board > div { flex-direction: column; }
+.clinics-phone .clinic-board > div > div { width: 100% !important; }
+.clinics-phone .clinic-board [role="combobox"], .clinics-phone [role="tab"], .clinics-phone .clinic-tools button,
+.clinics-phone .clinic-tools a, .clinics-phone .clinic-tools select { min-height: 44px; }
+.clinics-phone .clinic-detail { max-height: 100dvh; overscroll-behavior-y: contain; }
+.clinics-phone .clinic-detail button[aria-label="Close clinic record"] {
+  display: grid; place-items: center; min-width: 44px; min-height: 44px;
+}
+.clinics-phone input:not([type="checkbox"]), .clinics-phone textarea, .clinics-phone select {
+  min-width: 0;
+  font-size: 16px;
+}
+@media (min-width: 768px) {
+  .clinics-phone [class~="hidden"][class~="md:flex"] { display: none; }
+  .clinics-phone [class~="md:hidden"] { display: block; }
+}
