@@ -10,9 +10,17 @@ export const Route = createFileRoute("/api/public/legal-cron/webhook-setup")({
       POST: async ({ request }) => {
         const rejection = await authenticateCronRequest(request);
         if (rejection) return rejection;
-        const { setupSquareDepositWebhook, annatureEndpointStatus } = await import(
-          "@/legal/lib/webhook-keys.server"
-        );
+        const { setupSquareDepositWebhook, annatureEndpointStatus, testSquareDepositWebhook } =
+          await import("@/legal/lib/webhook-keys.server");
+        const body = (await request.json().catch(() => ({}))) as { test?: boolean };
+        // {"test":true}: only ask Square to send a sample event and report the answer.
+        if (body.test) {
+          try {
+            return Response.json({ squareTest: await testSquareDepositWebhook() });
+          } catch (e) {
+            return Response.json({ squareTest: { error: (e as Error).message } });
+          }
+        }
         const [square, annature] = await Promise.allSettled([
           setupSquareDepositWebhook(),
           annatureEndpointStatus(),

@@ -192,3 +192,23 @@ export async function annatureEndpointStatus() {
   const eps = await listAnnatureEndpoints(true);
   return eps.map((e) => ({ id: e.id, url: e.url, active: e.active, created: e.created, hasKey: !!e.signature }));
 }
+
+/**
+ * Ask Square to send a sample payment event to the deposit webhook and report
+ * how the live app answered (200 = signature accepted). The sample payment
+ * matches no lead, so nothing is recorded.
+ */
+export async function testSquareDepositWebhook() {
+  const url = squareDepositWebhookUrl();
+  const list = (await square("GET", "/webhooks/subscriptions?include_disabled=true&limit=100")) as {
+    subscriptions?: Subscription[];
+  };
+  const sub = (list.subscriptions ?? []).find(
+    (s) => (s.notification_url ?? "").replace(/\/$/, "") === url.replace(/\/$/, ""),
+  );
+  if (!sub) throw new Error("No Square subscription for the deposit webhook");
+  const res = (await square("POST", `/webhooks/subscriptions/${sub.id}/test`, {
+    event_type: "payment.updated",
+  })) as { subscription_test_result?: { status_code?: number; payload?: string } };
+  return { subscriptionId: sub.id, statusCode: res.subscription_test_result?.status_code ?? null };
+}
