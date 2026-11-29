@@ -7831,7 +7831,7 @@ export type Database = {
         Row: {
           color: string | null
           created_at: string | null
-          created_by: string | null
+          created_by: string
           id: string
           name: string
           position: number | null
@@ -7839,7 +7839,7 @@ export type Database = {
         Insert: {
           color?: string | null
           created_at?: string | null
-          created_by?: string | null
+          created_by?: string
           id?: string
           name: string
           position?: number | null
@@ -7847,7 +7847,7 @@ export type Database = {
         Update: {
           color?: string | null
           created_at?: string | null
-          created_by?: string | null
+          created_by?: string
           id?: string
           name?: string
           position?: number | null
@@ -7860,7 +7860,7 @@ export type Database = {
           business: string
           completed_by_email: string | null
           created_at: string
-          created_by: string | null
+          created_by: string
           created_by_email: string | null
           done_at: string | null
           due_date: string | null
@@ -7878,7 +7878,7 @@ export type Database = {
           business?: string
           completed_by_email?: string | null
           created_at?: string
-          created_by?: string | null
+          created_by?: string
           created_by_email?: string | null
           done_at?: string | null
           due_date?: string | null
@@ -7896,7 +7896,7 @@ export type Database = {
           business?: string
           completed_by_email?: string | null
           created_at?: string
-          created_by?: string | null
+          created_by?: string
           created_by_email?: string | null
           done_at?: string | null
           due_date?: string | null
