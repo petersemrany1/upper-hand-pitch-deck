@@ -34,9 +34,10 @@ export type Rep = {
 };
 
 function TabAccessPicker({
-  value,
+  role, value,
   onChange,
 }: {
+  role: "rep" | "caller" | "admin";
   value: TabKey[];
   onChange: (next: TabKey[]) => void;
 }) {
@@ -52,7 +53,8 @@ function TabAccessPicker({
           <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground mb-1.5">{group.title}</div>
           <div className="grid grid-cols-2 gap-1.5">
             {group.tabs.map((tab) => {
-              const checked = value.includes(tab);
+              const restricted = role !== "admin" && (["numbers", "numbers_game"].includes(tab) || (role==="rep" && tab==="partner_clinics") || (role==="caller" && tab==="dashboard"));
+              const checked = !restricted && value.includes(tab);
               return (
                 <label
                   key={tab}
@@ -66,10 +68,11 @@ function TabAccessPicker({
                   <input
                     type="checkbox"
                     checked={checked}
+                    disabled={restricted}
                     onChange={() => toggle(tab)}
                     className="h-3.5 w-3.5 accent-[#f4522d]"
                   />
-                  <span className="text-xs font-medium">{TAB_LABELS[tab]}</span>
+                  <span className="text-xs font-medium">{TAB_LABELS[tab]}{restricted ? " (role restricted)" : ""}</span>
                 </label>
               );
             })}
@@ -405,7 +408,7 @@ function InviteRepDialog({ onClose, onDone }: { onClose: () => void; onDone: () 
           {inviteRole !== "admin" && (
             <div>
               <label className="block text-[11px] font-semibold uppercase tracking-wider text-muted-foreground mb-2">Tab access</label>
-              <TabAccessPicker value={tabs} onChange={(next) => { setTabs(next); setTabsTouched(true); }} />
+              <TabAccessPicker role={inviteRole} value={tabs} onChange={(next) => { setTabs(next); setTabsTouched(true); }} />
               <p className="text-[11px] text-muted-foreground mt-2">Tick the sidebar tabs this user should see.</p>
             </div>
           )}
@@ -474,7 +477,7 @@ function InviteRepDialog({ onClose, onDone }: { onClose: () => void; onDone: () 
   );
 }
 
-function EditRepDialog({ rep, onClose, onDone }: { rep: Rep; onClose: () => void; onDone: () => void }) {
+export function EditRepDialog({ rep, onClose, onDone }: { rep: Rep; onClose: () => void; onDone: () => void }) {
   const [firstName, setFirstName] = useState(rep.first_name ?? "");
   const [lastName, setLastName] = useState(rep.last_name ?? "");
   const [password, setPassword] = useState("");
@@ -504,7 +507,12 @@ function EditRepDialog({ rep, onClose, onDone }: { rep: Rep; onClose: () => void
       return;
     }
     setLoading(true);
-    const r = await updateRep({ data: { id: rep.id, firstName, lastName, allowedTabs: repRoleKey === "admin" ? null : tabs } });
+    const changed = JSON.stringify(tabs) !== JSON.stringify(initialTabs);
+    if (changed && tabs.length === 0) {
+      toast.error("Choose a tab or disable the account to remove all access.");
+      setLoading(false); return;
+    }
+    const r = await updateRep({ data: { id: rep.id, firstName, lastName, ...(changed && repRoleKey !== "admin" ? {allowedTabs: tabs} : {}) } });
     setLoading(false);
     if (r.success) { toast.success("Rep updated"); onDone(); }
     else toast.error(r.error);
@@ -570,7 +578,7 @@ function EditRepDialog({ rep, onClose, onDone }: { rep: Rep; onClose: () => void
           {repRoleKey !== "admin" && (
             <div>
               <label className="block text-[11px] font-semibold uppercase tracking-wider text-muted-foreground mb-2">Tab access</label>
-              <TabAccessPicker value={tabs} onChange={setTabs} />
+              <TabAccessPicker role={repRoleKey} value={tabs} onChange={setTabs} />
             </div>
           )}
         </div>

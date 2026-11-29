@@ -27,8 +27,10 @@ export const Route = legalRoute({
     }
     return { role };
   },
-  validateSearch: (search: Record<string, unknown>): { firmId?: string } =>
-    typeof search["firmId"] === "string" ? { firmId: search["firmId"] as string } : {},
+  validateSearch: (search: Record<string, unknown>): { firmId?: string; viewFirm?: string } => ({
+    firmId: typeof search.firmId === "string" ? search.firmId : undefined,
+    viewFirm: typeof search.viewFirm === "string" ? search.viewFirm : undefined,
+  }),
   head: () => ({
     meta: [
       { title: "Firm Partner Portal — Bold" },
@@ -50,10 +52,11 @@ export const Route = legalRoute({
   component: FirmPortalPage,
 });
 
-type Resolved = { firmId: string; firmName: string; isAdmin: boolean };
+type Resolved = { firmId: string; firmName: string; isAdmin: boolean; preview: boolean };
 
 function FirmPortalPage() {
   const { role } = Route.useRouteContext();
+  if (!roleMayOpen(role, "/firm-portal")) return <p className="p-6">Firm portal access is required.</p>;
   return role.isStaff && !role.isAdmin ? (
     <StaffFirmPortal role={role} />
   ) : (
@@ -81,7 +84,8 @@ function ManagedFirmPortalPage() {
           return;
         }
         const role = await resolveRole();
-        const firmId = role.isAdmin && search.firmId ? search.firmId : role.firmId;
+        const preview = role.isAdmin && !!search.viewFirm;
+        const firmId = role.isAdmin ? search.viewFirm || search.firmId || role.firmId : role.firmId;
         if (!firmId) {
           if (cancelled) return;
           if (role.isStaff) {
@@ -103,7 +107,8 @@ function ManagedFirmPortalPage() {
         setState({
           firmId,
           firmName: firm?.firm_name ?? "Your firm",
-          isAdmin: role.isAdmin,
+          isAdmin: role.isAdmin && !preview,
+          preview,
         });
       } catch (cause) {
         if (!cancelled)
@@ -117,7 +122,7 @@ function ManagedFirmPortalPage() {
     return () => {
       cancelled = true;
     };
-  }, [navigate, search.firmId]);
+  }, [navigate, search.firmId, search.viewFirm]);
 
   const signOut = async () => {
     await supabase.auth.signOut();
@@ -130,6 +135,10 @@ function ManagedFirmPortalPage() {
 
   return (
     <div className={`bold-portal firm-portal-ui ${embedded ? "" : "min-h-screen"} bg-background text-foreground`}>
+      {state?.preview && <aside className="flex flex-wrap items-center justify-between gap-3 bg-slate-100 px-5 py-3 text-sm text-slate-900">
+        <div><strong>Partner view · {state.firmName}</strong><p>Changes here are real.</p></div>
+        <a href="/settings?folder=partners" className="font-semibold underline">Back to Settings</a>
+      </aside>}
       {embedded ? (
         state?.isAdmin && (
           <div className="mx-auto flex max-w-6xl px-6 pt-4">
@@ -165,13 +174,13 @@ function ManagedFirmPortalPage() {
                 <LayoutDashboard className="h-3.5 w-3.5" /> Dashboard
               </button>
             )}
-            <button
+            {!state?.preview && <button
               type="button"
               onClick={signOut}
               className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-[13px] font-semibold text-muted-foreground hover:text-foreground"
             >
               <LogOut className="h-3.5 w-3.5" /> Sign out
-            </button>
+            </button>}
           </div>
         </div>
       </header>

@@ -10,7 +10,7 @@ import { ExportTranscriptsCard } from "@/legal/components/settings/export-transc
 import { StaffCard } from "@/legal/components/settings/staff-card";
 import { ExampleCallsCard } from "@/legal/components/settings/example-calls-card";
 import { PracticeReviewCard } from "@/legal/components/settings/practice-review-card";
-import { TrainingCard } from "@/legal/components/settings/training-card";
+import { settingsFolder } from "@/components/settings/settings-folders";
 import { TrainingVideosCard } from "@/legal/components/settings/training-videos-card";
 import { fetchCurrentStaff } from "@/legal/lib/client-leads";
 
@@ -41,25 +41,22 @@ export const Route = legalRoute({
 function SettingsPage() {
   const staff = useQuery({ queryKey: ["current-staff"], queryFn: fetchCurrentStaff });
   const isAdmin = staff.data?.role === "admin";
+  const folder = settingsFolder(Route.useSearch().folder);
 
   return (
-    <div className="mx-auto w-full max-w-4xl flex-1 space-y-6 overflow-y-auto p-6">
+    <div className="w-full min-w-0 space-y-4">
 
       {staff.isLoading ? (
         <p className="text-sm text-muted-foreground">Loading…</p>
       ) : isAdmin ? (
         <>
-          <ExportTranscriptsCard />
-          <StaffNameCard />
-          <StaffCard />
-          <TrainingCard />
-          <PracticeReviewCard />
-          <ExampleCallsCard />
-          <TrainingVideosCard />
-          <PhoneNumbersCard />
-          <FocusCitiesCard />
-          <PausedCitiesCard />
-          <LinkingEducationCard />
+          {folder === "general" && <StaffNameCard />}
+          {folder === "team" && <StaffCard />}
+          {folder === "training" && <><TrainingVideosCard /><LinkingEducationCard /></>}
+          {folder === "recordings" && <><PracticeReviewCard /><ExampleCallsCard /></>}
+          {folder === "phones" && <PhoneNumbersCard />}
+          {folder === "routing" && <><FocusCitiesCard /><PausedCitiesCard /></>}
+          {folder === "tools" && <ExportTranscriptsCard />}
         </>
       ) : (
         <p className="text-sm text-muted-foreground">

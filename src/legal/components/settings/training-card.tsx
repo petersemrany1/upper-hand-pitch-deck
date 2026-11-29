@@ -10,6 +10,7 @@ import { TRAINING_MODULES } from "@/legal/lib/training/registry";
 
 type StaffProgress = {
   userId: string;
+  email: string | null;
   name: string;
   role: string;
   done: Record<string, string | null>;
@@ -17,7 +18,7 @@ type StaffProgress = {
   quiz: { passed: boolean; best: number; total: number; attempts: number } | null;
 };
 
-async function loadTeamProgress(): Promise<StaffProgress[]> {
+export async function loadTeamProgress(): Promise<StaffProgress[]> {
   const [staff, progress, quiz] = await Promise.all([
     supabase
       .from("sales_reps")
@@ -45,6 +46,7 @@ async function loadTeamProgress(): Promise<StaffProgress[]> {
     const times = [...rows.map((r) => r.updated_at), ...(q ? [q.updated_at] : [])].sort();
     return {
       userId: s.user_id!,
+      email: s.email,
       name: s.name || s.email || "Unnamed",
       role: s.role,
       done,

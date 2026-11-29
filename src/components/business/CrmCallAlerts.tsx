@@ -61,7 +61,20 @@ export function CrmCallAlerts() {
       const reg = await navigator.serviceWorker.register("/crm-call-sw.js", {
         scope: "/crm",
       });
-      await navigator.serviceWorker.ready;
+      // Settings is outside the CRM worker's scope, so wait on its registration.
+      const worker = reg.installing ?? reg.waiting;
+      if (!reg.active && worker) {
+        await new Promise<void>((resolve, reject) => {
+          const check = () => {
+            if (worker.state !== "activated" && worker.state !== "redundant") return;
+            worker.removeEventListener("statechange", check);
+            if (worker.state === "activated") resolve();
+            else reject(new Error("Call alerts could not start."));
+          };
+          worker.addEventListener("statechange", check);
+          check();
+        });
+      }
       const sub = await reg.pushManager.getSubscription();
       const status = await manage({
         data: { action: "status", endpoint: sub?.endpoint },

@@ -41,17 +41,21 @@ export const listRepTrainingProgress = createServerFn({ method: "GET" })
     if (repsErr) return { success: false as const, error: repsErr.message, rows: [] };
 
     // Get all auth users so we can map email -> auth uid (progress is keyed on auth uid)
-    const { data: usersList } = await supabaseAdmin.auth.admin.listUsers({ page: 1, perPage: 500 });
     const emailToAuthId = new Map<string, string>();
-    for (const u of usersList?.users ?? []) {
-      if (u.email) emailToAuthId.set(u.email.toLowerCase(), u.id);
+    const pageSize = 500;
+    for (let page = 1; ; page++) {
+      const {data, error} = await supabaseAdmin.auth.admin.listUsers({ page, perPage: pageSize });
+      if (error) return {success:false as const, error:error.message, rows:[]};
+      for (const u of data.users) if (u.email) emailToAuthId.set(u.email.toLowerCase(), u.id);
+      if (data.users.length < pageSize) break;
     }
-
-    // Pull all progress rows in two queries
-    const [{ data: modProgress }, { data: quizProgress }] = await Promise.all([
+    const [modules, quizzes] = await Promise.all([
       supabaseAdmin.from("rep_module_progress").select("user_id, module_slug, module_complete"),
       supabaseAdmin.from("rep_quiz_progress").select("user_id, passed, best_score, attempts, passed_at"),
     ]);
+    const error = modules.error ?? quizzes.error;
+    if (error) return {success:false as const, error:error.message, rows:[]};
+    const modProgress = modules.data, quizProgress = quizzes.data;
 
     const completedByUser = new Map<string, string[]>();
     for (const r of modProgress ?? []) {

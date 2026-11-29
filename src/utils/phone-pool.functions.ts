@@ -7,9 +7,17 @@ import { logError } from "./error-logger.functions";
 // Twilio outbound number pool. Rotates across numbers in `phone_numbers` so
 // outbound traffic isn't concentrated on one DID (helps reduce spam flagging).
 
+const requireNumberAdmin = async (db: typeof supabaseAdmin) => {
+  const [admin, sales] = await Promise.all([
+    db.rpc("is_admin_user"), db.rpc("has_sales_role", { _roles: ["admin"] }),
+  ]);
+  return (!admin.error && admin.data === true) || (!sales.error && sales.data === true);
+};
+
 export const provisionNumber = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .handler(async () => {
+  .handler(async ({ context }) => {
+  if (!await requireNumberAdmin(context.supabase)) return { success: false as const, error: "Administrator required" };
   try {
     const accountSid = process.env.TWILIO_ACCOUNT_SID;
     const authToken = process.env.TWILIO_AUTH_TOKEN;
@@ -182,7 +190,8 @@ export const getNextMmsNumber = createServerFn({ method: "POST" }).handler(async
   return { number: await getSmsSender(process.env.TWILIO_FROM_NUMBER ?? null, true) };
 });
 
-export const listPhoneNumbers = createServerFn({ method: "GET" }).handler(async () => {
+export const listPhoneNumbers = createServerFn({ method: "GET" }).middleware([requireSupabaseAuth]).handler(async ({context}) => {
+  if (!await requireNumberAdmin(context.supabase)) return { success: false as const, error: "Administrator required", numbers: [] };
   const { data, error } = await supabaseAdmin
     .from("phone_numbers")
     .select("*")
@@ -195,9 +204,7 @@ export const retireNumber = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((data: { id: string; release?: boolean }) => data)
   .handler(async ({ data, context }) => {
-    const { data: isAdmin, error: adminError } = await context.supabase.rpc("is_admin_user");
-    const { data: salesAdmin, error: roleError } = await context.supabase.rpc("has_sales_role", { _roles: ["admin"] });
-    if ((adminError || !isAdmin) && (roleError || !salesAdmin)) return { success: false as const, error: "Administrator required" };
+    if (!await requireNumberAdmin(context.supabase)) return { success: false as const, error: "Administrator required" };
     const { data: row, error: fetchErr } = await supabaseAdmin
       .from("phone_numbers")
       .select("id, twilio_sid")

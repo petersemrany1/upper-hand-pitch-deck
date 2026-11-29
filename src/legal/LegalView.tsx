@@ -239,7 +239,7 @@ function LegalUser({ mode, path, children }: { mode: LegalDataMode; path: string
   if (!OPEN_PAGES.has(path) && path !== "/legal/firm-portal" && !roleMayOpen(ctx.role, legalPath))
     return (
       <div className="m-6 rounded-lg p-4 text-sm" style={{ background: "#f7f7f5", color: "#6b6b68" }}>
-        Your Legal access doesn't include this screen. Ask an admin to add it in Legal Settings → Staff.
+        Your Legal access doesn't include this screen. Ask an admin to add it in Settings → Team & permissions.
       </div>
     );
   return <LegalContext.Provider value={ctx}>{children}</LegalContext.Provider>;

@@ -31,7 +31,7 @@ const PORTAL_PATHS: Record<string, string> = {
 
 /** Extra address parts for Legal screens that live inside a portal page. */
 const PORTAL_SEARCH: Record<string, Record<string, string>> = {
-  "/settings": { section: "legal" },
+  "/settings": {},
 };
 
 export type LegalTarget = { href: string; external: boolean };

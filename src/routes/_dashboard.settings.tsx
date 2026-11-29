@@ -1,6 +1,13 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useLocation } from "@tanstack/react-router";
 import {
-  Settings as SettingsIcon,
+  Building2,
+  Users,
+  GraduationCap,
+  Eye,
+  Phone,
+  MapPin,
+  Mic2,
+  Database,
   DollarSign,
   User as UserIcon,
   Bell,
@@ -8,20 +15,39 @@ import {
   ChevronRight,
 } from "lucide-react";
 import { lazy, Suspense, useEffect, useState } from "react";
-import { BusinessSwitch } from "@/components/business/BusinessSwitch";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  folders,
+  settingsFolder,
+  type SettingsFolder,
+} from "@/components/settings/settings-folders";
+import { PhoneDirectory } from "@/components/settings/PhoneDirectory";
+import { FirmPartnerPicker } from "@/components/settings/FirmPartnerPicker";
+import { CrmCallAlerts } from "@/components/business/CrmCallAlerts";
+import "@/components/settings/workspace.css";
 import { useLegalMayOpen } from "@/legal/runtime/legal-menu";
 import { toast } from "sonner";
 import { useAuth } from "@/hooks/useAuth";
 import { supabase } from "@/integrations/supabase/client";
 import { listPracticeCallRecordings } from "@/lib/practice-recordings.functions";
-import { listRepBookingsWithRecordings, type RepBookingRow } from "@/lib/rep-bookings.functions";
+import {
+  listRepBookingsWithRecordings,
+  type RepBookingRow,
+} from "@/lib/rep-bookings.functions";
 import { Mic, CalendarCheck, Play, Pause, ArrowUp } from "lucide-react";
-import { TrainingProgressSection } from "@/components/settings/TrainingProgressSection";
+const TeamTraining = lazy(() =>
+  import("@/components/settings/TeamTraining").then((m) => ({
+    default: m.TeamTraining,
+  })),
+);
+const TeamDirectory = lazy(() =>
+  import("@/components/settings/TeamDirectory").then((m) => ({
+    default: m.TeamDirectory,
+  })),
+);
 import { TeamSection } from "@/components/settings/TeamSection";
 import { PhoneNumbersSection } from "@/components/settings/PhoneNumbersSection";
 import { PartnerViewSection } from "@/components/settings/PartnerViewSection";
-
-
 
 // NOTE: These exports are consumed by the protected pitch deck route
 // (src/routes/_dashboard.pitch-deck.tsx). They are NOT surfaced in the
@@ -44,9 +70,17 @@ export const DEFAULT_SETTINGS: DeckSettings = {
 };
 
 const CONVERT_RATES: Record<string, number> = {
-  "1 in 1": 1, "3 in 4": 0.75, "1 in 2": 0.5, "1 in 3": 0.333,
-  "1 in 4": 0.25, "1 in 5": 0.2, "1 in 6": 0.167, "1 in 7": 0.143,
-  "1 in 8": 0.125, "1 in 9": 0.111, "1 in 10": 0.1,
+  "1 in 1": 1,
+  "3 in 4": 0.75,
+  "1 in 2": 0.5,
+  "1 in 3": 0.333,
+  "1 in 4": 0.25,
+  "1 in 5": 0.2,
+  "1 in 6": 0.167,
+  "1 in 7": 0.143,
+  "1 in 8": 0.125,
+  "1 in 9": 0.111,
+  "1 in 10": 0.1,
 };
 
 export function loadDeckSettings(): DeckSettings {
@@ -57,9 +91,11 @@ export function loadDeckSettings(): DeckSettings {
     const parsed = JSON.parse(raw);
     return {
       caseValue: Number(parsed.caseValue) || DEFAULT_SETTINGS.caseValue,
-      pricePerShow: Number(parsed.pricePerShow) || DEFAULT_SETTINGS.pricePerShow,
+      pricePerShow:
+        Number(parsed.pricePerShow) || DEFAULT_SETTINGS.pricePerShow,
       convertRate:
-        typeof parsed.convertRate === "string" && parsed.convertRate in CONVERT_RATES
+        typeof parsed.convertRate === "string" &&
+        parsed.convertRate in CONVERT_RATES
           ? parsed.convertRate
           : DEFAULT_SETTINGS.convertRate,
       includeDerisk: parsed.includeDerisk === true,
@@ -70,8 +106,10 @@ export function loadDeckSettings(): DeckSettings {
 }
 
 export const Route = createFileRoute("/_dashboard/settings")({
-  validateSearch: (s: Record<string, unknown>): { section?: "legal" } => ({
-    section: s.section === "legal" ? "legal" : undefined,
+  validateSearch: (
+    s: Record<string, unknown>,
+  ): { folder?: SettingsFolder; section?: "legal" } => ({
+    folder: s.folder ? settingsFolder(s.folder) : undefined,
   }),
   component: SettingsPage,
   head: () => ({
@@ -79,74 +117,203 @@ export const Route = createFileRoute("/_dashboard/settings")({
   }),
 });
 
-
-const sleep = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms));
+const sleep = (ms: number) =>
+  new Promise((resolve) => window.setTimeout(resolve, ms));
 
 const LegalSettingsView = lazy(() =>
-  import("@/legal/LegalView").then((m) => ({ default: () => <m.LegalView path="/legal/settings" /> })),
+  import("@/legal/LegalView").then((m) => ({
+    default: () => <m.LegalView path="/legal/settings" />,
+  })),
 );
 
+const folderIcons = {
+  general: Building2,
+  team: Users,
+  training: GraduationCap,
+  partners: Eye,
+  phones: Phone,
+  notifications: Bell,
+  routing: MapPin,
+  prices: DollarSign,
+  recordings: Mic2,
+  tools: Database,
+};
+
 function SettingsPage() {
+  const { user } = useAuth();
+  return <SettingsWorkspace key={user?.id} />;
+}
+
+function SettingsWorkspace() {
   const { role, user } = useAuth();
-  const isAdmin = role === "admin";
+  const hair = role === "admin";
+  const legal = useLegalMayOpen("/settings");
+  const admin = hair || legal === true;
+  const [client] = useState(
+    () => new QueryClient({ defaultOptions: { queries: { retry: 1 } } }),
+  );
   const navigate = Route.useNavigate();
-  const legalOk = useLegalMayOpen("/settings") === true;
-  const legalSection = Route.useSearch().section === "legal";
+  const search = Route.useSearch();
+  const hash = useLocation().hash;
+  const requested =
+    search.folder ?? (hash === "partner-view" ? "partners" : "general");
+  const available = folders.filter(
+    (f) =>
+      ["general", "notifications", "recordings"].includes(f.id) ||
+      (f.id === "prices" ? hair : admin),
+  );
+  const folder = available.some((f) => f.id === requested)
+    ? requested
+    : "general";
+  const title = folders.find((f) => f.id === folder)!.name;
+  const byBusiness = (label: string, content: React.ReactNode) => (
+    <section className="settings-business">
+      <h3 className="settings-business-label">{label}</h3>
+      {content}
+    </section>
+  );
+  const legalPanel = legal && byBusiness("Legal", <LegalSettingsView />);
+  const accounts = (
+    <>
+      {hair && byBusiness("Hair Transplants", <TeamSection />)}
+      {legalPanel}
+    </>
+  );
   return (
-    <div className="min-h-full md:h-full md:overflow-y-auto bg-[#f7f7f5] px-6 py-10 md:px-10 md:py-12" style={{ fontFamily: "DM Sans, sans-serif" }}>
-      <div className="max-w-4xl mx-auto">
-        <div className="flex items-center gap-3 mb-8">
-          <div className="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center">
-            <SettingsIcon className="w-5 h-5 text-primary" />
-          </div>
-          <div>
-            <h1
-              className="text-2xl md:text-3xl font-extrabold text-foreground tracking-tight"
-              style={{ fontFamily: "var(--font-heading)" }}
+    <QueryClientProvider client={client}>
+      <div className="settings-workspace">
+        <header>
+          <h1>Settings</h1>
+        </header>
+        <div className="settings-columns">
+          <nav aria-label="Settings folders">
+            {available.map((f) => {
+              const Icon = folderIcons[f.id];
+              return (
+                <Link
+                  key={f.id}
+                  to="/settings"
+                  search={{ folder: f.id }}
+                  aria-current={folder === f.id ? "page" : undefined}
+                >
+                  <Icon size={17} aria-hidden />
+                  {f.name}
+                </Link>
+              );
+            })}
+          </nav>
+          <label className="settings-mobile-menu">
+            Settings folder
+            <select
+              value={folder}
+              onChange={(e) =>
+                navigate({
+                  to: "/settings",
+                  search: { folder: settingsFolder(e.target.value) },
+                })
+              }
             >
-              Settings
-            </h1>
-            <p className="text-sm text-muted-foreground mt-0.5">
-              {isAdmin ? "Manage your team and portal configuration." : "Your account."}
-            </p>
-          </div>
-        </div>
-
-        {legalOk && (
-          <div className="mb-8">
-            <BusinessSwitch
-              value={legalSection ? "legal" : "hair"}
-              onChange={(v) => navigate({ search: { section: v === "legal" ? "legal" : undefined }, replace: true })}
-            />
-          </div>
-        )}
-
-        {legalOk && legalSection ? (
-          <div className="legal-settings-embed -mx-6">
-            <Suspense fallback={<p className="px-6 text-sm text-muted-foreground">Loading Legal settings…</p>}>
-              <LegalSettingsView />
+              {available.map((f) => (
+                <option key={f.id} value={f.id}>
+                  {f.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <main className="settings-content" aria-label={title}>
+            <h2>{title}</h2>
+            <Suspense fallback={<p role="status">Loading settings…</p>}>
+              {folder === "general" && (
+                <>
+                  <AccountSection user={user} />
+                  {legalPanel}
+                </>
+              )}
+              {folder === "team" && admin && (
+                <TeamDirectory hair={hair} legal={legal === true}>
+                  {accounts}
+                </TeamDirectory>
+              )}
+              {folder === "training" && admin && (
+                <>
+                  <TeamTraining hair={hair} legal={legal === true} />
+                  {legalPanel}
+                </>
+              )}
+              {folder === "partners" && (
+                <>
+                  {hair &&
+                    byBusiness("Hair Transplants", <PartnerViewSection />)}
+                  {legal && byBusiness("Legal", <FirmPartnerPicker />)}
+                </>
+              )}
+              {folder === "phones" && admin && (
+                <PhoneDirectory
+                  hair={hair}
+                  legal={legal === true}
+                  hairControls={byBusiness(
+                    "Hair Transplants",
+                    <PhoneNumbersSection />,
+                  )}
+                  legalControls={legalPanel}
+                />
+              )}
+              {folder === "notifications" && (
+                <>
+                  <CrmCallAlerts />
+                  {hair &&
+                    byBusiness(
+                      "Hair Transplants",
+                      <NotificationsSection defaultEmail={user?.email} />,
+                    )}
+                </>
+              )}
+              {folder === "routing" && (
+                <>
+                  {hair &&
+                    byBusiness(
+                      "Hair Transplants",
+                      <>
+                        <PriorityLocationSection />
+                        <PausedLocationsSection />
+                      </>,
+                    )}
+                  {legalPanel}
+                </>
+              )}
+              {folder === "prices" &&
+                hair &&
+                byBusiness("Hair Transplants", <BookingPricesSection />)}
+              {folder === "recordings" && (
+                <>
+                  {byBusiness(
+                    "Hair Transplants",
+                    <>
+                      {hair && <RepBookingsSection />}
+                      <PracticeRecordingsSection />
+                    </>,
+                  )}
+                  {legalPanel}
+                </>
+              )}
+              {folder === "tools" && (
+                <>
+                  {hair &&
+                    byBusiness(
+                      "Hair Transplants",
+                      <>
+                        <LogsSection />
+                        <BackfillSection />
+                      </>,
+                    )}
+                  {legalPanel}
+                </>
+              )}
             </Suspense>
-          </div>
-        ) : (
-        <div className="space-y-8">
-          {isAdmin && <PartnerViewSection />}
-          {isAdmin && <TeamSection />}
-          {isAdmin && <TrainingProgressSection />}
-          {isAdmin && <PhoneNumbersSection />}
-
-          <AccountSection user={user} />
-          {isAdmin && <NotificationsSection defaultEmail={user?.email ?? null} />}
-          {isAdmin && <BookingPricesSection />}
-          {isAdmin && <PausedLocationsSection />}
-          {isAdmin && <PriorityLocationSection />}
-          {isAdmin && <BackfillSection />}
-          {isAdmin && <RepBookingsSection />}
-          <PracticeRecordingsSection />
-          {isAdmin && <LogsSection />}
+          </main>
         </div>
-        )}
       </div>
-    </div>
+    </QueryClientProvider>
   );
 }
 
@@ -502,7 +669,7 @@ function AccountSection({ user }: { user: ReturnType<typeof useAuth>["user"] }) 
   return (
     <SectionShell
       icon={<UserIcon className="w-5 h-5" />}
-      title="Account"
+      title="My account"
       subtitle="Your personal details."
     >
       <div className="space-y-3">
@@ -590,8 +757,8 @@ function NotificationsSection({ defaultEmail }: { defaultEmail?: string | null }
   return (
     <SectionShell
       icon={<Bell className="w-5 h-5" />}
-      title="Notifications"
-      subtitle="Where alerts go and what triggers them."
+      title="Saved email preferences"
+      subtitle="These preferences are stored in this browser. Email delivery is managed separately."
     >
       <div className="space-y-5">
         <div>
@@ -611,7 +778,7 @@ function NotificationsSection({ defaultEmail }: { defaultEmail?: string | null }
             className="w-full px-3 py-2 rounded-md text-sm bg-background border border-border focus:outline-none focus:border-primary transition-colors"
           />
           <p className="text-xs text-muted-foreground mt-1.5">
-            If a clinic has no email saved, booking handovers go here instead.
+            Fallback email saved on this device.
           </p>
         </div>
 
@@ -624,7 +791,7 @@ function NotificationsSection({ defaultEmail }: { defaultEmail?: string | null }
               )}
             </div>
             <p className="text-xs text-muted-foreground mt-1">
-              Get an email when a new Meta lead comes in.
+              Save your preference for new lead emails on this device.
             </p>
           </div>
           <Toggle checked={alertsOn} onChange={onToggleAlerts} />

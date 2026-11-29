@@ -13,6 +13,7 @@ function LegalOnlyPage() {
   const { _splat } = Route.useParams();
   const path = `/legal/${_splat ?? ""}`.replace(/\/$/, "");
   const { live } = useLegalLive();
+  if (path === "/legal/settings") return <Navigate to="/settings" replace />;
   if (path === "/legal/firms" && live) return <Navigate to="/crm" search={{ biz: "legal" }} replace />;
   if (!hasNativeLegalPage(path))
     return (
