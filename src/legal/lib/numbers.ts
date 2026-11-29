@@ -1,5 +1,10 @@
 // Ported from the Legal app (family-law-floater/src/lib/numbers.ts). Re-run the port script to refresh.
-import { trackingAdName } from "./tracking-ad-name";
+import {
+  namedAdKey,
+  normalizedAdName,
+  trackingCatalogue,
+  trackingAdName,
+} from "./tracking-ad-name";
 import { repCallDays, type HourCorrection } from "./rep-labour";
 import type { ReportingData } from "./reporting-data.server";
 import type {
@@ -10,7 +15,7 @@ import type {
   RevenueRow,
   SpendRow,
 } from "./numbers.types";
-import { pipelineOf, type Pipeline } from "@/legal/components/numbers/model";
+import { outcomePipelines } from "@/legal/components/numbers/model";
 import { bookingOwner } from "./reporting";
 import { isCountedPack } from "./firm-portal-credits";
 import { sydneyTodayISO } from "./timezone";
@@ -110,39 +115,24 @@ export function makeNumbersReport(
   );
   const ads = new Map<string, AdPerformanceRow>();
   const locations = new Map<string, LocationSummaryRow>();
-  const adIdentities = new Map<string, Set<string>>();
-  // A creative reused under multiple ad IDs in the same campaign is reported
-  // as one creative. Legacy enquiries have names, so splitting its known cost
-  // across IDs would invent attribution. The ledger retains every original ID.
-  const creative = (s: SpendRow) => `${norm(s.campaign_name)}:${norm(s.ad_name)}`;
-  const creativeIds = new Map<string, Set<string>>();
-  for (const s of allSpend) {
-    if (!s.ad_id || !s.campaign_name) continue;
-    const ids = creativeIds.get(creative(s)) ?? new Set<string>();
-    ids.add(s.ad_id);
-    creativeIds.set(creative(s), ids);
-  }
-  const identity = (s: SpendRow) =>
-    (creativeIds.get(creative(s))?.size ?? 0) > 1
-      ? `creative:${creative(s)}`
-      : s.ad_id
-        ? `id:${s.ad_id}`
-        : `manual:${norm(s.ad_name)}:${norm(s.campaign_name)}:${norm(s.location)}`;
-  for (const s of allSpend) {
-    const key = norm(s.ad_name);
-    const found = adIdentities.get(key) ?? new Set();
-    found.add(identity(s));
-    adIdentities.set(key, found);
-  }
+  const catalogue = trackingCatalogue(
+    [...allSpend]
+      .sort((a, b) => a.date.localeCompare(b.date))
+      .map((s) => ({
+        ...s,
+        location: s.location || locationFromCampaign(s.campaign_name),
+      })),
+  );
   const getLocation = (key: string) => {
     if (!locations.has(key)) locations.set(key, { location: key, ...blank() });
     return locations.get(key)!;
   };
   function getAd(key: string, name: string, location: string, unattributed = false) {
-    if (!ads.has(key))
-      ads.set(key, {
+    const part = JSON.stringify([key, location]);
+    if (!ads.has(part))
+      ads.set(part, {
         reporting_key: key,
-        ad_name: key.startsWith("id:") ? trackingAdName(key.split(":")[1], name) : name,
+        ad_name: name,
         location,
         ...blank(),
         clicks: 0,
@@ -150,21 +140,18 @@ export function makeNumbersReport(
         unattributed,
         name_collision: false,
       });
-    return ads.get(key)!;
+    return ads.get(part)!;
   }
   for (const s of spend) {
     const location = s.location || locationFromCampaign(s.campaign_name) || "website";
-    const a = getAd(identity(s), s.ad_name, location);
+    const name = catalogue.displayName(s);
+    const a = getAd(namedAdKey(s, name), name, location);
     a.spend += Number(s.spend_aud);
     a.impressions += Number(s.impressions);
     a.clicks += Number(s.clicks);
     getLocation(location).spend += Number(s.spend_aud);
   }
   const outcomeRows: AdLeadOutcome[] = [];
-  const pipelineRows = new Map<
-    string,
-    { status: string | null; calls: number; booked: boolean }[]
-  >();
   const revenueByLocation = new Map<string, RevenueRow>();
   const packEconomics: PackEconomicsRow[] = data.firms
     .map((f) => {
@@ -222,49 +209,26 @@ export function makeNumbersReport(
         : typeof payload["ad_id"] === "number"
           ? String(payload["ad_id"])
           : null;
-    // The same creative name is used in Sydney and Townsville. Qualify the
-    // name by the enquiry's recorded campaign before testing uniqueness.
-    const campaignMatches = l.campaign_name
-      ? allSpend.filter(
-          (s) =>
-            norm(s.ad_name) === norm(l.ad_name) && norm(s.campaign_name) === norm(l.campaign_name),
-        )
-      : [];
-    const identities = campaignMatches.length
-      ? new Set(campaignMatches.map(identity))
-      : adIdentities.get(norm(l.ad_name));
-    const matched = adId
-      ? allSpend.find((s) => s.ad_id === adId)
-      : identities?.size === 1
-        ? allSpend.find((s) => identity(s) === [...identities][0])
-        : undefined;
-    const baseKey = matched
-      ? identity(matched)
-      : adId
-        ? `id:${adId}`
-        : l.ad_name
-          ? `unmatched:${norm(l.ad_name)}:${norm(l.campaign_name)}`
-          : "__unattributed";
+    const matched = catalogue.match(l);
     const location =
       matched?.location ||
-      locationFromCampaign(matched?.campaign_name ?? null) ||
       locationFromCampaign(l.campaign_name) ||
       l.city ||
       firms.get(l.firm_id ?? "")?.city ||
       "website";
-    const key = matched ? baseKey : `${baseKey}:${norm(location)}`;
     const websiteEnquiry = !matched && norm(l.campaign_name) === "website funnel";
-    const ad = getAd(key, l.ad_name || "Unattributed enquiries", location, !matched),
+    const name = matched?.name || trackingAdName(adId, l.ad_name || "") || "Unattributed enquiries";
+    const key =
+      matched?.key ??
+      (websiteEnquiry || (!l.ad_name && !adId)
+        ? "__unattributed:" + norm(location)
+        : "unmatched:" + normalizedAdName(name));
+    const ad = getAd(key, name, location, !matched),
       loc = getLocation(location);
     if (websiteEnquiry) ad.website_enquiry = true;
-    ad.name_collision = !matched && !!identities && identities.size > 1;
-    if (ad.name_collision && !adId)
+    if (!matched && l.ad_name && !websiteEnquiry)
       warning.add(
-        "Some ad names are reused. Ambiguous enquiries are shown separately until an ad ID is available.",
-      );
-    if (!adId && !matched && l.ad_name && !websiteEnquiry)
-      warning.add(
-        "Some legacy enquiry labels do not match any imported Meta ad. Their individual ad costs remain unallocated; account totals include all imported spend.",
+        "Some enquiries could not be matched to an imported Meta ad. Their individual ad costs are unavailable.",
       );
     const all = data.appointments.filter((a) => a.lead_id === l.id);
     const eligible = all.filter(
@@ -320,9 +284,6 @@ export function makeNumbersReport(
       target.needs_outcome += Number(unresolved);
       target.disqualified += Number(disqualified);
     }
-    const pipeline = pipelineRows.get(key) ?? [];
-    pipeline.push({ status: l.status, calls: row.calls, booked: row.is_booked });
-    pipelineRows.set(key, pipeline);
     if (showed && a) {
       const exact = packs.get(a.offer_pack_id ?? "");
       const weighted = packEconomics.find((p) => p.firm_id === a.firm_id);
@@ -339,7 +300,11 @@ export function makeNumbersReport(
         warning.add(
           "Some attended consultations have no recorded pack price; their revenue is incomplete.",
         );
-      const rev = revenueByLocation.get(location) ?? { key: location, shows: 0, revenue: 0 };
+      const rev = revenueByLocation.get(location) ?? {
+        key: location,
+        shows: 0,
+        revenue: 0,
+      };
       rev.shows++;
       rev.revenue += rate ?? 0;
       revenueByLocation.set(location, rev);
@@ -437,8 +402,6 @@ export function makeNumbersReport(
     warning.add(
       "Rep hourly or booking bonus rates are missing. Complete the rates before relying on labour or contribution totals.",
     );
-  const pipelines: Record<string, Pipeline> = {};
-  for (const [key, rows] of pipelineRows) pipelines[key] = pipelineOf(rows);
   const needsOutcome = data.appointments
     .filter(
       (a) =>
@@ -461,16 +424,42 @@ export function makeNumbersReport(
       appointment_time: a.appointment_time,
       firm_name: firms.get(a.firm_id ?? "")?.firm_name ?? null,
     }));
-  const selectedAds = [...ads.values()].filter(
+  const adLocations = [...ads.values()].filter(
     (a) => !range.location || a.location === range.location,
   );
+  const combined = new Map<string, AdPerformanceRow>();
+  const places = new Map<string, Set<string>>();
+  const counts = [
+    "spend",
+    "impressions",
+    "clicks",
+    "leads",
+    "booked",
+    "showed",
+    "noshow",
+    "upcoming",
+    "needs_outcome",
+    "disqualified",
+  ] as const;
+  for (const part of adLocations) {
+    const key = part.reporting_key!;
+    const existing = combined.get(key);
+    if (existing) for (const field of counts) existing[field] += part[field];
+    else combined.set(key, { ...part });
+    const cities = places.get(key) ?? new Set<string>();
+    if (part.location) cities.add(part.location);
+    places.set(key, cities);
+  }
+  for (const [key, ad] of combined) ad.location = [...places.get(key)!].sort().join(" · ");
+  const outcomes = outcomeRows.filter((r) => !range.location || r.location === range.location);
   return {
-    ads: selectedAds,
+    ads: [...combined.values()],
+    adLocations,
     locations: [...locations.values()],
     labourByLocation: [...labour.values()],
     revenueByLocation: [...revenueByLocation.values()],
     packEconomics,
-    pipelines,
+    pipelines: outcomePipelines(outcomes),
     needsOutcome,
     warnings: [...warning],
     repDays: repDays.map(({ calls, ...day }) => ({
@@ -483,7 +472,7 @@ export function makeNumbersReport(
       ![...labour.values()].some((l) => l.hours_missing_rate || l.bonus_missing_rate),
     revenueComplete: ![...warning].some((w) => w.includes("revenue is incomplete")),
     peterExcluded: excluded.size > 0,
-    outcomes: outcomeRows.filter((r) => !range.location || r.location === range.location),
+    outcomes,
     spendCoverage: {
       from: spend.map((s) => s.date).sort()[0] ?? null,
       to:

@@ -34,7 +34,7 @@ export async function loadReportingData(
   const [leads, appointments, calls, firms, packs, reps, sessions] = await Promise.all([
     readAll(
       "client_leads",
-      "id,created_at,first_name,last_name,city,firm_id,rep_id,deposit_paid_at,phone,ad_name,campaign_name,status,raw_payload",
+      "id,created_at,first_name,last_name,city,firm_id,rep_id,deposit_paid_at,phone,ad_name,ad_set_name,campaign_name,status,raw_payload",
     ),
     readAll(
       "firm_appointments",

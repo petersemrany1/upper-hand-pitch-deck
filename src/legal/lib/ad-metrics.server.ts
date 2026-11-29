@@ -1,5 +1,5 @@
 // Ported from the Legal app (family-law-floater/src/lib/ad-metrics.server.ts). Re-run the port script to refresh.
-import { trackingAdName } from "./tracking-ad-name";
+import { trackingCatalogue } from "./tracking-ad-name";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { supabaseAdmin } from "@/legal/integrations/supabase/client.server";
 import { buildAdOutcomes } from "./ad-outcomes";
@@ -53,6 +53,7 @@ export async function loadAdMetrics(
     state.data.currency === "AUD" && state.data.timezone === "Australia/Sydney";
   const coverageComplete =
     missingDays === 0 && currencyVerified && Boolean(state.data.last_synced_at);
+  const catalogue = trackingCatalogue([...parsed, ...outcomes.catalog]);
   return {
     outcomes: buildAdOutcomes(
       outcomes.catalog,
@@ -60,8 +61,13 @@ export async function loadAdMetrics(
       outcomes.leads,
       outcomes.appointments,
       coverageComplete,
+      catalogue,
     ),
-    rows: parsed.map((row) => ({ ...row, ad_name: trackingAdName(row.ad_id, row.ad_name) })),
+    rows: parsed.map((row) => ({
+      ...row,
+      source_ad_name: row.ad_name,
+      ad_name: catalogue.displayName(row),
+    })),
     since,
     until,
     missingDays,

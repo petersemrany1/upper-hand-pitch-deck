@@ -350,6 +350,23 @@ export const STAGE_LABEL: Record<PipelineStage, string> = {
   booked: "Booked",
 };
 
+export function outcomePipelines(
+  outcomes: {
+    reporting_key: string;
+    status: string | null;
+    calls: number;
+    is_booked: boolean;
+  }[],
+) {
+  const groups = new Map<string, PipelineLead[]>();
+  for (const row of outcomes) {
+    const group = groups.get(row.reporting_key) ?? [];
+    group.push({ status: row.status, calls: row.calls, booked: row.is_booked });
+    groups.set(row.reporting_key, group);
+  }
+  return Object.fromEntries([...groups].map(([key, leads]) => [key, pipelineOf(leads)]));
+}
+
 export function pipelineOf(leads: PipelineLead[]): Pipeline {
   const p: Pipeline = { total: leads.length, toCall: 0, chasing: 0, spoke: 0, booked: 0 };
   for (const l of leads) p[stageOf(l)] += 1;

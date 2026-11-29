@@ -205,8 +205,8 @@ export function AdsTab({
           still waiting for a call.
         </p>
         <p>
-          Ads match by ID or creative name within their recorded campaign. Reused names within a
-          campaign can combine IDs. Awaiting spend means import coverage is incomplete; Unmatched ad
+          Copies of an ad with the same name share one row across campaigns. City filters show only
+          that city’s results. Awaiting spend means import coverage is incomplete; Unmatched ad
           means no matching Meta ad was found. Website and untracked enquiries remain separate and
           uncosted against individual ads.
         </p>

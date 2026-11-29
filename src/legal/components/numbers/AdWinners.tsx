@@ -78,7 +78,7 @@ export function AdWinners({
             </div>
             <h3>{ad.name}</h3>
             <p>
-              {ad.locations.join(" · ") || "Location unassigned"} · Ad {ad.adId}
+              {ad.locations.join(" · ") || "Location unassigned"} · Meta IDs {ad.adIds.join(", ")}
             </p>
             <dl className="ad-winner-stats">
               <div>
@@ -163,7 +163,7 @@ export function AdWinners({
                 <tr key={ad.key}>
                   <td>
                     {ad.name}
-                    <small className="ad-id-label">{ad.adId}</small>
+                    <small className="ad-id-label">{ad.adIds.join(", ")}</small>
                   </td>
                   <td>{count(ad.leads)}</td>
                   <td>{count(ad.booked)}</td>
@@ -184,10 +184,10 @@ export function AdWinners({
           not inflate the result. Business results separately show current appointment outcomes.
         </p>
         <p>
-          Matches use the saved ad ID, or a unique ad name with its campaign and ad set. Ambiguous
-          matches stay unassigned. Meta-reported leads below can differ from enquiries saved in the
-          app. Conversion rankings need ten leads and two booked clients; rankings describe observed
-          results, not a guaranteed winner.
+          Copies with the same name share one row. Enquiries match by saved ad ID or by name, using
+          campaign and ad set when available. Ambiguous matches stay unassigned. Meta-reported leads
+          below can differ from enquiries saved in the app. Conversion rankings need ten leads and
+          two booked clients; rankings describe observed results, not a guaranteed winner.
         </p>
         <p>
           Lead and booking rankings update independently of ad spend. Costs remain unavailable until

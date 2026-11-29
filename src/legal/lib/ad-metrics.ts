@@ -1,4 +1,5 @@
 // Ported from the Legal app (family-law-floater/src/lib/ad-metrics.ts). Re-run the port script to refresh.
+import { namedAdKey } from "./tracking-ad-name";
 import { z } from "zod";
 
 // Null means unavailable, never zero. These are daily, unbroken ad-level counts.
@@ -36,6 +37,7 @@ export type AdMetricRow = {
   date: string;
   ad_id: string;
   ad_name: string;
+  source_ad_name?: string;
   account_id: string;
   campaign_id: string | null;
   campaign_name: string | null;
@@ -112,7 +114,7 @@ export function aggregateAdMetrics(rows: AdMetricRow[], coverageComplete = true)
 export type AdMetrics = ReturnType<typeof aggregateAdMetrics>;
 // Descriptive leaders within the selected cohort, not an attribution/causality claim.
 export function adLeaders(rows: AdMetricRow[], complete: boolean) {
-  const ads = groupAds(rows, "ad", false, complete);
+  const ads = groupAds(rows, "name", false, complete);
   const eligible = ads.filter(
     (a) =>
       a.metrics.costPerLead !== null &&
@@ -155,21 +157,16 @@ export function groupAds(
 ) {
   const groups = new Map<string, AdMetricRow[]>();
   for (const row of rows) {
-    // Include account identity; missing creative IDs never combine unrelated ads.
+    const idKey =
+      mode === "creative" && row.creative_id ? ["creative", row.creative_id] : ["ad", row.ad_id];
     const identity =
-      mode === "ad"
-        ? ["ad", row.ad_id]
-        : mode === "creative"
-          ? row.creative_id
-            ? ["creative", row.creative_id]
-            : ["ad", row.ad_id]
-          : ["name", row.ad_name]; // Exact names, only after explicit user selection.
-    const key = JSON.stringify([
-      row.account_id,
-      ...identity,
-      ...(splitLocation ? [row.location] : []),
-    ]);
-    groups.set(key, [...(groups.get(key) ?? []), row]);
+      mode === "name"
+        ? namedAdKey(row, row.ad_name)
+        : JSON.stringify([row.account_id.replace(/^act_/, ""), ...idKey]);
+    const key = splitLocation ? JSON.stringify([identity, row.location]) : identity;
+    const group = groups.get(key);
+    if (group) group.push(row);
+    else groups.set(key, [row]);
   }
   return [...groups]
     .map(([key, items]) => ({
@@ -183,9 +180,11 @@ export function groupAds(
     }))
     .sort((a, b) => b.metrics.spend - a.metrics.spend || a.key.localeCompare(b.key));
 }
-export function adSignals(
-  m: AdMetrics,
-): { tone: "neutral" | "positive" | "review"; label: string; detail: string }[] {
+export function adSignals(m: AdMetrics): {
+  tone: "neutral" | "positive" | "review";
+  label: string;
+  detail: string;
+}[] {
   if (!m.coverageComplete)
     return [
       {

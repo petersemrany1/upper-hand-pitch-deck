@@ -17,6 +17,7 @@ import { sydneyTodayISO, formatSydney } from "@/legal/lib/timezone";
 import {
   buildAllCities,
   buildAdStats,
+  outcomePipelines,
   diagnoseCity,
   sumCityStats,
   withReportingCoverage,
@@ -172,9 +173,14 @@ export function NumbersDashboard({
     city: c,
     diagnosis: diagnoseCity(c, all, { money, pct: pctOrDash, oneDp }),
   }));
+  const cityOutcomes = selectedCity
+    ? (data?.outcomes ?? []).filter((l) => l.location === selectedCity)
+    : (data?.outcomes ?? []);
   const adStats = buildAdStats(
-    (data?.ads ?? []).filter((a) => !selectedCity || a.location === selectedCity),
-    data?.pipelines ?? {},
+    selectedCity
+      ? (data?.adLocations ?? []).filter((a) => a.location === selectedCity)
+      : (data?.ads ?? []),
+    selectedCity ? outcomePipelines(cityOutcomes) : (data?.pipelines ?? {}),
     data?.coverageComplete ?? false,
   );
   const stale =
@@ -470,7 +476,7 @@ export function NumbersDashboard({
                 </tr>
               </thead>
               <tbody>
-                {data?.outcomes
+                {cityOutcomes
                   .filter((l) => l.reporting_key === drill?.reporting_key)
                   .map((l) => (
                     <tr key={l.lead_id}>

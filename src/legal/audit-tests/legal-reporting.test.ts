@@ -209,7 +209,7 @@ test("reused creative IDs in one campaign combine without inventing per-ID attri
   expect(report.ads.reduce((n, a) => n + a.spend, 0)).toBe(50);
   expect(report.warnings.some((w) => w.includes("reused"))).toBe(false);
 });
-test("same creative across campaigns without a recorded campaign remains unattributed", () => {
+test("a known name across campaigns is sufficient for creative-level attribution", () => {
   const d = fixture();
   d.leads[0]!.raw_payload = {};
   d.leads[0]!.campaign_name = null;
@@ -217,14 +217,20 @@ test("same creative across campaigns without a recorded campaign remains unattri
     d,
     [
       ...spend,
-      { ...spend[0]!, id: "sp2", ad_id: "ad2", campaign_name: "Townsville clients", spend_aud: 20 },
+      {
+        ...spend[0]!,
+        id: "sp2",
+        ad_id: "ad2",
+        campaign_name: "Townsville clients",
+        spend_aud: 20,
+      },
     ],
     rates,
     {},
     now,
   );
-  expect(report.ads.filter((a) => a.spend > 0)).toHaveLength(2);
-  expect(report.ads.find((a) => a.ad_name === "Divorce" && a.leads > 0)?.unattributed).toBe(true);
+  expect(report.ads.filter((a) => a.spend > 0)).toHaveLength(1);
+  expect(report.ads.find((a) => a.ad_name === "Divorce" && a.leads > 0)?.unattributed).toBe(false);
 });
 test("untracked enquiries retain separate recorded cities in the ad table", () => {
   const d = fixture();
@@ -273,8 +279,16 @@ test("same ad name in different campaigns matches the recorded campaign", () => 
     {},
     now,
   );
-  expect(report.ads.find((a) => a.reporting_key === "id:ad1")?.leads).toBe(1);
-  expect(report.ads.find((a) => a.reporting_key === "id:ad2")?.leads).toBe(0);
+  expect(report.ads.find((a) => a.ad_name === "Divorce")).toMatchObject({
+    spend: 50,
+    leads: 1,
+  });
+  expect(
+    report.adLocations.find((a) => a.location === "Sydney" && a.ad_name === "Divorce")?.leads,
+  ).toBe(1);
+  expect(
+    report.adLocations.find((a) => a.location === "Townsville" && a.ad_name === "Divorce")?.leads,
+  ).toBe(0);
   expect(report.warnings.some((w) => w.includes("reused"))).toBe(false);
 });
 test("date boundaries follow Sydney enquiry dates including the full final day", () => {

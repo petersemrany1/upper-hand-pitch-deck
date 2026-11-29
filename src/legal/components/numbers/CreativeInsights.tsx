@@ -26,12 +26,15 @@ const pct = (v: number | null) => (v === null ? "—" : `${(v * 100).toFixed(1)}
 const cash = (v: number | null) =>
   v === null
     ? "—"
-    : new Intl.NumberFormat("en-AU", { style: "currency", currency: "AUD" }).format(v);
+    : new Intl.NumberFormat("en-AU", {
+        style: "currency",
+        currency: "AUD",
+      }).format(v);
 const secs = (v: number | null) => (v === null ? "—" : `≈ ${v.toFixed(1)}s`);
 
 export function CreativeInsights({ range }: { range: { from: string | null; to: string | null } }) {
   const load = useServerFn(getAdMetrics);
-  const [grouping, setGrouping] = useState<AdGrouping>("ad");
+  const [grouping, setGrouping] = useState<AdGrouping>("name");
   const [split, setSplit] = useState(false);
   const [location, setLocation] = useState("");
   const [search, setSearch] = useState("");
@@ -45,7 +48,14 @@ export function CreativeInsights({ range }: { range: { from: string | null; to: 
   });
   const data = report.data;
   const { rows, ads, locations, selectedLocation } = useMemo(
-    () => filterTrackingAds(data?.rows ?? [], data?.outcomes?.ads ?? [], location, search),
+    () =>
+      filterTrackingAds(
+        data?.rows ?? [],
+        data?.outcomes?.locationsByAd ?? [],
+        location,
+        search,
+        data?.coverageComplete ?? false,
+      ),
     [data, location, search],
   );
   const complete = data?.coverageComplete ?? false;
@@ -203,13 +213,13 @@ export function CreativeInsights({ range }: { range: { from: string | null; to: 
             <details className="numbers-help">
               <summary>Why this ad leads</summary>
               <p>
-                Lowest observed cost per lead among {leaders.candidates} qualifying individual ads.
-                Early evidence, not proof of qualified client outcomes or of which video part caused
-                a lead.
+                Lowest observed cost per lead among {leaders.candidates} qualifying ad names. Early
+                evidence, not proof of qualified client outcomes or of which video part caused a
+                lead.
               </p>
               {leaders.lead && (
                 <p>
-                  Ad {leaders.lead.adIds[0]} · {leaders.lead.locations.join(" / ")}
+                  Meta IDs {leaders.lead.adIds.join(", ")} · {leaders.lead.locations.join(" / ")}
                 </p>
               )}
             </details>
@@ -220,7 +230,7 @@ export function CreativeInsights({ range }: { range: { from: string | null; to: 
             <Metric
               label="Ad spend"
               value={cash(complete ? totals.spend : null)}
-              note={`${new Set(rows.map((r) => r.ad_id)).size} individual ads in this view`}
+              note={`${leaders.compared} ad names in this view`}
             />
             <Metric
               label="Meta-reported leads"
@@ -256,7 +266,8 @@ export function CreativeInsights({ range }: { range: { from: string | null; to: 
               </div>
               <details className="numbers-help numbers-ad-options">
                 <summary>
-                  Grouping options{grouping !== "ad" || split ? " · Custom grouping applied" : ""}
+                  Grouping options
+                  {grouping !== "name" || split ? " · Custom grouping applied" : ""}
                 </summary>
                 <div className="insights-toolbar">
                   <label>
@@ -267,7 +278,7 @@ export function CreativeInsights({ range }: { range: { from: string | null; to: 
                     >
                       <option value="ad">Individual ads</option>
                       <option value="creative">Same creative ID</option>
-                      <option value="name">Same exact name (may mix creatives)</option>
+                      <option value="name">Ad name</option>
                     </select>
                   </label>
                   <label className="insights-check">
@@ -280,16 +291,10 @@ export function CreativeInsights({ range }: { range: { from: string | null; to: 
                   </label>
                 </div>
                 <p>
-                  Individual ads stay separate by ad ID. Creative grouping combines only identical
-                  creative IDs. Locations come from campaign labels, not viewer geography.
+                  Matching ad names combine by default. Choose individual IDs to inspect each copy.
+                  Locations come from campaign labels, not viewer geography.
                 </p>
               </details>
-              {grouping === "name" && (
-                <div className="numbers-notice">
-                  You are explicitly combining identical names, including different creative IDs.
-                  Review the individual records before treating a group as one creative.
-                </div>
-              )}
               {grouping === "creative" && (
                 <p className="numbers-small-note">
                   Grouped by creative ID. Different IDs with the same name stay separate.
@@ -312,7 +317,7 @@ export function CreativeInsights({ range }: { range: { from: string | null; to: 
                           </span>
                         </p>
                       </div>
-                      {g.adIds.length === 1 && g.adIds[0] === leaders.lead?.adIds[0] && (
+                      {g.key === leaders.lead?.key && (
                         <span className="numbers-badge positive">Lowest lead cost</span>
                       )}
                     </header>
@@ -378,7 +383,11 @@ export function CreativeInsights({ range }: { range: { from: string | null; to: 
                               <div className="insights-retention" key={point}>
                                 <span>{point}%</span>
                                 <div>
-                                  <i style={{ width: `${Math.min(100, (rate ?? 0) * 100)}%` }} />
+                                  <i
+                                    style={{
+                                      width: `${Math.min(100, (rate ?? 0) * 100)}%`,
+                                    }}
+                                  />
                                 </div>
                                 <strong>{pct(rate)}</strong>
                                 <small>{n(count)} plays</small>
@@ -498,7 +507,7 @@ function AdRecords({ rows, complete }: { rows: AdMetricRow[]; complete: boolean 
         return (
           <div key={ad.key}>
             <strong>
-              {ad.name} · {ad.locations.join(", ")}
+              {r.source_ad_name ?? ad.name} · {ad.locations.join(", ")}
             </strong>
             <p>
               Ad {r.ad_id} · Creative {r.creative_id ?? "unavailable"}

@@ -100,7 +100,7 @@ export function VideoStages({
               <div className="video-stage-identity">
                 <strong>{ad.name}</strong>
                 <small>
-                  {ad.locations.join(" / ")} · Ad {ad.adIds[0]}
+                  {ad.locations.join(" / ")} · Meta IDs {ad.adIds.join(", ")}
                 </small>
               </div>
               <div className="video-stage-result">

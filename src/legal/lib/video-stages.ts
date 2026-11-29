@@ -50,7 +50,7 @@ export function stageMeasure(m: AdMetrics, stage: VideoStage) {
 }
 
 export function rankVideoStage(rows: AdMetricRow[], stage: VideoStage, trusted: boolean) {
-  const ads = groupAds(rows, "ad", false, trusted).map((ad) => ({
+  const ads = groupAds(rows, "name", false, trusted).map((ad) => ({
     ...ad,
     stage: stageMeasure(ad.metrics, stage),
   }));

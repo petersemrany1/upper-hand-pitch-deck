@@ -1,5 +1,5 @@
 // Ported from the Legal app (family-law-floater/src/lib/ad-outcomes.ts). Re-run the port script to refresh.
-import { trackingAdName } from "./tracking-ad-name";
+import { namedAdKey, normalizedAdName, trackingCatalogue } from "./tracking-ad-name";
 import type { AdMetricRow } from "./ad-metrics";
 export type AdIdentity = Pick<
   AdMetricRow,
@@ -20,7 +20,7 @@ export type OutcomeAppointment = {
 };
 export type AdOutcome = {
   key: string;
-  adId: string;
+  adIds: string[];
   name: string;
   locations: string[];
   leads: number;
@@ -33,63 +33,51 @@ export type AdOutcome = {
 };
 export type AdOutcomeReport = {
   ads: AdOutcome[];
+  locationsByAd: AdOutcome[];
   unmatchedLeads: number;
   unmatchedBookings: number;
   totalLeads: number;
   totalBooked: number;
 };
-const norm = (value: string | null | undefined) => (value ?? "").trim().toLowerCase();
-export const adIdentityKey = (ad: Pick<AdIdentity, "account_id" | "ad_id">) =>
-  JSON.stringify([ad.account_id.replace(/^act_/, ""), ad.ad_id]);
-const idString = (v: unknown) =>
-  typeof v === "string" && v.trim()
-    ? v.trim()
-    : typeof v === "number" && Number.isSafeInteger(v)
-      ? String(v)
-      : null;
+function outcomeBucket(key: string, name: string): AdOutcome {
+  return {
+    key,
+    name,
+    adIds: [],
+    locations: [],
+    leads: 0,
+    booked: 0,
+    nameMatched: 0,
+    spend: 0,
+    bookingRate: null,
+    costPerLead: null,
+    costPerBooking: null,
+  };
+}
 
-/** The same enquiry cohort supplies numerator and denominator. Never apportion ambiguous names. */
 export function buildAdOutcomes(
   catalog: AdIdentity[],
   delivery: AdMetricRow[],
   leads: OutcomeLead[],
   appointments: OutcomeAppointment[],
   complete: boolean,
+  catalogue = trackingCatalogue([...delivery, ...catalog]),
 ): AdOutcomeReport {
-  const identities = new Map<string, AdIdentity[]>();
-  for (const ad of catalog) {
-    const key = adIdentityKey(ad);
-    const existing = identities.get(key) ?? [];
-    existing.push(ad);
-    identities.set(key, existing);
-  }
   const groups = new Map<string, AdOutcome>();
-  const ensure = (key: string) => {
-    let result = groups.get(key);
-    if (!result) {
-      const records = identities.get(key)!;
-      const latest = records[records.length - 1]!;
-      result = {
-        key,
-        adId: latest.ad_id,
-        name: trackingAdName(latest.ad_id, latest.ad_name),
-        locations: [...new Set(records.map((r) => r.location ?? "Unassigned"))],
-        leads: 0,
-        booked: 0,
-        nameMatched: 0,
-        spend: 0,
-        bookingRate: null,
-        costPerLead: null,
-        costPerBooking: null,
-      };
-      groups.set(key, result);
-    }
-    return result;
-  };
+  function bucket(key: string, name: string, location: string | null, ids: string[]) {
+    const place = location ?? "Unassigned",
+      part = JSON.stringify([key, place]);
+    const row = groups.get(part) ?? outcomeBucket(key, name);
+    row.adIds = [...new Set([...row.adIds, ...ids])];
+    row.locations = [place];
+    groups.set(part, row);
+    return row;
+  }
   for (const ad of delivery) {
-    const key = adIdentityKey(ad);
-    if (!identities.has(key)) identities.set(key, [ad]);
-    ensure(key).spend += Math.round(ad.spend_aud * 100);
+    const name = catalogue.displayName(ad);
+    bucket(namedAdKey(ad, name), name, ad.location, [ad.ad_id]).spend += Math.round(
+      ad.spend_aud * 100,
+    );
   }
   // A rebooking is still one booked lead. Later cancellation/no-show does not erase acquisition.
   const booked = new Set(
@@ -108,54 +96,23 @@ export function buildAdOutcomes(
     totalBooked = 0;
   const uniqueLeads = [...new Map(leads.map((l) => [l.id, l])).values()];
   for (const lead of uniqueLeads) {
-    const payload =
-      lead.raw_payload && typeof lead.raw_payload === "object" && !Array.isArray(lead.raw_payload)
-        ? (lead.raw_payload as Record<string, unknown>)
-        : {};
-    const adId = idString(payload["ad_id"]),
-      accountId = idString(payload["account_id"])?.replace(/^act_/, "");
-    let candidates = [...identities].filter(([, aliases]) =>
-      aliases.some((ad) =>
-        adId
-          ? ad.ad_id === adId && (!accountId || ad.account_id.replace(/^act_/, "") === accountId)
-          : Boolean(norm(lead.ad_name)) &&
-            norm(ad.ad_name) === norm(lead.ad_name) &&
-            (!norm(lead.campaign_name) || norm(ad.campaign_name) === norm(lead.campaign_name)) &&
-            (!accountId || ad.account_id.replace(/^act_/, "") === accountId),
-      ),
-    );
-    // Legacy ad-set labels can predate a rename. Use them to resolve collisions;
-    // an already unique name/campaign identity does not need that extra hint.
-    if (!adId && candidates.length > 1 && norm(lead.ad_set_name))
-      candidates = candidates.filter(([, aliases]) =>
-        aliases.some(
-          (ad) =>
-            norm(ad.ad_name) === norm(lead.ad_name) &&
-            (!norm(lead.campaign_name) || norm(ad.campaign_name) === norm(lead.campaign_name)) &&
-            norm(ad.adset_name) === norm(lead.ad_set_name),
-        ),
-      );
-    if (payload["ad_id"] && !adId) candidates = []; // An unsafe numeric ID is not a legacy name-only enquiry.
+    const match = catalogue.match(lead);
     const isBooked = booked.has(lead.id);
     if (isBooked) totalBooked++;
-    if (candidates.length !== 1) {
+    if (!match) {
       unmatchedLeads++;
       if (isBooked) unmatchedBookings++;
       continue;
     }
-    const row = ensure(candidates[0]![0]);
+    const row = bucket(match.key, match.name, match.location, match.adIds);
     row.leads++;
     if (isBooked) row.booked++;
-    if (!adId) row.nameMatched++;
+    if (!(lead.raw_payload as { ad_id?: unknown } | null)?.ad_id) row.nameMatched++;
   }
-  for (const row of groups.values()) {
-    row.spend /= 100;
-    row.bookingRate = row.leads ? row.booked / row.leads : null;
-    row.costPerLead = complete && row.leads ? row.spend / row.leads : null;
-    row.costPerBooking = complete && row.booked ? row.spend / row.booked : null;
-  }
+  for (const row of groups.values()) row.spend /= 100;
   return {
-    ads: [...groups.values()],
+    ads: combineOutcomes([...groups.values()], complete),
+    locationsByAd: [...groups.values()],
     unmatchedLeads,
     unmatchedBookings,
     totalLeads: uniqueLeads.length,
@@ -164,33 +121,59 @@ export function buildAdOutcomes(
 }
 export type OutcomeRanking = "bookings" | "leads" | "conversion";
 
-/** Apply filters to whole ads so CRM counts and delivery metrics describe the same identities. */
+function combineOutcomes(parts: AdOutcome[], complete: boolean) {
+  const grouped = new Map<string, AdOutcome>();
+  for (const part of parts) {
+    const ad = grouped.get(part.key) ?? outcomeBucket(part.key, part.name);
+    ad.adIds = [...new Set([...ad.adIds, ...part.adIds])];
+    ad.locations = [...new Set([...ad.locations, ...part.locations])].sort();
+    ad.leads += part.leads;
+    ad.booked += part.booked;
+    ad.nameMatched += part.nameMatched;
+    ad.spend += Math.round(part.spend * 100);
+    grouped.set(ad.key, ad);
+  }
+  for (const ad of grouped.values()) {
+    ad.spend /= 100;
+    ad.bookingRate = ad.leads ? ad.booked / ad.leads : null;
+    ad.costPerLead = complete && ad.leads ? ad.spend / ad.leads : null;
+    ad.costPerBooking = complete && ad.booked ? ad.spend / ad.booked : null;
+  }
+  return [...grouped.values()];
+}
+
 export function filterTrackingAds(
   delivery: AdMetricRow[],
-  outcomes: AdOutcome[],
+  parts: AdOutcome[],
   location: string,
   search: string,
+  complete: boolean,
 ) {
-  const delivered = new Set(delivery.map(adIdentityKey));
-  const locations = new Set(delivery.map((ad) => ad.location ?? "Unassigned"));
-  const withoutDelivery = outcomes.filter((ad) => !delivered.has(ad.key));
-  for (const ad of withoutDelivery) for (const place of ad.locations) locations.add(place);
+  const locations = new Set([
+    ...delivery.map((r) => r.location ?? "Unassigned"),
+    ...parts.flatMap((p) => p.locations),
+  ]);
   const selectedLocation = locations.has(location) ? location : "";
-  const term = norm(search);
-  const matching = new Set<string>();
-  for (const ad of delivery) {
-    if (selectedLocation && (ad.location ?? "Unassigned") !== selectedLocation) continue;
-    if ([ad.ad_name, ad.campaign_name, ad.adset_name, ad.ad_id].some((v) => norm(v).includes(term)))
-      matching.add(adIdentityKey(ad));
-  }
-  // A lead can arrive in a period when its ad had no delivery.
-  for (const ad of withoutDelivery) {
-    if (selectedLocation && !ad.locations.includes(selectedLocation)) continue;
-    if ([ad.name, ad.adId].some((v) => norm(v).includes(term))) matching.add(ad.key);
-  }
+  const rows = delivery.filter(
+    (r) => !selectedLocation || (r.location ?? "Unassigned") === selectedLocation,
+  );
+  const localParts = parts.filter(
+    (p) => !selectedLocation || p.locations.includes(selectedLocation),
+  );
+  const term = normalizedAdName(search);
+  const matches = (v: string | null) => normalizedAdName(v).includes(term);
+  const keys = new Set(
+    localParts.filter((p) => [p.name, ...p.adIds].some(matches)).map((p) => p.key),
+  );
+  for (const r of rows)
+    if ([r.ad_name, r.campaign_name, r.adset_name, r.ad_id].some(matches))
+      keys.add(namedAdKey(r, r.ad_name));
   return {
-    rows: delivery.filter((ad) => matching.has(adIdentityKey(ad))),
-    ads: outcomes.filter((ad) => matching.has(ad.key)),
+    rows: rows.filter((r) => keys.has(namedAdKey(r, r.ad_name))),
+    ads: combineOutcomes(
+      localParts.filter((p) => keys.has(p.key)),
+      complete,
+    ),
     locations: [...locations].sort(),
     selectedLocation,
   };
