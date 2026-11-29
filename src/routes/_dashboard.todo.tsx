@@ -242,6 +242,8 @@ function TodoPage() {
         : active === "completed"
           ? `${doneTasks.length} completed`
           : `${openTasks.length} open`;
+  // Tasks and lists are private to their creator (database rule); chase requests are shared.
+  const subtitleWithPrivacy = active === "chase" ? subtitle : `${subtitle} · Only you can see your tasks`;
 
   const nav = (
     <ListsNav
@@ -296,7 +298,7 @@ function TodoPage() {
               <ChevronsUpDown className="h-4 w-4 shrink-0 lg:hidden" style={{ color: C.faint }} />
             </button>
             <p className="mt-0.5 text-xs" style={{ color: C.muted }}>
-              {subtitle}
+              {subtitleWithPrivacy}
             </p>
           </div>
 
