@@ -460,6 +460,68 @@ export async function markNoShow(
   return { ok: true };
 }
 
+/**
+ * Undo a no-show the firm recorded by mistake (e.g. the client turned up but
+ * the firm wasn't ready). Legal Group admins only. The appointment goes back
+ * to upcoming so it can be rescheduled; the firm's no-show note and the
+ * reason for the reset are kept as an appointment note.
+ */
+export async function resetNoShow(
+  appointmentId: string,
+  input: { note?: string; authorName?: string | null },
+  caller: CallerRole,
+): Promise<{ ok: boolean }> {
+  assertAdmin(caller);
+  const appt = await loadAppointment(appointmentId);
+  const wasNoShow = appt.outcome === "noshow" || (appt.status === "no_show" && !appt.outcome);
+  if (!wasNoShow) throw new Error("Only a no-show can be reset");
+  if (appt.status === "cancelled") throw new Error("This appointment is cancelled");
+  if (!appt.firm_id) throw new Error("This appointment has no firm");
+  const db = await admin();
+  const { data: rebooked, error: rebookedError } = await db
+    .from("firm_appointments")
+    .select("id")
+    .eq("rebooked_from", appointmentId)
+    .limit(1);
+  if (rebookedError) throw new Error(rebookedError.message);
+  if (rebooked?.length) throw new Error("This client already has a new appointment booked from this no-show");
+  const { data: previous, error: summaryError } = await db
+    .from("firm_appointments")
+    .select("consult_summary")
+    .eq("id", appointmentId)
+    .maybeSingle();
+  if (summaryError) throw new Error(summaryError.message);
+  let update = db
+    .from("firm_appointments")
+    .update({
+      outcome: null,
+      consult_summary: null,
+      ...(appt.status === "no_show" ? { status: "booked" } : {}),
+    })
+    .eq("id", appointmentId)
+    .eq("status", appt.status);
+  update = appt.outcome ? update.eq("outcome", appt.outcome) : update.is("outcome", null);
+  const { data: changed, error } = await update.select("id");
+  if (error) throw new Error(error.message);
+  if (!changed?.length) throw new Error("This appointment just changed. Refresh and try again.");
+  const firmNote = String(previous?.consult_summary ?? "").trim();
+  const reason = String(input.note ?? "").trim();
+  const body = [
+    "No-show reset by Legal Group: back to upcoming so it can be rescheduled.",
+    reason ? `Reason: ${reason}` : null,
+    firmNote ? `The firm's no-show note was: ${firmNote}` : null,
+  ].filter(Boolean).join("\n");
+  const { error: noteError } = await db.from("firm_appointment_notes").insert({
+    appointment_id: appointmentId,
+    firm_id: appt.firm_id,
+    author_type: "admin",
+    author_name: input.authorName ?? null,
+    body: body.slice(0, 4000),
+  });
+  if (noteError) await logError("firm-portal/reset-no-show-note", noteError.message, { appointmentId });
+  return { ok: true };
+}
+
 export async function requestChase(
   appointmentId: string,
   note: string | undefined,

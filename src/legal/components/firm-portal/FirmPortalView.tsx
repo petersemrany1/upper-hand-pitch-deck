@@ -55,6 +55,7 @@ import {
   cancelAppointmentFn,
   disqualifyAppointmentFn,
   rescheduleAppointmentFn,
+  resetNoShowFn,
   addAppointmentNoteFn,
   availableSlotsFn,
 } from "@/legal/lib/firm-portal.functions";
@@ -1316,6 +1317,8 @@ function AppointmentDetailModal({
   onDelete: (id: string) => void;
 }) {
   const markNoShow = useServerFn(markNoShowFn);
+  const resetNoShowCall = useServerFn(resetNoShowFn);
+  const [resettingNoShow, setResettingNoShow] = useState(false);
   const deleteTestAppointment = useServerFn(deleteTestAppointmentFn);
   const [deleting, setDeleting] = useState(false);
   const clearConflict = useServerFn(clearConflictFn);
@@ -1369,6 +1372,27 @@ function AppointmentDetailModal({
       toast.error(e instanceof Error ? e.message : "Could not save. Appointment restored.", {
         id: notification,
       });
+    }
+  };
+
+  /** Admin: the firm marked a no-show by mistake. Back to upcoming, then pick a new time. */
+  const resetNoShow = async () => {
+    const note = window.prompt(
+      `Reset ${appt.client_name ?? "this client"}'s no-show? They go back to an upcoming appointment and you can pick a new time.\n\nNote (optional, e.g. "Client attended, firm wasn't ready"):`,
+      "",
+    );
+    if (note === null) return;
+    setResettingNoShow(true);
+    try {
+      await resetNoShowCall({ data: { appointmentId: appt.id, note } });
+      onUpdate({ ...appt, outcome: null, consult_summary: null });
+      toast.success("No-show reset. Pick the new time.");
+      onChange();
+      setRescheduleMode(true);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not reset the no-show");
+    } finally {
+      setResettingNoShow(false);
     }
   };
 
@@ -1605,6 +1629,11 @@ function AppointmentDetailModal({
 
       {isAdmin && (
         <div className="mt-4 flex flex-col gap-2 border-t border-border pt-3.5">
+          {appt.outcome === "noshow" && appt.status !== "cancelled" && (
+            <Button size="sm" disabled={resettingNoShow} onClick={() => void resetNoShow()}>
+              {resettingNoShow ? "Resetting…" : "↩︎ Reset no-show & reschedule"}
+            </Button>
+          )}
           {appt.outcome !== "disqualified" && (
             <Button variant="outline" size="sm" onClick={() => void disqualify()}>
               Disqualify client

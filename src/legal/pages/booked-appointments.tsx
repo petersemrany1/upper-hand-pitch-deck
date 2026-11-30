@@ -39,6 +39,7 @@ import {
   markNoShowFn,
   processConsultOutcomeFn,
   rescheduleAppointmentFn,
+  resetNoShowFn,
 } from "@/legal/lib/firm-portal.functions";
 import { CallTodayCard } from "@/legal/components/appointments/call-today-card";
 import {
@@ -861,6 +862,43 @@ function BookedAppointmentsPage() {
                                     }}
                                   >
                                     Cancel appointment
+                                  </DropdownMenuItem>
+                                  <DropdownMenuSeparator />
+                                </>
+                              ) : null}
+                              {a.outcome === "noshow" || (a.status === "no_show" && !a.outcome) ? (
+                                <>
+                                  <DropdownMenuItem
+                                    onSelect={() => {
+                                      const note = window.prompt(
+                                        `Reset ${clientName(a)}'s no-show? They go back to an upcoming appointment so you can reschedule.\n\nNote (optional, e.g. "Client attended, firm wasn't ready"):`,
+                                        "",
+                                      );
+                                      if (note === null) return;
+                                      const date = window.prompt(
+                                        "Reschedule now? New date (YYYY-MM-DD). Leave blank to do it later.",
+                                        "",
+                                      );
+                                      const time = date?.trim()
+                                        ? window.prompt("New time (e.g. 10:00am)", a.appointment_time ?? "")
+                                        : null;
+                                      run(async () => {
+                                        await resetNoShowFn({ data: { appointmentId: a.id, note } });
+                                        if (date?.trim() && time?.trim()) {
+                                          try {
+                                            await rescheduleAppointmentFn({
+                                              data: { appointmentId: a.id, date: date.trim(), time: time.trim() },
+                                            });
+                                          } catch (e) {
+                                            throw new Error(
+                                              `No-show reset, but the new time didn't save: ${(e as Error).message} Use Reschedule… to pick another time.`,
+                                            );
+                                          }
+                                        }
+                                      });
+                                    }}
+                                  >
+                                    Reset no-show (back to upcoming)…
                                   </DropdownMenuItem>
                                   <DropdownMenuSeparator />
                                 </>

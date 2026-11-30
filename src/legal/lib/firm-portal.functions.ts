@@ -78,6 +78,18 @@ export const markNoShowFn = createServerFn({ method: "POST" })
     );
   });
 
+export const resetNoShowFn = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((data: { appointmentId: string; note?: string; authorName?: string }) => {
+    if (typeof data?.appointmentId !== "string" || !data.appointmentId) throw new Error("Choose an appointment");
+    return { appointmentId: data.appointmentId, note: String(data.note ?? "").slice(0, 2000), authorName: data.authorName };
+  })
+  .handler(async ({ data, context }) => {
+    const caller = await resolveCaller(context as unknown as Ctx);
+    const { resetNoShow } = await import("./firm-portal.server");
+    return resetNoShow(data.appointmentId, { note: data.note, authorName: data.authorName ?? null }, caller);
+  });
+
 export const requestChaseFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((data: { appointmentId: string; note?: string }) => data)
