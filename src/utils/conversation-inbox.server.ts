@@ -3,6 +3,7 @@ import type { Database } from "@/integrations/supabase/types";
 import type { Conversation } from "@/components/ConversationPicker";
 import { inboxLeadSet } from "@/legal/lib/inbox.functions";
 import { normalizeAUPhone } from "./phone";
+import { readAllPages } from "@/lib/parallel-reads";
 
 type Db = SupabaseClient<Database>;
 type Filter = {
@@ -17,12 +18,10 @@ type Page<T> = PromiseLike<{
   error: { message: string } | null;
 }>;
 async function all<T>(read: (start: number, end: number) => Page<T>) {
-  const rows: T[] = [];
-  for (let start = 0; ; start += 500) {
-    const result = await read(start, start + 499);
-    if (result.error) throw new Error(result.error.message);
-    rows.push(...(result.data ?? []));
-    if (!result.data || result.data.length < 500) return rows;
+  try {
+    return await readAllPages(read, 500);
+  } catch (error) {
+    throw new Error((error as { message?: string }).message);
   }
 }
 function person(first: string | null, last: string | null) {

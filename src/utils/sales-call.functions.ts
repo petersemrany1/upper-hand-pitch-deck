@@ -1,3 +1,4 @@
+import { mapChunks, readAllPages } from "@/lib/parallel-reads";
 import { ALL_TAB_KEYS, changeHairTab, type TabKey } from "@/lib/tab-access";
 import { getUserSmsSender, ensureSmsConversation } from "./sms-sender.server";
 import { saveSalesOutcome, stampLatestCallOutcome } from "./sales-outcome.server";
@@ -1127,8 +1128,9 @@ async function calculateLeaderboard(data: LeaderboardInput) {
     const endInstant = end ? new Date(sydneyMidnight(addDays(end,1))) : now;
     const to = endInstant < now ? endInstant : now;
 
-    const { data: reps, error: repsError } = await supabaseAdmin.from("sales_reps").select("*");
-    if(repsError) throw repsError;
+    // Reps, dials and both booking tables don't depend on each other: read
+    // them side by side (pages too) instead of one after another.
+    const repsRead = supabaseAdmin.from("sales_reps").select("*");
 
     // Call metrics come from Twilio-derived call_records. The Twilio status
     // callback writes `duration` in seconds; `duration_seconds` is legacy.
@@ -1142,10 +1144,8 @@ async function calculateLeaderboard(data: LeaderboardInput) {
       duration: number | null; duration_seconds: number | null;
       outcome: string | null; status: string | null; called_at: string;
     };
-    const calls: LeaderboardCall[] = [];
     const PAGE = 1000;
-    for (let page = 0; ; page++) {
-      const { data: chunk, error: chunkError } = await supabaseAdmin.from("call_records")
+    const callsRead = readAllPages<LeaderboardCall>((a, b) => supabaseAdmin.from("call_records")
         .select("id, rep_id, lead_id, clinic_id, duration, duration_seconds, outcome, status, called_at")
         .gte("called_at", from.toISOString()).lt("called_at", to.toISOString())
         // Outbound dials only — inbound calls are not rep "calls made" and were
@@ -1153,30 +1153,21 @@ async function calculateLeaderboard(data: LeaderboardInput) {
         .eq("direction", "outbound")
         .or("clinic_id.is.null,lead_id.not.is.null")
         .order("called_at", { ascending: true }).order("id")
-        .range(page * PAGE, page * PAGE + PAGE - 1);
-      if(chunkError) throw chunkError;
-      const rows = (chunk ?? []) as unknown as LeaderboardCall[];
-      calls.push(...rows);
-      if (rows.length < PAGE) break;
-    }
-
+        .range(a, b) as unknown as PromiseLike<{ data: LeaderboardCall[] | null; error: unknown }>, PAGE);
 
     // Bookings are counted from appointment rows, using booked_at as the time
     // the booking was made (dedicated field, falls back to created_at via
     // backfill + default). Do not use the appointment date itself — a booking
     // made today for next week should still count on today's leaderboard.
     type BookingRow = {id:string;lead_id:string|null;booked_at:string|null};
-    const appointmentBookings:BookingRow[]=[];
-    const clinicAppointmentBookings:BookingRow[]=[];
-    for(const table of ["appointment_reminders","clinic_appointments"] as const) {
-      for(let offset=0;;offset+=PAGE) {
+    const bookingsRead = (table: "appointment_reminders" | "clinic_appointments") => readAllPages<BookingRow>((a, b) => {
         const base = table === "appointment_reminders" ? supabaseAdmin.from("appointment_reminders").select("id,lead_id,booked_at").neq("status","cancelled") : supabaseAdmin.from("clinic_appointments").select("id,lead_id,booked_at");
-        const q=base.gte("booked_at",from.toISOString()).lt("booked_at",to.toISOString()).order("id").range(offset,offset+PAGE-1);
-        const {data:chunk,error}=await q;if(error)throw error;
-        (table==='appointment_reminders'?appointmentBookings:clinicAppointmentBookings).push(...(chunk||[]));
-        if((chunk||[]).length<PAGE)break;
-      }
-    }
+        return base.gte("booked_at",from.toISOString()).lt("booked_at",to.toISOString()).order("id").range(a, b);
+      }, PAGE);
+    const [{ data: reps, error: repsError }, calls, appointmentBookings, clinicAppointmentBookings] = await Promise.all([
+      repsRead, callsRead, bookingsRead("appointment_reminders"), bookingsRead("clinic_appointments"),
+    ]);
+    if(repsError) throw repsError;
     // NOTE: we intentionally do NOT fall back to meta_leads.booking_date here.
     // booking_date is the APPOINTMENT date, not when the booking was made.
     // Bookings now only count from appointment_reminders / clinic_appointments,
@@ -1191,16 +1182,15 @@ async function calculateLeaderboard(data: LeaderboardInput) {
     ]));
 
     // Chunk the lead lookup too: `.in()` on 1000+ ids also hits the row cap.
-    const leadRows: { id: string; rep_id: string | null; first_name: string | null; last_name: string | null; deposit_paid_at: string | null; campaign_name: string | null }[] = [];
-    for (let i = 0; i < relevantLeadIds.length; i += 500) {
-      const slice = relevantLeadIds.slice(i, i + 500);
+    type LeadRow = { id: string; rep_id: string | null; first_name: string | null; last_name: string | null; deposit_paid_at: string | null; campaign_name: string | null };
+    const leadRows: LeadRow[] = (await mapChunks(relevantLeadIds, 500, async slice => {
       const { data: chunk, error: chunkError } = await supabaseAdmin
         .from("meta_leads")
         .select("id, rep_id, first_name, last_name, deposit_paid_at, campaign_name")
         .in("id", slice);
       if(chunkError) throw chunkError;
-      leadRows.push(...((chunk ?? []) as unknown as typeof leadRows));
-    }
+      return (chunk ?? []) as unknown as LeadRow[];
+    })).flat();
     // Deposit-paid timestamp per lead: any dial placed AFTER the deposit was
     // taken is a follow-up service call, not a sales call — excluded from the
     // leaderboard Calls count so reps aren't penalised/padded for follow-ups.

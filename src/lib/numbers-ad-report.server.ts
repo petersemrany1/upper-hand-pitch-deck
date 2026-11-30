@@ -3,6 +3,7 @@ import type { Database } from "@/integrations/supabase/types";
 import type { AdPerformanceRow } from "./ad-spend.functions";
 import { indexAds, manualOverlapDays, websiteKey, type DailyAd } from "./numbers-ad-identity";
 import { locationFromCampaign } from "./meta-spend.server";
+import { readAllPages } from "./parallel-reads";
 
 type Db = SupabaseClient<Database>;
 type Window = { from?: string; to?: string; start?: string; endExclusive?: string; city?: string };
@@ -15,12 +16,10 @@ type Lead = {
 };
 
 async function pages<T>(fetchPage: (lo: number, hi: number) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>) {
-  const out: T[] = [];
-  for (let lo = 0; ; lo += 500) {
-    const { data, error } = await fetchPage(lo, lo + 499);
-    if (error) throw new Error(error.message);
-    out.push(...(data ?? []));
-    if (!data || data.length < 500) return out;
+  try {
+    return await readAllPages(fetchPage, 500);
+  } catch (error) {
+    throw new Error((error as { message?: string }).message);
   }
 }
 

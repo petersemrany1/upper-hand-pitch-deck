@@ -15,6 +15,23 @@ export const LEGAL_MENU: LegalMenuItem[] = [
   { title: "Settings", url: "/settings", legalPath: "/settings" },
 ];
 
+type AccessResult = { data: unknown; error: unknown };
+let shared: { at: number; read: Promise<AccessResult> } | null = null;
+
+/**
+ * The signed-in person's Legal access. Several parts of the screen ask at the
+ * same moment; they share one request instead of each sending their own.
+ * Asking again a few seconds later reads it fresh.
+ */
+export function readLegalPortalAccess(): Promise<AccessResult> {
+  if (shared && Date.now() - shared.at < 5000) return shared.read;
+  const read = (legalDb().rpc("current_portal_access") as unknown as Promise<AccessResult>).catch(
+    (error: unknown) => ({ data: null, error }),
+  );
+  shared = { at: Date.now(), read };
+  return read;
+}
+
 /**
  * The signed-in person's Legal role once the move is live: undefined while
  * loading, null when they have no Legal staff access.
@@ -26,7 +43,7 @@ export function useLegalRole(): PortalRole | null | undefined {
     if (!loaded) return;
     if (!live) return setRole(null);
     let alive = true;
-    void (legalDb().rpc("current_portal_access") as unknown as Promise<{ data: unknown; error: unknown }>).then(
+    void readLegalPortalAccess().then(
       ({ data, error }) => {
         if (!alive) return;
         const r = !error && data && typeof data === "object" ? (data as PortalRole) : null;
@@ -53,7 +70,7 @@ export function useLegalMenu(): LegalMenuItem[] {
   useEffect(() => {
     if (!live) return setRole(null);
     let alive = true;
-    void (legalDb().rpc("current_portal_access") as unknown as Promise<{ data: unknown; error: unknown }>).then(
+    void readLegalPortalAccess().then(
       ({ data, error }) => {
         if (alive && !error && data && typeof data === "object") setRole(data as PortalRole);
       },

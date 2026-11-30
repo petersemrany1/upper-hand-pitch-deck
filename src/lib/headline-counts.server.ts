@@ -3,6 +3,7 @@ import type { Database } from "@/integrations/supabase/types";
 import { isExampleBooking } from "./booking-performance";
 import { addDays, sydneyMidnight } from "./reporting-period";
 import { sydneyTodayISO } from "./timezone";
+import { readAllPages } from "./parallel-reads";
 import { countBookingsMade, countShows, hairShowState, showsPeriod, type HeadlineCounts } from "./headline-counts";
 
 const PAGE = 1000;
@@ -25,12 +26,10 @@ export async function readHairHeadlineCounts(
   const bookedBefore = endInstant < now.toISOString() ? endInstant : now.toISOString();
 
   async function pages<T>(read: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>) {
-    const out: T[] = [];
-    for (let offset = 0; ; offset += PAGE) {
-      const { data, error } = await read(offset, offset + PAGE - 1);
-      if (error) throw new Error(`Headline query failed: ${error.message}`);
-      out.push(...(data ?? []));
-      if ((data?.length ?? 0) < PAGE) return out;
+    try {
+      return await readAllPages(read, PAGE);
+    } catch (error) {
+      throw new Error(`Headline query failed: ${(error as { message?: string }).message}`);
     }
   }
 

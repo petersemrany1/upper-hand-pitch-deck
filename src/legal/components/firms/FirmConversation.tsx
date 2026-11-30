@@ -1,5 +1,7 @@
 // Ported from the Legal app (family-law-floater/src/components/firms/FirmConversation.tsx). Re-run the port script to refresh.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+// Chat bubble styles: needed wherever a firm conversation shows (Inbox too).
+import "./firm-crm.css";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { MessageSquare, PhoneIncoming, PhoneOutgoing, Send, CheckCheck } from "lucide-react";
