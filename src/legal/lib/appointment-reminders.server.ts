@@ -329,6 +329,8 @@ export async function runAppointmentReminders(now = new Date()) {
       errorIf(holdError);
     }
   }
+  const { deliverPendingSupportCopies } = await import("./support-contact.server");
+  errors.push(...await deliverPendingSupportCopies());
   if (errors.length) {
     const { error: logError } = await db.from("error_logs").insert({
       source: "appointment-reminders",
@@ -625,7 +627,7 @@ export async function storeReminderInbound(input: {
   body: string;
   optOut: string;
 }): Promise<boolean> {
-  const { data, error } = await db.rpc("legal_store_reminder_inbound", {
+  const { data, error } = await db.rpc("legal_store_contact_inbound", {
     p_sid: input.sid,
     p_thread: input.threadId,
     p_lead: input.leadId,

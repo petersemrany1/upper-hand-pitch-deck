@@ -189,6 +189,8 @@ assert.equal(
 );
 await db.exec("update legal_firm_appointments set status='cancelled'");
 assert.equal(await claim(follow), false);
+const { testSupportContacts } = await import("./legal-support-contact-fixture.mjs");
+await testSupportContacts(db, sqlFile, scalar);
 await db.close();
 console.log(
   "Passed: YES, repeated webhooks, wrong line, phone confirmation, all delivery guards, reschedule, change request, cancellation, STOP and new firm defaults.",

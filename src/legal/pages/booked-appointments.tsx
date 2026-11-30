@@ -1,3 +1,4 @@
+import { SupportContactDialog } from "@/legal/components/appointments/support-contact";
 // Ported from the Legal app (family-law-floater/src/routes/_authenticated/booked-appointments.tsx). Re-run the port script to refresh.
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "@/legal/runtime/router";
@@ -223,6 +224,7 @@ function BookedAppointmentsPage() {
   const isBoldAdmin = useLegalRole()?.isAdmin === true;
   const { appointment: selectedAppointment } = Route.useSearch();
   const dialler = useDialler();
+  const [supportContact, setSupportContact] = useState<{leadId:string;clientName:string;appointmentId:string} | null>(null);
   const [callingName, setCallingName] = useState("");
   const [view, setView] = useState<View>(selectedAppointment ? "all" : "calls");
   const [firm, setFirm] = useState<string>("all");
@@ -788,6 +790,7 @@ function BookedAppointmentsPage() {
                               </Button>
                             </DropdownMenuTrigger>
                             <DropdownMenuContent align="end" className="w-56">
+                              {a.lead_id && <DropdownMenuItem onSelect={() => setSupportContact({leadId:a.lead_id!,clientName:clientName(a),appointmentId:a.id})}>Appointment support contact</DropdownMenuItem>}
                               {!done ? (
                                 <>
                                   <DropdownMenuItem
@@ -962,6 +965,7 @@ function BookedAppointmentsPage() {
           </div>
         </>
       )}
+      {supportContact && <SupportContactDialog {...supportContact} close={() => setSupportContact(null)} />}
     </main>
   );
 }

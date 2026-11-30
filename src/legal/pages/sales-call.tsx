@@ -1,3 +1,4 @@
+import { SupportContactButton } from "@/legal/components/appointments/support-contact";
 // Ported from the Legal app (family-law-floater/src/routes/_authenticated/sales-call.tsx). Re-run the port script to refresh.
 import { useFirmOffices } from "@/legal/components/firm-portal/FirmOffices";
 import { chosenOfficeId } from "@/legal/lib/firm-offices";
@@ -1295,6 +1296,7 @@ function SalesCallWorkspace() {
                       Rebook client
                     </Button>
                   )}
+                  <SupportContactButton key={"support-"+lead.id} leadId={lead.id} clientName={leadName(lead)} />
                   <PreviousCallsButton key={lead.id} leadId={lead.id} clientName={leadName(lead)} />
                   <Button
                     size="sm"

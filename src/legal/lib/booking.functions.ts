@@ -186,3 +186,36 @@ export const setConsultModeFn = createServerFn({ method: "POST" })
     const { setConsultMode } = await import("./booking.server");
     return setConsultMode(data.leadId, data.mode, data.locationId);
   });
+
+const supportLead = z.object({ leadId: z.string().uuid() });
+
+export const getSupportContactFn = createServerFn({ method: "POST" })
+  .middleware([requireSalesAccess])
+  .inputValidator(supportLead)
+  .handler(async ({data, context}) => {
+    await assertLeadAccess(context.supabase as never, data.leadId);
+    const { getSupportContact } = await import("./support-contact.server");
+    return getSupportContact(data.leadId);
+  });
+
+export const saveSupportContactFn = createServerFn({ method: "POST" })
+  .middleware([requireSalesAccess])
+  .inputValidator(supportLead.extend({
+    revision: z.string().uuid().nullable(),
+    contact: z.object({ name: z.string().trim().min(1).max(100), phone: z.string().trim().regex(/^[+\d ()-]{8,24}$/), consent: z.literal(true) }).nullable(),
+  }))
+  .handler(async ({data, context}) => {
+    await assertLeadAccess(context.supabase as never, data.leadId);
+    const { saveSupportContact } = await import("./support-contact.server");
+    await saveSupportContact(data.leadId, data.revision, data.contact, context.userId);
+    return {ok:true};
+  });
+
+export const sendSupportConfirmationFn = createServerFn({ method: "POST" })
+  .middleware([requireSalesAccess])
+  .inputValidator(supportLead.extend({ appointmentId: z.string().uuid(), revision: z.string().uuid() }))
+  .handler(async ({data, context}) => {
+    await assertLeadAccess(context.supabase as never, data.leadId);
+    const { sendCurrentSupportConfirmation } = await import("./support-contact.server");
+    return sendCurrentSupportConfirmation(data.leadId,data.appointmentId,data.revision);
+  });

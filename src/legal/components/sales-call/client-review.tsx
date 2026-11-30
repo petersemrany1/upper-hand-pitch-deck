@@ -1,3 +1,4 @@
+import { SupportContactButton } from "@/legal/components/appointments/support-contact";
 // Ported from the Legal app (family-law-floater/src/components/sales-call/client-review.tsx). Re-run the port script to refresh.
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, Eye, RefreshCw } from "lucide-react";
@@ -55,6 +56,7 @@ export function ClientReview({
         ) : (
           <>
             <div className="flex flex-wrap gap-2">
+              <SupportContactButton key={"support-"+lead.id} leadId={lead.id} clientName={leadName(lead)} />
               <PreviousCallsButton key={lead.id} leadId={lead.id} clientName={leadName(lead)} />
               <Button
                 variant="outline"

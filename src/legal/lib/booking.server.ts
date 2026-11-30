@@ -2,7 +2,7 @@
 import { appointmentOffice } from "./firm-offices";
 // All booking side effects in one privileged place. The client may not insert
 // appointments, touch packs, or create reminders directly.
-import { sendSmsToLead } from "./twilio.server";
+import { sendSmsToLead, toAuE164 } from "./twilio.server";
 
 export type BookingInput = {
   leadId: string;
@@ -239,6 +239,8 @@ export async function buildConfirmationSms(leadId: string): Promise<{
   body?: string;
   phone?: string | null;
   bookingKey?: string;
+  appointmentId?: string;
+  bookingVersion?: string;
 }> {
   const { supabaseAdmin } = await import("@/legal/integrations/supabase/client.server");
   const bookingKey = await confirmationKey(leadId);
@@ -268,7 +270,7 @@ export async function buildConfirmationSms(leadId: string): Promise<{
 
   const { data: appointment, error: appointmentError } = await supabaseAdmin
     .from("firm_appointments")
-    .select("consult_mode, location_id, location_name, location_address, location_parking_info, location_nearby_landmarks")
+    .select("id, appointment_attendance(booking_version), consult_mode, location_id, location_name, location_address, location_parking_info, location_nearby_landmarks")
     .eq("lead_id", leadId)
     .order("created_at", { ascending: false })
     .limit(1)
@@ -301,7 +303,9 @@ export async function buildConfirmationSms(leadId: string): Promise<{
   if (bookingKey !== (await confirmationKey(leadId))) {
     return { ok: false, error: "The appointment changed. Please review the confirmation again." };
   }
-  return { ok: true, body, phone: lead.phone, bookingKey };
+  const attendance = appointment.appointment_attendance;
+  const state = Array.isArray(attendance) ? attendance[0] : attendance;
+  return { ok: true, body, phone: lead.phone, bookingKey, appointmentId: appointment.id, bookingVersion: state?.booking_version };
 }
 
 /**
@@ -329,6 +333,7 @@ export async function sendBookingConfirmationSms(
   }
   const body = String(bodyOverride ?? "").trim() || composed.body!;
 
+  const started = new Date().toISOString();
   const { error: claimError } = await supabaseAdmin
     .from("app_settings")
     .insert({ key: composed.bookingKey!, value: { sent_at: new Date().toISOString() } });
@@ -344,6 +349,16 @@ export async function sendBookingConfirmationSms(
     // Release the guard so a genuine failure can be retried.
     await supabaseAdmin.from("app_settings").delete().eq("key", composed.bookingKey!);
     return { ok: false, error: result.error ?? "SMS failed" };
+  }
+  if (composed.appointmentId && composed.bookingVersion && result.sid && result.from) {
+    const { error } = await (supabaseAdmin as import("@supabase/supabase-js").SupabaseClient).rpc("legal_queue_support_copy", {
+      p_appointment: composed.appointmentId, p_version: composed.bookingVersion, p_kind: "booking",
+      p_sid: result.sid, p_client: toAuE164(composed.phone), p_line: result.from, p_started: started,
+    });
+    if (error) {
+      await supabaseAdmin.from("error_logs").insert({source:"booking-confirmation",message:"Check support copy after primary confirmation",detail:{appointmentId:composed.appointmentId}});
+      return {ok:false,error:"The client’s confirmation was sent. Staff need to check the support contact copy."};
+    }
   }
   return { ok: true };
 }
