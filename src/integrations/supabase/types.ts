@@ -6808,7 +6808,6 @@ export type Database = {
       }
       legal_sms_messages: {
         Row: {
-          sender_user_id: string | null
           auto_text_kind: string | null
           body: string | null
           created_at: string
@@ -6818,12 +6817,12 @@ export type Database = {
           id: string
           lead_id: string | null
           phone: string | null
+          sender_user_id: string | null
           thread_id: string | null
           twilio_sid: string | null
           updated_at: string
         }
         Insert: {
-          sender_user_id?: string | null
           auto_text_kind?: string | null
           body?: string | null
           created_at?: string
@@ -6833,12 +6832,12 @@ export type Database = {
           id?: string
           lead_id?: string | null
           phone?: string | null
+          sender_user_id?: string | null
           thread_id?: string | null
           twilio_sid?: string | null
           updated_at?: string
         }
         Update: {
-          sender_user_id?: string | null
           auto_text_kind?: string | null
           body?: string | null
           created_at?: string
@@ -6848,6 +6847,7 @@ export type Database = {
           id?: string
           lead_id?: string | null
           phone?: string | null
+          sender_user_id?: string | null
           thread_id?: string | null
           twilio_sid?: string | null
           updated_at?: string
