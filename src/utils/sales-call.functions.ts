@@ -1190,7 +1190,7 @@ async function calculateLeaderboard(data: LeaderboardInput) {
         .in("id", slice);
       if(chunkError) throw chunkError;
       return (chunk ?? []) as unknown as LeadRow[];
-    })).flat();
+    }, 10)).flat();
     // Deposit-paid timestamp per lead: any dial placed AFTER the deposit was
     // taken is a follow-up service call, not a sales call — excluded from the
     // leaderboard Calls count so reps aren't penalised/padded for follow-ups.

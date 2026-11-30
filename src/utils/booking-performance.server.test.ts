@@ -72,8 +72,8 @@ describe("booking report data access", () => {
     const report = await loadBookingPerformance(test.db, { period: "day" }, now);
     expect(report.total).toBe(1101);
     expect(report.conversion?.connectedPeople).toBe(1102);
-    expect(test.reads.filter(r => r.table === "clinic_appointments" && !r.filters.some(([key]) => key === "booking_rep_id")).map(r => r.offset)).toEqual([0, 500, 1000, 1500]);
-    expect(test.reads.filter(r => r.table === "call_records").map(r => r.offset)).toEqual([0, 500, 1000, 1500]);
+    expect(test.reads.filter(r => r.table === "clinic_appointments" && !r.filters.some(([key]) => key === "booking_rep_id")).map(r => r.offset)).toEqual([0, 500, 1000, 1500, 2000, 2500]);
+    expect(test.reads.filter(r => r.table === "call_records").map(r => r.offset)).toEqual([0, 500, 1000, 1500, 2000, 2500]);
   });
   it("does not turn a failed later page into a plausible partial count", async () => {
     const test = database({ id: "admin", role: "admin" }, { clinic_appointments: Array.from({ length: 501 }, (_, i) => appointment(`a${i}`)) }, "clinic_appointments", 500);

@@ -151,8 +151,12 @@ async function legalInbox(
   user: string,
   filter: Filter,
 ): Promise<Conversation[]> {
-  const [staff, ...pages] = await Promise.all([
+  // All the access checks at once (they're independent reads).
+  const [staff, accessRead, firmRead, repRead, ...pages] = await Promise.all([
     db.rpc("legal_has_sales_role"),
+    db.rpc("legal_inbox_scope"),
+    db.rpc("legal_can_manage_firm_pipeline"),
+    db.rpc("legal_current_sales_rep_id"),
     ...["/inbox", "/sales-call", "/booked-appointments"].map((p_page) =>
       db.rpc("legal_can_access_portal_page", { p_page }),
     ),
@@ -160,14 +164,46 @@ async function legalInbox(
   if ([staff, ...pages].some((r) => r.error))
     throw new Error("Could not verify Legal inbox access.");
   if (!staff.data || !pages.some((x) => x.data === true)) return [];
-  const [access, firm, rep] = await Promise.all([
-    db.rpc("legal_inbox_scope"),
-    db.rpc("legal_can_manage_firm_pipeline"),
-    db.rpc("legal_current_sales_rep_id"),
-  ]);
+  const [access, firm, rep] = [accessRead, firmRead, repRead];
   if (access.error || firm.error || rep.error)
     throw new Error("Could not verify Legal contact access.");
   const permitted = inboxLeadSet(access.data);
+  // Client texts and calls don't depend on the firm part: start reading them now.
+  const needClients = !(filter.source === "firm" || (permitted && !permitted.size));
+  const clientReads = needClients ? Promise.all([
+    all((a, b) =>
+      db
+        .from("legal_sms_threads")
+        .select("id,phone,lead_id")
+        .order("id")
+        .range(a, b),
+    ),
+    all((a, b) =>
+      db
+        .from("legal_client_leads")
+        .select("id,phone,first_name,last_name")
+        .order("id")
+        .range(a, b),
+    ),
+    all((a, b) =>
+      db
+        .from("legal_call_records")
+        .select("id,lead_id,rep_id,direction,created_at,duration_seconds")
+        .order("id")
+        .range(a, b),
+    ),
+    all((a, b) =>
+      db
+        .from("legal_sms_messages")
+        .select(
+          "id,lead_id,thread_id,twilio_sid,direction,body,created_at,sender_user_id",
+        )
+        .order("id")
+        .range(a, b),
+    ),
+  ]) : null;
+  // Avoid an unhandled rejection while the firm reads run; it is awaited below.
+  clientReads?.catch(() => {});
   const rows: Conversation[] = [];
   const mirrored = new Set<string>();
   if (firm.data) {
@@ -251,38 +287,7 @@ async function legalInbox(
   if (filter.source === "firm" || (permitted && !permitted.size)) return rows;
   const allowed = (id: string | null) =>
     permitted === null || (!!id && permitted.has(id));
-  const [threads, contacts, calls, messages] = await Promise.all([
-    all((a, b) =>
-      db
-        .from("legal_sms_threads")
-        .select("id,phone,lead_id")
-        .order("id")
-        .range(a, b),
-    ),
-    all((a, b) =>
-      db
-        .from("legal_client_leads")
-        .select("id,phone,first_name,last_name")
-        .order("id")
-        .range(a, b),
-    ),
-    all((a, b) =>
-      db
-        .from("legal_call_records")
-        .select("id,lead_id,rep_id,direction,created_at,duration_seconds")
-        .order("id")
-        .range(a, b),
-    ),
-    all((a, b) =>
-      db
-        .from("legal_sms_messages")
-        .select(
-          "id,lead_id,thread_id,twilio_sid,direction,body,created_at,sender_user_id",
-        )
-        .order("id")
-        .range(a, b),
-    ),
-  ]);
+  const [threads, contacts, calls, messages] = await clientReads!;
   const byThread = new Map(threads.map((t) => [t.id, t]));
   const byLead = new Map(contacts.map((l) => [l.id, l]));
   const latest = new Map<string, Conversation>();
@@ -353,6 +358,9 @@ export async function readInbox(
   email: string,
   filter: Filter,
 ) {
+  // Legal doesn't need the Hair rep row: start it straight away.
+  const legal = filter.source !== "hair" ? legalInbox(db, user, filter) : Promise.resolve([]);
+  legal.catch(() => {});
   const { data: rep, error } = await db
     .from("sales_reps")
     .select("id,role,allowed_tabs")
@@ -369,7 +377,7 @@ export async function readInbox(
     hairAllowed && (!filter.source || filter.source === "hair")
       ? hairInbox(db, user, rep.id, rep.role === "admin", filter)
       : [],
-    filter.source !== "hair" ? legalInbox(db, user, filter) : [],
+    legal,
   ]);
   const q = filter.search.trim().toLowerCase();
   return batches

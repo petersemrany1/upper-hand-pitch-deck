@@ -12,7 +12,7 @@ type Page<T> = PromiseLike<{ data: T[] | null; error: unknown }>;
 export async function readAllPages<T>(
   read: (from: number, to: number) => Page<T>,
   pageSize: number,
-  wave = 4,
+  wave = 6,
 ): Promise<T[]> {
   const rows: T[] = [];
   for (let first = 0; ; first += wave) {
