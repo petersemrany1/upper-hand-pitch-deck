@@ -9,17 +9,37 @@ type InboxContext = {
   >;
 };
 
+/**
+ * Who may see what. Admins see every conversation; everyone else only sees
+ * clients they're involved with (assigned to them, booked by them, or called
+ * by them). `leads` is null when the person sees everything.
+ */
 async function inboxAccess(context: InboxContext) {
-  const [staff, scope] = await Promise.all([
+  const [staff, scope, involved] = await Promise.all([
     context.supabase.rpc("has_sales_role"),
     context.supabase.rpc("is_sales_only_user"),
+    (context.supabase.rpc as unknown as (fn: string) => Promise<{ data: unknown; error: unknown }>)(
+      "legal_inbox_scope",
+    ),
   ]);
   if (staff.error || staff.data !== true || scope.error || typeof scope.data !== "boolean")
     throw new Error("An active sales profile is required");
-  if (scope.data) return { db: context.supabase, restricted: true };
+  const leads = inboxLeadSet(involved.error ? null : involved.data);
+  if (scope.data) return { db: context.supabase, restricted: true, leads };
   const { supabaseAdmin } = await import("@/legal/integrations/supabase/client.server");
-  return { db: supabaseAdmin, restricted: false };
+  return { db: supabaseAdmin, restricted: false, leads };
 }
+
+/** Reads the legal_inbox_scope answer. Anything unexpected shows nothing rather than everything. */
+export function inboxLeadSet(value: unknown): Set<string> | null {
+  const v = value as { all?: unknown; lead_ids?: unknown } | null;
+  if (v && v.all === true) return null;
+  const ids = Array.isArray(v?.lead_ids) ? v.lead_ids.filter((x): x is string => typeof x === "string") : [];
+  return new Set(ids);
+}
+
+const canSee = (leads: Set<string> | null, leadId: string | null | undefined) =>
+  leads === null || (!!leadId && leads.has(leadId));
 
 export type InboxMessage = {
   id: string;
@@ -56,14 +76,14 @@ export type InboxConversation = {
 export const listConversationsFn = createServerFn({ method: "GET" })
   .middleware([requireInboxAccess])
   .handler(async ({ context }) => {
-    const { db } = await inboxAccess(context);
+    const { db, leads } = await inboxAccess(context);
     const { data: threads } = await db
       .from("sms_threads")
       .select("id, lead_id, phone, last_message_at")
       .order("last_message_at", { ascending: false, nullsFirst: false })
-      .limit(200);
+      .limit(leads === null ? 200 : 3000);
 
-    const rows = threads ?? [];
+    const rows = (threads ?? []).filter((t) => canSee(leads, t.lead_id)).slice(0, 200);
     const leadIds = [...new Set(rows.map((t) => t.lead_id).filter(Boolean))] as string[];
     const names = new Map<string, string>();
     if (leadIds.length) {
@@ -105,10 +125,11 @@ export const getConversationFn = createServerFn({ method: "POST" })
     phone: input?.phone ?? null,
   }))
   .handler(async ({ data, context }) => {
-    const { db } = await inboxAccess(context);
+    const { db, leads } = await inboxAccess(context);
     const { last9 } = await import("./twilio.server");
 
     const items: InboxItem[] = [];
+    if (!canSee(leads, data.leadId)) return items;
 
     let messages: Array<{
       id: string;
@@ -186,16 +207,16 @@ export type CallLogEntry = {
 export const listCallsFn = createServerFn({ method: "GET" })
   .middleware([requireInboxAccess])
   .handler(async ({ context }) => {
-    const { db } = await inboxAccess(context);
+    const { db, leads } = await inboxAccess(context);
     const { data: calls } = await db
       .from("call_records")
       .select(
         "id, lead_id, direction, created_at, call_status, duration_seconds, recording_url, transcript",
       )
       .order("created_at", { ascending: false })
-      .limit(300);
+      .limit(leads === null ? 300 : 3000);
 
-    const rows = calls ?? [];
+    const rows = (calls ?? []).filter((c) => canSee(leads, c.lead_id)).slice(0, 300);
     const leadIds = [...new Set(rows.map((c) => c.lead_id).filter(Boolean))] as string[];
     const leadMap = new Map<string, { name: string; phone: string | null }>();
     if (leadIds.length) {
@@ -239,7 +260,7 @@ export const sendInboxSmsFn = createServerFn({ method: "POST" })
     return { leadId: input.leadId ?? null, phone: input.phone, body: input.body.trim() };
   })
   .handler(async ({ data, context }) => {
-    const { db, restricted } = await inboxAccess(context);
+    const { db, restricted, leads } = await inboxAccess(context);
     let leadId = data.leadId;
     if (restricted) {
       const { last9 } = await import("./twilio.server");
@@ -253,6 +274,7 @@ export const sendInboxSmsFn = createServerFn({ method: "POST" })
       if (!lead) throw new Error("You can only text your assigned clients");
       leadId = lead.id;
     }
+    if (!canSee(leads, leadId)) throw new Error("You can only text clients you're working with");
     const { sendSmsToLead } = await import("./twilio.server");
     const result = await sendSmsToLead(leadId, data.phone, data.body);
     return { ok: result.ok, error: result.error ?? null, from: result.from ?? null };
