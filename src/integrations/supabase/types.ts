@@ -6904,6 +6904,103 @@ export type Database = {
           },
         ]
       }
+      legal_support_contacts: {
+        Row: {
+          active: boolean
+          authorized_at: string
+          authorized_by: string
+          lead_id: string
+          name: string
+          phone: string
+          revision: string
+        }
+        Insert: {
+          active?: boolean
+          authorized_at?: string
+          authorized_by: string
+          lead_id: string
+          name: string
+          phone: string
+          revision?: string
+        }
+        Update: {
+          active?: boolean
+          authorized_at?: string
+          authorized_by?: string
+          lead_id?: string
+          name?: string
+          phone?: string
+          revision?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "legal_support_contacts_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "legal_client_leads"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      legal_support_dispatches: {
+        Row: {
+          appointment_id: string
+          booking_version: string
+          claimed_at: string | null
+          contact_revision: string
+          from_phone: string
+          id: string
+          kind: string
+          primary_at: string
+          primary_phone: string | null
+          primary_sid: string | null
+          sent_at: string | null
+          state: string
+          support_phone: string
+          support_sid: string | null
+        }
+        Insert: {
+          appointment_id: string
+          booking_version: string
+          claimed_at?: string | null
+          contact_revision: string
+          from_phone: string
+          id?: string
+          kind: string
+          primary_at: string
+          primary_phone?: string | null
+          primary_sid?: string | null
+          sent_at?: string | null
+          state?: string
+          support_phone: string
+          support_sid?: string | null
+        }
+        Update: {
+          appointment_id?: string
+          booking_version?: string
+          claimed_at?: string | null
+          contact_revision?: string
+          from_phone?: string
+          id?: string
+          kind?: string
+          primary_at?: string
+          primary_phone?: string | null
+          primary_sid?: string | null
+          sent_at?: string | null
+          state?: string
+          support_phone?: string
+          support_sid?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "legal_support_dispatches_appointment_id_fkey"
+            columns: ["appointment_id"]
+            isOneToOne: false
+            referencedRelation: "legal_firm_appointments"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       legal_user_roles: {
         Row: {
           created_at: string
@@ -9225,6 +9322,19 @@ export type Database = {
         }
         Relationships: []
       }
+      legal_appointment_reply_routes: {
+        Row: {
+          appointment_id: string | null
+          booking_version: string | null
+          from_phone: string | null
+          offered_at: string | null
+          revision: string | null
+          sid: string | null
+          support: boolean | null
+          to_phone: string | null
+        }
+        Relationships: []
+      }
       legal_crm_firm_overview: {
         Row: {
           ad_name: string | null
@@ -9972,6 +10082,7 @@ export type Database = {
         }
         Returns: string
       }
+      legal_claim_support_copy: { Args: { p_id: string }; Returns: boolean }
       legal_crm_firm_team: {
         Args: never
         Returns: {
@@ -10089,6 +10200,18 @@ export type Database = {
         Args: { p_from: string; p_to: string }
         Returns: Json
       }
+      legal_queue_support_copy: {
+        Args: {
+          p_appointment: string
+          p_client: string
+          p_kind: string
+          p_line: string
+          p_sid: string
+          p_started: string
+          p_version: string
+        }
+        Returns: undefined
+      }
       legal_rebook_client_after_no_show: {
         Args: {
           p_actor: string
@@ -10155,6 +10278,15 @@ export type Database = {
           p_total: number
         }
         Returns: undefined
+      }
+      legal_request_support_confirmation: {
+        Args: {
+          p_appointment: string
+          p_lead: string
+          p_line: string
+          p_revision: string
+        }
+        Returns: string
       }
       legal_reschedule_firm_appointment: {
         Args: {
@@ -10252,6 +10384,19 @@ export type Database = {
       legal_staff_portal_pages: {
         Args: { p_rep_id: string }
         Returns: string[]
+      }
+      legal_store_contact_inbound: {
+        Args: {
+          p_body: string
+          p_from: string
+          p_lead: string
+          p_opt_out: string
+          p_phone: string
+          p_sid: string
+          p_thread: string
+          p_to: string
+        }
+        Returns: boolean
       }
       legal_store_reminder_inbound: {
         Args: {
