@@ -1,11 +1,11 @@
 // Ported from the Legal app (family-law-floater/src/lib/email.server.ts). Re-run the port script to refresh.
 import { legalEnv } from "@/legal/runtime/env";
-// Single Resend sender used by handover + conflict alerts.
+// Keep the Legal booking sender on its verified domain.
 export const HANDOVER_FROM =
   legalEnv["HANDOVER_FROM_EMAIL"] ?? "Bold Marketing <bookings@bold-marketing.com.au>";
 export const INTERNAL_ALERT_TO = legalEnv["INTERNAL_ALERT_EMAIL"] ?? "peter@gobold.com.au";
 
-export async function sendEmail(input: {
+type EmailInput = {
   to: string[];
   cc?: string[];
   subject: string;
@@ -15,19 +15,50 @@ export async function sendEmail(input: {
   replyTo?: string;
   redactErrors?: boolean;
   idempotencyKey?: string;
-}): Promise<{ ok: boolean; error?: string }> {
+};
+
+type EmailResult = { ok: boolean; error?: string };
+
+export async function sendEmail(input: EmailInput): Promise<EmailResult> {
   const lovableKey = legalEnv["LOVABLE_API_KEY"];
   const resendKey = legalEnv["RESEND_API_KEY"];
   if (!lovableKey || !resendKey) {
     return { ok: false, error: "Email is not configured (missing keys)" };
   }
-  const response = await fetch("https://connector-gateway.lovable.dev/resend/emails", {
+  return submitEmail(input, { key: resendKey, gateway: lovableKey }, false);
+}
+
+// A Resend-issued key authenticates directly. A Lovable connection credential
+// authenticates via the gateway with this project's platform key.
+export async function sendFirmHandover(input: EmailInput): Promise<EmailResult> {
+  const key = legalEnv["RESEND_API_KEY"]?.trim();
+  if (!key) return { ok: false, error: "The Legal handover email key is missing." };
+  let gateway: string | undefined;
+  if (!key.startsWith("re_")) {
+    if (!key.startsWith("lovc_")) return { ok: false, error: "The Legal handover email key is invalid." };
+    gateway = legalEnv["LOVABLE_API_KEY"] || process.env.LOVABLE_API_KEY;
+    if (!gateway) return { ok: false, error: "The Legal handover email connection is missing its project key." };
+  }
+  try {
+    return await submitEmail({ ...input, redactErrors: true }, { key, gateway }, true);
+  } catch {
+    return { ok: false, error: "Sending could not be confirmed. Check the Legal email log before sending again." };
+  }
+}
+
+async function submitEmail(
+  input: EmailInput,
+  auth: { key: string; gateway?: string },
+  requireReceipt: boolean,
+): Promise<EmailResult> {
+  const endpoint = auth.gateway ? "https://connector-gateway.lovable.dev/resend/emails" : "https://api.resend.com/emails";
+  const response = await fetch(endpoint, {
     method: "POST",
-    ...(input.idempotencyKey ? { signal: AbortSignal.timeout(10000) } : {}),
+    ...(input.idempotencyKey || requireReceipt ? { signal: AbortSignal.timeout(requireReceipt ? 20000 : 10000) } : {}),
     headers: {
       "Content-Type": "application/json",
-      Authorization: `Bearer ${lovableKey}`,
-      "X-Connection-Api-Key": resendKey,
+      Authorization: `Bearer ${auth.gateway ?? auth.key}`,
+      ...(auth.gateway ? { "X-Connection-Api-Key": auth.key } : {}),
       ...(input.idempotencyKey ? { "Idempotency-Key": input.idempotencyKey } : {}),
     },
     body: JSON.stringify({
@@ -49,6 +80,12 @@ export async function sendEmail(input: {
       ok: false,
       error: `Email send failed [${response.status}]${input.redactErrors ? "" : `: ${errorBody}`}`,
     };
+  }
+  if (requireReceipt) {
+    const receipt = await response.json();
+    if (typeof receipt?.id !== "string" || !receipt.id.trim()) {
+      return { ok: false, error: "The email provider did not confirm sending. Check the Legal email log before sending again." };
+    }
   }
   return { ok: true };
 }

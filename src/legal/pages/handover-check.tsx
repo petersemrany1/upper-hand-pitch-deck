@@ -1,7 +1,7 @@
 // Ported from the Legal app (family-law-floater/src/routes/_authenticated/handover-check.tsx). Re-run the port script to refresh.
 import { useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
-import { runHandoverCheckFn } from "@/legal/lib/handover-check.functions";
+import { checkHandoverDeliveryFn, runHandoverCheckFn } from "@/legal/lib/handover-check.functions";
 import { prepareHandoverIntel } from "@/legal/lib/handover-preparation";
 import { readHandoverIntel } from "@/legal/lib/handover-stream";
 import type { HandoverCheckResult } from "@/legal/lib/handover-check.server";
@@ -18,6 +18,21 @@ export const Route = legalRoute({
 });
 function HandoverCheck() {
   const run = useServerFn(runHandoverCheckFn);
+  const checkDelivery = useServerFn(checkHandoverDeliveryFn);
+  const [checkingMail, setCheckingMail] = useState(false);
+  const [mailStatus, setMailStatus] = useState("");
+  async function checkMail(target: "legal-owner" | "hair-owner") {
+    setCheckingMail(true);
+    setMailStatus("Sending test…");
+    try {
+      const result = await checkDelivery({ data: target });
+      setMailStatus(result.ok ? "The email provider accepted the test." : result.error || "The check failed.");
+    } catch (error) {
+      setMailStatus(error instanceof Error ? error.message : "The check could not complete.");
+    } finally {
+      setCheckingMail(false);
+    }
+  }
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("Ready");
   const [result, setResult] = useState<HandoverCheckResult>();
@@ -112,6 +127,21 @@ function HandoverCheck() {
           </details>
         </>
       )}
+      <section aria-label="Email delivery check" className="space-y-3 border-t pt-5">
+        <h2 className="text-lg font-semibold">Email delivery check</h2>
+        <p>Both samples use fictional booking details and go only to peter@gobold.com.au.</p>
+        <div className="flex flex-wrap gap-3">
+          {([
+            ["legal-owner", "Email Peter a Legal sample"],
+            ["hair-owner", "Email Peter a Hair sample"],
+          ] as const).map(([target, label]) => (
+            <button key={target} className="rounded border px-4 py-2" disabled={checkingMail} onClick={() => void checkMail(target)}>
+              {label}
+            </button>
+          ))}
+        </div>
+        <p role="status">{mailStatus}</p>
+      </section>
     </main>
   );
 }

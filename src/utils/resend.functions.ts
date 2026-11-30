@@ -1,3 +1,4 @@
+import { sendViaHandoverMailer } from "./booking-handover-mailer.server";
 import { normalizeSmsPhone, INVALID_SMS_PHONE } from "./sms-phone";
 import { getUserSmsSender, ensureSmsConversation } from "./sms-sender.server";
 import { loadPatientConfirmation } from "./patient-confirmation.server";
@@ -358,44 +359,6 @@ async function sendViaResend(
   }
 }
 
-
-// Booking handover emails go through an external mailer, not Resend.
-async function sendViaHandoverMailer(to: string, cc: string[], subject: string, text: string, html: string) {
-  const url = process.env.HANDOVER_MAILER_URL;
-  const secret = process.env.HANDOVER_MAILER_SECRET;
-  if (!url || !secret) {
-    return { success: false as const, error: "Handover mailer not configured", rawResponse: null as unknown };
-  }
-  try {
-    const response = await fetch(url, {
-      method: "POST",
-      redirect: "follow",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        secret,
-        to,
-        ...(cc.length > 0 ? { cc: cc.join(", ") } : {}),
-        bcc: "peter@gobold.com.au",
-        subject,
-        html,
-        text,
-        fromName: "Hair Transplant Group",
-        replyTo: "peter@gobold.com.au",
-      }),
-    });
-    const raw = await response.text();
-    let parsed: unknown = null;
-    try { parsed = JSON.parse(raw); } catch { /* not JSON */ }
-    if (parsed && typeof parsed === "object" && (parsed as { ok?: unknown }).ok === true) {
-      return { success: true as const, id: null };
-    }
-    console.error("Handover mailer failure:", response.status, raw.slice(0, 500));
-    return { success: false as const, error: `Handover mailer failed [${response.status}]`, rawResponse: raw.slice(0, 500) as unknown };
-  } catch (error) {
-    console.error("Handover mailer request failed:", error);
-    return { success: false as const, error: "Handover mailer request failed", rawResponse: String(error) as unknown };
-  }
-}
 
 // ─── SERVER FUNCTIONS ───
 
@@ -1203,20 +1166,22 @@ export const sendClinicHandoverEmail = createServerFn({ method: "POST" })
     // dropped.
     let clinicRow: { email: string | null; handover_cc: string | null } | null = null;
     {
-      const { data: partnerRow } = await supabase
+      const { data: partnerRow, error: partnerError } = await supabase
         .from("partner_clinics")
         .select("email, handover_cc")
         .eq("id", data.clinicId)
         .maybeSingle();
+      if (partnerError) return { success: false, error: "Could not load the clinic's handover recipients. Try again." };
       if (partnerRow) {
         clinicRow = partnerRow;
       } else {
-        const { data: legacyRow } = await supabase
+        const { data: legacyRow, error: legacyError } = await supabase
           .from("clinics")
           .select("email, handover_cc")
           .eq("id", data.clinicId)
           .maybeSingle();
-        clinicRow = legacyRow ?? null;
+        if (legacyError || !legacyRow) return { success: false, error: "Could not load the clinic's handover recipients. Check the booking before sending." };
+        clinicRow = legacyRow;
       }
     }
     const clinicEmailTo = clinicRow?.email?.trim() || "peter@gobold.com.au";
@@ -1254,12 +1219,11 @@ export const sendClinicHandoverEmail = createServerFn({ method: "POST" })
       await logError("sendClinicHandoverEmail", result.error || "Handover mailer failed", {
         leadId: data.leadId,
         clinicName: data.clinicName,
-        response: result.rawResponse,
       });
       return result;
     }
 
-    // Resend confirmed delivery — stamp handover_sent_at so the
+    // Google accepted the email — stamp handover_sent_at so the
     // sales-call portal can unlock "Next Lead". If the deposit has
     // already been paid, also promote the lead to booked_deposit_paid
     // (this is the explicit rep action that closes the sale).

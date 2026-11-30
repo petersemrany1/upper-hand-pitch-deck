@@ -7,7 +7,7 @@ import { appointmentOffice } from "./firm-offices";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { containsBannedContent, lineLeaksBannedContent } from "./ai-analysis.server";
 import { publicBaseUrl } from "./twilio.server";
-import { INTERNAL_ALERT_TO, sendEmail } from "./email.server";
+import { INTERNAL_ALERT_TO, sendEmail, sendFirmHandover } from "./email.server";
 import { parseHandoverCc } from "./handover-recipients";
 import { getHandoverCc, HANDOVER_OWNER_EMAIL } from "./handover-recipients.server";
 import { formatIntelNotes, intelSections, renderIntelHtml } from "./handover-intel-format";
@@ -388,26 +388,24 @@ export async function sendHandoverEmail(
     return { ok: false, error: "Handover blocked — internal payment wording detected" };
   }
 
-  const sent = await sendEmail({ to: [to], cc, subject: bundle.subject!, html });
+  const sent = await sendFirmHandover({ to: [to], cc, subject: bundle.subject!, html });
   if (!sent.ok) return { ok: false, error: sent.error ?? "Email failed" };
 
-  // Persist any edits the rep made so the record matches what the firm got.
-  if (typeof override?.notes === "string") {
-    await supabaseAdmin
-      .from("client_leads")
-      .update({ call_notes: override.notes })
-      .eq("id", leadId);
-  }
-  if (typeof override?.funding === "string" && override.funding.trim()) {
-    await supabaseAdmin
-      .from("client_leads")
-      .update({ funding_preference: override.funding.trim() })
-      .eq("id", leadId);
-  }
-  await supabaseAdmin
+  // Record the sent handover and the rep's reviewed edits together.
+  const { data: saved, error: saveError } = await supabaseAdmin
     .from("client_leads")
-    .update({ handover_sent_at: new Date().toISOString(), status: "booked_deposit_paid" })
-    .eq("id", leadId);
+    .update({
+      handover_sent_at: new Date().toISOString(),
+      status: "booked_deposit_paid",
+      ...(typeof override?.notes === "string" ? { call_notes: override.notes } : {}),
+      ...(override?.funding?.trim() ? { funding_preference: override.funding.trim() } : {}),
+    })
+    .eq("id", leadId)
+    .select("id")
+    .maybeSingle();
+  if (saveError || !saved) {
+    return { ok: false, error: "The email was sent, but the booking could not be updated. Check the record before sending again." };
+  }
 
   // The firm portal must show exactly the same comprehensive brief the firm just
   // received by email — overwrite any earlier, thinner version.
