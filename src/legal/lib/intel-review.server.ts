@@ -14,7 +14,10 @@ export async function independentIntelReview(
     async () => {
       const response = await fetch("https://api.openai.com/v1/responses", {
         method: "POST",
-        signal: AbortSignal.timeout(90_000),
+        // Long calls need well over 90s to check against the whole transcript;
+        // a cut-off check is thrown away and retried, which made handovers take
+        // many minutes. 150s still fits inside the 180s the page waits per step.
+        signal: AbortSignal.timeout(150_000),
         headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
         body: JSON.stringify({
           model: "gpt-5.4",
