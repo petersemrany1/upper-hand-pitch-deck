@@ -6977,7 +6977,7 @@ function RightPanel({
   // In practiceMode, skip Twilio device registration entirely — the practice
   // page uses the ElevenLabs widget instead, so registering Twilio just burns
   // CPU and triggers Chrome's "this tab is using extra resources" warning.
-  const { status: deviceStatus, call: placeCall, hangup, sendDtmf, activeLeadId: deviceActiveLeadId } = useTwilioDevice(!practiceMode);
+  const { status: deviceStatus, call: placeCall, hangup, sendDtmf, activeLeadId: deviceActiveLeadId, activeCallStartedAt: deviceCallStartedAt } = useTwilioDevice(!practiceMode);
 
   const inCall = deviceStatus === "in-call" || deviceStatus === "connecting";
   const [showHandoverRequired, setShowHandoverRequired] = useState(false);
@@ -7057,6 +7057,8 @@ function RightPanel({
   };
 
   const [callTimer, setCallTimer] = useState(0);
+  // Re-render once a second during a live call so the shown time keeps moving.
+  const [nowTick, setNowTick] = useState(() => Date.now());
 
   // Forced-outcome modal: only arm it from a real call attempt made for the
   // currently selected lead. Do NOT hydrate old per-lead sessionStorage gates:
@@ -7469,6 +7471,13 @@ function RightPanel({
     return () => window.clearTimeout(t);
   }, [redialCountdown, deviceStatus]);
 
+  useEffect(() => {
+    if (practiceMode || deviceStatus !== "in-call") return;
+    setNowTick(Date.now());
+    const i = setInterval(() => setNowTick(Date.now()), 1000);
+    return () => clearInterval(i);
+  }, [practiceMode, deviceStatus]);
+
   // Practice mode: drive the timer from the ElevenLabs conversation status
   useEffect(() => {
     if (!practiceMode) return;
@@ -7744,7 +7753,14 @@ function RightPanel({
     ? OBJECTIONS.find((o) => o.q === openObjection) ?? null
     : null;
 
-  const fmtTimer = `${Math.floor(callTimer / 60).toString().padStart(2, "0")}:${(callTimer % 60).toString().padStart(2, "0")}`;
+  // Display only: count from when the live call connected, so a call this
+  // page didn't dial for the lead on screen (e.g. an answered callback)
+  // still shows its real length instead of sitting at 00:00. callTimer
+  // itself (used for the no-answer and outcome rules) is unchanged.
+  const shownSeconds = !practiceMode && deviceStatus === "in-call" && deviceCallStartedAt
+    ? Math.max(callTimer, Math.floor((nowTick - deviceCallStartedAt) / 1000))
+    : callTimer;
+  const fmtTimer = `${Math.floor(shownSeconds / 60).toString().padStart(2, "0")}:${(shownSeconds % 60).toString().padStart(2, "0")}`;
   const KEYPAD_KEYS = ["1","2","3","4","5","6","7","8","9","*","0","#"];
 
   return (
