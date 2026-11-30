@@ -1,7 +1,8 @@
 import { useLegalRole } from "@/legal/runtime/legal-menu";
 import { roleMayOpen } from "@/legal/lib/roles";
 import { createFileRoute, Outlet, useLocation, useNavigate } from "@tanstack/react-router";
-import { lazy, Suspense, useEffect, useRef } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { useCompactCrm } from "@/hooks/use-compact-crm";
 import { usePhoneViewport } from "@/hooks/use-phone-viewport";
@@ -148,7 +149,7 @@ function DashboardLayout() {
 
   return (
     <NotificationsProvider>
-      <DashboardFrame fitPhone={crm || location.pathname === "/clinics"}>
+      <DashboardFrame key={session.user.id} fitPhone={crm || location.pathname === "/clinics"}>
         <DashboardShell suppressBanner={isTrainingRoute}>
           <AppSidebar />
           <div className="flex-1 flex flex-col overflow-hidden">
@@ -186,13 +187,16 @@ function DashboardLayout() {
 }
 
 function DashboardFrame({ fitPhone, children }: { fitPhone: boolean; children: React.ReactNode }) {
+  const [queryClient] = useState(() => new QueryClient({defaultOptions:{queries:{retry:1}}}));
   const ref = useRef<HTMLDivElement>(null);
   const compact = useCompactCrm();
   usePhoneViewport(ref, fitPhone && compact);
   return (
+    <QueryClientProvider client={queryClient}>
     <SidebarProvider ref={ref} className={fitPhone ? "crm-viewport" : undefined} defaultOpen={false}>
       {children}
     </SidebarProvider>
+    </QueryClientProvider>
   );
 }
 
