@@ -2,7 +2,7 @@
 import { parseHandoverCc } from "./handover-recipients";
 
 // Included on every firm handover, independently of firm defaults or rep edits.
-export const HANDOVER_OWNER_EMAIL = "peter@gobold.com.au";
+export { HANDOVER_OWNER_EMAIL } from "./handover-recipients";
 
 export async function getHandoverCc(firmId: string): Promise<string[]> {
   const { supabaseAdmin } = await import("@/legal/integrations/supabase/client.server");

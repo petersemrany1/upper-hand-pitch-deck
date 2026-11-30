@@ -1,6 +1,8 @@
 // Ported from the Legal app (family-law-floater/src/lib/handover-recipients.ts). Re-run the port script to refresh.
 import { z } from "zod";
 
+export const HANDOVER_OWNER_EMAIL = "peter@gobold.com.au";
+
 /** Accept pasted addresses, but never silently drop a mistyped recipient. */
 export function parseHandoverCc(value: string | string[], to = ""): string[] {
   const addresses = (Array.isArray(value) ? value.join(";") : value)

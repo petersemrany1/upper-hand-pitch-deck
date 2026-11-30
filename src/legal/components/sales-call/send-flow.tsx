@@ -13,6 +13,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/legal/components/ui/select";
+import { HandoverCcFields } from "@/legal/components/firm-portal/HandoverCcFields";
+import { parseHandoverCc } from "@/legal/lib/handover-recipients";
 import { withIntelPreview } from "@/legal/lib/handover-intel-format";
 import { FUNDING_LABELS } from "@/legal/lib/client-leads";
 import {
@@ -170,7 +172,7 @@ export function HandoverDialog({
   onSend: (payload: { to: string; cc: string; notes: string; funding: string }) => void;
 }) {
   const [to, setTo] = useState("");
-  const [cc, setCc] = useState("");
+  const [cc, setCc] = useState<string[]>([]);
   const [notes, setNotes] = useState("");
   const notesEdited = useRef(false);
   const [notesReviewed, setNotesReviewed] = useState(false);
@@ -179,7 +181,7 @@ export function HandoverDialog({
   useEffect(() => {
     if (!open || !preview?.ok) return;
     setTo(preview.to ?? "");
-    setCc(defaultCc);
+    setCc(defaultCc ? defaultCc.split(", ") : []);
   }, [open, preview?.ok, preview?.to, defaultCc]);
 
   useEffect(() => {
@@ -197,6 +199,8 @@ export function HandoverDialog({
   const manualNotes = notesEdited.current && Boolean(notes.trim());
   const reviewedNotes = notesReviewed && Boolean(notes.trim());
   const needsReview = (intelBuilding || Boolean(intelError)) && !manualNotes && !reviewedNotes;
+  let ccError = "";
+  try { parseHandoverCc(cc, to); } catch (error) { ccError = (error as Error).message; }
   const sendBlockedReason = loading
     ? "Loading the handover…"
     : !preview?.ok
@@ -207,7 +211,7 @@ export function HandoverDialog({
           ? "Check that the saved notes include the latest call before continuing."
           : !to.trim()
             ? "Enter the firm's email address before sending."
-            : null;
+            : ccError || null;
 
   return (
     <Dialog open={open} onOpenChange={(v) => (v ? null : onCancel())}>
@@ -362,20 +366,9 @@ export function HandoverDialog({
               />
             </div>
 
-            <div className="space-y-1">
-              <label htmlFor="handover-cc" className="text-xs font-semibold">
-                CC recipients (optional)
-              </label>
-              <Input
-                id="handover-cc"
-                value={cc}
-                onChange={(e) => setCc(e.target.value)}
-                placeholder="colleague@firm.com.au, assistant@firm.com.au"
-              />
-              <p className="text-xs text-muted-foreground">
-                These people receive the full handover. Changes here apply to this email only. Save
-                regular recipients under the firm's Profile → Handover emails.
-              </p>
+            <div className="space-y-2">
+              <HandoverCcFields emails={cc} onChange={setCc} disabled={sending} />
+              <p className="text-xs text-muted-foreground">Changes apply to this email only. For every handover, use the firm’s Manage → Handover tab.</p>
             </div>
             {Boolean(preview?.automaticCc?.length) && (
               <div className="space-y-1 rounded-md border bg-muted/40 px-2.5 py-2">
@@ -426,7 +419,7 @@ export function HandoverDialog({
               Cancel
             </Button>
             <Button
-              onClick={() => onSend({ to: to.trim(), cc, notes, funding })}
+              onClick={() => onSend({ to: to.trim(), cc: cc.join("\n"), notes, funding })}
               disabled={sending || Boolean(sendBlockedReason)}
               aria-describedby={sendBlockedReason ? "handover-send-status" : undefined}
               size="sm"
