@@ -25,7 +25,10 @@ let shared: { at: number; read: Promise<AccessResult> } | null = null;
  */
 export function readLegalPortalAccess(): Promise<AccessResult> {
   if (shared && Date.now() - shared.at < 5000) return shared.read;
-  const read = (legalDb().rpc("current_portal_access") as unknown as Promise<AccessResult>).catch(
+  // The database call is "thenable" but not a real Promise (no .catch), so
+  // wrap it before adding error handling.
+  const read = Promise.resolve(legalDb().rpc("current_portal_access") as unknown as PromiseLike<AccessResult>).then(
+    (result) => result,
     (error: unknown) => ({ data: null, error }),
   );
   shared = { at: Date.now(), read };
