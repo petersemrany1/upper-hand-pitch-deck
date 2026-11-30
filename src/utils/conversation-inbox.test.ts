@@ -18,6 +18,7 @@ function fixture(all: boolean) {
     ],
     call_records: [],
     meta_leads: [],
+    clinic_appointments: [],
     legal_firm_application_messages: [
       {
         id: "out",

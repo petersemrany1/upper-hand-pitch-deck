@@ -33,13 +33,21 @@ function answered(direction: string | null, seconds: number | null) {
     direction === "outbound" || (direction === "inbound" && (seconds ?? 0) > 0)
   );
 }
+/**
+ * Hair conversations. "Mine" is what this person texted or spoke on. Admins'
+ * "All" is every conversation; everyone else's "All" is only clients they're
+ * involved with: texted, called, assigned to them, or booked by them.
+ */
 async function hairInbox(
   db: Db,
   user: string,
   rep: string,
+  admin: boolean,
   filter: Filter,
 ): Promise<Conversation[]> {
-  const [threads, sent, calls] = await Promise.all([
+  const scoped = filter.mine || !admin;
+  const wide = !filter.mine && !admin;
+  const [threads, sent, calls, leads, booked] = await Promise.all([
     all((a, b) => {
       let q = db
         .from("sms_threads")
@@ -50,7 +58,7 @@ async function hairInbox(
       if (filter.id) q = q.eq("id", filter.id);
       return q.range(a, b);
     }),
-    filter.mine
+    scoped
       ? all((a, b) =>
           db
             .from("sms_messages")
@@ -61,7 +69,7 @@ async function hairInbox(
             .range(a, b),
         )
       : [],
-    filter.mine
+    scoped
       ? all((a, b) =>
           db
             .from("call_records")
@@ -71,32 +79,51 @@ async function hairInbox(
             .range(a, b),
         )
       : [],
+    all((a, b) =>
+      db
+        .from("meta_leads")
+        .select("id,phone,first_name,last_name,rep_id")
+        .order("created_at", { ascending: false })
+        .order("id")
+        .range(a, b),
+    ),
+    wide
+      ? all((a, b) =>
+          db
+            .from("clinic_appointments")
+            .select("id,lead_id,patient_phone")
+            .eq("booking_rep_id", rep)
+            .order("id")
+            .range(a, b),
+        )
+      : [],
   ]);
   const ids = new Set(sent.map((m) => m.thread_id));
+  const spoke = (c: (typeof calls)[number]) =>
+    c.status !== "blocked" && answered(c.direction, c.duration_seconds ?? c.duration);
   const phones = new Set(
     calls
-      .filter(
-        (c) =>
-          c.status !== "blocked" &&
-          answered(c.direction, c.duration_seconds ?? c.duration),
-      )
+      .filter((c) => wide || spoke(c))
       .map((c) => normalizeAUPhone(c.phone ?? ""))
       .filter(Boolean),
   );
+  if (wide) {
+    const leadPhone = new Map(leads.map((l) => [l.id, l.phone]));
+    const add = (phone: string | null | undefined) => {
+      const key = normalizeAUPhone(phone ?? "");
+      if (key) phones.add(key);
+    };
+    for (const l of leads) if (l.rep_id === rep) add(l.phone);
+    for (const b of booked) {
+      add(b.patient_phone);
+      if (b.lead_id) add(leadPhone.get(b.lead_id));
+    }
+  }
   const visible = threads.filter(
-    (t) =>
-      !filter.mine || ids.has(t.id) || phones.has(normalizeAUPhone(t.phone)),
+    (t) => !scoped || ids.has(t.id) || phones.has(normalizeAUPhone(t.phone)),
   );
   if (!visible.length) return [];
   const names = new Map<string, string>();
-  const leads = await all((a, b) =>
-    db
-      .from("meta_leads")
-      .select("id,phone,first_name,last_name")
-      .order("created_at", { ascending: false })
-      .order("id")
-      .range(a, b),
-  );
   for (const l of leads) {
     const key = normalizeAUPhone(l.phone ?? "");
     const name = person(l.first_name, l.last_name);
@@ -341,7 +368,7 @@ export async function readInbox(
       rep.allowed_tabs.includes("phone"));
   const batches = await Promise.all([
     hairAllowed && (!filter.source || filter.source === "hair")
-      ? hairInbox(db, user, rep.id, filter)
+      ? hairInbox(db, user, rep.id, rep.role === "admin", filter)
       : [],
     filter.source !== "hair" ? legalInbox(db, user, filter) : [],
   ]);
