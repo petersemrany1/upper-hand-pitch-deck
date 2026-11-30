@@ -5,6 +5,9 @@ import { createClient } from "@supabase/supabase-js";
 import { logError } from "./error-logger.functions";
 import { getUserSmsSender, ensureSmsConversation } from "./sms-sender.server";
 
+// Twilio reports delivery back here so the Inbox shows "delivered" (same URL the Inbox texts use).
+const SMS_STATUS_CALLBACK = "https://hairtransplantgroup.lovable.app/api/public/hooks/twilio-message-status";
+
 function getAdminClient() {
   const url = process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL;
   const key =
@@ -78,6 +81,7 @@ export const sendPaymentLinkSMS = createServerFn({ method: "POST" }).middleware(
         To: formattedPhone,
         From: from,
         Body: message,
+        StatusCallback: SMS_STATUS_CALLBACK,
       }),
     });
 

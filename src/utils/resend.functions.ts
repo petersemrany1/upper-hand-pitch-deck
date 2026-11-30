@@ -11,6 +11,9 @@ import { createClient } from "@supabase/supabase-js";
 import { createStripeCheckoutSession } from "./stripe.functions";
 import { norwoodNeedsExpectations } from "@/lib/norwood";
 
+// Twilio reports delivery back here so the Inbox shows "delivered" (same URL the Inbox texts use).
+const SMS_STATUS_CALLBACK = "https://hairtransplantgroup.lovable.app/api/public/hooks/twilio-message-status";
+
 /**
  * Deposit links use the lead's private deposit_token (?t=) so the internal
  * lead id is never exposed in an SMS.
@@ -721,6 +724,7 @@ export const sendContractSMS = createServerFn({ method: "POST" })
           To: formattedPhone,
           From: fromNumber,
           Body: message,
+          StatusCallback: SMS_STATUS_CALLBACK,
         }),
       });
 
@@ -1330,6 +1334,7 @@ export const sendDepositSmsToPatient = createServerFn({ method: "POST" })
             To: formatted,
             From: TWILIO_FROM,
             Body: message,
+            StatusCallback: SMS_STATUS_CALLBACK,
           }),
         }
       );
@@ -1409,6 +1414,7 @@ export const sendBookingConfirmationSms = createServerFn({ method: "POST" })
             To: formatted,
             From: TWILIO_FROM,
             Body: message,
+            StatusCallback: SMS_STATUS_CALLBACK,
           }),
         }
       );
@@ -1485,7 +1491,7 @@ export const sendManualSms = createServerFn({ method: "POST" })
               "Basic " + Buffer.from(`${accountSid}:${authToken}`).toString("base64"),
             "Content-Type": "application/x-www-form-urlencoded",
           },
-          body: new URLSearchParams({ To: formatted, From: TWILIO_FROM, Body: data.body }),
+          body: new URLSearchParams({ To: formatted, From: TWILIO_FROM, Body: data.body, StatusCallback: SMS_STATUS_CALLBACK }),
         }
       );
 
@@ -1723,6 +1729,7 @@ export const sendStandaloneDepositSms = createServerFn({ method: "POST" })
             To: formatted,
             From: TWILIO_FROM,
             Body: message,
+            StatusCallback: SMS_STATUS_CALLBACK,
           }),
         }
       );
