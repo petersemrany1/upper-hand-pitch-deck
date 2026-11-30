@@ -10034,6 +10034,7 @@ export type Database = {
         }
         Returns: undefined
       }
+      legal_inbox_scope: { Args: never; Returns: Json }
       legal_is_admin_user: { Args: never; Returns: boolean }
       legal_is_firm_user_for: { Args: { _firm_id: string }; Returns: boolean }
       legal_is_phone_suppressed: { Args: { p: string }; Returns: boolean }
