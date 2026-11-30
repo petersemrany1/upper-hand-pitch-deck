@@ -59,6 +59,7 @@ import { sydneyTodayISO } from "@/legal/lib/timezone";
 
 // Rendered inside the Upper Hand portal when Legal is selected.
 import { legalRoute } from "@/legal/bridge/route";
+import { useLegalRole } from "@/legal/runtime/legal-menu";
 export { BookedAppointmentsPage as LegalPage };
 export const Route = legalRoute({
   validateSearch: (search: Record<string, unknown>): { appointment?: string } =>
@@ -218,6 +219,8 @@ function fmtDate(d: string | null): string {
 
 function BookedAppointmentsPage() {
   const qc = useQueryClient();
+  // Resetting a no-show is for Bold admins only (the server enforces this too).
+  const isBoldAdmin = useLegalRole()?.isAdmin === true;
   const { appointment: selectedAppointment } = Route.useSearch();
   const dialler = useDialler();
   const [callingName, setCallingName] = useState("");
@@ -866,7 +869,7 @@ function BookedAppointmentsPage() {
                                   <DropdownMenuSeparator />
                                 </>
                               ) : null}
-                              {a.outcome === "noshow" || (a.status === "no_show" && !a.outcome) ? (
+                              {isBoldAdmin && (a.outcome === "noshow" || (a.status === "no_show" && !a.outcome)) ? (
                                 <>
                                   <DropdownMenuItem
                                     onSelect={() => {
