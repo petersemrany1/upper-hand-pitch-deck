@@ -961,6 +961,14 @@
   margin-top: 9px;
   color: var(--crm-accent);
 }
+/* The conversation is also shown in the Inbox, outside .firm-crm, so it needs
+   the same colours there (the Send button was white-on-nothing without them). */
+.firm-conversation {
+  --crm-ink: #18253a;
+  --crm-muted: #718096;
+  --crm-line: #e7ebf1;
+  --crm-accent: #4f46e5;
+}
 .firm-text-composer {
   flex-shrink: 0;
   padding: 16px 20px;
