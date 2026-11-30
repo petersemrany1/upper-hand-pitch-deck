@@ -212,3 +212,125 @@ export async function testSquareDepositWebhook() {
   })) as { subscription_test_result?: { status_code?: number; payload?: string } };
   return { subscriptionId: sub.id, statusCode: res.subscription_test_result?.status_code ?? null };
 }
+
+// ---------- Bold Marketing Stripe (firm contract payments) ----------
+//
+// Stripe only reveals a webhook's signing secret when the endpoint is created,
+// so setupBoldStripeWebhook() creates the live endpoint itself with the Stripe
+// key the app already has, stores the secret server-side (admins only) and
+// switches off the old app's endpoint. A LEGAL_BOLD_STRIPE_WEBHOOK_SECRET
+// secret, if ever set, still wins.
+
+const BOLD_STRIPE_SETTING = "bold_stripe_webhook_secret";
+const BOLD_STRIPE_PATH = "/api/public/hooks/bold-stripe";
+let boldStripeCache: { at: number; secret: string | null } | null = null;
+
+export async function boldStripeWebhookSecret(): Promise<string | null> {
+  const fromSecret = legalEnv["BOLD_STRIPE_WEBHOOK_SECRET"];
+  if (fromSecret) return fromSecret;
+  if (boldStripeCache && Date.now() - boldStripeCache.at < TTL) return boldStripeCache.secret;
+  const { supabaseAdmin } = await import("@/legal/integrations/supabase/client.server");
+  const { data } = await supabaseAdmin
+    .from("app_settings")
+    .select("value")
+    .eq("key", BOLD_STRIPE_SETTING)
+    .maybeSingle();
+  const secret = ((data?.value as { secret?: string } | null)?.secret ?? null) || null;
+  boldStripeCache = { at: Date.now(), secret };
+  return secret;
+}
+
+type StripeEndpoint = { id: string; url: string; status?: string; enabled_events?: string[]; api_version?: string | null };
+
+async function stripeCall(key: string, method: string, path: string, form?: Record<string, string>) {
+  const res = await fetch(`https://api.stripe.com/v1${path}`, {
+    method,
+    headers: {
+      Authorization: `Bearer ${key}`,
+      ...(form ? { "Content-Type": "application/x-www-form-urlencoded" } : {}),
+    },
+    body: form ? new URLSearchParams(form).toString() : undefined,
+    signal: AbortSignal.timeout(15000),
+  });
+  const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+  return { ok: res.ok, status: res.status, json };
+}
+
+const isBoldPath = (url: string) => {
+  try {
+    return new URL(url).pathname.replace(/\/$/, "") === BOLD_STRIPE_PATH;
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * Point Bold Marketing's contract-payment webhook at the live app. Only acts on
+ * a Stripe account that already has a bold-stripe webhook (so it can't touch
+ * the wrong account). Never returns the secret.
+ */
+export async function setupBoldStripeWebhook() {
+  const candidates = [legalEnv["BOLD_STRIPE_SECRET_KEY"], process.env["STRIPE_SECRET_KEY"]].filter(
+    (k): k is string => !!k,
+  );
+  let key: string | null = null;
+  let endpoints: StripeEndpoint[] = [];
+  for (const candidate of candidates) {
+    const r = await stripeCall(candidate, "GET", "/webhook_endpoints?limit=100");
+    if (!r.ok) continue;
+    const list = ((r.json.data as StripeEndpoint[] | undefined) ?? []);
+    if (list.some((e) => isBoldPath(e.url))) {
+      key = candidate;
+      endpoints = list;
+      break;
+    }
+  }
+  if (!key) throw new Error("No working Stripe key can see the Bold Marketing contract webhook");
+  const url = `${publicBaseUrl().replace(/\/$/, "")}${BOLD_STRIPE_PATH}`;
+  const old = endpoints.filter((e) => isBoldPath(e.url) && e.url.replace(/\/$/, "") !== url);
+  const current = endpoints.find((e) => e.url.replace(/\/$/, "") === url);
+  const template = old[0] ?? current;
+  const events = template?.enabled_events?.length ? template.enabled_events : ["checkout.session.completed"];
+  let action: "created" | "kept";
+  let endpointId: string;
+  if (current && current.status !== "disabled" && (await boldStripeWebhookSecret())) {
+    action = "kept";
+    endpointId = current.id;
+  } else {
+    // Stripe only shows a secret on creation: replace any copy we hold no secret for.
+    if (current) await stripeCall(key, "DELETE", `/webhook_endpoints/${current.id}`);
+    const form: Record<string, string> = { url, description: "Bold Portal: firm contract payments" };
+    events.forEach((e, i) => (form[`enabled_events[${i}]`] = e));
+    if (template?.api_version) form["api_version"] = template.api_version;
+    const made = await stripeCall(key, "POST", "/webhook_endpoints", form);
+    const secret = made.json.secret as string | undefined;
+    if (!made.ok || !secret) throw new Error(`Stripe could not create the webhook (HTTP ${made.status})`);
+    endpointId = made.json.id as string;
+    const { supabaseAdmin } = await import("@/legal/integrations/supabase/client.server");
+    const { error } = await supabaseAdmin.from("app_settings").upsert(
+      { key: BOLD_STRIPE_SETTING, value: { secret, endpoint_id: endpointId, url, set_at: new Date().toISOString() } },
+      { onConflict: "key" },
+    );
+    if (error) {
+      await stripeCall(key, "DELETE", `/webhook_endpoints/${endpointId}`);
+      throw new Error(`Could not save the Stripe webhook secret: ${error.message}`);
+    }
+    boldStripeCache = { at: Date.now(), secret };
+    action = "created";
+  }
+  const disabled: string[] = [];
+  for (const e of old) {
+    if (e.status === "disabled") continue;
+    const r = await stripeCall(key, "POST", `/webhook_endpoints/${e.id}`, { disabled: "true" });
+    if (r.ok) disabled.push(e.url);
+  }
+  return {
+    action,
+    endpointId,
+    url,
+    events,
+    oldEndpointsSwitchedOff: disabled,
+    usedKey: key === legalEnv["BOLD_STRIPE_SECRET_KEY"] ? "LEGAL_BOLD_STRIPE_SECRET_KEY" : "STRIPE_SECRET_KEY",
+    secretOverride: !!legalEnv["BOLD_STRIPE_WEBHOOK_SECRET"],
+  };
+}

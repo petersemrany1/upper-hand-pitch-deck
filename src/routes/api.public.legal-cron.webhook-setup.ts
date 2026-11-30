@@ -12,7 +12,16 @@ export const Route = createFileRoute("/api/public/legal-cron/webhook-setup")({
         if (rejection) return rejection;
         const { setupSquareDepositWebhook, annatureEndpointStatus, testSquareDepositWebhook } =
           await import("@/legal/lib/webhook-keys.server");
-        const body = (await request.json().catch(() => ({}))) as { test?: boolean };
+        const body = (await request.json().catch(() => ({}))) as { test?: boolean; boldStripe?: boolean };
+        // {"boldStripe":true}: only point Bold Marketing's contract-payment webhook at this app.
+        if (body.boldStripe) {
+          const { setupBoldStripeWebhook } = await import("@/legal/lib/webhook-keys.server");
+          try {
+            return Response.json({ boldStripe: await setupBoldStripeWebhook() });
+          } catch (e) {
+            return Response.json({ boldStripe: { error: (e as Error).message } });
+          }
+        }
         // {"test":true}: only ask Square to send a sample event and report the answer.
         if (body.test) {
           try {

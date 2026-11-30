@@ -1,6 +1,5 @@
 // Ported from the Legal app (family-law-floater/src/routes/api/public/hooks/bold-stripe.ts). Re-run the port script to refresh.
 import { legalHookOff } from "@/legal/runtime/hooks";
-import { legalEnv } from "@/legal/runtime/env";
 import { createFileRoute } from "@tanstack/react-router";
 
 /**
@@ -16,7 +15,8 @@ export const Route = createFileRoute("/api/public/hooks/bold-stripe")({
         const legalOff = legalHookOff();
         if (legalOff) return legalOff;
         const payload = await request.text();
-        const secret = legalEnv["BOLD_STRIPE_WEBHOOK_SECRET"];
+        const { boldStripeWebhookSecret } = await import("@/legal/lib/webhook-keys.server");
+        const secret = await boldStripeWebhookSecret();
         if (!secret) {
           console.error("[bold-stripe] BOLD_STRIPE_WEBHOOK_SECRET not configured");
           return new Response("Not configured", { status: 500 });
