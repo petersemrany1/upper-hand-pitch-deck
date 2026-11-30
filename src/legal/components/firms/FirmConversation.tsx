@@ -62,9 +62,9 @@ export function FirmConversation({
   history,
 }: {
   history: ReturnType<typeof useFirmConversationHistory>;
-  app: FirmApplication;
+  app: Pick<FirmApplication,"id"|"first_name"|"firm_name"|"phone">;
   calls: FirmCall[];
-  onDirtyChange: (dirty: boolean) => void;
+  onDirtyChange?: (dirty: boolean) => void;
   callsError?: string | undefined;
   userId?: string;
 }) {
@@ -89,6 +89,7 @@ export function FirmConversation({
   const refresh = () => {
     void client.invalidateQueries({ queryKey: ["firm-conversation", app.id] });
     void client.invalidateQueries({ queryKey: ["firm-conversation-inbox"] });
+    void client.invalidateQueries({ queryKey: ["personal-inbox"] });
     void client.invalidateQueries({ queryKey: ["firm-call-workspace", app.id] });
   };
   const mutation = useMutation({ mutationFn: send });
@@ -101,7 +102,7 @@ export function FirmConversation({
     onError: (error: Error) => toast.error(error.message),
   });
   useEffect(() => {
-    onDirtyChange((!protectedDraft && (!!draft.trim() || !!attempt)) || mutation.isPending);
+    onDirtyChange?.((!protectedDraft && (!!draft.trim() || !!attempt)) || mutation.isPending);
   }, [draft, mutation.isPending, attempt, protectedDraft, onDirtyChange]);
   const events = [
     ...messages.map((m) => ({ id: m.id, date: m.created_at, message: m, call: null })),

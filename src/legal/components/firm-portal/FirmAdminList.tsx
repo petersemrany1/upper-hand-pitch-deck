@@ -1,4 +1,5 @@
 // Ported from the Legal app (family-law-floater/src/components/firm-portal/FirmAdminList.tsx). Re-run the port script to refresh.
+import { FirmReminderSettings } from "@/legal/components/appointments/reminder-settings";
 import { FirmOffices, useFirmOffices } from "./FirmOffices";
 import { useEffect, useId, useState } from "react";
 import { Link } from "@/legal/runtime/router";
@@ -251,12 +252,13 @@ function FirmDrawer({ firm, onClose }: { firm: Firm; onClose: () => void }) {
         <Tabs value={section} onValueChange={setSection} className="flex min-h-0 flex-1 flex-col">
           <TabsList
             aria-label="Firm settings"
-            className="mx-4 my-3 grid h-auto shrink-0 grid-cols-5"
+            className="mx-4 my-3 grid h-auto shrink-0 grid-cols-3 sm:grid-cols-6"
           >
             {[
               ["details", "Details"],
               ["team", "Lawyers"],
               ["hours", "Hours"],
+              ["reminders", "Reminders"],
               ["access", "Access"],
               ["packs", "Packs"],
             ].map(([value, label]) => (
@@ -554,6 +556,8 @@ function FirmDrawer({ firm, onClose }: { firm: Firm; onClose: () => void }) {
                 )}
               </section>
             </TabsContent>
+
+            <TabsContent value="reminders"><FirmReminderSettings firmId={firm.id} /></TabsContent>
 
             <TabsContent value="access">
               <FirmPortalUsers firmId={firm.id} />

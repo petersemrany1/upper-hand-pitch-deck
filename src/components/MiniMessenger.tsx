@@ -1,6 +1,8 @@
+import { ConversationPicker, useOpenConversation } from "@/components/ConversationPicker";
+import { useQueryClient } from "@tanstack/react-query";
 import { ConversationNotificationsButton } from "@/components/ConversationNotificationsButton";
 import { PersonalPhoneLineBadge } from "@/components/PersonalPhoneLineBadge";
-import { useEffect, useMemo, useRef, useState, useCallback } from "react";
+import { useEffect, useRef, useState, useCallback } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { getLeadNameIndex } from "@/utils/lead-phone-cache";
 import { sendSms, markThreadRead } from "@/utils/sms.functions";
@@ -64,32 +66,29 @@ export function MiniMessenger() {
 
   const sendSmsFn = useServerFn(sendSms);
   const markReadFn = useServerFn(markThreadRead);
-  const { call: dialerCall, dialerStatus } = useTwilioDevice();
+  const { call: dialerCall, dialerStatus } = useTwilioDevice(open && (!!threadId || showNewThread));
   const myRepId = useCurrentRepId();
   const navigate = useNavigate();
   const lookupLead = useServerFn(findLeadByPhone);
 
+  const openConversation = useOpenConversation();
+  const inboxCache = useQueryClient();
+  const selection = useRef(0);
   const loadThreads = useCallback(async () => {
-    const { data, error } = await supabase
-      .from("sms_threads")
-      .select("id, phone, clinic_id, display_name, last_message_preview, last_message_at, last_direction, unread_count, clinic:clinics(clinic_name)")
-      .order("last_message_at", { ascending: false, nullsFirst: false });
-    if (error) return;
-    const rows = (data as unknown as Thread[]) ?? [];
-    const norm = (p: string | null | undefined) => (p ?? "").replace(/\D/g, "");
-    if (rows.length > 0) {
-      const leadNames = await getLeadNameIndex();
-      for (const t of rows) {
-        const digits = norm(t.phone);
-        // The thread often stores only a first name, and Australian numbers
-        // can be stored as either 04... or +614.... Always prefer the lead's
-        // full name and match both the complete number and its last 9 digits.
-        const name = leadNames.byDigits.get(digits) ?? leadNames.byTail.get(digits.slice(-9));
-        if (name) t.display_name = name;
-      }
+    const version = ++selection.current;
+    if (!threadId) {setThreads([]); return;}
+    const {data,error}=await supabase.from("sms_threads")
+      .select("id,phone,clinic_id,display_name,last_message_preview,last_message_at,last_direction,unread_count,clinic:clinics(clinic_name)")
+      .eq("id",threadId).maybeSingle();
+    if (version!==selection.current) return;
+    if (error || !data) {setThreads([]);return;}
+    const row=data as unknown as Thread;
+    if (!row.clinic?.clinic_name) {
+      const names=await getLeadNameIndex(); const digits=row.phone.replace(/\D/g,"");
+      row.display_name=names.byDigits.get(digits) ?? names.byTail.get(digits.slice(-9)) ?? row.display_name;
     }
-    setThreads(rows);
-  }, []);
+    if(version===selection.current) setThreads([row]);
+  },[threadId]);
 
   const loadMessages = useCallback(async (id: string) => {
     const { data, error } = await supabase
@@ -114,6 +113,7 @@ export function MiniMessenger() {
     const ch = supabase
       .channel("mini-messenger-realtime")
       .on("postgres_changes", { event: "*", schema: "public", table: "sms_threads" }, () => {
+        void inboxCache.invalidateQueries({queryKey:["personal-inbox"]});
         void loadThreads();
       })
       .on("postgres_changes", { event: "INSERT", schema: "public", table: "sms_messages" }, (payload) => {
@@ -141,15 +141,6 @@ export function MiniMessenger() {
     const container = end.parentElement;
     if (container) container.scrollTop = container.scrollHeight;
   }, [messages]);
-
-  const filtered = useMemo(() => {
-    const q = filter.trim().toLowerCase();
-    if (!q) return threads;
-    return threads.filter((t) => {
-      const name = (t.display_name || t.clinic?.clinic_name || "").toLowerCase();
-      return name.includes(q) || t.phone.toLowerCase().includes(q) || (t.last_message_preview ?? "").toLowerCase().includes(q);
-    });
-  }, [threads, filter]);
 
   // Also search everyone in the lead list, even people we've never texted.
   useEffect(() => {
@@ -198,7 +189,7 @@ export function MiniMessenger() {
 
 
   const active = threads.find((t) => t.id === threadId) ?? null;
-  const activePhone = active?.phone || newPhone;
+  const activePhone = active?.phone || (showNewThread ? newPhone : "");
 
   async function uploadAttachments(files: File[] = composeFiles): Promise<string[]> {
     if (files.length === 0) return [];
@@ -226,7 +217,7 @@ export function MiniMessenger() {
     setComposeFiles([]);
     try {
       const mediaUrls = await uploadAttachments(filesToSend);
-      const result = await sendSmsFn({ data: { to: activePhone, body: bodyToSend, mediaUrls } });
+      const result = await sendSmsFn({ data: { to: activePhone, body: bodyToSend, mediaUrls, threadId: active?.id } });
       if (!result.success) {
         setComposeBody(bodyToSend);
         setComposeFiles(filesToSend);
@@ -234,6 +225,7 @@ export function MiniMessenger() {
       } else {
         setShowNewThread(false);
         if (result.threadId) setMessengerThread(result.threadId);
+        void inboxCache.invalidateQueries({queryKey:["personal-inbox"]});
         await loadThreads();
         if (result.threadId) await loadMessages(result.threadId);
       }
@@ -350,66 +342,20 @@ export function MiniMessenger() {
         </div>
 
         {/* Thread list view */}
-        {!showConversation && (
+        {!showConversation && <ConversationPicker onSelect={c=>{
+          setComposeBody("");setComposeFiles([]);setMessages([]);setNewPhone("");
+          if (c.source==="hair") {setMessengerThread(c.id);return;}
+          closeMessenger();openConversation(c);
+        }}/>}
+
+        {/* Conversation view */}
+        {showConversation && (
           <>
-            <div className="px-3 py-2" style={{ borderBottom: "1px solid #f0f0f0" }}>
-              <div className="relative">
-                <Search className="absolute left-2 top-1/2 -translate-y-1/2 h-3.5 w-3.5" style={{ color: "#6b7280" }} />
-                <input
-                  value={filter}
-                  onChange={(e) => setFilter(e.target.value)}
-                  placeholder="Search…"
-                  className="w-full h-8 pl-8 pr-3 rounded-full text-[12px] outline-none"
-                  style={{ background: "#f4f4f5", color: "#111111", border: "1px solid #ebebeb" }}
-                />
-              </div>
-            </div>
-            <div className="flex-1 overflow-y-auto">
-              {filtered.length === 0 && leadHits.length === 0 && (
-                <div className="p-6 text-center text-[11px]" style={{ color: "#6b7280" }}>
-                  {filter.trim().length >= 2 ? (searchingLeads ? "Searching…" : "No one found.") : "No conversations yet."}
-                </div>
-              )}
-              {filtered.map((t) => {
-                const name = t.display_name || t.clinic?.clinic_name || "Unknown";
-                return (
-                  <button
-                    key={t.id}
-                    onClick={() => { setShowNewThread(false); setMessengerThread(t.id); }}
-                    className="w-full text-left px-3 py-2.5 hover:bg-[#fafafa] transition-colors"
-                    style={{ borderBottom: "1px solid #f5f5f5" }}
-                  >
-                    <div className="flex items-center gap-2">
-                      <div
-                        className="h-9 w-9 rounded-full flex-shrink-0 inline-flex items-center justify-center text-[11px] font-semibold"
-                        style={{ background: "#fef2f2", color: "#f4522d" }}
-                      >
-                        {name.slice(0, 2).toUpperCase()}
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-[12px] font-semibold truncate" style={{ color: "#111" }}>{name}</span>
-                          <span className="text-[10px] flex-shrink-0" style={{ color: "#6b7280" }}>{fmtTime(t.last_message_at)}</span>
-                        </div>
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-[11px] truncate" style={{ color: t.unread_count > 0 ? "#111" : "#6b7280", fontWeight: t.unread_count > 0 ? 600 : 400 }}>
-                            {t.last_direction === "outbound" ? "You: " : ""}{t.last_message_preview || "—"}
-                          </span>
-                          {t.unread_count > 0 && (
-                            <span className="inline-flex items-center justify-center h-4 min-w-4 px-1 rounded-full text-[9px] font-bold flex-shrink-0" style={{ background: "#10b981", color: "#fff" }}>
-                              {t.unread_count}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                  </button>
-                );
-              })}
+            {showNewThread && <div className="max-h-40 overflow-y-auto p-2"><input aria-label="Find a Hair client" className="w-full rounded border p-2 text-base" placeholder="Find a Hair client" value={filter} onChange={e=>setFilter(e.target.value)}/>
               {leadHits.length > 0 && (
                 <>
                   <div className="px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wide" style={{ background: "#fafafa", color: "#6b7280", borderBottom: "1px solid #f0f0f0" }}>
-                    Not messaged yet
+                    Matching clients
                   </div>
                   {leadHits.map((l) => (
                     <button
@@ -434,14 +380,7 @@ export function MiniMessenger() {
                   ))}
                 </>
               )}
-            </div>
-
-          </>
-        )}
-
-        {/* Conversation view */}
-        {showConversation && (
-          <>
+            </div>}
             {showNewThread && (
               <div className="px-3 py-2 flex items-center gap-2" style={{ borderBottom: "1px solid #f0f0f0", background: "#fafafa" }}>
                 <span className="text-[11px]" style={{ color: "#6b7280" }}>To:</span>

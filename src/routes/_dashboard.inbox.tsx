@@ -1,3 +1,5 @@
+import { ConversationPicker, useOpenConversation } from "@/components/ConversationPicker";
+import { useQueryClient } from "@tanstack/react-query";
 import { PersonalPhoneLineBadge } from "@/components/PersonalPhoneLineBadge";
 import { ConversationNotificationsButton } from "@/components/ConversationNotificationsButton";
 import { createFileRoute, useNavigate, useSearch } from "@tanstack/react-router";
@@ -67,11 +69,13 @@ type Message = {
   auto_text_kind?: string | null;
 };
 
-type SearchParams = { thread?: string; phone?: string };
+type SearchParams = { thread?: string; phone?: string; source?: string; contact?: string };
 
 export const Route = createFileRoute("/_dashboard/inbox")({
   component: InboxPage,
   validateSearch: (s: Record<string, unknown>): SearchParams => ({
+    source: typeof s.source === "string" ? s.source : undefined,
+    contact: typeof s.contact === "string" ? s.contact : undefined,
     thread: typeof s.thread === "string" ? s.thread : undefined,
     phone: typeof s.phone === "string" ? s.phone : undefined,
   }),
@@ -98,7 +102,6 @@ function InboxPage() {
   const [threads, setThreads] = useState<Thread[]>([]);
   const [messages, setMessages] = useState<Message[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
-  const [filter, setFilter] = useState("");
   const [composeBody, setComposeBody] = useState("");
   const [composeFiles, setComposeFiles] = useState<File[]>([]);
   const [sending, setSending] = useState(false);
@@ -118,36 +121,24 @@ function InboxPage() {
   const { call: dialerCall, dialerStatus } = useTwilioDevice(true);
   const myRepId = useCurrentRepId();
 
+  const openConversation = useOpenConversation();
+  const inboxCache = useQueryClient();
+  const selection = useRef(0);
   const loadThreads = useCallback(async () => {
-    const { data, error } = await supabase
-      .from("sms_threads")
-      .select("id, phone, clinic_id, display_name, last_message_preview, last_message_at, last_direction, unread_count, clinic:clinics(clinic_name)")
-      .order("last_message_at", { ascending: false, nullsFirst: false });
-    if (error) {
-      console.error("loadThreads", error);
-      return;
+    const version = ++selection.current;
+    if (!activeId) {setThreads([]); return;}
+    const {data,error}=await supabase.from("sms_threads")
+      .select("id,phone,clinic_id,display_name,last_message_preview,last_message_at,last_direction,unread_count,clinic:clinics(clinic_name)")
+      .eq("id",activeId).maybeSingle();
+    if (version!==selection.current) return;
+    if (error || !data) {setThreads([]);return;}
+    const row=data as unknown as Thread;
+    if (!row.clinic?.clinic_name) {
+      const names=await getLeadNameIndex(); const digits=row.phone.replace(/\D/g,"");
+      row.display_name=names.byDigits.get(digits) ?? names.byTail.get(digits.slice(-9)) ?? row.display_name;
     }
-    const rows = (data as unknown as Thread[]) ?? [];
-
-    // Resolve the lead's full name by phone for every thread. Some threads
-    // were saved with only a first name in display_name — the lead record is
-    // the source of truth, so prefer it whenever it matches.
-    const norm = (p: string | null | undefined) => (p ?? "").replace(/\D/g, "");
-    const needsLookup = rows.filter((t) => !t.clinic?.clinic_name);
-    if (needsLookup.length > 0) {
-      const index = await getLeadNameIndex();
-      for (const t of rows) {
-        if (t.clinic?.clinic_name) continue;
-        const digits = norm(t.phone);
-        // Match on full digits first, then last 9 — leads may be stored as
-        // 04... while threads carry +614..., so exact digits often miss.
-        const name = index.byDigits.get(digits) ?? index.byTail.get(digits.slice(-9));
-        if (name) t.display_name = name;
-      }
-    }
-
-    setThreads(rows);
-  }, []);
+    if(version===selection.current) setThreads([row]);
+  },[activeId]);
 
   const loadMessages = useCallback(async (threadId: string) => {
     const query = (columns: string) => supabase
@@ -174,20 +165,22 @@ function InboxPage() {
   }, [loadThreads]);
 
   useEffect(() => {
-    if (search.thread) {
-      setActiveId(search.thread);
-    } else if (search.phone && threads.length > 0) {
-      const t = threads.find((x) => x.phone === search.phone);
-      if (t) setActiveId(t.id);
-      else setNewPhone(search.phone);
-    }
-  }, [search.thread, search.phone, threads]);
+    if (search.thread) {setActiveId(search.thread);setShowNewThread(false);return;}
+    if (!search.phone) return;
+    let cancelled=false;
+    void supabase.from("sms_threads").select("id").eq("phone",search.phone).limit(1).maybeSingle().then(({data})=>{
+      if(cancelled)return;
+      if(data) setActiveId(data.id); else {setActiveId(null);setNewPhone(search.phone!);setShowNewThread(true);}
+    });
+    return ()=>{cancelled=true};
+  },[search.thread,search.phone]);
 
   // Realtime: refresh thread list and active conversation on any change
   useEffect(() => {
     const ch = supabase
       .channel("inbox-realtime")
       .on("postgres_changes", { event: "*", schema: "public", table: "sms_threads" }, () => {
+        void inboxCache.invalidateQueries({queryKey:["personal-inbox"]});
         void loadThreads();
       })
       .on("postgres_changes", { event: "INSERT", schema: "public", table: "sms_messages" }, (payload) => {
@@ -216,17 +209,8 @@ function InboxPage() {
     if (container) container.scrollTop = container.scrollHeight;
   }, [messages]);
 
-  const filtered = useMemo(() => {
-    const q = filter.trim().toLowerCase();
-    if (!q) return threads;
-    return threads.filter((t) => {
-      const name = (t.display_name || t.clinic?.clinic_name || "").toLowerCase();
-      return name.includes(q) || t.phone.toLowerCase().includes(q) || (t.last_message_preview ?? "").toLowerCase().includes(q);
-    });
-  }, [threads, filter]);
-
   const active = threads.find((t) => t.id === activeId) ?? null;
-  const activePhone = active?.phone || newPhone;
+  const activePhone = active?.phone || (showNewThread ? newPhone : "");
 
   async function uploadAttachments(files: File[] = composeFiles): Promise<string[]> {
     if (files.length === 0) return [];
@@ -258,7 +242,7 @@ function InboxPage() {
     setComposeFiles([]);
     try {
       const mediaUrls = await uploadAttachments(filesToSend);
-      const result = await sendSmsFn({ data: { to: activePhone, body: bodyToSend, mediaUrls } });
+      const result = await sendSmsFn({ data: { to: activePhone, body: bodyToSend, mediaUrls, threadId: active?.id } });
       if (!result.success) {
         // Restore so the user can retry
         setComposeBody(bodyToSend);
@@ -267,6 +251,7 @@ function InboxPage() {
       } else {
         setShowNewThread(false);
         if (result.threadId) setActiveId(result.threadId);
+        void inboxCache.invalidateQueries({queryKey:["personal-inbox"]});
         await loadThreads();
         if (result.threadId) await loadMessages(result.threadId);
       }
@@ -314,7 +299,7 @@ function InboxPage() {
       ) : (
       <div className="flex-1 flex min-h-0">
       {/* Thread list */}
-      <aside className="w-[320px] flex flex-col" style={{ borderRight: "1px solid #ebebeb", background: "#ffffff" }}>
+      <aside className={`min-h-0 min-w-0 w-full md:w-[320px] shrink-0 flex-col md:flex ${activeId || showNewThread ? "hidden":"flex"}`} style={{ borderRight: "1px solid #ebebeb", background: "#ffffff" }}>
         <div className="p-4" style={{ borderBottom: "1px solid #ebebeb" }}>
           <div className="flex items-center justify-between mb-3">
             <h2 className="text-base font-semibold tracking-tight">Inbox</h2>
@@ -341,67 +326,15 @@ function InboxPage() {
               </button>
             </div>
           </div>
-          <div className="relative">
-            <Search className="absolute left-2 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#111111]" />
-            <input
-              value={filter}
-              onChange={(e) => setFilter(e.target.value)}
-              placeholder="Search conversations…"
-              className="w-full h-9 pl-8 pr-3 rounded text-sm outline-none"
-              style={{ background: "#f9f9f9", color: "#111111", border: "1px solid #ebebeb" }}
-            />
-          </div>
         </div>
-        <div className="flex-1 overflow-y-auto">
-          {filtered.length === 0 && (
-            <div className="p-6 text-center text-xs text-[#111111]">No conversations yet.</div>
-          )}
-          {filtered.map((t) => {
-            const name = t.display_name || t.clinic?.clinic_name || "Unknown";
-            const isActive = t.id === activeId;
-            return (
-              <button
-                key={t.id}
-                onClick={() => { setShowNewThread(false); setActiveId(t.id); }}
-                className="w-full text-left px-4 py-3 transition-colors"
-                style={{
-                  background: isActive ? "#f9f9f9" : "transparent",
-                  borderLeft: isActive ? "3px solid #f4522d" : "3px solid transparent",
-                  borderBottom: "1px solid #ffffff",
-                }}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2">
-                      <span className="text-sm font-semibold truncate">{name}</span>
-                      {t.clinic_id && (
-                        <span className="text-[9px] uppercase tracking-wider px-1.5 py-0.5 rounded" style={{ background: "#eff6ff", color: "#60a5fa" }}>
-                          Clinic
-                        </span>
-                      )}
-                    </div>
-                    <div className="text-[11px] text-[#111111] truncate">{t.phone}</div>
-                    <div className="text-xs text-[#111111] truncate mt-1">
-                      {t.last_direction === "outbound" ? "You: " : ""}{t.last_message_preview || "—"}
-                    </div>
-                  </div>
-                  <div className="flex flex-col items-end gap-1">
-                    <span className="text-[10px] text-[#111111]">{fmtTime(t.last_message_at)}</span>
-                    {t.unread_count > 0 && (
-                      <span className="inline-flex items-center justify-center h-4 min-w-4 px-1 rounded-full bg-emerald-500 text-white text-[9px] font-bold">
-                        {t.unread_count}
-                      </span>
-                    )}
-                  </div>
-                </div>
-              </button>
-            );
-          })}
-        </div>
+        <ConversationPicker activeId={activeId} onChangeScope={()=>setActiveId(null)} onSelect={c=>{
+          if(c.source!=="hair") {openConversation(c);return;}
+          setShowNewThread(false);setNewPhone("");setComposeBody("");setComposeFiles([]);setMessages([]);setActiveId(c.id);
+        }}/>
       </aside>
 
       {/* Conversation pane */}
-      <section className="flex-1 flex flex-col">
+      <section className={`min-w-0 flex-1 flex-col md:flex ${activeId || showNewThread ? "flex":"hidden"}`}>
         {!active && !showNewThread && (
           <div className="flex-1 flex items-center justify-center text-sm text-[#111111]">
             Select a conversation or start a new one.
@@ -411,6 +344,7 @@ function InboxPage() {
         {(active || showNewThread) && (
           <>
             <header className="px-6 py-4 flex items-center justify-between gap-3" style={{ borderBottom: "1px solid #ebebeb", background: "#ffffff" }}>
+              <button className="md:hidden px-1 py-2" onClick={()=>{setActiveId(null);setShowNewThread(false);setComposeBody("");setComposeFiles([]);}} aria-label="Back to conversations">Back</button>
               <div className="flex-1 min-w-0">
                 {active ? (
                   <>

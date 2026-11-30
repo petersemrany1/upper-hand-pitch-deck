@@ -30,6 +30,22 @@ export const getAppointmentRemindersFn = createServerFn({ method: "POST" })
     return { ...dashboard, repId: rep?.id ?? null };
   });
 
+export const getFirmReminderSettingsFn = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(z.object({ firmId: z.string().uuid() }))
+  .handler(async ({ context, data }) => {
+    await requireAdmin(context.supabase);
+    const { supabaseAdmin } =
+      await import("@/legal/integrations/supabase/client.server");
+    const { data: row, error } = await (supabaseAdmin as SupabaseClient)
+      .from("firm_reminder_settings")
+      .select("*")
+      .eq("firm_id", data.firmId)
+      .single();
+    if (error) throw new Error(error.message);
+    return row as import("./appointment-reminders").ReminderSettings;
+  });
+
 const isoDate = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/)

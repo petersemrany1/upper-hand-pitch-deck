@@ -139,6 +139,7 @@ export async function sendSmsToLead(
   leadId: string | null,
   toRaw: string | null,
   body: string,
+  senderUserId?: string,
 ): Promise<SendSmsResult> {
   const to = toAuE164(toRaw);
   if (!to) return { ok: false, error: "Could not parse that phone number" };
@@ -158,7 +159,7 @@ export async function sendSmsToLead(
     return { ok: false, error: String(result.json["message"] ?? "Twilio send failed") };
 
   const sid = String(result.json["sid"] ?? "");
-  await recordOutboundSms(leadId, to, body, sid);
+  await recordOutboundSms(leadId, to, body, sid, { senderUserId, from });
   return { ok: true, sid, from };
 }
 
@@ -167,10 +168,12 @@ export async function recordOutboundSms(
   phone: string,
   body: string,
   sid: string,
+  attribution?: { senderUserId?: string; from: string },
 ): Promise<void> {
   const { supabaseAdmin } = await import("@/legal/integrations/supabase/client.server");
   const threadId = await ensureThread(leadId, phone);
   await supabaseAdmin.from("sms_messages").insert({
+    ...(attribution ? {sender_user_id: attribution.senderUserId ?? null, from_number: attribution.from} : {}),
     thread_id: threadId,
     lead_id: leadId,
     direction: "outbound",

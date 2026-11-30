@@ -199,7 +199,7 @@ async function reconcile(
 }
 
 export async function appointmentReminderDashboard() {
-  const [settings, attendance, jobs, firms] = await Promise.all([
+  const [settings, attendance, jobs] = await Promise.all([
     allRows<ReminderSettings>((f, t) =>
       db
         .from("firm_reminder_settings")
@@ -222,16 +222,8 @@ export async function appointmentReminderDashboard() {
         .order("id")
         .range(f, t),
     ),
-    allRows<{ id: string; firm_name: string }>((f, t) =>
-      db
-        .from("firms")
-        .select("id,firm_name")
-        .eq("is_active", true)
-        .order("id")
-        .range(f, t),
-    ),
   ]);
-  return { settings, attendance, jobs, firms };
+  return { settings, attendance, jobs };
 }
 
 /** Reuses the existing cloud timer; no provider calls are made by page views or settings saves. */

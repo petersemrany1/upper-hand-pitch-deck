@@ -24,12 +24,21 @@ import { Button } from "@/legal/components/ui/button";
 import { Input } from "@/legal/components/ui/input";
 import { Textarea } from "@/legal/components/ui/textarea";
 import { cn } from "@/legal/lib/utils";
-import { useDialler } from "@/legal/hooks/use-dialler";
+import type { DiallerState } from "@/legal/hooks/use-dialler";
+import {
+  ConversationPicker,
+  useOpenConversation,
+} from "@/components/ConversationPicker";
+import {
+  FirmInboxThread,
+  inboxContact,
+  useInboxCalling,
+  type InboxContact,
+} from "./inbox-contact";
+import { CallWidget } from "./call-widget";
 import { formatDuration } from "@/legal/lib/sales-call";
-import { getVoiceToken } from "@/legal/lib/voice.functions";
 import {
   getConversationFn,
-  listConversationsFn,
   sendInboxSmsFn,
   type InboxItem,
 } from "@/legal/lib/inbox.functions";
@@ -51,23 +60,16 @@ function duration(seconds: number | null) {
 }
 
 /** Paste-a-number dial pad for calling back unknown callers. */
-function DialerPad({ onBack }: { onBack: () => void }) {
-  const dialler = useDialler();
-  const tokenFn = useServerFn(getVoiceToken);
-  const repIdRef = useRef<string | null>(null);
+function DialerPad({
+  onBack,
+  dialler,
+  dial,
+}: {
+  onBack: () => void;
+  dialler: DiallerState;
+  dial: (phone: string) => void;
+}) {
   const [number, setNumber] = useState("");
-
-  // Grab the rep id once so outbound calls are logged against the advisor.
-  useEffect(() => {
-    void tokenFn()
-      .then((r) => {
-        repIdRef.current = r.repId;
-      })
-      .catch(() => {
-        /* startCall will surface a useful error if there's no advisor profile */
-      });
-  }, [tokenFn]);
-
   const onCall = dialler.status !== "idle";
   const clean = number.replace(/[^\d+]/g, "");
   const keys = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "+", "0", "⌫"];
@@ -83,7 +85,7 @@ function DialerPad({ onBack }: { onBack: () => void }) {
       toast.error("Enter a number first");
       return;
     }
-    void dialler.startCall({ to: clean, leadId: "", repId: repIdRef.current });
+    dial(clean);
   };
 
   return (
@@ -144,7 +146,11 @@ function DialerPad({ onBack }: { onBack: () => void }) {
               aria-label={dialler.muted ? "Unmute" : "Mute"}
               className="h-11 w-11 rounded-full"
             >
-              {dialler.muted ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+              {dialler.muted ? (
+                <MicOff className="h-4 w-4" />
+              ) : (
+                <Mic className="h-4 w-4" />
+              )}
             </Button>
             <Button
               size="icon"
@@ -184,7 +190,9 @@ function CallRow({ item }: { item: Extract<InboxItem, { kind: "call" }> }) {
       >
         <Phone className="h-3 w-3" />
         {label}
-        {duration(item.duration_seconds) ? ` · ${duration(item.duration_seconds)}` : ""}
+        {duration(item.duration_seconds)
+          ? ` · ${duration(item.duration_seconds)}`
+          : ""}
         {item.call_status ? ` · ${item.call_status}` : ""}
         <span className="opacity-60">· {time(item.created_at)}</span>
       </button>
@@ -196,7 +204,9 @@ function CallRow({ item }: { item: Extract<InboxItem, { kind: "call" }> }) {
             <p className="text-muted-foreground">No recording.</p>
           )}
           {item.transcript ? (
-            <p className="max-h-40 overflow-y-auto whitespace-pre-wrap">{item.transcript}</p>
+            <p className="max-h-40 overflow-y-auto whitespace-pre-wrap">
+              {item.transcript}
+            </p>
           ) : null}
         </div>
       ) : null}
@@ -222,16 +232,18 @@ export function InboxPhone({
   onOpenSalesCall: (id: string) => void;
 }) {
   const queryClient = useQueryClient();
-  const listConversations = useServerFn(listConversationsFn);
+  const { dialler, call, busy, label } = useInboxCalling();
+  const openConversation = useOpenConversation();
   const getConversation = useServerFn(getConversationFn);
   const sendSms = useServerFn(sendInboxSmsFn);
 
+  const [finding, setFinding] = useState(false);
   const [view, setView] = useState<"thread" | "list" | "dial">("thread");
-  const [active, setActive] = useState<{
-    leadId: string | null;
-    phone: string | null;
-    name: string;
-  }>({ leadId, phone: leadPhone, name: leadName });
+  const [active, setActive] = useState<InboxContact>({
+    leadId,
+    phone: leadPhone,
+    name: leadName,
+  });
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -240,6 +252,7 @@ export function InboxPhone({
 
   useEffect(() => {
     if (open) {
+      setFinding(false);
       setView("list");
       setActive({ leadId, phone: leadPhone, name: leadName });
       onSeenRef.current();
@@ -248,26 +261,24 @@ export function InboxPhone({
 
   const threadQuery = useQuery({
     queryKey: ["inbox-thread", active.leadId, active.phone],
-    queryFn: () => getConversation({ data: { leadId: active.leadId, phone: active.phone } }),
-    enabled: open && (Boolean(active.leadId) || Boolean(active.phone)),
+    queryFn: () =>
+      getConversation({ data: { leadId: active.leadId, phone: active.phone } }),
+    enabled:
+      open &&
+      view === "thread" &&
+      !active.firmId &&
+      (Boolean(active.leadId) || Boolean(active.phone)),
     refetchInterval: open && view === "thread" ? 8000 : false,
-  });
-
-  const listQuery = useQuery({
-    queryKey: ["inbox-conversations"],
-    queryFn: () => listConversations({}),
-    enabled: open && view === "list",
-    refetchInterval: open && view === "list" ? 15000 : false,
   });
 
   useEffect(() => {
     if (!open) return;
     const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape" && !busy) onClose();
     };
     window.addEventListener("keydown", closeOnEscape);
     return () => window.removeEventListener("keydown", closeOnEscape);
-  }, [open, onClose]);
+  }, [open, onClose, busy]);
 
   const items = useMemo(() => threadQuery.data ?? [], [threadQuery.data]);
 
@@ -277,9 +288,11 @@ export function InboxPhone({
   }, [items.length, view, open]);
 
   const send = () => {
-    if (!draft.trim() || !active.phone) return;
+    if (sending || !draft.trim() || !active.phone || active.firmId) return;
     setSending(true);
-    void sendSms({ data: { leadId: active.leadId, phone: active.phone, body: draft } })
+    void sendSms({
+      data: { leadId: active.leadId, phone: active.phone, body: draft },
+    })
       .then((result) => {
         if (!result.ok) {
           toast.error(result.error ?? "The text could not be sent");
@@ -288,7 +301,7 @@ export function InboxPhone({
         setDraft("");
         toast.success("Text sent");
         void queryClient.invalidateQueries({ queryKey: ["inbox-thread"] });
-        void queryClient.invalidateQueries({ queryKey: ["inbox-conversations"] });
+        void queryClient.invalidateQueries({ queryKey: ["personal-inbox"] });
       })
       .catch((e: unknown) => toast.error((e as Error).message))
       .finally(() => setSending(false));
@@ -302,6 +315,7 @@ export function InboxPhone({
         type="button"
         className="absolute inset-0 cursor-default"
         aria-label="Close inbox"
+        disabled={busy}
         onClick={onClose}
       />
       <div className="relative flex h-[min(760px,92vh)] w-[min(480px,94vw)] flex-col overflow-hidden rounded-2xl border bg-background shadow-2xl">
@@ -333,22 +347,38 @@ export function InboxPhone({
                   : "Clients & conversations"}
             </p>
             {view === "thread" && active.phone ? (
-              <p className="truncate text-[11px] text-muted-foreground">{active.phone}</p>
+              <p className="truncate text-[11px] text-muted-foreground">
+                {active.phone}
+              </p>
             ) : null}
           </div>
           {view !== "dial" ? (
             <button
               type="button"
-              onClick={() => setView("dial")}
+              onClick={() =>
+                view === "thread" && active.phone
+                  ? void call(active)
+                  : setView("dial")
+              }
+              disabled={busy}
               className="rounded-md p-1.5 hover:bg-muted"
-              aria-label="Open dialler"
-              title="Call any number"
+              aria-label={
+                view === "thread" && active.phone
+                  ? "Call " + active.name
+                  : "Open dialler"
+              }
+              title={
+                view === "thread" && active.phone
+                  ? "Call " + active.name
+                  : "Call any number"
+              }
             >
               <Phone className="h-4 w-4" />
             </button>
           ) : null}
           <button
             type="button"
+            disabled={busy}
             onClick={onClose}
             className="rounded-md p-1.5 hover:bg-muted"
             aria-label="Close"
@@ -357,84 +387,92 @@ export function InboxPhone({
           </button>
         </div>
 
+        {view !== "dial" && <CallWidget dialler={dialler} leadName={label} />}
         {view === "dial" ? (
-          <DialerPad onBack={() => setView("thread")} />
+          <DialerPad
+            dialler={dialler}
+            dial={(phone) => void call({ leadId: null, phone, name: phone })}
+            onBack={() => setView("list")}
+          />
         ) : view === "list" ? (
-          <ClientFinder
-            onOpenSalesCall={onOpenSalesCall}
-            onThread={(client) => {
-              setActive(client);
-              setDraft("");
-              setView("thread");
-            }}
-          >
-            {leadId && (
-              <button
-                type="button"
-                className="mx-4 mt-3 rounded-lg border px-3 py-2 text-left text-sm hover:bg-muted"
-                onClick={() => {
-                  setActive({ leadId, phone: leadPhone, name: leadName });
+          <>
+            <div className="flex items-center gap-2 border-b px-3 py-2">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setFinding((v) => !v)}
+              >
+                {finding ? "Back to conversations" : "Find a Legal client"}
+              </Button>
+              {leadId && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="truncate"
+                  onClick={() => {
+                    setActive({ leadId, phone: leadPhone, name: leadName });
+                    setDraft("");
+                    setView("thread");
+                  }}
+                >
+                  Current client
+                </Button>
+              )}
+            </div>
+            {finding ? (
+              <ClientFinder
+                onOpenSalesCall={onOpenSalesCall}
+                onThread={(client) => {
+                  setActive(client);
                   setDraft("");
                   setView("thread");
                 }}
-              >
-                Current client: <span className="font-semibold">{leadName}</span>
-              </button>
-            )}
-            <p className="px-4 pb-1 pt-3 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-              Recent conversations
-            </p>
-            {listQuery.isLoading ? (
-              <div className="flex items-center gap-2 p-4 text-sm text-muted-foreground">
-                <Loader2 className="h-4 w-4 animate-spin" /> Loading conversations…
-              </div>
-            ) : (listQuery.data ?? []).length === 0 ? (
-              <p className="p-4 text-sm text-muted-foreground">No conversations yet.</p>
+              />
             ) : (
-              <ul>
-                {(listQuery.data ?? []).map((c) => (
-                  <li key={`${c.leadId ?? "x"}-${c.phone}`}>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setDraft("");
-                        setActive({ leadId: c.leadId, phone: c.phone, name: c.name });
-                        setView("thread");
-                      }}
-                      className="flex w-full items-start gap-2 border-b px-3 py-2.5 text-left hover:bg-muted/50"
-                    >
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-[13px] font-medium">{c.name}</p>
-                        <p className="truncate text-[12px] text-muted-foreground">
-                          {c.lastDirection === "outbound" ? "You: " : ""}
-                          {c.lastBody ?? "—"}
-                        </p>
-                      </div>
-                      <span className="shrink-0 text-[10px] text-muted-foreground">
-                        {c.lastMessageAt ? time(c.lastMessageAt) : ""}
-                      </span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
+              <ConversationPicker
+                onSelect={(c) => {
+                  if (c.source === "hair") {
+                    if (busy) return;
+                    onClose();
+                    openConversation(c);
+                    return;
+                  }
+                  setActive(inboxContact(c));
+                  setDraft("");
+                  setView("thread");
+                }}
+              />
             )}
-          </ClientFinder>
+          </>
+        ) : active.firmId ? (
+          <FirmInboxThread
+            key={active.firmId}
+            contact={{ ...active, firmId: active.firmId }}
+          />
         ) : (
           <>
             {active.leadId && (
               <div className="border-b bg-muted/30 p-3">
-                <Button className="w-full" onClick={() => onOpenSalesCall(active.leadId!)}>
+                <Button
+                  className="w-full"
+                  onClick={() => onOpenSalesCall(active.leadId!)}
+                >
                   Open sales call <ArrowUpRight className="ml-2 h-4 w-4" />
                 </Button>
               </div>
             )}
-            <div ref={scrollRef} className="flex-1 space-y-2 overflow-y-auto p-3">
+            <div
+              ref={scrollRef}
+              className="flex-1 space-y-2 overflow-y-auto p-3"
+            >
               {threadQuery.isLoading ? (
                 <div className="flex items-center gap-2 text-sm text-muted-foreground">
                   <Loader2 className="h-4 w-4 animate-spin" /> Loading messages…
                 </div>
               ) : items.length === 0 ? (
-                <p className="text-sm text-muted-foreground">No messages yet — say hello below.</p>
+                <p className="text-sm text-muted-foreground">
+                  No messages yet — say hello below.
+                </p>
               ) : (
                 items.map((item) =>
                   item.kind === "call" ? (
@@ -444,7 +482,9 @@ export function InboxPhone({
                       key={item.id}
                       className={cn(
                         "flex",
-                        item.direction === "outbound" ? "justify-end" : "justify-start",
+                        item.direction === "outbound"
+                          ? "justify-end"
+                          : "justify-start",
                       )}
                     >
                       <div

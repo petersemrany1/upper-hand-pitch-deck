@@ -1,5 +1,5 @@
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { getUserSmsSender, ensureSmsConversation } from "./sms-sender.server";
+import { getUserSmsSender, getSmsSender, ensureSmsConversation } from "./sms-sender.server";
 import { createServerFn } from "@tanstack/react-start";
 
 import { createClient } from "@supabase/supabase-js";
@@ -42,8 +42,9 @@ function getMessageStatusCallbackUrl(): string | null {
 
 export const sendSms = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
   .inputValidator(
-    (data: { to: string; body?: string; mediaUrls?: string[] }) => ({
+    (data: { to: string; body?: string; mediaUrls?: string[]; threadId?: string }) => ({
       to: String(data.to ?? ""),
+      threadId: data.threadId || null,
       body: data.body ?? "",
       mediaUrls: Array.isArray(data.mediaUrls) ? data.mediaUrls.filter(Boolean) : [],
     }),
@@ -61,9 +62,29 @@ export const sendSms = createServerFn({ method: "POST" }).middleware([requireSup
       return { success: false as const, error: "Message body or media is required" };
     }
 
-    const TWILIO_FROM = await getUserSmsSender(context.supabase, null, data.mediaUrls.length > 0);
+    const mms = data.mediaUrls.length > 0;
     const formattedTo = formatAUPhone(data.to);
-    const threadId = await ensureSmsConversation(formattedTo, TWILIO_FROM);
+    let previous: string | null = null;
+    if (data.threadId) {
+      const {data: thread,error}=await context.supabase.from("sms_threads").select("phone").eq("id",data.threadId).single();
+      if (error || formatAUPhone(thread.phone)!==formattedTo) throw new Error("Reopen this conversation to verify the recipient.");
+      const {data: history,error: readError}=await context.supabase.from("sms_messages")
+        .select("from_number,to_number,direction").eq("thread_id",data.threadId)
+        .or("and(direction.eq.inbound,to_number.not.is.null),and(direction.eq.outbound,from_number.not.is.null)")
+        .order("created_at",{ascending:false}).order("id",{ascending:false}).limit(1).maybeSingle();
+      if (readError) throw new Error("Could not verify the sending number.");
+      previous=history ? (history.direction==="inbound" ? history.to_number : history.from_number) : null;
+    }
+    let TWILIO_FROM: string;
+    if (previous) {
+      const {data: own,error}=await context.supabase.rpc("my_personal_sms_sender",{p_mms:mms});
+      if(error) throw new Error("Could not verify your sending number.");
+      TWILIO_FROM=own===previous ? own : await getSmsSender(previous,mms);
+      if(TWILIO_FROM!==previous) throw new Error("This conversation’s sending number is unavailable. Check Phone numbers before replying.");
+    } else {
+      TWILIO_FROM=await getUserSmsSender(context.supabase,null,mms);
+    }
+    const threadId=data.threadId ?? await ensureSmsConversation(formattedTo,TWILIO_FROM);
     const params = new URLSearchParams();
     params.set("To", formattedTo);
     params.set("From", TWILIO_FROM);

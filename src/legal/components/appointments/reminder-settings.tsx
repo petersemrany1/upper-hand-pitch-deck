@@ -1,11 +1,14 @@
 // Ported from the Legal app (family-law-floater/src/components/appointments/reminder-settings.tsx). Re-run the port script to refresh.
+import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Bell, ChevronDown } from "lucide-react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Button } from "@/legal/components/ui/button";
 import { Input } from "@/legal/components/ui/input";
-import { saveReminderSettingsFn } from "@/legal/lib/appointment-reminders.functions";
+import {
+  getFirmReminderSettingsFn,
+  saveReminderSettingsFn,
+} from "@/legal/lib/appointment-reminders.functions";
 import type { ReminderSettings } from "@/legal/lib/appointment-reminders";
 
 const ZONES = [
@@ -21,52 +24,30 @@ const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const selectClass =
   "h-9 w-full rounded-md border border-input bg-background px-3 text-sm";
 
-export function FirmReminderSettings({
-  settings,
-  firms,
-}: {
-  settings: ReminderSettings[];
-  firms: { id: string; firm_name: string }[];
-}) {
-  const [selected, setSelected] = useState("");
-  const firm = firms.find((f) => f.id === selected) ?? firms[0];
-  const current = settings.find((s) => s.firm_id === firm?.id);
+export function FirmReminderSettings({ firmId }: { firmId: string }) {
+  const get = useServerFn(getFirmReminderSettingsFn);
+  const settings = useQuery({
+    queryKey: ["firm-reminder-settings", firmId],
+    queryFn: () => get({ data: { firmId } }),
+  });
+  if (settings.isPending) return <p role="status">Loading reminders…</p>;
+  if (settings.isError)
+    return (
+      <div role="alert">
+        Couldn’t load reminders.{" "}
+        <Button variant="outline" onClick={() => void settings.refetch()}>
+          Try again
+        </Button>
+      </div>
+    );
   return (
-    <details className="mt-5 rounded-xl border bg-card p-4">
-      <summary className="flex cursor-pointer list-none items-center gap-2 text-sm font-semibold">
-        <Bell className="h-4 w-4 text-primary" /> Firm reminder settings{" "}
-        <ChevronDown className="ml-auto h-4 w-4" />
-      </summary>
-      <p className="mt-3 text-sm text-muted-foreground">
-        Choose how each firm confirms client consultations. Changes apply to
-        future sends for the whole team.
-      </p>
-      <label className="mt-4 block max-w-md text-xs font-medium">
-        Law firm
-        <select
-          aria-label="Law firm reminder settings"
-          className={`${selectClass} mt-1`}
-          value={firm?.id ?? ""}
-          onChange={(e) => setSelected(e.target.value)}
-        >
-          {firms.map((f) => (
-            <option key={f.id} value={f.id}>
-              {f.firm_name}
-            </option>
-          ))}
-        </select>
-      </label>
-      {current ? (
-        <SettingsForm
-          key={`${current.firm_id}:${JSON.stringify(current)}`}
-          current={current}
-        />
-      ) : (
-        <p className="mt-3 text-sm">
-          No reminder settings are available for this firm.
-        </p>
-      )}
-    </details>
+    <section>
+      <h3 className="text-sm font-semibold">Appointment reminders</h3>
+      <SettingsForm
+        key={JSON.stringify(settings.data)}
+        current={settings.data}
+      />
+    </section>
   );
 }
 
@@ -77,7 +58,10 @@ function SettingsForm({ current }: { current: ReminderSettings }) {
   const save = useMutation({
     mutationFn: (value: ReminderSettings) =>
       saveReminderSettingsFn({ data: value }),
-    onSuccess: () => {
+    onSuccess: async () => {
+      await qc.invalidateQueries({
+        queryKey: ["firm-reminder-settings", current.firm_id],
+      });
       toast.success("Firm reminder settings saved");
       void qc.invalidateQueries({ queryKey: ["appointment-attendance"] });
     },

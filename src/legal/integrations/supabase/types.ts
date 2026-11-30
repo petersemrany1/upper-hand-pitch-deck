@@ -3717,6 +3717,8 @@ export type Database = {
       }
       sms_messages: {
         Row: {
+          sender_user_id: string | null
+          from_number: string | null
           body: string | null
           created_at: string
           delivery_status: string | null
@@ -3729,6 +3731,8 @@ export type Database = {
           updated_at: string
         }
         Insert: {
+          sender_user_id?: string | null
+          from_number?: string | null
           body?: string | null
           created_at?: string
           delivery_status?: string | null
@@ -3741,6 +3745,8 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          sender_user_id?: string | null
+          from_number?: string | null
           body?: string | null
           created_at?: string
           delivery_status?: string | null

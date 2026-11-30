@@ -40,7 +40,6 @@ import {
   processConsultOutcomeFn,
   rescheduleAppointmentFn,
 } from "@/legal/lib/firm-portal.functions";
-import { FirmReminderSettings } from "@/legal/components/appointments/reminder-settings";
 import { CallTodayCard } from "@/legal/components/appointments/call-today-card";
 import {
   appointmentCallTask,
@@ -922,12 +921,6 @@ function BookedAppointmentsPage() {
           </div>
         </>
       )}
-      <div className="mt-8 border-t pt-1">
-        {" "}
-        {reminders.data ? (
-          <FirmReminderSettings settings={reminders.data.settings} firms={reminders.data.firms} />
-        ) : null}
-      </div>
     </main>
   );
 }

@@ -23,7 +23,10 @@ export type Device = {
 };
 
 type TwilioBrowserGlobal = {
-  Device: new (token: string, options?: { maxCallSignalingTimeoutMs?: number }) => Device;
+  Device: new (
+    token: string,
+    options?: { maxCallSignalingTimeoutMs?: number },
+  ) => Device;
 };
 
 declare global {
@@ -88,13 +91,22 @@ function startRingbackTone(): RingbackTone | null {
 function diallerErrorMessage(error: unknown): string {
   if (typeof error === "string" && error.trim()) return error;
   if (error && typeof error === "object") {
-    const candidate = error as { message?: unknown; description?: unknown; code?: unknown };
+    const candidate = error as {
+      message?: unknown;
+      description?: unknown;
+      code?: unknown;
+    };
     const detail =
       typeof candidate.message === "string"
         ? candidate.message
         : typeof candidate.description === "string"
           ? candidate.description
           : "";
+    if (
+      candidate.code === 31208 ||
+      /NotAllowedError|microphone.*denied|permission denied/i.test(detail)
+    )
+      return "Allow microphone access for this portal in your browser settings, then tap Call again.";
     if (candidate.code === 20104 || detail.includes("AccessTokenExpired")) {
       return "The calling session expired. Press call again to reconnect.";
     }
@@ -107,7 +119,11 @@ function diallerErrorMessage(error: unknown): string {
     if (/unauthorized|invalid token|authorization header/i.test(detail)) {
       return "Your session expired. Refresh the page and try the call again.";
     }
-    if (/failed to fetch|networkerror|load failed|network request failed/i.test(detail)) {
+    if (
+      /failed to fetch|networkerror|load failed|network request failed/i.test(
+        detail,
+      )
+    ) {
       return "Could not reach the calling service. Check your connection and try again.";
     }
     if (detail) return detail;
@@ -116,43 +132,15 @@ function diallerErrorMessage(error: unknown): string {
 }
 
 export function loadTwilioSdk(): Promise<TwilioBrowserGlobal> {
-  if (window.Twilio?.Device) return Promise.resolve(window.Twilio);
-  if (twilioSdkPromise) return twilioSdkPromise;
-
-  const loadingPromise = new Promise<TwilioBrowserGlobal>((resolve, reject) => {
-    const existing = document.querySelector<HTMLScriptElement>(
-      'script[data-twilio-voice-sdk="true"]',
-    );
-    const script = existing ?? document.createElement("script");
-
-    const finish = () => {
-      if (window.Twilio?.Device) resolve(window.Twilio);
-      else reject(new Error("Twilio calling could not load. Refresh the page and try again."));
-    };
-
-    script.addEventListener("load", finish, { once: true });
-    script.addEventListener(
-      "error",
-      () =>
-        reject(new Error("Twilio calling could not load. Check your connection and try again.")),
-      { once: true },
-    );
-
-    if (!existing) {
-      script.src = "/vendor/twilio-voice-2.18.3.min.js";
-      script.async = true;
-      script.dataset["twilioVoiceSdk"] = "true";
-      document.head.appendChild(script);
-    } else if (window.Twilio?.Device) {
-      finish();
-    }
-  }).catch((error: unknown) => {
-    twilioSdkPromise = null;
-    throw error;
-  });
-
-  twilioSdkPromise = loadingPromise;
-  return loadingPromise;
+  if (!twilioSdkPromise) {
+    twilioSdkPromise = import("@twilio/voice-sdk")
+      .then(({ Device }) => ({ Device }) as unknown as TwilioBrowserGlobal)
+      .catch((error) => {
+        twilioSdkPromise = null;
+        throw error;
+      });
+  }
+  return twilioSdkPromise;
 }
 
 export type DiallerState = {
@@ -180,7 +168,9 @@ export function useDialler(onCallEnded?: () => void): DiallerState {
   const tokenFn = useServerFn(getVoiceToken);
   const deviceRef = useRef<Device | null>(null);
   const callRef = useRef<Call | null>(null);
+  const connecting = useRef(false);
   const ringbackRef = useRef<RingbackTone | null>(null);
+  const repRef = useRef<string | null>(null);
   const tokenExpiresAtRef = useRef(0);
   const endedRef = useRef(onCallEnded);
   endedRef.current = onCallEnded;
@@ -202,14 +192,14 @@ export function useDialler(onCallEnded?: () => void): DiallerState {
   const fetchToken = useCallback(async (): Promise<string> => {
     let token: string;
     try {
-      ({ token } = await tokenFn());
+      ({ token, repId: repRef.current } = await tokenFn());
     } catch (error) {
       // A stale/expired Supabase session is the common cause here — refresh
       // once and retry before surfacing an error to the rep.
       const { supabase } = await import("@/legal/integrations/supabase/client");
       const { data } = await supabase.auth.refreshSession();
       if (!data.session) throw error;
-      ({ token } = await tokenFn());
+      ({ token, repId: repRef.current } = await tokenFn());
     }
     tokenExpiresAtRef.current = Date.now() + 55 * 60 * 1000;
     return token;
@@ -230,7 +220,9 @@ export function useDialler(onCallEnded?: () => void): DiallerState {
     const { Device: TwilioDevice } = await loadTwilioSdk();
     // Preserve an established call through a brief signaling interruption.
     // Twilio's default is zero, which disables signaling reconnection.
-    const device = new TwilioDevice(token, { maxCallSignalingTimeoutMs: 30_000 });
+    const device = new TwilioDevice(token, {
+      maxCallSignalingTimeoutMs: 30_000,
+    });
 
     device.on("tokenWillExpire", () => {
       void fetchToken()
@@ -295,7 +287,8 @@ export function useDialler(onCallEnded?: () => void): DiallerState {
       repId: string | null;
       extraParams?: Record<string, string>;
     }) => {
-      if (callRef.current) return false;
+      if (connecting.current || callRef.current) return false;
+      connecting.current = true;
       setStatus("connecting");
       setSeconds(0);
       setLastCallSid(null);
@@ -304,7 +297,12 @@ export function useDialler(onCallEnded?: () => void): DiallerState {
       try {
         const device = await ensureDevice();
         const call = await device.connect({
-          params: { To: to, LeadId: leadId, RepId: repId ?? "", ...(extraParams ?? {}) },
+          params: {
+            To: to,
+            LeadId: leadId,
+            RepId: repRef.current ?? repId ?? "",
+            ...(extraParams ?? {}),
+          },
         });
         callRef.current = call;
         const readSid = () => {
@@ -316,7 +314,8 @@ export function useDialler(onCallEnded?: () => void): DiallerState {
         call.on("ringing", (hasEarlyMedia: unknown) => {
           setStatus("ringing");
           ringbackRef.current?.stop();
-          ringbackRef.current = hasEarlyMedia === true ? null : startRingbackTone();
+          ringbackRef.current =
+            hasEarlyMedia === true ? null : startRingbackTone();
         });
         call.on("accept", () => {
           ringbackRef.current?.stop();
@@ -355,7 +354,8 @@ export function useDialler(onCallEnded?: () => void): DiallerState {
         });
         return true;
       } catch (error) {
-        const activeRingback = (ringbackRef as { current: RingbackTone | null }).current;
+        const activeRingback = (ringbackRef as { current: RingbackTone | null })
+          .current;
         activeRingback?.stop();
         ringbackRef.current = null;
         setStatus("idle");
@@ -365,6 +365,8 @@ export function useDialler(onCallEnded?: () => void): DiallerState {
         setReady(false);
         toast.error(diallerErrorMessage(error));
         return false;
+      } finally {
+        connecting.current = false;
       }
     },
     [ensureDevice],
@@ -397,5 +399,15 @@ export function useDialler(onCallEnded?: () => void): DiallerState {
     }
   }, []);
 
-  return { ready, status, muted, seconds, lastCallSid, startCall, hangUp, toggleMute, sendDigits };
+  return {
+    ready,
+    status,
+    muted,
+    seconds,
+    lastCallSid,
+    startCall,
+    hangUp,
+    toggleMute,
+    sendDigits,
+  };
 }
