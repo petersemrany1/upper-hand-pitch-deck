@@ -11,7 +11,7 @@ describe("leadSearchFilter", () => {
   });
   test("first and last name must both match, either way round", () => {
     expect(leadSearchFilter("jake betridge")).toBe(
-      "and(first_name.ilike.*jake*,last_name.ilike.*betridge*),and(first_name.ilike.*betridge*,last_name.ilike.*jake*),first_name.ilike.*jake betridge*",
+      "and(first_name.ilike.*jake*,last_name.ilike.*bet*),and(first_name.ilike.*bet*,last_name.ilike.*jake*),first_name.ilike.*jake betridge*",
     );
   });
   test("phone numbers match however they are typed", () => {
@@ -21,7 +21,7 @@ describe("leadSearchFilter", () => {
   });
   test("strips characters that would break the filter", () => {
     expect(leadSearchFilter("o'neil, (x)")).toBe(
-      "and(first_name.ilike.*o*,last_name.ilike.*neil x*),and(first_name.ilike.*neil x*,last_name.ilike.*o*),first_name.ilike.*o neil x*",
+      "and(first_name.ilike.*o*,last_name.ilike.*nei*),and(first_name.ilike.*nei*,last_name.ilike.*o*),first_name.ilike.*o neil x*",
     );
   });
 });
@@ -39,6 +39,16 @@ describe("rankLeadHits", () => {
   });
   test("skips numbers that already have a conversation", () => {
     expect(rankLeadHits(rows, "jake", ["0400000002"]).map((h) => h.id)).toEqual(["1", "4"]);
+  });
+  test("forgives a small spelling slip, after exact matches", () => {
+    const typo = [
+      { id: "6", first_name: "Jake", last_name: "Bettridge", phone: "+61411486428" },
+      { id: "7", first_name: "Jake", last_name: "Betts", phone: "+61400000007" },
+      ...rows,
+    ];
+    expect(rankLeadHits(typo, "jake betridge", []).map((h) => h.id)).toEqual(["2", "4", "6"]);
+    expect(rankLeadHits(typo, "betridge", []).map((h) => h.id)).toEqual(["2", "4", "6"]);
+    expect(rankLeadHits(typo, "jake bet", []).map((h) => h.id)).toEqual(["6", "7", "2", "4"]);
   });
   test("matches by number", () => {
     expect(rankLeadHits(rows, "0400 000 004", []).map((h) => h.name)).toEqual(["Jake Betridge"]);

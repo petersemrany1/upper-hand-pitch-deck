@@ -24,14 +24,19 @@ export function leadSearchFilter(q: string): string | null {
   const words = text.split(/\s+/).filter((w) => w.length > 0 && !/^\d+$/.test(w));
   const parts: string[] = [];
   if (digits.length >= 4) parts.push(`phone.ilike.*${digits}*`);
+  // Long words are matched on their first three letters so a typo later in the
+  // word ("Betridge" for "Bettridge") still finds the lead; ranking checks the rest.
+  const stem = (w: string) => (w.length >= 5 ? w.slice(0, 3) : w);
   if (words.length === 1 && words[0].length >= 2) {
-    parts.push(`first_name.ilike.*${words[0]}*`, `last_name.ilike.*${words[0]}*`);
+    const w = words[0];
+    parts.push(`first_name.ilike.*${w}*`, `last_name.ilike.*${w}*`);
+    if (w.length >= 5) parts.push(`first_name.ilike.${stem(w)}*`, `last_name.ilike.${stem(w)}*`);
   } else if (words.length >= 2) {
     const [first, ...rest] = words;
     const last = rest.join(" ");
     parts.push(
-      `and(first_name.ilike.*${first}*,last_name.ilike.*${last}*)`,
-      `and(first_name.ilike.*${last}*,last_name.ilike.*${first}*)`,
+      `and(first_name.ilike.*${stem(first)}*,last_name.ilike.*${stem(last)}*)`,
+      `and(first_name.ilike.*${stem(last)}*,last_name.ilike.*${stem(first)}*)`,
       // Whole name typed into one field ("Jake Betridge" as first_name).
       `first_name.ilike.*${words.join(" ")}*`,
     );
@@ -40,6 +45,28 @@ export function leadSearchFilter(q: string): string | null {
 }
 
 const tail = (phone: string) => phone.replace(/\D/g, "").slice(-9);
+
+/** Edit distance, stopping early once it is over `max`. */
+function within(a: string, b: string, max: number): boolean {
+  if (Math.abs(a.length - b.length) > max) return false;
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const row = [i];
+    for (let j = 1; j <= b.length; j++)
+      row[j] = Math.min(prev[j] + 1, row[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    if (Math.min(...row) > max) return false;
+    prev = row;
+  }
+  return prev[b.length] <= max;
+}
+
+/** 0 = in the name as typed, 1 = close spelling (one slip, two for long words), -1 = no. */
+function wordMatch(word: string, name: string): number {
+  if (name.includes(word)) return 0;
+  if (word.length < 4) return -1;
+  const max = word.length >= 8 ? 2 : 1;
+  return name.split(/[\s-]+/).some((part) => within(word, part, max)) ? 1 : -1;
+}
 
 /**
  * Keep leads whose full name or number matches, one per phone number, best
@@ -59,10 +86,12 @@ export function rankLeadHits(rows: LeadRow[], q: string, shownPhones: Iterable<s
     if (!phone || t.length < 6 || shown.has(t) || seen.has(t)) return;
     const lower = name.toLowerCase();
     const byPhone = digits.length >= 4 && phone.replace(/\D/g, "").includes(digits);
-    const byName = words.length > 0 && words.every((w) => lower.includes(w));
+    const fits = words.map((w) => wordMatch(w, lower));
+    const byName = words.length > 0 && fits.every((f) => f >= 0);
     if (!byPhone && !byName) return;
     seen.add(t);
-    const score = lower === text ? 0 : lower.startsWith(text) ? 1 : 2;
+    const close = fits.some((f) => f > 0);
+    const score = byPhone || !close ? (lower === text ? 0 : lower.startsWith(text) ? 1 : 2) : 3;
     scored.push({ hit: { id: l.id, name: name || phone, phone }, score, order });
   });
   return scored
