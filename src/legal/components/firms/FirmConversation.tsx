@@ -22,6 +22,7 @@ import {
   getFirmConversation,
   reconnectFirmNumber,
   readFirmConversation,
+  reviewFirmConversation,
   sendFirmMessage,
 } from "@/legal/lib/firm-conversations.functions";
 
@@ -61,8 +62,9 @@ export function FirmConversation({
   onDirtyChange,
   callsError,
   userId,
-  history,
+  history, personal = false,
 }: {
+  personal?: boolean;
   history: ReturnType<typeof useFirmConversationHistory>;
   app: Pick<FirmApplication,"id"|"first_name"|"firm_name"|"phone">;
   calls: FirmCall[];
@@ -73,6 +75,7 @@ export function FirmConversation({
   const { query, messages, setOlder, more, loadingOlder, loadOlder } = history;
   const send = useServerFn(sendFirmMessage);
   const reconnect = useServerFn(reconnectFirmNumber);
+  const reviewExact = useServerFn(reviewFirmConversation);
   const review = useServerFn(readFirmConversation);
   const client = useQueryClient();
   const { draft, setDraft, attempt, setAttempt, protectedDraft } = useFirmTextDraft(
@@ -181,7 +184,12 @@ export function FirmConversation({
       refresh();
     },
   });
+  const exact = useMutation({ mutationFn: reviewExact, onSuccess: refresh });
   const acknowledgeVisible = () => {
+    if (personal) {
+      if (!exact.isPending) exact.mutate({ data: { applicationId: app.id, messageIds: unreadMessages.slice(0, 100), callIds: unreadCalls.slice(0, 50) } });
+      return;
+    }
     acknowledge.mutate({
       data: {
         applicationId: app.id,

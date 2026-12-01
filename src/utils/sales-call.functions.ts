@@ -298,7 +298,7 @@ export const saveBooking = createServerFn({ method: "POST" })
   }))
   .handler(async ({ data, context }) => {
     const actor = await assertExistingBookingAccess(context.supabase, supabaseAdmin, data.leadId);
-    if (actor.role !== "admin") data.repId = actor.id;
+    if (actor.role !== "admin" || !data.repId) data.repId = actor.id;
     if (!data.leadId || !data.clinicId || !data.doctorId || !data.date || !data.time) {
       return { success: false as const, error: "Lead, clinic, consultation team member, date and time are required" };
     }
@@ -1159,9 +1159,9 @@ async function calculateLeaderboard(data: LeaderboardInput) {
     // the booking was made (dedicated field, falls back to created_at via
     // backfill + default). Do not use the appointment date itself — a booking
     // made today for next week should still count on today's leaderboard.
-    type BookingRow = {id:string;lead_id:string|null;booked_at:string|null};
+    type BookingRow = {id:string;lead_id:string|null;booked_at:string|null;booking_rep_id?:string|null};
     const bookingsRead = (table: "appointment_reminders" | "clinic_appointments") => readAllPages<BookingRow>((a, b) => {
-        const base = table === "appointment_reminders" ? supabaseAdmin.from("appointment_reminders").select("id,lead_id,booked_at").neq("status","cancelled") : supabaseAdmin.from("clinic_appointments").select("id,lead_id,booked_at");
+        const base = table === "appointment_reminders" ? supabaseAdmin.from("appointment_reminders").select("id,lead_id,booked_at").neq("status","cancelled") : supabaseAdmin.from("clinic_appointments").select("id,lead_id,booked_at,booking_rep_id");
         return base.gte("booked_at",from.toISOString()).lt("booked_at",to.toISOString()).order("id").range(a, b);
       }, PAGE);
     const [{ data: reps, error: repsError }, calls, appointmentBookings, clinicAppointmentBookings] = await Promise.all([
@@ -1376,6 +1376,7 @@ async function calculateLeaderboard(data: LeaderboardInput) {
       byRep.set(repId, s);
     }
 
+    const bookingOwners = new Map((clinicAppointmentBookings ?? []).map(b => [b.lead_id, b.booking_rep_id]));
     const bookedLeadIds = new Map<string, string | null>();
     for (const b of appointmentBookings ?? []) {
       if (b.lead_id) bookedLeadIds.set(b.lead_id as string, b.booked_at as string | null);
@@ -1389,7 +1390,7 @@ async function calculateLeaderboard(data: LeaderboardInput) {
 
     for (const [leadId, bookedAt] of bookedLeadIds.entries()) {
       if (excludedLeadIds.has(leadId)) continue; // skip Peter Test
-      const repId = repIdForLead(leadId, bookedAt);
+      const repId = bookingOwners.get(leadId) ?? repIdForLead(leadId, bookedAt);
       if (!repId) continue;
       const s = byRep.get(repId) ?? blank();
       s.bookings += 1;
@@ -1403,7 +1404,7 @@ async function calculateLeaderboard(data: LeaderboardInput) {
     const bookingTimesByRep = new Map<string, number[]>();
     for (const [leadId, bookedAt] of bookedLeadIds.entries()) {
       if (excludedLeadIds.has(leadId) || !bookedAt) continue;
-      const repId = repIdForLead(leadId, bookedAt);
+      const repId = bookingOwners.get(leadId) ?? repIdForLead(leadId, bookedAt);
       if (!repId) continue;
       const list = bookingTimesByRep.get(repId) ?? [];
       list.push(new Date(bookedAt).getTime());

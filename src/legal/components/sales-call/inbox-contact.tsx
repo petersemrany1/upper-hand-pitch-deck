@@ -1,3 +1,4 @@
+import { usePersonalEvents } from "@/components/ConversationPicker";
 import { useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -79,11 +80,13 @@ export function useInboxCalling() {
 }
 
 export function FirmInboxThread({
-  contact,
+  contact, mine,
 }: {
   contact: InboxContact & { firmId: string };
+  mine: boolean;
 }) {
   const { user } = useAuth();
+  const personal = usePersonalEvents("firm", contact.firmId, mine);
   const history = useFirmConversationHistory(contact.firmId);
   const getCalls = useServerFn(getFirmCallWorkspace);
   const calls = useQuery({
@@ -93,6 +96,7 @@ export function FirmInboxThread({
   });
   return (
     <div className="min-h-0 flex-1 overflow-y-auto p-3">
+      {personal.error && <p role="alert">Couldn’t load your messages.</p>}
       <FirmConversation
         app={{
           id: contact.firmId,
@@ -100,8 +104,9 @@ export function FirmInboxThread({
           first_name: contact.firstName ?? contact.name,
           firm_name: contact.firmName ?? null,
         }}
-        history={history}
-        calls={calls.data?.calls ?? []}
+        personal={mine}
+        history={{ ...history, messages: history.messages.filter(m => !mine || personal.ids.has(m.id)) }}
+        calls={(calls.data?.calls ?? []).filter(c => !mine || personal.ids.has(c.id))}
         callsError={calls.error?.message}
         userId={user?.id}
       />

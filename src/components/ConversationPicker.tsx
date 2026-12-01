@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { useEffect, useMemo, useState } from "react";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Search } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
 import { useAuth } from "@/hooks/useAuth";
@@ -16,6 +16,7 @@ export type Conversation = {
   preview: string | null;
   activity_at: string | null;
   unread: number;
+  personal_event_ids?: string[];
 };
 
 const labels = {
@@ -35,9 +36,23 @@ export async function findConversations(
   return readConversationInbox({ data: { mine, search, offset, source, id } });
 }
 
+// Detail and list use the same ownership rules. An unresolved personal lookup
+// exposes no events, including during a contact, account or filter change.
+export function usePersonalEvents(source: Conversation["source"], id: string | null | undefined, mine: boolean) {
+  const { user } = useAuth();
+  const query = useQuery({
+    queryKey: ["personal-inbox", "events", user?.id, source, id],
+    queryFn: () => findConversations(true, "", 0, source, id!),
+    enabled: !!user && !!id && mine,
+    refetchInterval: 15000,
+  });
+  const ids = useMemo(() => new Set(query.data?.[0]?.personal_event_ids ?? []), [query.data]);
+  return { ids, pending: mine && !!id && query.isLoading, error: mine && query.isError };
+}
+
 export function useOpenConversation() {
   const navigate = useNavigate();
-  return (c: Conversation) => {
+  return (c: Conversation, mine: boolean) => {
     const params =
       c.source === "hair"
         ? new URLSearchParams({ biz: "hair", thread: c.id })
@@ -46,6 +61,7 @@ export function useOpenConversation() {
             contact: c.id,
             source: c.source,
           });
+    if (!mine) params.set("scope", "all");
     void navigate({ href: "/inbox?" + params.toString() });
   };
 }
@@ -53,14 +69,15 @@ export function useOpenConversation() {
 export function ConversationPicker({
   onSelect,
   activeId,
+  mine,
   onChangeScope,
 }: {
   onSelect: (c: Conversation) => void;
   activeId?: string | null;
-  onChangeScope?: () => void;
+  mine: boolean;
+  onChangeScope: (mine: boolean) => void;
 }) {
   const { user } = useAuth();
-  const [mine, setMine] = useState(true);
   const [input, setInput] = useState("");
   const [search, setSearch] = useState("");
   useEffect(() => {
@@ -91,8 +108,7 @@ export function ConversationPicker({
               aria-pressed={mine === value}
               onClick={() => {
                 if (mine !== value) {
-                  setMine(value);
-                  onChangeScope?.();
+                  onChangeScope(value);
                 }
               }}
               className={
@@ -102,7 +118,7 @@ export function ConversationPicker({
                   : "text-muted-foreground")
               }
             >
-              {value ? "Mine" : "All conversations"}
+              {value ? "My conversations" : "All messages"}
             </button>
           ))}
         </div>

@@ -28,6 +28,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { norwoodNeedsExpectations as needsExpectations } from "@/lib/norwood";
 import type { Json } from "@/integrations/supabase/types";
 import { NotificationBell } from "@/components/NotificationBell";
+import { paidSessionBookings } from "./sales-call/session-bookings";
 import { useAuth } from "@/hooks/useAuth";
 import { useTwilioDevice } from "@/hooks/useTwilioDevice";
 import { CALLBACK_WINDOW_MS, buildQueue, callbackWindow, dueCallbackIds, hasUnansweredTextReply, historyFor, type HistoryMap } from "./sales-call/queue";
@@ -341,7 +342,44 @@ function AdminTestButton() {
   );
 }
 
-export function SalesCallPortal({ practiceMode = false, testLeadId }: { practiceMode?: boolean; testLeadId?: string | string[] } = {}) {
+type SalesPortalProps = { practiceMode?: boolean; testLeadId?: string | string[] };
+
+export function SalesCallPortal(props: SalesPortalProps = {}) {
+  const { user, ready } = useAuth();
+  if (!ready || !user) return null;
+  return <RepSalesSession key={user.id} userId={user.id} {...props} />;
+}
+
+function RepSalesSession({ userId, ...props }: SalesPortalProps & { userId: string }) {
+  const prefix = `salesCall.${userId}.`;
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    let current = true;
+    async function restore() {
+      try {
+        if (sessionStorage.getItem(prefix + "session")) return;
+        const legacy = JSON.parse(sessionStorage.getItem("salesCall.session") || "null");
+        if (!legacy?.active || !legacy.sessionId) return;
+        // Preserve an ongoing shift only if this account owns that exact server session.
+        const shift = await getCurrentRepSession({ data: undefined as never });
+        if (!current || shift?.id !== legacy.sessionId) return;
+        for (const field of ["session", "activeId", "step"]) {
+          const value = sessionStorage.getItem("salesCall." + field);
+          if (value) sessionStorage.setItem(prefix + field, value);
+        }
+      } catch (error) {
+        console.error("Could not restore prior sales session", error);
+      } finally {
+        if (current) setReady(true);
+      }
+    }
+    void restore();
+    return () => { current = false; };
+  }, [prefix]);
+  return ready ? <SalesCallWorkspace storagePrefix={prefix} {...props} /> : null;
+}
+
+function SalesCallWorkspace({ practiceMode = false, testLeadId, storagePrefix }: SalesPortalProps & { storagePrefix: string }) {
   const testLeadIds = Array.isArray(testLeadId) ? testLeadId : testLeadId ? [testLeadId] : [];
   const firstTestLeadId = testLeadIds[0];
   // Sandbox sessions are hard-limited to the test leads. Any other lead
@@ -475,23 +513,23 @@ export function SalesCallPortal({ practiceMode = false, testLeadId }: { practice
   const activeIdRef = useRef<string | null>(null);
   const [activeId, setActiveId] = useState<string | null>(() => {
     if (typeof window === "undefined") return null;
-    return sessionStorage.getItem("salesCall.activeId") || null;
+    return sessionStorage.getItem(storagePrefix + "activeId") || null;
   });
   const loadedLeadIdsKey = useMemo(() => leads.map((l) => l.id).sort().join(","), [leads]);
   const resolvingLeadIdRef = useRef<string | null>(null);
   const [step, setStep] = useState<StepKey>(() => {
     if (typeof window === "undefined") return "mindset";
-    return (sessionStorage.getItem("salesCall.step") as StepKey) || "mindset";
+    return (sessionStorage.getItem(storagePrefix + "step") as StepKey) || "mindset";
   });
   useEffect(() => {
     if (typeof window === "undefined") return;
-    if (activeId) sessionStorage.setItem("salesCall.activeId", activeId);
-    else sessionStorage.removeItem("salesCall.activeId");
+    if (activeId) sessionStorage.setItem(storagePrefix + "activeId", activeId);
+    else sessionStorage.removeItem(storagePrefix + "activeId");
   }, [activeId]);
   useEffect(() => { activeIdRef.current = activeId; }, [activeId]);
   useEffect(() => {
     if (typeof window === "undefined") return;
-    sessionStorage.setItem("salesCall.step", step);
+    sessionStorage.setItem(storagePrefix + "step", step);
   }, [step]);
   const [completed, setCompleted] = useState<Set<StepKey>>(new Set());
   const [repIdentity, setRepIdentity] = useState<{ id: string; email: string } | null>(null);
@@ -539,14 +577,15 @@ export function SalesCallPortal({ practiceMode = false, testLeadId }: { practice
   // brand new row, so the timer correctly restarts then.
   const [sessionRestored] = useState(() => {
     if (typeof window === "undefined") return null;
-    try { return JSON.parse(sessionStorage.getItem("salesCall.session") || "null"); } catch { return null; }
+    try { return JSON.parse(sessionStorage.getItem(storagePrefix + "session") || "null"); } catch { return null; }
   });
   const [sessionActive, setSessionActive] = useState<boolean>(sessionRestored?.active ?? false);
   const [manualMode, setManualMode] = useState<boolean>(sessionRestored?.manualMode ?? false);
   const [sessionQueue, setSessionQueue] = useState<string[]>(sessionRestored?.queue ?? []);
   const [sessionIndex, setSessionIndex] = useState<number>(sessionRestored?.index ?? 0);
   const [sessionCalls, setSessionCalls] = useState<number>(sessionRestored?.calls ?? 0);
-  const [sessionBookings, setSessionBookings] = useState<number>(sessionRestored?.bookings ?? 0);
+  const [sessionBookings, setSessionBookings] = useState<number>(0);
+  const refreshStats = useRef<() => void>(() => {});
   const [sessionPaused, setSessionPaused] = useState<boolean>(sessionRestored?.paused ?? false);
   // Break accounting. The clock is derived from (now - started_at), so without
   // subtracting break time the whole break jumped back onto the clock the
@@ -715,7 +754,7 @@ export function SalesCallPortal({ practiceMode = false, testLeadId }: { practice
 
   useEffect(() => {
     if (typeof window === "undefined") return;
-    sessionStorage.setItem("salesCall.session", JSON.stringify({
+    sessionStorage.setItem(storagePrefix + "session", JSON.stringify({
       active: sessionActive, manualMode, queue: sessionQueue, index: sessionIndex,
       calls: sessionCalls, bookings: sessionBookings, paused: sessionPaused, seconds: sessionSeconds,
       startedAt: sessionStartedAt, sessionId, plannedHours,
@@ -794,51 +833,19 @@ export function SalesCallPortal({ practiceMode = false, testLeadId }: { practice
 
   useEffect(() => {
     if (!sessionActive || !sessionStartedAt || !repId) return;
-    const sessionLeadIds = new Set(sessionQueue);
-    const repLeadIds = new Set(leads.filter((l) => l.rep_id === repId).map((l) => l.id));
-    const phones = new Set(
-      leads
-        .filter((l) => l.rep_id === repId || sessionLeadIds.has(l.id))
-        .map((l) => normalisePhoneDigits(l.phone))
-        .filter(Boolean),
-    );
-
-    const ownsLead = (leadId: string | null) =>
-      Boolean(leadId && (repLeadIds.has(leadId) || sessionLeadIds.has(leadId)));
-    const ownsCall = (row: { rep_id: string | null; lead_id: string | null; phone?: string | null }) => {
-      if (row.rep_id === repId) return true;
-      if (ownsLead(row.lead_id)) return true;
-      const digits = normalisePhoneDigits(row.phone);
-      return Boolean(!row.rep_id && digits && phones.has(digits));
-    };
-
+    let version = 0;
     const loadSessionStats = async () => {
+      const current = ++version;
       const [callsRes, bookingsRes] = await Promise.all([
-        supabase
-          .from("call_records")
-          .select("id, rep_id, lead_id, phone, called_at")
-          .gte("called_at", sessionStartedAt),
-        // Count bookings by WHEN THE MONEY LANDED, not when the row was last
-        // touched — otherwise any later re-save of an old booked lead (a note
-        // edit, a repair, a post-call save) inflates today's booking count.
-        supabase
-          .from("meta_leads")
-          .select("id, rep_id, status, deposit_paid_at")
-          .eq("status", "booked_deposit_paid")
-          .gte("deposit_paid_at", sessionStartedAt),
+        supabase.from("call_records").select("id,lead_id,phone,called_at")
+          .eq("rep_id", repId).gte("called_at", sessionStartedAt),
+        paidSessionBookings(supabase, repId, sessionStartedAt),
       ]);
-      if (callsRes.error || bookingsRes.error) {
-        console.error("session stat backfill failed", callsRes.error ?? bookingsRes.error);
+      if (current !== version || callsRes.error) {
+        if (callsRes.error) console.error("session call count failed", callsRes.error);
         return;
       }
-
-      const ownedCalls = (callsRes.data ?? []).filter(ownsCall);
-      const callOwnedLeadIds = new Set(ownedCalls.map((row) => row.lead_id).filter(Boolean) as string[]);
-      const bookedLeadIds = new Set(
-        (bookingsRes.data ?? [])
-          .filter((row) => row.rep_id === repId || sessionLeadIds.has(row.id) || callOwnedLeadIds.has(row.id))
-          .map((row) => row.id),
-      );
+      const ownedCalls = callsRes.data;
 
       // Dedupe double-dials: collapse consecutive calls to the same lead/phone
       // within 60 seconds into a single attempt. A "double dial" (hang up
@@ -862,27 +869,35 @@ export function SalesCallPortal({ practiceMode = false, testLeadId }: { practice
       }
 
       setSessionCalls(uniqueCalls);
-      setSessionBookings(bookedLeadIds.size);
+      setSessionBookings(bookingsRes);
     };
+
+    const refresh = () => { void loadSessionStats().catch(error => console.error("session stat backfill failed", error)); };
 
     // Coalesce bursts of row changes into one refresh — a single dial fires
     // several call_records and meta_leads events.
     let statsDebounce: ReturnType<typeof setTimeout> | null = null;
     const scheduleStats = () => {
       if (statsDebounce) clearTimeout(statsDebounce);
-      statsDebounce = setTimeout(() => { statsDebounce = null; void loadSessionStats(); }, 2000);
+      statsDebounce = setTimeout(() => { statsDebounce = null; refresh(); }, 2000);
     };
 
-    void loadSessionStats();
-    const ch = supabase.channel("session-stats")
+    refresh();
+    refreshStats.current = scheduleStats;
+    const poll = setInterval(refresh, 30000);
+    const ch = supabase.channel("session-stats-" + repId)
+      .on("postgres_changes", { event: "*", schema: "public", table: "clinic_appointments", filter: "booking_rep_id=eq." + repId }, scheduleStats)
       .on("postgres_changes", { event: "*", schema: "public", table: "call_records" }, scheduleStats)
       .on("postgres_changes", { event: "*", schema: "public", table: "meta_leads" }, scheduleStats)
       .subscribe();
     return () => {
+      ++version;
+      clearInterval(poll);
+      refreshStats.current = () => {};
       if (statsDebounce) clearTimeout(statsDebounce);
       void supabase.removeChannel(ch);
     };
-  }, [sessionActive, sessionStartedAt, repId, leads, sessionQueue]);
+  }, [sessionActive, sessionStartedAt, repId]);
 
   useEffect(() => {
     if (!sessionActive) return;
@@ -2139,7 +2154,7 @@ export function SalesCallPortal({ practiceMode = false, testLeadId }: { practice
             }}
             onDepositPaid={() => {
               if (sessionActive) {
-                setSessionBookings((b) => b + 1);
+                refreshStats.current();
                 if (!queueDataReadyRef.current || !capacityReadyRef.current) return;
                 const nextIndex = advanceIndexFrom(sessionIndex + 1);
                 setSessionIndex(nextIndex);
@@ -2310,13 +2325,14 @@ export function SalesCallPortal({ practiceMode = false, testLeadId }: { practice
           pendingOutcomeLeadId={pendingOutcomeLeadId}
           onPendingOutcomeArmed={(leadId) => setPendingOutcomeLeadId(leadId)}
           onAfterOutcomeApplied={(wasBooked?: boolean) => {
+            if (wasBooked && sessionActive) refreshStats.current();
             setPendingOutcomeLeadId(null);
             if (sessionActive && (sessionPaused || !queueDataReadyRef.current || !capacityReadyRef.current)) {
               const completed = finishSessionPosition(sessionQueue, active.id, sessionIndex);
               setSessionQueue(completed.queue);
               setSessionIndex(completed.index);
               setActiveId(null);
-              if (wasBooked) setSessionBookings((b) => b + 1);
+
               toast("Outcome saved. Checking call history and clinic availability before the next lead.");
               return;
             }
@@ -2324,7 +2340,7 @@ export function SalesCallPortal({ practiceMode = false, testLeadId }: { practice
             // Same as above: no recent-dial filter — a ring-back always wins.
             const mcq = missedCallQueue;
             if (mcq.length > 0) {
-              if (wasBooked && sessionActive) setSessionBookings((b) => b + 1);
+
               // Skip stale entries: a lead queued earlier may since have been
               // booked, dropped, blacklisted etc. They never get jumped to.
               const eligibleIds = mcq.filter((id) => {
@@ -2349,7 +2365,7 @@ export function SalesCallPortal({ practiceMode = false, testLeadId }: { practice
               }
             }
             if (sessionActive) {
-              if (wasBooked) setSessionBookings((b) => b + 1);
+
               const nextQueue = refreshWaitingQueue(sessionQueue, sessionIndex, activeId);
               const nextIndex = nextSessionIndexFromActive(nextQueue, activeId, sessionIndex);
               setSessionQueue(nextQueue);
@@ -3451,7 +3467,7 @@ function PriceStep({ lead, onNext }: { lead: Lead; onNext: () => void }) {
   }, [lead.clinic_id]);
 
   const doctorName = consultationMemberLabel(doctor) || "your consultation team member";
-  
+
   const clinicLine = clinic
     ? [clinic.clinic_name, [clinic.address, clinic.city, clinic.state].filter(Boolean).join(", ")].filter(Boolean).join(" — ")
     : null;
@@ -5808,7 +5824,7 @@ function LeadChooser({
   const [q, setQ] = useState("");
   const [openStatusFor, setOpenStatusFor] = useState<string | null>(null);
   const [statusAnchor, setStatusAnchor] = useState<{ top: number; left: number } | null>(null);
-  
+
   const [savingStatus, setSavingStatus] = useState<string | null>(null);
   // Local override so drag/drop and "move" buttons re-bucket immediately
   // without waiting for the realtime round-trip. Maps lead id → forced column.
@@ -6431,7 +6447,7 @@ function LeadChooser({
           >
             ⋮⋮
           </div>
-          
+
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
               <div style={{ fontSize: 15, fontWeight: 600, color: "#111" }}>{name}</div>
@@ -7160,7 +7176,7 @@ function RightPanel({
   const [sellingPointsForDoctorId, setSellingPointsForDoctorId] = useState<string | null>(null);
 
   // Callback scheduling
-  
+
   const [callbackDate, setCallbackDate] = useState("");
   const [callbackTime, setCallbackTime] = useState("");
   const [savingCallback, setSavingCallback] = useState(false);

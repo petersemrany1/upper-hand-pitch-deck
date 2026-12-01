@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { readInbox } from "./conversation-inbox.server";
 
-function fixture(all: boolean) {
+function fixture(all: boolean, shared = false) {
   const t = "2026-11-30T00:00:00Z";
   const data: Record<string, any[]> = {
     sales_reps: [
@@ -14,7 +14,13 @@ function fixture(all: boolean) {
     ],
     sms_threads: [{ id: "hair", phone: "0400000001", last_message_at: t }],
     sms_messages: [
-      { thread_id: "hair", sender_user_id: "me", direction: "outbound" },
+      {
+        id: "hair-sms",
+        created_at: t,
+        thread_id: "hair",
+        sender_user_id: "me",
+        direction: "outbound",
+      },
     ],
     call_records: [],
     meta_leads: [],
@@ -22,12 +28,15 @@ function fixture(all: boolean) {
     legal_firm_application_messages: [
       {
         id: "out",
+        created_at: t,
+        body: "My text",
         application_id: "firm",
         direction: "outbound",
         created_by: "me",
       },
       {
         id: "in",
+        created_at: t,
         application_id: "firm",
         source_sms_id: "copy",
         twilio_sid: "SM123",
@@ -70,10 +79,63 @@ function fixture(all: boolean) {
       },
     ],
   };
+  if (shared) {
+    data.sales_reps.push({
+      ...data.sales_reps[0],
+      id: "rep-bec",
+      email: "bec@example.test",
+    });
+    for (const [table, thread] of [
+      ["sms_messages", "hair"],
+      ["legal_sms_messages", "clientThread"],
+      ["legal_firm_application_messages", "firm"],
+    ]) {
+      for (const [minute, actor, body] of [
+        [1, "me", "Nina sent"],
+        [2, null, "Reply to Nina"],
+        [3, "bec", "Bec sent"],
+        [4, null, "Reply to Bec"],
+      ] as const) {
+        data[table].push({
+          id: "shared-" + minute,
+          thread_id: thread,
+          application_id: thread,
+          sender_user_id: actor,
+          created_by: actor,
+          direction: actor ? "outbound" : "inbound",
+          created_at: `2026-12-01T00:0${minute}:00Z`,
+          body,
+          from_number: actor ? "+61200000000" : "+61400000001",
+          to_number: actor ? "+61400000001" : "+61200000000",
+          local_number: "+61200000000",
+        });
+      }
+    }
+    data.sms_threads[0].last_message_preview = "Reply to Bec";
+    data.legal_firm_conversation_overview[0].preview = "Reply to Bec";
+  }
   return {
     from: (table: string) => {
-      let rows = data[table]!;
+      let rows = data[table] ?? [];
       const query = {
+        then: (resolve: (value: unknown) => unknown) =>
+          Promise.resolve({ data: rows, error: null }).then(resolve),
+        in: (key: string, values: unknown[]) => {
+          rows = rows.filter((r) => values.includes(r[key]));
+          return query;
+        },
+        or: (expression: string) => {
+          const clauses = expression.split(/,(?=[a-z_]+\.)/);
+          rows = rows.filter((r) =>
+            clauses.some((c) => {
+              const [key, op, value] = c.split(".");
+              return op === "eq"
+                ? r[key] === value
+                : value.slice(1, -1).split(",").includes(r[key]);
+            }),
+          );
+          return query;
+        },
         select: () => query,
         order: () => query,
         eq: (k: string, v: unknown) => {
@@ -117,4 +179,28 @@ test("Mine includes actual participation across businesses. All respects the exi
   expect(await list(true, false)).toEqual(["client", "firm", "hair"]);
   expect(await list(false, false)).toEqual(["firm", "hair"]);
   expect(await list(true, true, "Example Law")).toEqual(["firm"]);
+});
+
+test("two signed-in rep identities get their own shared-client previews, search results and timelines across all three inbox sources", async () => {
+  for (const source of ["hair", "client", "firm"] as const) {
+    const list = (user: string, mine: boolean, search = "") =>
+      readInbox(
+        fixture(true, true) as never,
+        user,
+        user === "me" ? "me@example.test" : "bec@example.test",
+        { source, id: source, mine, search, offset: 0 },
+      );
+    const nina = (await list("me", true))[0];
+    const bec = (await list("bec", true))[0];
+    expect(nina.preview, source).toBe("Reply to Nina");
+    expect(bec.preview).toBe("Reply to Bec");
+    expect(
+      nina.personal_event_ids?.filter((id) => id.startsWith("shared-")).sort(),
+    ).toEqual(["shared-1", "shared-2"]);
+    expect(
+      bec.personal_event_ids?.filter((id) => id.startsWith("shared-")).sort(),
+    ).toEqual(["shared-3", "shared-4"]);
+    expect(await list("me", true, "Reply to Bec")).toHaveLength(0);
+    expect((await list("me", false))[0].preview).toBe("Reply to Bec");
+  }
 });

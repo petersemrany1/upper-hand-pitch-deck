@@ -1,7 +1,8 @@
+import { useAuth } from "@/hooks/useAuth";
 // Ported from the Legal app (family-law-floater/src/components/sales-call/inbox-phone.tsx). Re-run the port script to refresh.
 // Little phone that slides in over the workspace: the current lead's text thread
 // with calls inline, plus a back arrow to every other conversation.
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import {
@@ -233,6 +234,8 @@ export function InboxPhone({
 }) {
   const queryClient = useQueryClient();
   const { dialler, call, busy, label } = useInboxCalling();
+  const { user } = useAuth();
+  const [mine, setMine] = useState(true);
   const openConversation = useOpenConversation();
   const getConversation = useServerFn(getConversationFn);
   const sendSms = useServerFn(sendInboxSmsFn);
@@ -260,9 +263,9 @@ export function InboxPhone({
   }, [open, leadId, leadPhone, leadName]);
 
   const threadQuery = useQuery({
-    queryKey: ["inbox-thread", active.leadId, active.phone],
+    queryKey: ["inbox-thread", user?.id, active.leadId, active.phone, mine],
     queryFn: () =>
-      getConversation({ data: { leadId: active.leadId, phone: active.phone } }),
+      getConversation({ data: { leadId: active.leadId, phone: active.phone, mine } }),
     enabled:
       open &&
       view === "thread" &&
@@ -280,7 +283,7 @@ export function InboxPhone({
     return () => window.removeEventListener("keydown", closeOnEscape);
   }, [open, onClose, busy]);
 
-  const items = useMemo(() => threadQuery.data ?? [], [threadQuery.data]);
+  const items = threadQuery.data ?? [];
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -429,12 +432,12 @@ export function InboxPhone({
                 }}
               />
             ) : (
-              <ConversationPicker
+              <ConversationPicker mine={mine} onChangeScope={setMine}
                 onSelect={(c) => {
                   if (c.source === "hair") {
                     if (busy) return;
                     onClose();
-                    openConversation(c);
+                    openConversation(c, mine);
                     return;
                   }
                   setActive(inboxContact(c));
@@ -445,7 +448,7 @@ export function InboxPhone({
             )}
           </>
         ) : active.firmId ? (
-          <FirmInboxThread
+          <FirmInboxThread mine={mine}
             key={active.firmId}
             contact={{ ...active, firmId: active.firmId }}
           />
@@ -465,7 +468,7 @@ export function InboxPhone({
               ref={scrollRef}
               className="flex-1 space-y-2 overflow-y-auto p-3"
             >
-              {threadQuery.isLoading ? (
+              {threadQuery.isError ? <p role="alert">Couldn’t load your messages.</p> : threadQuery.isLoading ? (
                 <div className="flex items-center gap-2 text-sm text-muted-foreground">
                   <Loader2 className="h-4 w-4 animate-spin" /> Loading messages…
                 </div>

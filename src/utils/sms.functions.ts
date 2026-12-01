@@ -135,10 +135,13 @@ export const sendSms = createServerFn({ method: "POST" }).middleware([requireSup
 
 // Reset unread count when user opens a thread
 export const markThreadRead = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
-  .inputValidator((data: { threadId: string; readThrough?: string }) => ({ threadId: String(data.threadId ?? ""), readThrough: data.readThrough }))
+  .inputValidator((data: { threadId: string; readThrough?: string; personal?: boolean }) => ({ threadId: String(data.threadId ?? ""), readThrough: data.readThrough, personal: data.personal === true }))
   .handler(async ({ data, context }) => {
     if (!data.threadId) return { success: false as const, error: "threadId required" };
-    const { data: thread, error } = await context.supabase.from("sms_threads").update({ unread_count: 0 }).eq("id", data.threadId).select("id").maybeSingle();
+    const table = context.supabase.from("sms_threads");
+    const read = data.personal ? table.select("id").eq("id", data.threadId)
+      : table.update({ unread_count: 0 }).eq("id", data.threadId).select("id");
+    const { data: thread, error } = await read.maybeSingle();
     if (!thread && !error) return { success: false as const, error: "Conversation not found" };
     if (error) return { success: false as const, error: error.message };
     // Acknowledge only messages already loaded, so a simultaneous new reply stays unread.

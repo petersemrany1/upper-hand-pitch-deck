@@ -1,8 +1,9 @@
-import { ConversationPicker, useOpenConversation } from "@/components/ConversationPicker";
+import { mapChunks, readAllPages } from "@/lib/parallel-reads";
+import { ConversationPicker, usePersonalEvents, useOpenConversation } from "@/components/ConversationPicker";
 import { useQueryClient } from "@tanstack/react-query";
 import { ConversationNotificationsButton } from "@/components/ConversationNotificationsButton";
 import { PersonalPhoneLineBadge } from "@/components/PersonalPhoneLineBadge";
-import { useEffect, useRef, useState, useCallback } from "react";
+import { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { getLeadNameIndex } from "@/utils/lead-phone-cache";
 import { sendSms, markThreadRead } from "@/utils/sms.functions";
@@ -48,7 +49,7 @@ function fmtTime(iso: string | null): string {
 export function MiniMessenger() {
   const { open, threadId } = useMessenger();
   const [threads, setThreads] = useState<Thread[]>([]);
-  const [messages, setMessages] = useState<Message[]>([]);
+  const [rawMessages, setMessages] = useState<Message[]>([]);
   const [filter, setFilter] = useState("");
   const [composeBody, setComposeBody] = useState("");
   const [composeFiles, setComposeFiles] = useState<File[]>([]);
@@ -71,6 +72,13 @@ export function MiniMessenger() {
   const navigate = useNavigate();
   const lookupLead = useServerFn(findLeadByPhone);
 
+  const [mine, setMine] = useState(true);
+  const personal = usePersonalEvents("hair", open ? threadId : null, mine);
+  const messages = useMemo(() => rawMessages.filter(m => m.thread_id === threadId && (!mine || personal.ids.has(m.id))), [rawMessages, threadId, mine, personal.ids]);
+  const readThrough = mine ? messages.filter(m => m.direction === "inbound").at(-1)?.created_at : messages.at(-1)?.created_at;
+  useEffect(() => {
+    if (readThrough && threadId && open) void markReadFn({ data: { threadId: threadId, readThrough, personal: mine } });
+  }, [mine, readThrough, threadId, markReadFn, open]);
   const openConversation = useOpenConversation();
   const inboxCache = useQueryClient();
   const selection = useRef(0);
@@ -90,17 +98,23 @@ export function MiniMessenger() {
     if(version===selection.current) setThreads([row]);
   },[threadId]);
 
+  const messageRequest = useRef(0);
   const loadMessages = useCallback(async (id: string) => {
-    const { data, error } = await supabase
-      .from("sms_messages")
-      .select("id, thread_id, direction, body, media_urls, status, created_at")
-      .eq("thread_id", id)
-      .order("created_at", { ascending: true });
-    if (error) return;
-    const rows = (data as unknown as Message[]) ?? [];
-    setMessages(rows);
-    if (rows.length) await markReadFn({ data: { threadId: id, readThrough: rows[rows.length - 1].created_at } });
-  }, [markReadFn]);
+    const request = ++messageRequest.current;
+    try {
+      const read = (ids?: string[]) => readAllPages((a,b) => {
+        let q = supabase.from("sms_messages").select("id,thread_id,direction,body,media_urls,status,created_at,auto_text_kind")
+          .eq("thread_id", id);
+        if (ids) q = q.in("id", ids);
+        return q.order("created_at").order("id").range(a,b);
+      }, 500, 1);
+      const rows = mine ? (await mapChunks([...personal.ids], 80, read)).flat().sort((a,b) =>
+        a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id)) : await read();
+      if (request === messageRequest.current) setMessages(rows as Message[]);
+    } catch (error) {
+      console.error("Could not load thread messages", error);
+    }
+  }, [mine, personal.ids]);
 
   // Load threads when opened
   useEffect(() => {
@@ -119,12 +133,13 @@ export function MiniMessenger() {
       .on("postgres_changes", { event: "INSERT", schema: "public", table: "sms_messages" }, (payload) => {
         const m = payload.new as Message;
         if (threadId && m.thread_id === threadId) {
-          setMessages((prev) => [...prev, m]);
+          if (!mine) setMessages((prev) => prev.some(row => row.id === m.id) ? prev : [...prev, m]);
+          void inboxCache.invalidateQueries({queryKey:["personal-inbox", "events"]});
         }
       })
       .subscribe();
     return () => { void supabase.removeChannel(ch); };
-  }, [open, threadId, loadThreads]);
+  }, [open, threadId, loadThreads, mine]);
 
   // Load messages + mark read when threadId changes
   useEffect(() => {
@@ -342,10 +357,10 @@ export function MiniMessenger() {
         </div>
 
         {/* Thread list view */}
-        {!showConversation && <ConversationPicker onSelect={c=>{
+        {!showConversation && <ConversationPicker mine={mine} onChangeScope={setMine} onSelect={c=>{
           setComposeBody("");setComposeFiles([]);setMessages([]);setNewPhone("");
           if (c.source==="hair") {setMessengerThread(c.id);return;}
-          closeMessenger();openConversation(c);
+          closeMessenger();openConversation(c, mine);
         }}/>}
 
         {/* Conversation view */}
@@ -394,7 +409,9 @@ export function MiniMessenger() {
               </div>
             )}
             <div className="flex-1 overflow-y-auto px-3 py-3 space-y-2" style={{ background: "#f7f7f5" }}>
-              {active && messages.length === 0 && (
+              {personal.error && <p role="alert" className="p-3 text-sm">Couldn’t load your messages.</p>}
+              {personal.pending && <p role="status" className="p-3 text-sm">Loading your messages…</p>}
+              {active && !personal.error && !personal.pending && messages.length === 0 && (
                 <div className="text-center text-[11px] py-6" style={{ color: "#6b7280" }}>No messages yet.</div>
               )}
               {messages.map((m) => {

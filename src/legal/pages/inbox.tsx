@@ -134,23 +134,26 @@ function InboxPage() {
   const [active, setActive] = useState<InboxContact | null>(null);
   const { searchStr } = useLocation();
   const params = new URLSearchParams(searchStr);
+  const linkMine = params.get("scope") !== "all";
+  const [mine, setMine] = useState(linkMine);
   const source = params.get("source");
   const contactId = params.get("contact");
   const link = useQuery({
-    queryKey: ["inbox-link", user?.id, source, contactId],
+    queryKey: ["inbox-link", user?.id, linkMine, source, contactId],
     enabled:
       !!user && !!contactId && (source === "firm" || source === "client"),
     queryFn: () =>
-      findConversations(false, "", 0, source as "client" | "firm", contactId!),
+      findConversations(linkMine, "", 0, source as "client" | "firm", contactId!),
   });
   useEffect(() => {
     if (link.data?.[0]) {
+      setMine(linkMine);
       setActive(inboxContact(link.data[0]));
       setDraft("");
     }
-  }, [link.data]);
+  }, [link.data, linkMine]);
   function select(c: Conversation) {
-    if (c.source === "hair") return openConversation(c);
+    if (c.source === "hair") return openConversation(c, mine);
     setActive(inboxContact(c));
     setDraft("");
   }
@@ -185,11 +188,11 @@ function InboxPage() {
       "inbox-thread",
       user?.id,
       active?.leadId ?? null,
-      active?.phone ?? null,
+      active?.phone ?? null, mine,
     ],
     queryFn: () =>
       getConversation({
-        data: { leadId: active?.leadId ?? null, phone: active?.phone ?? null },
+        data: { leadId: active?.leadId ?? null, phone: active?.phone ?? null, mine },
       }),
     enabled: Boolean(active) && !active?.firmId,
     refetchInterval: 10000,
@@ -317,7 +320,8 @@ function InboxPage() {
             <ConversationPicker
               onSelect={select}
               activeId={active?.firmId ?? active?.threadId}
-              onChangeScope={() => setActive(null)}
+              mine={mine}
+              onChangeScope={value => { setMine(value); setActive(null); setDraft(""); }}
             />
             {(link.isError || (link.isSuccess && !link.data.length)) && (
               <p role="alert" className="p-3 text-sm">
@@ -366,7 +370,7 @@ function InboxPage() {
                   </Button>
                 </div>
                 {active.firmId ? (
-                  <FirmInboxThread
+                  <FirmInboxThread mine={mine}
                     key={active.firmId}
                     contact={{ ...active, firmId: active.firmId }}
                   />
@@ -376,7 +380,7 @@ function InboxPage() {
                       ref={scrollRef}
                       className="min-h-0 flex-1 space-y-2 overflow-y-auto p-4"
                     >
-                      {threadQuery.isLoading ? (
+                      {threadQuery.isError ? <p role="alert">Couldn’t load your messages.</p> : threadQuery.isLoading ? (
                         <div className="flex items-center gap-2 text-sm text-muted-foreground">
                           <Loader2 className="h-4 w-4 animate-spin" /> Loading
                           messages…

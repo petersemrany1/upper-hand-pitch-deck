@@ -15,9 +15,9 @@ function db(role: string) {
       { id: "becs", phone: "0400000006", last_message_at: "2026-11-30T06:00:00Z" },
       { id: "clinic", phone: "0298765432", last_message_at: "2026-11-30T07:00:00Z" },
     ],
-    sms_messages: [{ thread_id: "texted", sender_user_id: "me", direction: "outbound" }],
+    sms_messages: [{ id: "mine-text", created_at:"2026-11-30T01:00:00Z", thread_id: "texted", sender_user_id: "me", direction: "outbound" }],
     call_records: [
-      { id: "c1", phone: "+61400000002", rep_id: "nina", direction: "outbound", duration_seconds: 0, status: "no-answer" },
+      { id: "c1", called_at:"2026-11-30T02:00:00Z", phone: "+61400000002", rep_id: "nina", direction: "outbound", duration_seconds: 0, status: "no-answer" },
       { id: "c2", phone: "0400000006", rep_id: "bec", direction: "outbound", duration_seconds: 90, status: "completed" },
     ],
     meta_leads: [
@@ -35,6 +35,8 @@ function db(role: string) {
     from: (table: string) => {
       let rows = data[table] ?? [];
       const q = {
+        then: (resolve: (value: unknown) => unknown) => Promise.resolve({ data: rows, error: null }).then(resolve),
+        in: (key: string, values: unknown[]) => { rows = rows.filter(r => values.includes(r[key])); return q; },
         select: () => q,
         order: () => q,
         eq: (k: string, v: unknown) => ((rows = rows.filter((x) => x[k] === v)), q),
