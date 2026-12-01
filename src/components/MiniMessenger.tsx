@@ -361,6 +361,9 @@ export function MiniMessenger() {
           setComposeBody("");setComposeFiles([]);setMessages([]);setNewPhone("");
           if (c.source==="hair") {setMessengerThread(c.id);return;}
           closeMessenger();openConversation(c, mine);
+        }} onPickLead={l=>{
+          setComposeBody("");setComposeFiles([]);setMessages([]);
+          setMessengerThread(null);setNewPhone(l.phone);setNewName(l.name);setShowNewThread(true);
         }}/>}
 
         {/* Conversation view */}

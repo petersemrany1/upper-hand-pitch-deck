@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { Search } from "lucide-react";
+import { Phone, Search, UserPlus } from "lucide-react";
+import { supabase } from "@/integrations/supabase/client";
+import { conversationMatches, leadSearchFilter, rankLeadHits, type LeadHit, type LeadRow } from "@/lib/lead-search";
 import { useNavigate } from "@tanstack/react-router";
 import { useAuth } from "@/hooks/useAuth";
 import { readConversationInbox } from "@/utils/conversation-inbox.functions";
@@ -71,29 +73,65 @@ export function ConversationPicker({
   activeId,
   mine,
   onChangeScope,
+  onPickLead,
 }: {
   onSelect: (c: Conversation) => void;
   activeId?: string | null;
   mine: boolean;
   onChangeScope: (mine: boolean) => void;
+  /** When given, searches also list Hair leads with no conversation yet. */
+  onPickLead?: (lead: LeadHit) => void;
 }) {
   const { user } = useAuth();
   const [input, setInput] = useState("");
   const [search, setSearch] = useState("");
   useEffect(() => {
-    const timer = setTimeout(() => setSearch(input.trim()), 180);
+    const timer = setTimeout(() => setSearch(input.trim()), 300);
     return () => clearTimeout(timer);
   }, [input]);
-  const list = useInfiniteQuery({
-    queryKey: ["personal-inbox", user?.id, mine, search],
-    enabled: !!user,
+  const pages = (term: string) => ({
+    queryKey: ["personal-inbox", user?.id, mine, term],
     initialPageParam: 0,
-    queryFn: ({ pageParam }) => findConversations(mine, search, pageParam),
-    getNextPageParam: (last, pages) =>
-      last.length === pageSize ? pages.length * pageSize : undefined,
-    refetchInterval: 15000,
+    queryFn: ({ pageParam }: { pageParam: number }) => findConversations(mine, term, pageParam),
+    getNextPageParam: (last: Conversation[], all: Conversation[][]) =>
+      last.length === pageSize ? all.length * pageSize : undefined,
   });
-  const rows = list.data?.pages.flat() ?? [];
+  // The unsearched list stays loaded, so typing filters it instantly while the
+  // full server search (older conversations) catches up.
+  const base = useInfiniteQuery({ ...pages(""), enabled: !!user, refetchInterval: 15000 });
+  const searched = useInfiniteQuery({
+    ...pages(search),
+    enabled: !!user && !!search,
+    staleTime: 60000,
+  });
+  const list = search ? searched : base;
+  const local = search
+    ? (base.data?.pages.flat() ?? []).filter((c) => conversationMatches(c, search))
+    : [];
+  const rows = search && searched.isPending ? local : (list.data?.pages.flat() ?? []);
+  const pendingFull = !!search && searched.isPending;
+  const leadSearch = onPickLead ? leadSearchFilter(search) : null;
+  const leads = useQuery({
+    queryKey: ["lead-search", leadSearch],
+    enabled: !!user && !!leadSearch,
+    staleTime: 60000,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("meta_leads")
+        .select("id, first_name, last_name, phone")
+        .not("phone", "is", null)
+        .or(leadSearch!)
+        .order("created_at", { ascending: false })
+        .limit(100);
+      if (error) throw error;
+      return (data ?? []) as LeadRow[];
+    },
+  });
+  const leadHits =
+    leadSearch && leads.data
+      ? rankLeadHits(leads.data, search, rows.map((c) => c.phone))
+      : [];
+  const leadsLoading = !!leadSearch && leads.isPending;
   return (
     <div className="flex min-h-0 flex-1 flex-col text-sm">
       <div className="space-y-2 border-b p-3">
@@ -135,9 +173,9 @@ export function ConversationPicker({
         </label>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto">
-        {list.isPending ? (
+        {(search ? pendingFull && base.isPending : base.isPending) ? (
           <p role="status" className="p-4">
-            Loading conversations…
+            {search ? "Searching…" : "Loading conversations…"}
           </p>
         ) : list.isError ? (
           <p role="alert" className="p-4">
@@ -146,10 +184,12 @@ export function ConversationPicker({
               Try again
             </button>
           </p>
-        ) : !rows.length ? (
+        ) : !rows.length && !pendingFull ? (
           <p className="p-4 text-muted-foreground">
             {search
-              ? "No matching conversations."
+              ? onPickLead
+                ? "No conversations with this person yet."
+                : "No matching conversations."
               : mine
                 ? "Conversations you’ve texted or called appear here."
                 : "No conversations yet."}
@@ -198,7 +238,47 @@ export function ConversationPicker({
             </span>
           </button>
         ))}
-        {list.hasNextPage && (
+        {pendingFull && (
+          <p role="status" className="px-3 py-2 text-xs text-muted-foreground">
+            Searching older conversations…
+          </p>
+        )}
+        {onPickLead && leadSearch && (leadHits.length > 0 || leadsLoading || leads.isError) && (
+          <div>
+            <div className="border-b bg-muted/50 px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+              Leads — text or call
+            </div>
+            {leads.isError ? (
+              <p role="alert" className="p-3 text-xs">
+                Couldn’t search leads.{" "}
+                <button className="underline" onClick={() => void leads.refetch()}>
+                  Try again
+                </button>
+              </p>
+            ) : leadsLoading && !leadHits.length ? (
+              <p role="status" className="p-3 text-xs text-muted-foreground">
+                Searching leads…
+              </p>
+            ) : (
+              leadHits.map((l) => (
+                <button
+                  key={l.id}
+                  type="button"
+                  onClick={() => onPickLead(l)}
+                  className="flex w-full items-center gap-2 border-b px-3 py-2.5 text-left hover:bg-muted"
+                >
+                  <UserPlus className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                  <span className="min-w-0 flex-1">
+                    <strong className="block truncate">{l.name}</strong>
+                    <span className="block truncate text-xs text-muted-foreground">{l.phone}</span>
+                  </span>
+                  <Phone className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                </button>
+              ))
+            )}
+          </div>
+        )}
+        {!pendingFull && list.hasNextPage && (
           <button
             disabled={list.isFetchingNextPage}
             onClick={() => void list.fetchNextPage()}

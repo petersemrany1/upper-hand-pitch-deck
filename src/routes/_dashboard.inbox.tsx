@@ -340,6 +340,8 @@ function InboxPage() {
         <ConversationPicker mine={mine} activeId={activeId} onChangeScope={value=>{setMine(value);setActiveId(null);setComposeBody("");setComposeFiles([]);}} onSelect={c=>{
           if(c.source!=="hair") {openConversation(c, mine);return;}
           setShowNewThread(false);setNewPhone("");setComposeBody("");setComposeFiles([]);setMessages([]);setActiveId(c.id);
+        }} onPickLead={l=>{
+          setActiveId(null);setComposeBody("");setComposeFiles([]);setMessages([]);setNewPhone(l.phone);setShowNewThread(true);
         }}/>
       </aside>
 
