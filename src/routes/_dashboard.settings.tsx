@@ -21,6 +21,7 @@ import {
   type SettingsFolder,
 } from "@/components/settings/settings-folders";
 import { PhoneDirectory } from "@/components/settings/PhoneDirectory";
+import { DirectNumbers } from "@/components/settings/DirectNumbers";
 import { CrmCallAlerts } from "@/components/business/CrmCallAlerts";
 import "@/components/settings/workspace.css";
 import { useLegalMayOpen } from "@/legal/runtime/legal-menu";
@@ -231,6 +232,7 @@ function SettingsWorkspace() {
               {folder === "training" && admin && <TeamTraining hair={hair} legal={legal === true} />}
               {folder === "partners" && admin && <PartnerViewSection hair={hair} legal={legal === true} />}
               {folder === "phones" && admin && <PhoneDirectory hair={hair} legal={legal === true} />}
+              {folder === "phones" && admin && <DirectNumbers />}
               {folder === "messages" && hair && byBusiness("Hair Transplants", <AutoLeadTextsSection />)}
               {folder === "messages" && hair && byBusiness("Legal", <AutoLeadTextsSection business="legal" />)}
               {folder === "notifications" && (

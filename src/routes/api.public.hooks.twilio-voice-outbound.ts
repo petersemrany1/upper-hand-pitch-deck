@@ -16,6 +16,7 @@ export const Route = createFileRoute("/api/public/hooks/twilio-voice-outbound")(
           xmlEscape,
           toAuE164,
           claimClientCallerId,
+          personalLineForIdentity,
           publicBaseUrl,
         } = await import("@/legal/lib/twilio.server");
 
@@ -90,7 +91,14 @@ export const Route = createFileRoute("/api/public/hooks/twilio-voice-outbound")(
 
         // The client's own number (the one their automatic text came from);
         // a retry after a routing failure uses another one for this call only.
-        const from = await claimClientCallerId(to, { exclude: excludeNumber });
+        // Outside the Sales Call the caller's own number is used (only the
+        // Sales Call rotates). A routing-failure retry falls back to the pool.
+        const ownLine =
+          params["SalesCall"] === "1" ? null : await personalLineForIdentity(params["From"]);
+        const from =
+          ownLine && ownLine !== excludeNumber
+            ? ownLine
+            : await claimClientCallerId(to, { exclude: excludeNumber });
         if (!from) {
           return twimlResponse(
             attempt > 1

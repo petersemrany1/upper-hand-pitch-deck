@@ -7619,7 +7619,7 @@ function RightPanel({
     setOutcomePending(true);
     try {
       console.log("[callNow] placing call to", active.phone);
-      await placeCall(active.phone, { leadId: active.id, repId: repId ?? "" }, permitted);
+      await placeCall(active.phone, { leadId: active.id, repId: repId ?? "", salesCall: "1" }, permitted);
       console.log("[callNow] placeCall returned");
     } catch (e) {
       salesCallCapacity.clear();

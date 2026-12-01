@@ -698,7 +698,7 @@ function SalesCallWorkspace() {
     setGateLeadId(lead.id);
     setLastCallSeconds(null);
     await dialler
-      .startCall({ to: lead.phone, leadId: lead.id, repId: staff?.id ?? null })
+      .startCall({ to: lead.phone, leadId: lead.id, repId: staff?.id ?? null, extraParams: { SalesCall: "1" } })
       .catch((e: unknown) => toast.error((e as Error).message));
   });
 

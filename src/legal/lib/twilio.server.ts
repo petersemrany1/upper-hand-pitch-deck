@@ -57,6 +57,41 @@ export function validateTwilioSignature(
 }
 
 /** Least-recently-used active number, then bump last_used_at / call_count. */
+/**
+ * The caller's own direct number (personal_phone_lines, keyed by their portal
+ * login). Peter's rule (2026-12-02): only the Sales Call rotates numbers; every
+ * other call goes out on the caller's own line. `identity` is the signed Twilio
+ * client identity (client:rep_<legal rep id>), never a browser-supplied id.
+ * Returns null when the caller has no line yet (callers then keep the pool).
+ */
+export async function personalLineForIdentity(identity: string | null | undefined): Promise<string | null> {
+  const match = /^(?:client:)?rep_([0-9a-f]{32})$/i.exec(identity ?? "");
+  if (!match) return null;
+  const h = match[1];
+  const repId = `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+  try {
+    const { supabaseAdmin } = await import("@/legal/integrations/supabase/client.server");
+    const { data: rep } = await supabaseAdmin
+      .from("sales_reps")
+      .select("user_id")
+      .eq("id", repId)
+      .eq("is_active", true)
+      .maybeSingle();
+    const userId = (rep as { user_id?: string | null } | null)?.user_id;
+    if (!userId) return null;
+    const { supabaseAdmin: portalAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: line } = await portalAdmin
+      .from("personal_phone_lines")
+      .select("number, enabled")
+      .eq("user_id", userId)
+      .maybeSingle();
+    return line?.enabled ? line.number : null;
+  } catch (error) {
+    console.error("[twilio] personal line lookup failed", (error as Error).message);
+    return null;
+  }
+}
+
 export async function claimPoolNumber(exclude?: string | null): Promise<string | null> {
   const { supabaseAdmin } = await import("@/legal/integrations/supabase/client.server");
   let query = supabaseAdmin

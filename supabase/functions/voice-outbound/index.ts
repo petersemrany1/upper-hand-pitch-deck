@@ -19,10 +19,17 @@ serve(async (req) => {
     const uuid = (value: string) => /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(value) ? value : null;
     const base = Deno.env.get("SUPABASE_URL")!;
     const sb = createClient(base, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
-    const { data, error } = await sb.rpc("claim_outbound_call", {
+    const args = {
       p_call_sid: callSid, p_phone: phone, p_rep_id: repId,
       p_lead_id: uuid(get("leadId")), p_clinic_id: uuid(get("clinicId")),
-    }).abortSignal(AbortSignal.timeout(4500));
+    };
+    // Only the Sales Call rotates numbers; every other call uses the rep's own line.
+    let { data, error } = await sb.rpc("claim_outbound_call", { ...args, p_sales_call: get("salesCall") === "1" })
+      .abortSignal(AbortSignal.timeout(4500));
+    // Database not updated yet (function without p_sales_call): old behaviour.
+    if (error?.code === "PGRST202") {
+      ({ data, error } = await sb.rpc("claim_outbound_call", args).abortSignal(AbortSignal.timeout(4500)));
+    }
     if (error || !data?.allowed || !data?.caller_id) {
       if (error) console.error("voice-outbound: reservation unavailable", error.code);
       return xml(spokenResponse(blockedMessage(data?.reason || "unavailable")));

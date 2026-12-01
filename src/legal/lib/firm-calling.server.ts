@@ -2,7 +2,7 @@
 import { legalEnv } from "@/legal/runtime/env";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { supabaseAdmin } from "@/legal/integrations/supabase/client.server";
-import { claimPoolNumber, publicBaseUrl, xmlEscape } from "./twilio.server";
+import { claimPoolNumber, personalLineForIdentity, publicBaseUrl, xmlEscape } from "./twilio.server";
 import { repIdentity } from "./twilio-voice.server";
 import { FIRM_CALL_SUMMARY_PROMPT } from "./firm-calling";
 
@@ -22,8 +22,10 @@ export async function firmApplicationDialTwiml(id: string, sid: string, identity
     throw new Error("Call has already been used");
   if (!call.twilio_call_sid && Date.now() - Date.parse(call.created_at) > 5 * 60_000)
     throw new Error("Call expired; please dial again");
-  let from = call.local_number;
-  if (from) {
+  // Firms always hear from the same person: the caller's own direct number
+  // when they have one, otherwise the shared Bold number.
+  let from = (await personalLineForIdentity(identity)) ?? call.local_number;
+  if (from && from === call.local_number) {
     const { data: pooled, error: poolError } = await db
       .from("phone_numbers")
       .select("status")
