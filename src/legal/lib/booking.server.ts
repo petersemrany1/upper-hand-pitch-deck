@@ -191,7 +191,7 @@ export async function rescheduleLeadBooking(input: {
   time: string;
   customTime?: boolean;
   locationId?: string | null;
-}): Promise<{ ok: boolean }> {
+}): Promise<{ ok: boolean; notices?: import("./reschedule-notice").RescheduleNotices }> {
   const { supabaseAdmin } = await import("@/legal/integrations/supabase/client.server");
   const { data: appointment, error } = await supabaseAdmin
     .from("firm_appointments")

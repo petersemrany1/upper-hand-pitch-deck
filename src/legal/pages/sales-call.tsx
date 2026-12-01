@@ -5,6 +5,7 @@ import { chosenOfficeId } from "@/legal/lib/firm-offices";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
+import { noticeSummary, type RescheduleNotices } from "@/legal/lib/reschedule-notice";
 import {
   Calculator,
   PhoneCall,
@@ -865,20 +866,26 @@ function SalesCallWorkspace() {
               },
             });
     void save
-      .then(async () => {
+      .then(async (saved) => {
         // Refresh saved details before opening a confirmation built from them.
         await Promise.all([
           queryClient.invalidateQueries({ queryKey: ["call-lead", lead.id] }),
           queryClient.invalidateQueries({ queryKey: ["lead-booking-state", lead.id] }),
           queryClient.invalidateQueries({ queryKey: ["consult-mode", lead.id] }),
         ]);
-        toast.success(
-          rebooking
-            ? "Client rebooked — review the new confirmation text"
-            : updating
-              ? "Appointment updated"
-              : "Consultation booked",
-        );
+        const notices = (saved as { notices?: RescheduleNotices } | undefined)?.notices;
+        const summary = notices ? noticeSummary(notices) : null;
+        if (summary && !summary.ok) toast.warning(summary.message, { duration: 15000 });
+        else
+          toast.success(
+            rebooking
+              ? "Client rebooked — review the new confirmation text"
+              : summary
+                ? summary.message
+                : updating
+                  ? "Appointment updated"
+                  : "Consultation booked",
+          );
         // Always re-check the send-once guard before deciding, so a stale cache
         // can't swallow the review dialog.
         let alreadySent = false;
@@ -889,7 +896,8 @@ function SalesCallWorkspace() {
         } catch {
           alreadySent = false;
         }
-        if (!alreadySent) openSmsDialog();
+        const rescheduleTexted = notices && ["sent", "already_sent"].includes(notices.text.status);
+        if (!alreadySent && !rescheduleTexted) openSmsDialog();
 
         if (session && !updating && !rebooking) {
           try {

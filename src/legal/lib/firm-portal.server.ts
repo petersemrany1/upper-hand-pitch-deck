@@ -707,7 +707,7 @@ export async function rescheduleAppointment(
   caller: CallerRole | { leadId: string },
   customTime = false,
   locationId?: string | null,
-): Promise<{ ok: boolean }> {
+): Promise<{ ok: boolean; notices?: import("./reschedule-notice").RescheduleNotices }> {
   const appt = await loadAppointment(appointmentId);
   if ("leadId" in caller) {
     // This scope is supplied only after the booking endpoint verifies lead access.
@@ -738,6 +738,18 @@ export async function rescheduleAppointment(
   );
   if (error) throw new Error(error.message);
 
+  // Same as Hair: when our staff move a booking, text the client and email the
+  // firm. A firm moving its own booking in the firm portal sends neither.
+  const staff = "leadId" in caller || caller.isAdmin;
+  const moved = date !== appt.appointment_date || minToLabel(hhmmToMin(time)) !== appt.appointment_time;
+  if (staff && moved) {
+    const { sendRescheduleNotices } = await import("./reschedule-notice.server");
+    const notices = await sendRescheduleNotices(appointmentId, {
+      date: appt.appointment_date ?? date,
+      time: appt.appointment_time ?? time,
+    });
+    return { ok: true, notices };
+  }
   return { ok: true };
 }
 

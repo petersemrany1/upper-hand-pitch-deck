@@ -161,6 +161,17 @@ export const rescheduleAppointmentFn = createServerFn({ method: "POST" })
     return rescheduleAppointment(data.appointmentId, data.date, data.time, caller, false, data.locationId);
   });
 
+/** Staff only: (re)send the client text + firm email for the latest reschedule. Never double-sends. */
+export const resendRescheduleNoticesFn = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((data: { appointmentId: string }) => data)
+  .handler(async ({ data, context }) => {
+    const caller = await resolveCaller(context as unknown as Ctx);
+    if (!caller.isAdmin) throw new Error("Admins only");
+    const { resendLatestRescheduleNotices } = await import("./reschedule-notice.server");
+    return resendLatestRescheduleNotices(data.appointmentId);
+  });
+
 export const addAppointmentNoteFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((data: { appointmentId: string; body: string; authorName?: string }) => data)

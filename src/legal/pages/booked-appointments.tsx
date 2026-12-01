@@ -40,6 +40,7 @@ import {
   markNoShowFn,
   processConsultOutcomeFn,
   rescheduleAppointmentFn,
+  resendRescheduleNoticesFn,
   resetNoShowFn,
 } from "@/legal/lib/firm-portal.functions";
 import { CallTodayCard } from "@/legal/components/appointments/call-today-card";
@@ -54,6 +55,7 @@ import {
   recordAttendanceCallFn,
 } from "@/legal/lib/appointment-reminders.functions";
 import { localDate } from "@/legal/lib/appointment-reminders";
+import { noticeSummary, type RescheduleNotices } from "@/legal/lib/reschedule-notice";
 import type { ReminderJob } from "@/legal/lib/appointment-reminders";
 import { useDialler } from "@/legal/hooks/use-dialler";
 import { sydneyTodayISO } from "@/legal/lib/timezone";
@@ -295,8 +297,13 @@ function BookedAppointmentsPage() {
   };
   const act = useMutation({
     mutationFn: async (job: () => Promise<unknown>) => job(),
-    onSuccess: () => {
-      toast.success("Done");
+    onSuccess: (result) => {
+      const notices = (result as { notices?: RescheduleNotices } | undefined)?.notices;
+      if (notices) {
+        const summary = noticeSummary(notices);
+        if (summary.ok) toast.success(summary.message);
+        else toast.warning(summary.message, { duration: 15000 });
+      } else toast.success("Done");
       void refresh();
     },
     onError: (e: Error) => toast.error(e.message),
@@ -859,6 +866,18 @@ function BookedAppointmentsPage() {
                                     Reschedule…
                                   </DropdownMenuItem>
                                   <DropdownMenuItem
+                                    onSelect={() => {
+                                      if (
+                                        window.confirm(
+                                          `Send ${clientName(a)} the reschedule text and email the firm the new time? Anything already sent for this time is not sent again.`,
+                                        )
+                                      )
+                                        run(() => resendRescheduleNoticesFn({ data: { appointmentId: a.id } }));
+                                    }}
+                                  >
+                                    Resend reschedule text + firm email
+                                  </DropdownMenuItem>
+                                  <DropdownMenuItem
                                     className="text-red-700"
                                     onSelect={() => {
                                       if (window.confirm(`Cancel ${clientName(a)}'s appointment?`))
@@ -892,7 +911,7 @@ function BookedAppointmentsPage() {
                                         await resetNoShowFn({ data: { appointmentId: a.id, note } });
                                         if (date?.trim() && time?.trim()) {
                                           try {
-                                            await rescheduleAppointmentFn({
+                                            return await rescheduleAppointmentFn({
                                               data: { appointmentId: a.id, date: date.trim(), time: time.trim() },
                                             });
                                           } catch (e) {
