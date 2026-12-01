@@ -1,5 +1,6 @@
 // Ported from the Legal app (family-law-floater/src/lib/booking.server.ts). Re-run the port script to refresh.
 import { appointmentOffice } from "./firm-offices";
+import { smsLine } from "./appointment-reminders";
 // All booking side effects in one privileged place. The client may not insert
 // appointments, touch packs, or create reminders directly.
 import { sendSmsToLead, toAuE164 } from "./twilio.server";
@@ -284,18 +285,18 @@ export async function buildConfirmationSms(leadId: string): Promise<{
     day: "numeric",
     month: "long",
   });
+  // Discreet: never "family law" in a client text (others may see the phone).
+  const firmName = firm?.firm_name ?? "the firm";
   const body = [
-    `Hi ${lead.first_name ?? "there"}, your free family law consultation is confirmed for ${when} at ${lead.booking_time}.`,
-    firm?.firm_name ? `${firm.firm_name}${lawyer?.name ? ` with ${lawyer.name}` : ""}.` : "",
-    !isZoom && office.name ? `Office: ${office.name}.` : "",
+    `Hi ${lead.first_name ?? "there"}, your free consultation with ${firmName}${lawyer?.name ? ` (${lawyer.name})` : ""} is confirmed for ${when} at ${lead.booking_time}.`,
     isZoom
-      ? `This one is over Zoom — ${firm?.firm_name ?? "the firm"} will email you the Zoom link before your appointment.`
+      ? `This one is over Zoom — ${firmName} will email you the Zoom link before your appointment.`
       : office.address
-        ? `Address: ${office.address}.`
+        ? `Address: ${smsLine(office.address)}.`
         : "",
-    !isZoom && office.parking ? `Parking: ${office.parking}.` : "",
-    !isZoom && office.directions ? `Getting here: ${office.directions}.` : "",
-    firm?.phone ? `Please call the firm on ${firm.phone} if anything changes.` : "",
+    !isZoom && smsLine(office.parking) ? `Parking: ${smsLine(office.parking)}.` : "",
+    !isZoom && smsLine(office.directions) ? `Getting here: ${smsLine(office.directions)}.` : "",
+    firm?.phone ? `If anything changes, please call the firm on ${firm.phone}.` : "",
   ]
     .filter(Boolean)
     .join("\n\n");

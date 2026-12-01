@@ -183,13 +183,17 @@ async function processRow(row: ClaimedRow, out: AutoTextRunResult) {
     { p_id: row.id, p_token: row.claim_token });
   if (!ctx) return; // claim lost (another run finished it)
   const settings = { ...defaultSettingsFor(row.business), ...(ctx.settings ?? {}) } as AutoTextSettings;
+  // Legal "free now" text: only while a firm can still take the client.
+  const showsAvailable = legal && row.kind === "nudge"
+    ? await rpc<boolean>("legal_lead_shows_available", { p_lead_id: row.lead_id })
+    : undefined;
   const now = new Date();
   const decision = decideAutoText({
     kind: row.kind, now, dueAt: new Date(row.due_at), settings, lead: ctx.lead,
     isTestLead: ctx.is_test_lead, doNotContact: ctx.do_not_contact,
     autoTextOptedOut: ctx.auto_text_opted_out, smsOptedOut: ctx.sms_opted_out,
     recentIntroToPhone: ctx.recent_intro_to_phone, autoTextsSentToday: Number(ctx.auto_texts_sent_today) || 0,
-    calls: ctx.calls ?? [], repFree: ctx.rep_free,
+    calls: ctx.calls ?? [], repFree: ctx.rep_free, showsAvailable,
     leadState: legal
       ? ctx.lead_state
         ? { status: ctx.lead_state.status, excluded: ctx.lead_state.excluded, callbackBooked: ctx.lead_state.callback_booked }

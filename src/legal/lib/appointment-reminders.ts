@@ -305,6 +305,24 @@ export function nextLegalReminder(
   return action ? jobKinds[action] : null;
 }
 
+/** One line of client-text detail: firm notes often hold line breaks. */
+export function smsLine(text: string | null | undefined): string {
+  return (text ?? "")
+    .split(/\n+/)
+    .map((part) => part.trim().replace(/[.;,]+$/, ""))
+    .filter(Boolean)
+    .join("; ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
+ * Client reminder texts. Short on purpose: the booking confirmation already
+ * gave parking and directions. Times are shown exactly as booked (the firm's
+ * own office time) with no zone label, so a Brisbane client never reads a
+ * Sydney zone. Clients confirm with YES; there is no "change" option (any
+ * other reply goes to the team).
+ */
 export function reminderText(
   kind: Exclude<ReminderKind, "call" | "ack">,
   input: {
@@ -313,45 +331,40 @@ export function reminderText(
     lawyerName?: string | null;
     date: string;
     time: string;
-    timezone: string;
+    /** Today in the firm's time zone (YYYY-MM-DD), for "tomorrow". */
+    today?: string;
     address?: string | null;
-    officeName?: string | null;
-    parking?: string | null;
-    directions?: string | null;
     phone?: string | null;
     zoom?: boolean;
   },
 ): string {
-  const date = new Date(`${input.date}T12:00:00Z`).toLocaleDateString("en-AU", {
+  const longDate = new Date(`${input.date}T12:00:00Z`).toLocaleDateString("en-AU", {
     timeZone: "UTC",
     weekday: "long",
     day: "numeric",
     month: "long",
-    year: "numeric",
   });
-  const zone = new Intl.DateTimeFormat("en-AU", {
-    timeZone: input.timezone,
-    timeZoneName: "short",
-  })
-    .formatToParts(localInstant(input.date, input.time, input.timezone))
-    .find((p) => p.type === "timeZoneName")!.value;
-  return [
-    `Hi ${input.firstName}, ${kind === "followup" ? "we haven’t received confirmation for" : "a reminder about"} your consultation with ${input.firmName}${input.lawyerName ? ` (${input.lawyerName})` : ""} on ${date} at ${input.time} ${zone}.`,
-    !input.zoom && input.officeName ? `Office: ${input.officeName}.` : "",
-    input.zoom
-      ? "This is a Zoom consultation; the firm will send your link."
-      : input.address
-        ? `Address: ${input.address}.`
-        : "",
-    !input.zoom && input.parking ? `Parking: ${input.parking}.` : "",
-    !input.zoom && input.directions ? `Getting here: ${input.directions}.` : "",
-    input.phone ? `Firm phone: ${input.phone}.` : "",
-    kind === "request" || kind === "followup"
-      ? "Please reply YES to confirm you’ll attend, or CHANGE if you need another time."
-      : "",
-  ]
-    .filter(Boolean)
-    .join(" ");
+  const time = input.time.trim().replace(/\s+(am|pm)$/i, "$1").toLowerCase();
+  const when =
+    input.today && shiftDate(input.today, 1) === input.date
+      ? `tomorrow at ${time}`
+      : input.today === input.date
+        ? `today at ${time}`
+        : `on ${longDate} at ${time}`;
+  const firm = `${input.firmName}${input.lawyerName ? ` (${input.lawyerName})` : ""}`;
+  const address = smsLine(input.address);
+  const where = input.zoom
+    ? " by Zoom (the firm will send your link)"
+    : address
+      ? ` at ${address}`
+      : "";
+  const changes = input.phone ? ` If anything changes, call the firm on ${input.phone}.` : "";
+  const hi = `Hi ${input.firstName},`;
+  if (kind === "3d") return `${hi} a reminder of your consultation with ${firm} ${when}${where}.${changes}`;
+  if (kind === "1d") return `${hi} your consultation with ${firm} is ${when}${where}.${changes}`;
+  if (kind === "request")
+    return `${hi} your consultation with ${firm} is ${when}${where}. Please reply YES to confirm you'll be there.`;
+  return `${hi} just checking you're still coming to your consultation with ${firm} ${when}. Please reply YES to confirm.`;
 }
 
 export const ATTENDANCE_LABELS: Record<AttendanceStatus, string> = {

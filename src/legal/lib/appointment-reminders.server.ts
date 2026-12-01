@@ -13,6 +13,7 @@ import {
 import {
   nextLegalReminder,
   reminderWindowEnded,
+  localDate,
   localInstant,
   planReminders,
   reminderText,
@@ -526,11 +527,8 @@ async function deliverJob(job: ReminderJob, now: Date): Promise<boolean> {
       lawyerName: appointment.firm_lawyers?.name ?? null,
       date: appointment.appointment_date,
       time: appointment.appointment_time,
-      timezone: settings.timezone,
+      today: localDate(new Date(), settings.timezone),
       address: office.address,
-      officeName: office.name,
-      parking: office.parking,
-      directions: office.directions,
       phone: appointment.firms?.phone ?? null,
       zoom: appointment.consult_mode === "zoom",
     });

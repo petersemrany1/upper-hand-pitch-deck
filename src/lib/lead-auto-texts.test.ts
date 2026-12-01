@@ -184,6 +184,9 @@ describe("skip rules", () => {
     expect(reason(base({ kind: "nudge", calls: four.slice(1), lead: noAnswer }))).toBe("answered_since");
     expect(reason(base({ kind: "nudge", calls: four.slice(1), lead: noAnswer, settings: { ...ON, nudge_after_missed: 3 } }))).toBe("send");
     expect(reason(base({ kind: "nudge", calls: four, lead: noAnswer, repFree: false }))).toBe("no_rep_free");
+    // Legal: no "free now" text when every firm for their city is out of shows.
+    expect(reason(base({ kind: "nudge", calls: four, lead: noAnswer, showsAvailable: false }))).toBe("no_shows_left");
+    expect(reason(base({ kind: "nudge", calls: four, lead: noAnswer, showsAvailable: true }))).toBe("send");
     for (const status of ["not_interested", "had_convo_no_sale", "booked_no_deposit", "on_hold", "dropped", "cancelled"]) {
       expect(reason(base({ kind: "nudge", calls: four, lead: { ...noAnswer, status } }))).toBe("not_in_queue");
     }

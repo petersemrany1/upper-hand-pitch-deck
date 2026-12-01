@@ -253,6 +253,12 @@ export type AutoTextContext = {
    * (Hair's status names and queue rules don't apply to Legal clients).
    */
   leadState?: { status: string | null; excluded: boolean; callbackBooked: boolean } | null;
+  /**
+   * Legal nudges: a firm serving the client's city still has shows left.
+   * false = every firm is out of shows, so "free now" would invite a call
+   * that can't end in a booking.
+   */
+  showsAvailable?: boolean;
 };
 
 export type AutoTextDecision =
@@ -298,6 +304,7 @@ export function decideAutoText(c: AutoTextContext): AutoTextDecision {
     // Only leads the team has marked "no answer".
     if (status !== "no_answer") return { action: "skip", reason: "status_changed" };
     if (countMissedCalls(c.calls, now, nudgeCountFrom(s.business)) < s.nudge_after_missed) return { action: "skip", reason: "answered_since" };
+    if (c.showsAvailable === false) return { action: "skip", reason: "no_shows_left" };
     if (now.getTime() - c.dueAt.getTime() > NUDGE_EXPIRY_MS) return { action: "skip", reason: "no_rep_free_in_time" };
   }
 
