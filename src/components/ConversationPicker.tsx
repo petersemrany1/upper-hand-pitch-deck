@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Phone, Search, UserPlus } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
@@ -36,20 +36,6 @@ export async function findConversations(
   id?: string,
 ) {
   return readConversationInbox({ data: { mine, search, offset, source, id } });
-}
-
-// Detail and list use the same ownership rules. An unresolved personal lookup
-// exposes no events, including during a contact, account or filter change.
-export function usePersonalEvents(source: Conversation["source"], id: string | null | undefined, mine: boolean) {
-  const { user } = useAuth();
-  const query = useQuery({
-    queryKey: ["personal-inbox", "events", user?.id, source, id],
-    queryFn: () => findConversations(true, "", 0, source, id!),
-    enabled: !!user && !!id && mine,
-    refetchInterval: 15000,
-  });
-  const ids = useMemo(() => new Set(query.data?.[0]?.personal_event_ids ?? []), [query.data]);
-  return { ids, pending: mine && !!id && query.isLoading, error: mine && query.isError };
 }
 
 export function useOpenConversation() {

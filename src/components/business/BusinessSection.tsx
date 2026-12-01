@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from "react";
+import { type ReactNode } from "react";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import {
   BUSINESS_COLOR,
@@ -19,25 +19,23 @@ export function useBusinessView(section: SwitchableSection | null): [BusinessVie
   const location = useLocation();
   const navigate = useNavigate();
   const fromUrl = parseBusinessView(new URLSearchParams(location.searchStr).get("biz"), !!section?.both);
-  const remembered = section ? rememberedView(section.path) : null;
+  const remembered = section ? rememberedView(!!section.both) : null;
   // On Legal Group's own address (boldfamilylaw.com.au) sections open on their Legal side.
   const legalHost = typeof window !== "undefined" && /(^|\.)boldfamilylaw\.com\.au$/.test(window.location.hostname);
   const view: BusinessView =
     fromUrl ??
     (legalHost
       ? "legal"
-      : remembered && (remembered !== "both" || section?.both)
+      : remembered
         ? remembered
         : section?.stacked
           ? "both"
           : "hair");
 
-  useEffect(() => {
-    if (section && fromUrl) rememberView(section.path, fromUrl);
-  }, [section, fromUrl]);
-
   const setView = (next: BusinessView) => {
-    if (section) rememberView(section.path, next);
+    // Only a switch the user makes is remembered; links that open one
+    // business (e.g. a Hair conversation) don't change the portal-wide pick.
+    rememberView(next);
     const params = new URLSearchParams(location.searchStr);
     params.set("biz", next);
     navigate({ href: `${location.pathname}?${params.toString()}`, replace: true });

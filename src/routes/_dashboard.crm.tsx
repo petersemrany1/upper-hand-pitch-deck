@@ -16,7 +16,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { legalAppLink, legalDb } from "@/lib/legal/client";
 import { BusinessChip, BusinessSwitch } from "@/components/business/BusinessSwitch";
 import { LegalConnectCard, useLegalSession } from "@/components/business/LegalConnect";
-import { BUSINESS_COLOR, type Business, type BusinessView } from "@/lib/business";
+import { BUSINESS_COLOR, rememberView, rememberedView, type Business, type BusinessView } from "@/lib/business";
 import {
   HIDDEN_STAGES,
   PHASES,
@@ -194,7 +194,7 @@ function CrmPage() {
   const compact = useCompactCrm();
   const [showAlerts, setShowAlerts] = useState(false);
   const firmsOk = useLegalMayOpen("/firms");
-  const view = !hairOk ? "legal" : firmsOk === false ? "hair" : search.biz ?? "both";
+  const view = !hairOk ? "legal" : firmsOk === false ? "hair" : search.biz ?? rememberedView(true) ?? "both";
   const metaLeads = role === "admin" && search.tab === "meta-leads";
   return (
     <div className={compact ? "crm-phone" : "flex h-full min-h-0 flex-col"}>
@@ -219,7 +219,7 @@ function CrmPage() {
       {!metaLeads ? (
         <>
           <div className="px-4 pt-3 md:px-6">
-            {hairOk && firmsOk && <BusinessSwitch value={view} allowBoth onChange={(biz) => navigate({ search: (s) => ({ ...s, biz }), replace: true })} />}
+            {hairOk && firmsOk && <BusinessSwitch value={view} allowBoth onChange={(biz) => { rememberView(biz); navigate({ search: (s) => ({ ...s, biz }), replace: true }); }} />}
           </div>
           {view !== "hair" && firmsOk === undefined ? (
             <div className="p-6 text-sm">Loading pipeline…</div>
@@ -252,7 +252,7 @@ function PipelineView({ firms, hairOnly = false }: { firms?: FirmPipelineProps; 
   const search = Route.useSearch();
   const { role, allowedTabs } = useAuth();
   const hairOk = role === "admin" || allowedTabs.includes("clinics");
-  const view: BusinessView = !hairOk ? "legal" : hairOnly ? "hair" : search.biz ?? "both";
+  const view: BusinessView = !hairOk ? "legal" : hairOnly ? "hair" : search.biz ?? rememberedView(true) ?? "both";
   const legal = useLegalSession();
   const hair = useHairRecords(hairOk && view !== "legal");
   const legacyRows = useLegalRecords(!firms && !hairOnly && view !== "hair" && !!legal.session);

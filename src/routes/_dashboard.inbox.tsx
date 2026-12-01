@@ -1,5 +1,5 @@
-import { mapChunks, readAllPages } from "@/lib/parallel-reads";
-import { ConversationPicker, usePersonalEvents, useOpenConversation } from "@/components/ConversationPicker";
+import { readAllPages } from "@/lib/parallel-reads";
+import { ConversationPicker, useOpenConversation } from "@/components/ConversationPicker";
 import { useQueryClient } from "@tanstack/react-query";
 import { PersonalPhoneLineBadge } from "@/components/PersonalPhoneLineBadge";
 import { ConversationNotificationsButton } from "@/components/ConversationNotificationsButton";
@@ -125,8 +125,7 @@ function InboxPage() {
 
   const [mine, setMine] = useState(search.scope !== "all");
   useEffect(() => setMine(search.scope !== "all"), [search.scope, search.thread]);
-  const personal = usePersonalEvents("hair", activeId, mine);
-  const messages = useMemo(() => rawMessages.filter(m => m.thread_id === activeId && (!mine || personal.ids.has(m.id))), [rawMessages, activeId, mine, personal.ids]);
+  const messages = useMemo(() => rawMessages.filter(m => m.thread_id === activeId), [rawMessages, activeId]);
   const readThrough = mine ? messages.filter(m => m.direction === "inbound").at(-1)?.created_at : messages.at(-1)?.created_at;
   useEffect(() => {
     if (readThrough && activeId) void markReadFn({ data: { threadId: activeId, readThrough, personal: mine } });
@@ -154,19 +153,18 @@ function InboxPage() {
   const loadMessages = useCallback(async (id: string) => {
     const request = ++messageRequest.current;
     try {
-      const read = (ids?: string[]) => readAllPages((a,b) => {
-        let q = supabase.from("sms_messages").select("id,thread_id,direction,body,media_urls,status,created_at,auto_text_kind")
+      const read = () => readAllPages((a,b) => {
+        const q = supabase.from("sms_messages").select("id,thread_id,direction,body,media_urls,status,created_at,auto_text_kind")
           .eq("thread_id", id);
-        if (ids) q = q.in("id", ids);
         return q.order("created_at").order("id").range(a,b);
       }, 500, 1);
-      const rows = mine ? (await mapChunks([...personal.ids], 80, read)).flat().sort((a,b) =>
-        a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id)) : await read();
+      // A conversation in "My conversations" still opens with its whole history.
+      const rows = await read();
       if (request === messageRequest.current) setMessages(rows as Message[]);
     } catch (error) {
       console.error("Could not load thread messages", error);
     }
-  }, [mine, personal.ids]);
+  }, []);
 
   // Initial load + handle deep links from clinics page
   useEffect(() => {
@@ -195,7 +193,7 @@ function InboxPage() {
       .on("postgres_changes", { event: "INSERT", schema: "public", table: "sms_messages" }, (payload) => {
         const m = payload.new as Message;
         if (activeId && m.thread_id === activeId) {
-          if (!mine) setMessages((prev) => prev.some(row => row.id === m.id) ? prev : [...prev, m]);
+          setMessages((prev) => prev.some(row => row.id === m.id) ? prev : [...prev, m]);
           void inboxCache.invalidateQueries({queryKey:["personal-inbox", "events"]});
         }
       })
@@ -395,9 +393,7 @@ function InboxPage() {
             </header>
 
             <div className="flex-1 overflow-y-auto px-6 py-4 space-y-3" style={{ background: "#f7f7f5" }}>
-              {personal.error && <p role="alert" className="p-3 text-sm">Couldn’t load your messages.</p>}
-              {personal.pending && <p role="status" className="p-3 text-sm">Loading your messages…</p>}
-              {active && !personal.error && !personal.pending && messages.length === 0 && (
+              {active && messages.length === 0 && (
                 <div className="text-center text-xs text-[#111111] py-8">No messages in this conversation yet.</div>
               )}
               {messages.map((m) => {

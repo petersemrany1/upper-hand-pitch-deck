@@ -1,4 +1,3 @@
-import { personalLegalTexts } from "@/utils/personal-conversation";
 import { readAllPages } from "@/lib/parallel-reads";
 // Ported from the Legal app (family-law-floater/src/lib/inbox.functions.ts). Re-run the port script to refresh.
 import { createServerFn } from "@tanstack/react-start";
@@ -177,11 +176,9 @@ export const getConversationFn = createServerFn({ method: "POST" })
     else if (ids.length) messages = messages.in("thread_id", ids);
     else return items;
     const ordered = messages.order("created_at", { ascending: false }).order("id");
-    // The most recent team messages may all be another rep’s. Retain older
-    // personal history even when a shared thread exceeds the team preview limit.
-    const firstPage = data.mine ? null : await ordered.limit(500);
-    if (firstPage?.error) throw firstPage.error;
-    const texts = firstPage?.data ?? await readAllPages((a,b) => ordered.range(a,b), 500, 1);
+    // "Mine" only decides which contacts are listed; an open conversation
+    // always shows its whole history, whoever sent each text.
+    const texts = await readAllPages((a,b) => ordered.range(a,b), 500, 1);
     const firmAccess = await context.supabase.rpc("can_manage_firm_pipeline");
     if (firmAccess.error) throw firmAccess.error;
     const mirrored = new Set<string>();
@@ -211,32 +208,22 @@ export const getConversationFn = createServerFn({ method: "POST" })
       }
     }
     const visibleTexts = texts.filter(m => !mirrored.has(m.id) && !mirrored.has(m.twilio_sid ?? ""));
-    const personal = data.mine ? personalLegalTexts(visibleTexts, new Map(threadRows.data.map(t => [t.id,t])), context.userId) : null;
     for (const m of visibleTexts)
-      if (!personal || personal.has(m.id))
-        items.push({
-          id: m.id, body: m.body, created_at: m.created_at, delivery_status: m.delivery_status,
-          kind: "sms",
-          direction: m.direction === "inbound" ? "inbound" : "outbound",
-        });
+      items.push({
+        id: m.id, body: m.body, created_at: m.created_at, delivery_status: m.delivery_status,
+        kind: "sms",
+        direction: m.direction === "inbound" ? "inbound" : "outbound",
+      });
     if (data.leadId) {
-      let query = db
+      const query = db
         .from("call_records")
         .select(
           "id,direction,created_at,call_status,duration_seconds,recording_url,transcript",
         )
         .eq("lead_id", data.leadId)
         .order("created_at", { ascending: false }).order("id");
-      if (data.mine) {
-        const rep = await context.supabase.rpc("current_sales_rep_id");
-        if (rep.error) throw rep.error;
-        if (!rep.data) return items.sort((a,b) => a.created_at.localeCompare(b.created_at));
-        query = query.eq("rep_id", rep.data);
-      }
-      const firstPage = data.mine ? null : await query.limit(200);
-      if (firstPage?.error) throw firstPage.error;
-      const calls = firstPage?.data ?? await readAllPages((a,b) => query.range(a,b), 200, 1);
-      for (const c of calls) if (!data.mine || c.direction === "outbound" || (c.direction === "inbound" && (c.duration_seconds ?? 0) > 0)) items.push({ ...c, kind: "call" });
+      const calls = await readAllPages((a,b) => query.range(a,b), 200, 1);
+      for (const c of calls) items.push({ ...c, kind: "call" });
     }
     return items.sort((a, b) => a.created_at.localeCompare(b.created_at));
   });

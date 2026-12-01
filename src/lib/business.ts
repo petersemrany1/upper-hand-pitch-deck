@@ -1,7 +1,7 @@
 // The portal serves two businesses. Sections that exist for both show a
 // Hair Transplants / Legal switch at the top; the choice lives in the URL
-// (?biz=legal) so links and refreshes keep it, and the last pick per section
-// is remembered for next time.
+// (?biz=legal) so links and refreshes keep it, and the last pick is
+// remembered across the whole portal.
 
 export type Business = "hair" | "legal";
 export type BusinessView = Business | "both";
@@ -60,20 +60,35 @@ export function parseBusinessView(value: unknown, allowBoth: boolean): BusinessV
   return null;
 }
 
-const storageKey = (path: string) => `upperhand-biz:${path}`;
+// One choice for the whole portal: switching to Legal on any page keeps every
+// other page on Legal until Hair Transplants is picked again. "Both" only
+// carries to pages that have a Both view; elsewhere the last single pick wins.
+const LAST_VIEW_KEY = "upperhand-biz:last";
+const LAST_BUSINESS_KEY = "upperhand-biz:last-business";
 
-export function rememberedView(path: string): BusinessView | null {
+function read(key: string): string | null {
   try {
-    const v = window.localStorage.getItem(storageKey(path));
-    return v === "hair" || v === "legal" || v === "both" ? v : null;
+    return window.localStorage.getItem(key);
   } catch {
     return null;
   }
 }
 
-export function rememberView(path: string, view: BusinessView): void {
+export function rememberedView(allowBoth: boolean): BusinessView | null {
+  const last = read(LAST_VIEW_KEY);
+  if (last === "hair" || last === "legal") return last;
+  if (last === "both") {
+    if (allowBoth) return "both";
+    const business = read(LAST_BUSINESS_KEY);
+    return business === "hair" || business === "legal" ? business : null;
+  }
+  return null;
+}
+
+export function rememberView(view: BusinessView): void {
   try {
-    window.localStorage.setItem(storageKey(path), view);
+    window.localStorage.setItem(LAST_VIEW_KEY, view);
+    if (view !== "both") window.localStorage.setItem(LAST_BUSINESS_KEY, view);
   } catch {
     /* private mode: the URL still carries the choice */
   }
