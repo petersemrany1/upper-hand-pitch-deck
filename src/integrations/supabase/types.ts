@@ -10424,6 +10424,10 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: boolean
       }
+      legal_lead_shows_available: {
+        Args: { p_lead_id: string }
+        Returns: boolean
+      }
       legal_legal_calendar_history_fields: {
         Args: { kind: string; r: Json }
         Returns: Json
