@@ -1,5 +1,5 @@
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { getUserSmsSender, getSmsSender, ensureSmsConversation } from "./sms-sender.server";
+import { getUserSmsSender, ensureSmsConversation } from "./sms-sender.server";
 import { createServerFn } from "@tanstack/react-start";
 
 import { createClient } from "@supabase/supabase-js";
@@ -75,15 +75,8 @@ export const sendSms = createServerFn({ method: "POST" }).middleware([requireSup
       if (readError) throw new Error("Could not verify the sending number.");
       previous=history ? (history.direction==="inbound" ? history.to_number : history.from_number) : null;
     }
-    let TWILIO_FROM: string;
-    if (previous) {
-      const {data: own,error}=await context.supabase.rpc("my_personal_sms_sender",{p_mms:mms});
-      if(error) throw new Error("Could not verify your sending number.");
-      TWILIO_FROM=own===previous ? own : await getSmsSender(previous,mms);
-      if(TWILIO_FROM!==previous) throw new Error("This conversation’s sending number is unavailable. Check Phone numbers before replying.");
-    } else {
-      TWILIO_FROM=await getUserSmsSender(context.supabase,null,mms);
-    }
+    // Prefer the thread's last shared number when the rep has no assigned line.
+    const TWILIO_FROM = await getUserSmsSender(context.supabase, previous, mms);
     const threadId=data.threadId ?? await ensureSmsConversation(formattedTo,TWILIO_FROM);
     const params = new URLSearchParams();
     params.set("To", formattedTo);
