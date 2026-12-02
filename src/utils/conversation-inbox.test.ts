@@ -181,7 +181,7 @@ test("Mine includes actual participation across businesses. All respects the exi
   expect(await list(true, true, "Example Law")).toEqual(["firm"]);
 });
 
-test("two signed-in rep identities get their own shared-client previews, search results and timelines across all three inbox sources", async () => {
+test("two signed-in rep identities get their own shared-client lists and timelines, with the chat's latest message as preview, across all three inbox sources", async () => {
   for (const source of ["hair", "client", "firm"] as const) {
     const list = (user: string, mine: boolean, search = "") =>
       readInbox(
@@ -192,7 +192,8 @@ test("two signed-in rep identities get their own shared-client previews, search 
       );
     const nina = (await list("me", true))[0];
     const bec = (await list("bec", true))[0];
-    expect(nina.preview, source).toBe("Reply to Nina");
+    // "Mine" picks the chats; the preview is the chat's latest message.
+    expect(nina.preview, source).toBe("Reply to Bec");
     expect(bec.preview).toBe("Reply to Bec");
     expect(
       nina.personal_event_ids?.filter((id) => id.startsWith("shared-")).sort(),
@@ -200,7 +201,53 @@ test("two signed-in rep identities get their own shared-client previews, search 
     expect(
       bec.personal_event_ids?.filter((id) => id.startsWith("shared-")).sort(),
     ).toEqual(["shared-3", "shared-4"]);
-    expect(await list("me", true, "Reply to Bec")).toHaveLength(0);
+    expect(await list("me", true, "Reply to Bec")).toHaveLength(1);
     expect((await list("me", false))[0].preview).toBe("Reply to Bec");
   }
 });
+
+test("a Legal client we've only rung (outgoing) stays out of the Messages list", async () => {
+  const base = fixture(true) as any;
+  const from = base.from;
+  base.from = (table: string) =>
+    table === "legal_call_records"
+      ? fromRows([
+          {
+            id: "call",
+            lead_id: "rung",
+            rep_id: "r",
+            direction: "outbound",
+            created_at: "2026-12-01T00:00:00Z",
+            duration_seconds: 60,
+          },
+        ])
+      : table === "legal_client_leads"
+        ? fromRows([
+            { id: "client", first_name: "Client", phone: "0400000002" },
+            { id: "rung", first_name: "Rung", phone: "0400000003" },
+          ])
+        : from(table);
+  for (const mine of [true, false]) {
+    const rows = await readInbox(base, "me", "me@example.test", {
+      mine,
+      search: "",
+      offset: 0,
+    });
+    expect(rows.some((r) => r.id === "rung")).toBe(false);
+  }
+});
+
+function fromRows(rows: any[]) {
+  const query: any = {
+    then: (resolve: (value: unknown) => unknown) =>
+      Promise.resolve({ data: rows, error: null }).then(resolve),
+    select: () => query,
+    order: () => query,
+    eq: () => query,
+    or: () => query,
+    in: () => query,
+    range: (a: number, b: number) =>
+      Promise.resolve({ data: rows.slice(a, b + 1), error: null }),
+  };
+  return query;
+}

@@ -262,8 +262,10 @@ async function hairInbox(
       phone: t.phone,
       organisation: t.clinics?.clinic_name ?? null,
       first_name: null,
-      preview: events ? events[0].preview : t.last_message_preview,
-      activity_at: events ? events[0].at : t.last_message_at,
+      // Your own texts and calls decide which chats are "yours"; the preview
+      // and time always show the chat's latest message, whoever sent it.
+      preview: t.last_message_preview,
+      activity_at: t.last_message_at,
       unread: events ? events.filter((e) => e.unread).length : t.unread_count,
       ...(events && filter.id
         ? { personal_event_ids: events.map((e) => e.id) }
@@ -452,8 +454,8 @@ async function legalInbox(
           phone: app.phone,
           organisation: app.firm_name,
           first_name: app.first_name,
-          preview: events ? events[0].preview : v.preview,
-          activity_at: events ? events[0].at : v.last_activity_at,
+          preview: v.preview,
+          activity_at: v.last_activity_at,
           unread: events
             ? events.filter((e) => e.unread).length
             : (v.unread_count ?? 0),
@@ -490,6 +492,7 @@ async function legalInbox(
   const byThread = new Map(threads.map((t) => [t.id, t]));
   const byLead = new Map(contacts.map((l) => [l.id, l]));
   const latest = new Map<string, Conversation>();
+  const yours = new Set<string>();
   const eventIds = new Map<string, string[]>();
   const visibleTexts = messages.filter(
     (m) => !mirrored.has(m.id) && !mirrored.has(m.twilio_sid ?? ""),
@@ -505,14 +508,19 @@ async function legalInbox(
     preview: string | null,
     mine: boolean,
     eventId: string,
+    // Outgoing calls show in the client's timeline and can make a client
+    // "yours", but on their own don't put anyone in the Messages list or
+    // change its preview.
+    listed = true,
   ) {
     if (!allowed(leadId) || (filter.id && filter.id !== id)) return;
-    if (filter.mine && !mine) return;
-    if (filter.mine && filter.id) {
+    if (mine) yours.add(id);
+    if (filter.mine && filter.id && mine) {
       const events = eventIds.get(id) ?? [];
       events.push(eventId);
       eventIds.set(id, events);
     }
+    if (!listed) return;
     if ((latest.get(id)?.activity_at ?? "") >= at) return;
     const lead = leadId ? byLead.get(leadId) : null;
     latest.set(id, {
@@ -558,11 +566,16 @@ async function legalInbox(
           c.rep_id === rep.data &&
           answered(c.direction, c.duration_seconds),
         c.id,
+        c.direction === "inbound",
       );
   return rows.concat(
-    [...latest.values()].map((c) =>
-      eventIds.has(c.id) ? { ...c, personal_event_ids: eventIds.get(c.id) } : c,
-    ),
+    [...latest.values()]
+      .filter((c) => !filter.mine || yours.has(c.id))
+      .map((c) =>
+        eventIds.has(c.id)
+          ? { ...c, personal_event_ids: eventIds.get(c.id) }
+          : c,
+      ),
   );
 }
 
