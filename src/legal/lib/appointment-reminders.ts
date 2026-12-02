@@ -229,12 +229,13 @@ export function reminderWindowEnded(
   );
 }
 
-const jobKinds: Record<ReminderAction, PlannedReminder["kind"]> = {
+const jobKinds: Record<ReminderAction, PlannedReminder["kind"] | null> = {
   "3day": "3d",
   "24h": "1d",
   request: "request",
   followup: "followup",
   call_email: "call",
+  ack: null,
 };
 
 export function nextLegalReminder(
