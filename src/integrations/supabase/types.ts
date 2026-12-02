@@ -5281,6 +5281,163 @@ export type Database = {
           },
         ]
       }
+      legal_firm_meeting_reminders: {
+        Row: {
+          body: string | null
+          created_at: string
+          due_at: string
+          error: string | null
+          id: string
+          kind: string
+          meeting_id: string
+          message_id: string | null
+          sent_at: string | null
+          state: string
+          version: number
+        }
+        ComputedFields: never
+        Insert: {
+          body?: string | null
+          created_at?: string
+          due_at: string
+          error?: string | null
+          id?: string
+          kind: string
+          meeting_id: string
+          message_id?: string | null
+          sent_at?: string | null
+          state?: string
+          version: number
+        }
+        Update: {
+          body?: string | null
+          created_at?: string
+          due_at?: string
+          error?: string | null
+          id?: string
+          kind?: string
+          meeting_id?: string
+          message_id?: string | null
+          sent_at?: string | null
+          state?: string
+          version?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "legal_firm_meeting_reminders_meeting_id_fkey"
+            columns: ["meeting_id"]
+            isOneToOne: false
+            referencedRelation: "legal_firm_meetings"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      legal_firm_meetings: {
+        Row: {
+          application_id: string | null
+          confirmed_at: string | null
+          contact_email: string | null
+          contact_name: string | null
+          created_at: string
+          ends_at: string
+          google_event_id: string | null
+          id: string
+          last_viewed_at: string | null
+          latest_reply: string | null
+          latest_reply_at: string | null
+          meet_url: string | null
+          needs_call: boolean
+          owner_user_id: string
+          page_token: string
+          page_views: number
+          reminders_paused: boolean
+          source: string
+          starts_at: string
+          status: string
+          title: string
+          updated_at: string
+          version: number
+          version_changed_at: string
+          video_plays: number
+          video_url: string | null
+          zone: string
+        }
+        ComputedFields: never
+        Insert: {
+          application_id?: string | null
+          confirmed_at?: string | null
+          contact_email?: string | null
+          contact_name?: string | null
+          created_at?: string
+          ends_at: string
+          google_event_id?: string | null
+          id?: string
+          last_viewed_at?: string | null
+          latest_reply?: string | null
+          latest_reply_at?: string | null
+          meet_url?: string | null
+          needs_call?: boolean
+          owner_user_id: string
+          page_token?: string
+          page_views?: number
+          reminders_paused?: boolean
+          source?: string
+          starts_at: string
+          status?: string
+          title: string
+          updated_at?: string
+          version?: number
+          version_changed_at?: string
+          video_plays?: number
+          video_url?: string | null
+          zone?: string
+        }
+        Update: {
+          application_id?: string | null
+          confirmed_at?: string | null
+          contact_email?: string | null
+          contact_name?: string | null
+          created_at?: string
+          ends_at?: string
+          google_event_id?: string | null
+          id?: string
+          last_viewed_at?: string | null
+          latest_reply?: string | null
+          latest_reply_at?: string | null
+          meet_url?: string | null
+          needs_call?: boolean
+          owner_user_id?: string
+          page_token?: string
+          page_views?: number
+          reminders_paused?: boolean
+          source?: string
+          starts_at?: string
+          status?: string
+          title?: string
+          updated_at?: string
+          version?: number
+          version_changed_at?: string
+          video_plays?: number
+          video_url?: string | null
+          zone?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "legal_firm_meetings_application_id_fkey"
+            columns: ["application_id"]
+            isOneToOne: false
+            referencedRelation: "legal_crm_firm_overview"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "legal_firm_meetings_application_id_fkey"
+            columns: ["application_id"]
+            isOneToOne: false
+            referencedRelation: "legal_firm_applications"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       legal_firm_offer_events: {
         Row: {
           created_at: string
@@ -5959,6 +6116,46 @@ export type Database = {
           signatory_name?: string | null
           state?: string | null
           updated_at?: string
+        }
+        Relationships: []
+      }
+      legal_google_calendar_connections: {
+        Row: {
+          access_expires_at: string | null
+          access_token: string | null
+          calendar_id: string
+          connected_at: string
+          google_email: string
+          google_name: string | null
+          last_error: string | null
+          last_sync_at: string | null
+          refresh_token: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          access_expires_at?: string | null
+          access_token?: string | null
+          calendar_id?: string
+          connected_at?: string
+          google_email: string
+          google_name?: string | null
+          last_error?: string | null
+          last_sync_at?: string | null
+          refresh_token: string
+          user_id: string
+        }
+        Update: {
+          access_expires_at?: string | null
+          access_token?: string | null
+          calendar_id?: string
+          connected_at?: string
+          google_email?: string
+          google_name?: string | null
+          last_error?: string | null
+          last_sync_at?: string | null
+          refresh_token?: string
+          user_id?: string
         }
         Relationships: []
       }
@@ -10296,6 +10493,10 @@ export type Database = {
           p_version: string
         }
         Returns: string
+      }
+      legal_claim_firm_meeting_reminder: {
+        Args: { p_id: string }
+        Returns: boolean
       }
       legal_claim_firm_pack_notifications: {
         Args: { p_order?: string }

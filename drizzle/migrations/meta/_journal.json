@@ -267,6 +267,13 @@
       "when": 1796170901022,
       "tag": "0037_own_number_outside_sales_call",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1796177229968,
+      "tag": "0038_legal_firm_meetings",
+      "breakpoints": true
     }
   ]
 }
