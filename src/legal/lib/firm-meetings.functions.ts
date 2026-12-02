@@ -197,3 +197,15 @@ export const getFirmMeetingSummary = createServerFn({ method: "POST" })
     const { meetingSummaryByFirm } = await import("./firm-meetings.server");
     return meetingSummaryByFirm();
   });
+
+export const setFirmMeetingOutcome = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: { meetingId: string; outcome: "showed" | "no_show" | null }) =>
+    z.object({ meetingId: uuid, outcome: z.enum(["showed", "no_show"]).nullable() }).parse(d),
+  )
+  .handler(async ({ context, data }) => {
+    await assertFirmPipelineAccess(context.supabase);
+    const { setMeetingOutcome } = await import("./firm-meetings.server");
+    await setMeetingOutcome({ ...data, userId: context.userId });
+    return { ok: true };
+  });

@@ -18,7 +18,7 @@ import {
   syncMyCalendar,
   updateFirmMeeting,
 } from "@/legal/lib/firm-meetings.functions";
-import { MeetingDetails, MoveMeetingDialog, useConnectGoogle, useMeetingSetup, type MeetingWithReminders } from "./FirmGoogleMeeting";
+import { MeetingDetails, MoveMeetingDialog, OutcomeButtons, useConnectGoogle, useMeetingSetup, type MeetingWithReminders } from "./FirmGoogleMeeting";
 
 type Upcoming = Awaited<ReturnType<typeof listUpcomingMeetings>>[number];
 
@@ -61,6 +61,12 @@ export function FirmMeetingsView({ onOpenFirm }: { onOpenFirm?: (applicationId: 
   const rows = meetings.data ?? [];
   const live = rows.filter((m) => m.status === "scheduled" && Date.parse(m.ends_at) > Date.now());
   const attention = live.filter((m) => m.needs_call || !m.application_id);
+  const held = rows
+    .filter((m) => m.status !== "cancelled" && Date.parse(m.starts_at) <= Date.now() && !live.some((l) => l.id === m.id && Date.parse(l.starts_at) > Date.now()))
+    .sort((a, b) => b.starts_at.localeCompare(a.starts_at));
+  const showed = held.filter((m) => m.outcome === "showed").length;
+  const noShow = held.filter((m) => m.outcome === "no_show").length;
+  const unmarked = held.filter((m) => !m.outcome);
   const conn = setup.data?.connection;
 
   return (
@@ -172,6 +178,36 @@ export function FirmMeetingsView({ onOpenFirm }: { onOpenFirm?: (applicationId: 
           </article>
         ))}
       </section>
+      {held.length > 0 && (
+        <section className="space-y-2">
+          <div className="flex flex-wrap items-baseline gap-x-3">
+            <h2 className="text-sm font-semibold">Past meetings (last 60 days)</h2>
+            {showed + noShow > 0 && (
+              <span className="text-sm">
+                Show rate <strong>{Math.round((showed / (showed + noShow)) * 100)}%</strong>
+                <span className="text-muted-foreground">
+                  {" "}
+                  · {showed} showed · {noShow} no-show{unmarked.length ? ` · ${unmarked.length} not marked` : ""}
+                </span>
+              </span>
+            )}
+          </div>
+          {unmarked.length > 0 && <p className="text-xs text-amber-700">Mark these so the show rate is right.</p>}
+          <ul className="divide-y divide-border rounded-lg border border-border bg-card">
+            {held.map((m) => (
+              <li key={m.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-sm">
+                <button type="button" className="min-w-40 text-left font-medium hover:underline" onClick={() => m.firm && onOpenFirm?.(m.firm.id)}>
+                  {m.firm?.firm_name || m.contact_name || m.contact_email || "Firm"}
+                </button>
+                <span className="text-xs text-muted-foreground">{dealTime(m.starts_at, m.zone)}</span>
+                <span className="ml-auto">
+                  <OutcomeButtons meeting={m} />
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       {moving && <MoveMeetingDialog meeting={moving} onClose={() => setMoving(null)} />}
     </div>
   );

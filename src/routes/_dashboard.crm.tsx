@@ -506,9 +506,11 @@ function useFirmMeetingSummary(enabled: boolean): MeetingSummary {
     const load = () => fetchSummary().then((s) => live && setSummary(s), () => undefined);
     void load();
     const t = window.setInterval(load, 60_000);
+    window.addEventListener("firm-meeting-outcome", load);
     return () => {
       live = false;
       window.clearInterval(t);
+      window.removeEventListener("firm-meeting-outcome", load);
     };
   }, [enabled, fetchSummary]);
   return summary;
@@ -527,7 +529,12 @@ function MeetingLine({ r }: { r: CrmRecord }) {
         {s.next.needsCall ? " · call them" : s.next.confirmed ? " · confirmed ✓" : " · awaiting YES"}
       </div>
     );
-  return <div className="mt-1.5 text-[11px] text-neutral-600">✓ Met · {dealTime(s.last!.at, s.last!.zone)}</div>;
+  const last = s.last!;
+  if (last.outcome === "showed")
+    return <div className="mt-1.5 rounded bg-emerald-50 px-1.5 py-1 text-[11px] font-semibold text-emerald-800">✓ Showed up · {dealTime(last.at, last.zone)}</div>;
+  if (last.outcome === "no_show")
+    return <div className="mt-1.5 rounded bg-red-50 px-1.5 py-1 text-[11px] font-semibold text-red-700">✗ No-show · {dealTime(last.at, last.zone)}</div>;
+  return <div className="mt-1.5 text-[11px] text-neutral-600">Met · {dealTime(last.at, last.zone)} · <span className="text-amber-700">did they show?</span></div>;
 }
 
 function DealCardDetails({ r }: {r: CrmRecord}) {

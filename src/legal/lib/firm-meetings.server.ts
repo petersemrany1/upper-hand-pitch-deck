@@ -53,6 +53,8 @@ export type FirmMeetingRow = {
   latest_reply: string | null;
   latest_reply_at: string | null;
   needs_call: boolean;
+  outcome: "showed" | "no_show" | null;
+  outcome_at: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -134,7 +136,7 @@ export async function meetingsForApplication(applicationId: string) {
 
 export async function upcomingMeetings() {
   const admin = await db();
-  const since = new Date(Date.now() - 3 * 86_400_000).toISOString();
+  const since = new Date(Date.now() - 60 * 86_400_000).toISOString();
   const meetings = must(
     await admin
       .from("legal_firm_meetings")
@@ -266,6 +268,26 @@ export async function rescheduleMeeting(input: { userId: string; meetingId: stri
   }
   await applyTimeChange(m, new Date(start).toISOString(), endsAt, input.zone);
   await sendDueReminders({ meetingId: m.id });
+}
+
+/** Did they turn up? Only once the meeting has started. Null clears it. */
+export async function setMeetingOutcome(input: { meetingId: string; outcome: "showed" | "no_show" | null; userId: string }) {
+  const m = await loadMeeting(input.meetingId);
+  if (m.status === "cancelled") throw new Error("This meeting was cancelled.");
+  if (Date.parse(m.starts_at) > Date.now() + 10 * 60_000) throw new Error("You can mark this once the meeting has started.");
+  const patch: Record<string, unknown> = {
+    outcome: input.outcome,
+    outcome_at: input.outcome ? new Date().toISOString() : null,
+    outcome_by: input.outcome ? input.userId : null,
+    updated_at: new Date().toISOString(),
+  };
+  if (input.outcome) {
+    patch.status = "completed";
+    patch.needs_call = false;
+  }
+  must(await (await db()).from("legal_firm_meetings").update(patch).eq("id", m.id));
+  if (input.outcome) await cancelOldReminders(m.id, Number.MAX_SAFE_INTEGER);
+  if (m.application_id) await syncCrmMeeting(m.application_id);
 }
 
 export async function cancelMeeting(input: { meetingId: string; notifyGoogle: boolean }) {
@@ -487,19 +509,22 @@ export async function meetingSummaryByFirm() {
   const rows = must(
     await (await db())
       .from("legal_firm_meetings")
-      .select("application_id,starts_at,ends_at,zone,status,confirmed_at,needs_call")
+      .select("application_id,starts_at,ends_at,zone,status,confirmed_at,needs_call,outcome")
       .not("application_id", "is", null)
       .neq("status", "cancelled")
       .gte("starts_at", new Date(Date.now() - 180 * 86_400_000).toISOString())
       .order("starts_at"),
-  ) as Pick<FirmMeetingRow, "application_id" | "starts_at" | "ends_at" | "zone" | "status" | "confirmed_at" | "needs_call">[];
-  const out: Record<string, { next?: { at: string; zone: string; confirmed: boolean; needsCall: boolean }; last?: { at: string; zone: string } }> = {};
+  ) as Pick<FirmMeetingRow, "application_id" | "starts_at" | "ends_at" | "zone" | "status" | "confirmed_at" | "needs_call" | "outcome">[];
+  const out: Record<
+    string,
+    { next?: { at: string; zone: string; confirmed: boolean; needsCall: boolean }; last?: { at: string; zone: string; outcome: "showed" | "no_show" | null } }
+  > = {};
   const now = Date.now();
   for (const r of rows) {
     const s = (out[r.application_id!] ??= {});
     if (Date.parse(r.ends_at) > now && r.status === "scheduled") {
       if (!s.next) s.next = { at: r.starts_at, zone: r.zone, confirmed: !!r.confirmed_at, needsCall: r.needs_call };
-    } else s.last = { at: r.starts_at, zone: r.zone };
+    } else if (Date.parse(r.starts_at) <= now) s.last = { at: r.starts_at, zone: r.zone, outcome: r.outcome };
   }
   return out;
 }

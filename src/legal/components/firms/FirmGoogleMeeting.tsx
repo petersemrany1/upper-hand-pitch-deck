@@ -17,6 +17,7 @@ import {
   listFirmMeetings,
   rescheduleFirmMeeting,
   startGoogleConnect,
+  setFirmMeetingOutcome,
   updateFirmMeeting,
 } from "@/legal/lib/firm-meetings.functions";
 
@@ -57,7 +58,9 @@ export function FirmGoogleMeeting({ app }: { app: FirmApplication }) {
         .sort((a, b) => a.starts_at.localeCompare(b.starts_at))[0] ?? null,
     [meetings.data],
   );
-  const lastHeld = (meetings.data ?? []).find((m) => m.status === "completed" || (m.status === "scheduled" && Date.parse(m.ends_at) < Date.now())) ?? null;
+  const past = (meetings.data ?? [])
+    .filter((m) => m.status !== "cancelled" && Date.parse(m.starts_at) <= Date.now() && m.id !== next?.id)
+    .slice(0, 6);
   return (
     <div className="my-2 rounded-lg border border-border bg-card p-3 text-sm">
       <div className="flex items-center gap-2">
@@ -75,14 +78,6 @@ export function FirmGoogleMeeting({ app }: { app: FirmApplication }) {
       </div>
       {meetings.isLoading && <p className="mt-2 text-xs text-muted-foreground">Loading…</p>}
       {meetings.error && <p className="mt-2 text-xs text-destructive">{(meetings.error as Error).message}</p>}
-      {lastHeld && (
-        <p className="mt-1 text-xs text-muted-foreground">
-          ✓ Last met {dealTime(lastHeld.starts_at, lastHeld.zone)}
-          {(meetings.data?.filter((m) => m.status === "completed").length ?? 0) > 1
-            ? ` · ${meetings.data!.filter((m) => m.status === "completed").length} meetings held`
-            : ""}
-        </p>
-      )}
       {next ? (
         <MeetingDetails meeting={next} app={app} onMove={() => setMoving(next)} />
       ) : (
@@ -92,6 +87,7 @@ export function FirmGoogleMeeting({ app }: { app: FirmApplication }) {
           </p>
         )
       )}
+      <PastMeetings meetings={past} />
       {booking && (
         <BookMeetingDialog
           app={app}
@@ -137,6 +133,74 @@ export function ReminderTimeline({ meeting }: { meeting: MeetingWithReminders })
         </li>
       ))}
     </ol>
+  );
+}
+
+/** "Showed up" / "No-show" once a meeting has started; shows the answer after. */
+export function OutcomeButtons({ meeting }: { meeting: MeetingWithReminders }) {
+  const client = useQueryClient();
+  const save = useServerFn(setFirmMeetingOutcome);
+  const mark = useMutation({
+    mutationFn: (outcome: "showed" | "no_show" | null) => save({ data: { meetingId: meeting.id, outcome } }),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ["firm-meetings"] });
+      void client.invalidateQueries({ queryKey: ["firm-meetings-upcoming"] });
+      void client.invalidateQueries({ queryKey: ["firm-applications"] });
+      window.dispatchEvent(new Event("firm-meeting-outcome"));
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+  if (meeting.status === "cancelled" || Date.parse(meeting.starts_at) > Date.now() + 10 * 60_000) return null;
+  if (meeting.outcome)
+    return (
+      <span className="inline-flex items-center gap-1.5 text-xs">
+        <span
+          className={
+            "rounded px-1.5 py-0.5 font-semibold " +
+            (meeting.outcome === "showed" ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300" : "bg-destructive/15 text-destructive")
+          }
+        >
+          {meeting.outcome === "showed" ? "✓ Showed up" : "✗ No-show"}
+        </span>
+        <button type="button" className="text-muted-foreground underline" disabled={mark.isPending} onClick={() => mark.mutate(null)}>
+          change
+        </button>
+      </span>
+    );
+  return (
+    <span className="inline-flex items-center gap-1.5 text-xs">
+      <button
+        type="button"
+        disabled={mark.isPending}
+        className="rounded-md bg-emerald-600 px-2 py-1 font-semibold text-white disabled:opacity-50"
+        onClick={() => mark.mutate("showed")}
+      >
+        Showed up
+      </button>
+      <button
+        type="button"
+        disabled={mark.isPending}
+        className="rounded-md border border-destructive/50 px-2 py-1 font-semibold text-destructive disabled:opacity-50"
+        onClick={() => mark.mutate("no_show")}
+      >
+        No-show
+      </button>
+    </span>
+  );
+}
+
+export function PastMeetings({ meetings }: { meetings: MeetingWithReminders[] }) {
+  if (!meetings.length) return null;
+  return (
+    <div className="mt-2 space-y-1.5 border-t border-border pt-2">
+      <p className="text-xs font-semibold text-muted-foreground">Past meetings</p>
+      {meetings.map((m) => (
+        <div key={m.id} className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+          <span className="min-w-36">{dealTime(m.starts_at, m.zone)}</span>
+          <OutcomeButtons meeting={m} />
+        </div>
+      ))}
+    </div>
   );
 }
 
@@ -286,6 +350,12 @@ export function MeetingDetails({
           ? `Opened their page ${meeting.page_views}× · video played ${meeting.video_plays}×`
           : "They haven't opened their page yet"}
       </p>
+      {Date.parse(meeting.starts_at) <= Date.now() + 10 * 60_000 && (
+        <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+          <span className="font-semibold">Did they show up?</span>
+          <OutcomeButtons meeting={meeting} />
+        </div>
+      )}
       <AttendanceLine meeting={meeting} onSet={(patch) => setAttendance.mutate(patch)} busy={setAttendance.isPending} />
       <ReminderTimeline meeting={meeting} />
       {app && !app.phone && <p className="mt-2 text-xs text-amber-600">Add a mobile number for this firm so the texts can go out.</p>}
