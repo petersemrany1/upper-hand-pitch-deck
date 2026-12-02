@@ -5347,6 +5347,9 @@ export type Database = {
           latest_reply_at: string | null
           meet_url: string | null
           needs_call: boolean
+          outcome: string | null
+          outcome_at: string | null
+          outcome_by: string | null
           owner_user_id: string
           page_token: string
           page_views: number
@@ -5377,6 +5380,9 @@ export type Database = {
           latest_reply_at?: string | null
           meet_url?: string | null
           needs_call?: boolean
+          outcome?: string | null
+          outcome_at?: string | null
+          outcome_by?: string | null
           owner_user_id: string
           page_token?: string
           page_views?: number
@@ -5406,6 +5412,9 @@ export type Database = {
           latest_reply_at?: string | null
           meet_url?: string | null
           needs_call?: boolean
+          outcome?: string | null
+          outcome_at?: string | null
+          outcome_by?: string | null
           owner_user_id?: string
           page_token?: string
           page_views?: number
