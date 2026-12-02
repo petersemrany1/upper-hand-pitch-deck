@@ -9903,6 +9903,19 @@ export type Database = {
         ComputedFields: never
         Relationships: []
       }
+      rep_day_cohort_calls: {
+        Row: {
+          ad_name: string | null
+          cohort_date: string | null
+          leads: number | null
+          location: string | null
+          rep_id: string | null
+          talk_secs: number | null
+          work_date: string | null
+        }
+        ComputedFields: never
+        Relationships: []
+      }
       rep_day_key_calls: {
         Row: {
           ad_name: string | null
