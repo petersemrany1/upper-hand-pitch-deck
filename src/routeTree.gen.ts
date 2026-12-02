@@ -25,6 +25,7 @@ import { Route as MetaAdsPreviewRouteImport } from './routes/meta-ads-preview'
 import { Route as PayDepositRouteImport } from './routes/pay-deposit'
 import { Route as PayPerShowRouteImport } from './routes/pay-per-show'
 import { Route as PortalGuideRouteImport } from './routes/portal-guide'
+import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as SetPasswordRouteImport } from './routes/set-password'
 import { Route as SquarepaymentRouteImport } from './routes/squarepayment'
@@ -220,6 +221,11 @@ const PayPerShowRoute = PayPerShowRouteImport.update({
 const PortalGuideRoute = PortalGuideRouteImport.update({
   id: '/portal-guide',
   path: '/portal-guide',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PrivacyRoute = PrivacyRouteImport.update({
+  id: '/privacy',
+  path: '/privacy',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ResetPasswordRoute = ResetPasswordRouteImport.update({
@@ -904,6 +910,7 @@ export interface FileRoutesByFullPath {
   '/pay-deposit': typeof PayDepositRoute
   '/pay-per-show': typeof PayPerShowRoute
   '/portal-guide': typeof PortalGuideRoute
+  '/privacy': typeof PrivacyRoute
   '/reset-password': typeof ResetPasswordRoute
   '/set-password': typeof SetPasswordRoute
   '/squarepayment': typeof SquarepaymentRoute
@@ -1037,6 +1044,7 @@ export interface FileRoutesByTo {
   '/pay-deposit': typeof PayDepositRoute
   '/pay-per-show': typeof PayPerShowRoute
   '/portal-guide': typeof PortalGuideRoute
+  '/privacy': typeof PrivacyRoute
   '/reset-password': typeof ResetPasswordRoute
   '/set-password': typeof SetPasswordRoute
   '/squarepayment': typeof SquarepaymentRoute
@@ -1172,6 +1180,7 @@ export interface FileRoutesById {
   '/pay-deposit': typeof PayDepositRoute
   '/pay-per-show': typeof PayPerShowRoute
   '/portal-guide': typeof PortalGuideRoute
+  '/privacy': typeof PrivacyRoute
   '/reset-password': typeof ResetPasswordRoute
   '/set-password': typeof SetPasswordRoute
   '/squarepayment': typeof SquarepaymentRoute
@@ -1309,6 +1318,7 @@ export interface FileRouteTypes {
     | '/pay-deposit'
     | '/pay-per-show'
     | '/portal-guide'
+    | '/privacy'
     | '/reset-password'
     | '/set-password'
     | '/squarepayment'
@@ -1442,6 +1452,7 @@ export interface FileRouteTypes {
     | '/pay-deposit'
     | '/pay-per-show'
     | '/portal-guide'
+    | '/privacy'
     | '/reset-password'
     | '/set-password'
     | '/squarepayment'
@@ -1576,6 +1587,7 @@ export interface FileRouteTypes {
     | '/pay-deposit'
     | '/pay-per-show'
     | '/portal-guide'
+    | '/privacy'
     | '/reset-password'
     | '/set-password'
     | '/squarepayment'
@@ -1712,6 +1724,7 @@ export interface RootRouteChildren {
   PayDepositRoute: typeof PayDepositRoute
   PayPerShowRoute: typeof PayPerShowRoute
   PortalGuideRoute: typeof PortalGuideRoute
+  PrivacyRoute: typeof PrivacyRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
   SetPasswordRoute: typeof SetPasswordRoute
   SquarepaymentRoute: typeof SquarepaymentRoute
@@ -1899,6 +1912,13 @@ declare module '@tanstack/react-router' {
       path: '/portal-guide'
       fullPath: '/portal-guide'
       preLoaderRoute: typeof PortalGuideRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/privacy': {
+      id: '/privacy'
+      path: '/privacy'
+      fullPath: '/privacy'
+      preLoaderRoute: typeof PrivacyRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/reset-password': {
@@ -2851,6 +2871,7 @@ const rootRouteChildren: RootRouteChildren = {
   PayDepositRoute: PayDepositRoute,
   PayPerShowRoute: PayPerShowRoute,
   PortalGuideRoute: PortalGuideRoute,
+  PrivacyRoute: PrivacyRoute,
   ResetPasswordRoute: ResetPasswordRoute,
   SetPasswordRoute: SetPasswordRoute,
   SquarepaymentRoute: SquarepaymentRoute,
