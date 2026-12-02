@@ -9859,7 +9859,6 @@ export type Database = {
           p_lead_id?: string
           p_phone: string
           p_rep_id: string
-          p_sales_call?: boolean
         }
         Returns: Json
       }
