@@ -5,6 +5,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { PORTAL_ORIGIN } from "@/lib/legal-host";
 import { CRM_ZONES, SYDNEY } from "./firm-deal";
 import {
+  externalGuests,
+  matchFirm,
   isConfirmation,
   firmMeetingText,
   planFirmMeetingReminders,
@@ -354,54 +356,35 @@ async function syncCrmMeeting(applicationId: string) {
 
 // ---------- calendar sync ----------
 
-const IGNORED_EMAIL = /(calendar\.google\.com|resource\.calendar|noreply|no-reply)/i;
-
 function eventZone(event: GoogleEvent, fallback: string) {
   const tz = event.start?.timeZone;
   return tz && CRM_ZONES[tz] ? tz : fallback;
 }
 
-async function matchApplication(emails: string[]): Promise<AppLite | null> {
-  if (!emails.length) return null;
-  const rows = must(
+async function allFirms() {
+  return must(
     await (await db())
       .from("legal_firm_applications")
       .select("id,firm_name,first_name,last_name,email,phone,crm_meeting_zone,created_at")
-      .in("email", emails)
       .order("created_at", { ascending: false })
-      .limit(5),
+      .limit(5000),
   ) as AppLite[];
-  if (rows.length) return rows[0];
-  // Emails are stored as typed: retry case-insensitively.
-  for (const email of emails) {
-    const r = must(
-      await (await db())
-        .from("legal_firm_applications")
-        .select("id,firm_name,first_name,last_name,email,phone,crm_meeting_zone,created_at")
-        .ilike("email", email)
-        .order("created_at", { ascending: false })
-        .limit(1),
-    ) as AppLite[];
-    if (r[0]) return r[0];
-  }
-  return null;
 }
 
 export async function syncCalendar(conn: GoogleConnection) {
   const admin = await db();
   const now = Date.now();
-  const events = await listEvents(conn, new Date(now - 86_400_000).toISOString(), new Date(now + 60 * 86_400_000).toISOString());
+  // 60 days back so meetings already held show on the firm too; 60 days ahead.
+  const events = await listEvents(conn, new Date(now - 60 * 86_400_000).toISOString(), new Date(now + 60 * 86_400_000).toISOString());
+  const firms = await allFirms();
   const existing = must(
-    await admin
-      .from("legal_firm_meetings")
-      .select("*")
-      .eq("owner_user_id", conn.user_id)
-      .in("google_event_id", events.map((e) => e.id).length ? events.map((e) => e.id) : ["-"]),
+    await admin.from("legal_firm_meetings").select("*").eq("owner_user_id", conn.user_id).not("google_event_id", "is", null),
   ) as FirmMeetingRow[];
   const byEvent = new Map(existing.map((m) => [m.google_event_id, m]));
   let added = 0,
     changed = 0,
-    cancelled = 0;
+    cancelled = 0,
+    removed = 0;
   for (const event of events) {
     const m = byEvent.get(event.id);
     if (event.status === "cancelled") {
@@ -415,27 +398,32 @@ export async function syncCalendar(conn: GoogleConnection) {
     const endsAt = event.end?.dateTime;
     if (!startsAt || !endsAt) continue; // all-day events
     const link = meetLink(event);
-    const guests = (event.attendees ?? []).filter((a) => a.email && !a.self && !IGNORED_EMAIL.test(a.email));
+    const guests = externalGuests(
+      (event.attendees ?? []).filter((a) => a.email && !a.self).map((a) => ({ email: a.email!, name: a.displayName ?? null })),
+      conn.google_email,
+    );
+    const firm = guests.length ? (matchFirm(event.summary ?? "", guests, firms) as AppLite | null) : null;
     if (!m) {
-      if (!link || !guests.length || Date.parse(startsAt) < now) continue;
-      const emails = guests.map((g) => g.email!.toLowerCase());
-      const app = await matchApplication(emails);
-      const guest = guests.find((g) => g.email!.toLowerCase() === app?.email?.toLowerCase()) ?? guests[0];
-      const zone = app?.crm_meeting_zone && CRM_ZONES[app.crm_meeting_zone] ? app.crm_meeting_zone : eventZone(event, SYDNEY);
+      // Only meetings with a firm in the CRM are tracked; internal and unrelated ones are ignored.
+      if (!link || !firm) continue;
+      const guest = guests.find((g) => g.email.toLowerCase() === firm.email?.toLowerCase()) ?? guests[0];
+      const zone = firm.crm_meeting_zone && CRM_ZONES[firm.crm_meeting_zone] ? firm.crm_meeting_zone : eventZone(event, SYDNEY);
+      const past = Date.parse(endsAt) < now;
       const { data, error } = await admin
         .from("legal_firm_meetings")
         .insert({
           owner_user_id: conn.user_id,
-          application_id: app?.id ?? null,
+          application_id: firm.id,
           google_event_id: event.id,
           source: "google",
           title: (event.summary ?? "Google Meet").slice(0, 200) || "Google Meet",
           starts_at: new Date(startsAt).toISOString(),
           ends_at: new Date(endsAt).toISOString(),
           zone,
-          contact_name: app ? [app.first_name, app.last_name].filter(Boolean).join(" ") || guest.displayName || null : guest.displayName ?? null,
-          contact_email: guest.email!.toLowerCase(),
+          contact_name: [firm.first_name, firm.last_name].filter(Boolean).join(" ") || guest.name || null,
+          contact_email: guest.email.toLowerCase(),
           meet_url: link,
+          status: past ? "completed" : "scheduled",
         })
         .select("id")
         .single();
@@ -444,9 +432,18 @@ export async function syncCalendar(conn: GoogleConnection) {
         continue;
       }
       added++;
-      if (app) await syncCrmMeeting(app.id);
-      await ensurePlan(data.id as string);
+      await syncCrmMeeting(firm.id);
+      if (!past) await ensurePlan(data.id as string);
       continue;
+    }
+    // Saved earlier without a firm (or the guest list changed): link it now, or drop it.
+    if (!m.application_id) {
+      if (firm) await updateMeetingOptions({ meetingId: m.id, applicationId: firm.id });
+      else {
+        must(await admin.from("legal_firm_meetings").delete().eq("id", m.id));
+        removed++;
+        continue;
+      }
     }
     const patch: Record<string, unknown> = {};
     if ((event.summary ?? m.title) !== m.title) patch.title = (event.summary ?? m.title).slice(0, 200);
@@ -454,10 +451,18 @@ export async function syncCalendar(conn: GoogleConnection) {
     if (Object.keys(patch).length)
       must(await admin.from("legal_firm_meetings").update({ ...patch, updated_at: new Date().toISOString() }).eq("id", m.id));
     if (Date.parse(startsAt) !== Date.parse(m.starts_at) || Date.parse(endsAt) !== Date.parse(m.ends_at) || m.status === "cancelled") {
-      // A meeting put back on after being cancelled gets a fresh reminder run.
-      await applyTimeChange(m, new Date(startsAt).toISOString(), new Date(endsAt).toISOString(), m.zone, m.status === "cancelled");
-      changed++;
+      if (Date.parse(endsAt) > now) {
+        // A meeting put back on after being cancelled gets a fresh reminder run.
+        await applyTimeChange(m, new Date(startsAt).toISOString(), new Date(endsAt).toISOString(), m.zone, m.status === "cancelled");
+        changed++;
+      }
     }
+  }
+  // Anything still saved with no firm (from before this rule) is internal: remove it.
+  const orphans = existing.filter((m) => !m.application_id && !events.some((e) => e.id === m.google_event_id));
+  for (const o of orphans) {
+    must(await admin.from("legal_firm_meetings").delete().eq("id", o.id));
+    removed++;
   }
   // Meetings that have finished.
   must(
@@ -474,7 +479,29 @@ export async function syncCalendar(conn: GoogleConnection) {
       .update({ last_sync_at: new Date().toISOString(), last_error: null })
       .eq("user_id", conn.user_id),
   );
-  return { events: events.length, added, changed, cancelled };
+  return { events: events.length, added, changed, cancelled, removed };
+}
+
+/** Per firm: the next booked Google Meet and the last one held (for the CRM cards). */
+export async function meetingSummaryByFirm() {
+  const rows = must(
+    await (await db())
+      .from("legal_firm_meetings")
+      .select("application_id,starts_at,ends_at,zone,status,confirmed_at,needs_call")
+      .not("application_id", "is", null)
+      .neq("status", "cancelled")
+      .gte("starts_at", new Date(Date.now() - 180 * 86_400_000).toISOString())
+      .order("starts_at"),
+  ) as Pick<FirmMeetingRow, "application_id" | "starts_at" | "ends_at" | "zone" | "status" | "confirmed_at" | "needs_call">[];
+  const out: Record<string, { next?: { at: string; zone: string; confirmed: boolean; needsCall: boolean }; last?: { at: string; zone: string } }> = {};
+  const now = Date.now();
+  for (const r of rows) {
+    const s = (out[r.application_id!] ??= {});
+    if (Date.parse(r.ends_at) > now && r.status === "scheduled") {
+      if (!s.next) s.next = { at: r.starts_at, zone: r.zone, confirmed: !!r.confirmed_at, needsCall: r.needs_call };
+    } else s.last = { at: r.starts_at, zone: r.zone };
+  }
+  return out;
 }
 
 export async function syncAllCalendars() {

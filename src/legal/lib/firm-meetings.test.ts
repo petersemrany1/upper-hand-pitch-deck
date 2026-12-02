@@ -99,3 +99,28 @@ test("video links play full quality", () => {
 test("default meeting name", () => {
   expect(defaultMeetingTitle("Trilogy Lawyers", "Peter Semrany")).toBe("Trilogy Lawyers × Bold — Peter (Google Meet)");
 });
+
+import { externalGuests, matchFirm } from "./firm-meetings";
+
+const firms = [
+  { id: "a", firm_name: "Trilogy Lawyers", first_name: "Matt", last_name: "McCosker", email: "matt@trilogylawyers.com.au" },
+  { id: "b", firm_name: "Macquarie Lawyers", first_name: "Fadi", last_name: "Chouri", email: "fadichouri@gmail.com" },
+  { id: "c", firm_name: "New co", first_name: "Susannah", last_name: "Quinn", email: "susannahquinn@myyahoo.com" },
+];
+
+test("internal meetings are ignored", () => {
+  const guests = externalGuests([{ email: "nina@bold-marketing.com.au", name: "Nina" }, { email: "peter@gobold.com.au" }], "peter@gobold.com.au");
+  expect(guests).toEqual([]);
+  expect(matchFirm("Huddle", guests, firms)).toBeNull();
+});
+
+test("matches by email, work domain, firm name or person", () => {
+  expect(matchFirm("Chat", [{ email: "FadiChouri@gmail.com" }], firms)?.id).toBe("b");
+  expect(matchFirm("Chat", [{ email: "reception@trilogylawyers.com.au" }], firms)?.id).toBe("a");
+  expect(matchFirm("Bold x Trilogy Lawyers intro", [{ email: "someone@gmail.com" }], firms)?.id).toBe("a");
+  expect(matchFirm("Bold x Trilogy intro", [{ email: "someone@gmail.com" }], firms)?.id).toBe("a");
+  expect(matchFirm("Intro call", [{ email: "sq@other.com", name: "Susannah Quinn" }], firms)?.id).toBe("c");
+  expect(matchFirm("Intro call", [{ email: "random@gmail.com", name: "Bob" }], firms)).toBeNull();
+  // A shared free-mail domain never links a stranger to a firm.
+  expect(matchFirm("Intro", [{ email: "stranger@gmail.com" }], firms)).toBeNull();
+});

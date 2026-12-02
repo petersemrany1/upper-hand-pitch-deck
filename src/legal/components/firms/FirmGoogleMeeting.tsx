@@ -57,6 +57,7 @@ export function FirmGoogleMeeting({ app }: { app: FirmApplication }) {
         .sort((a, b) => a.starts_at.localeCompare(b.starts_at))[0] ?? null,
     [meetings.data],
   );
+  const lastHeld = (meetings.data ?? []).find((m) => m.status === "completed" || (m.status === "scheduled" && Date.parse(m.ends_at) < Date.now())) ?? null;
   return (
     <div className="my-2 rounded-lg border border-border bg-card p-3 text-sm">
       <div className="flex items-center gap-2">
@@ -74,6 +75,14 @@ export function FirmGoogleMeeting({ app }: { app: FirmApplication }) {
       </div>
       {meetings.isLoading && <p className="mt-2 text-xs text-muted-foreground">Loading…</p>}
       {meetings.error && <p className="mt-2 text-xs text-destructive">{(meetings.error as Error).message}</p>}
+      {lastHeld && (
+        <p className="mt-1 text-xs text-muted-foreground">
+          ✓ Last met {dealTime(lastHeld.starts_at, lastHeld.zone)}
+          {(meetings.data?.filter((m) => m.status === "completed").length ?? 0) > 1
+            ? ` · ${meetings.data!.filter((m) => m.status === "completed").length} meetings held`
+            : ""}
+        </p>
+      )}
       {next ? (
         <MeetingDetails meeting={next} app={app} onMove={() => setMoving(next)} />
       ) : (

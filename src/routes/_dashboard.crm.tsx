@@ -1,5 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { useServerFn } from "@tanstack/react-start";
+import { getFirmMeetingSummary } from "@/legal/lib/firm-meetings.functions";
 import { useAuth } from "@/hooks/useAuth";
 import { useCompactCrm } from "@/hooks/use-compact-crm";
 import "@/components/business/crm-mobile.css";
@@ -259,6 +261,7 @@ function PipelineView({ firms, hairOnly = false }: { firms?: FirmPipelineProps; 
   const applications = firms?.applications;
   const firmRows = useMemo(() => applications?.map(firmRecord), [applications]);
   const legalRows = firmRows && firms ? { rows: firmRows, loading: firms.loading, error: firms.error } : legacyRows;
+  const meetingSummary = useFirmMeetingSummary(view !== "hair" && (!!firms || !!legal.session));
   const compact = useCompactCrm();
   const [stageFilter, setStageFilter] = useState({ business: view, key: "" });
   const [q, setQ] = useState("");
@@ -340,6 +343,7 @@ function PipelineView({ firms, hairOnly = false }: { firms?: FirmPipelineProps; 
   const loading = (view !== "legal" && hair.loading) || (view !== "hair" && (!!firms || !!legal.session) && legalRows.loading);
 
   return (
+    <MeetingSummaryContext.Provider value={meetingSummary}>
     <div className="flex min-h-0 flex-1 flex-col">
       <header className="crm-toolbar flex shrink-0 flex-wrap items-center gap-3 px-4 pb-3 pt-3 md:px-6 md:pr-16">
         <div className="relative">
@@ -452,6 +456,7 @@ function PipelineView({ firms, hairOnly = false }: { firms?: FirmPipelineProps; 
 
       {open && <RecordDrawer r={open} onClose={() => setOpenId(null)} onMove={move} />}
     </div>
+    </MeetingSummaryContext.Provider>
   );
 }
 
@@ -488,11 +493,49 @@ function fmtDay(iso: string): string {
   return new Date(iso.length === 10 ? `${iso}T00:00:00` : iso).toLocaleDateString("en-AU", { day: "numeric", month: "short" });
 }
 
+type MeetingSummary = Awaited<ReturnType<typeof getFirmMeetingSummary>>;
+const MeetingSummaryContext = createContext<MeetingSummary>({});
+
+/** Every firm's next Google Meet / last one held, refreshed every minute. */
+function useFirmMeetingSummary(enabled: boolean): MeetingSummary {
+  const fetchSummary = useServerFn(getFirmMeetingSummary);
+  const [summary, setSummary] = useState<MeetingSummary>({});
+  useEffect(() => {
+    if (!enabled) return;
+    let live = true;
+    const load = () => fetchSummary().then((s) => live && setSummary(s), () => undefined);
+    void load();
+    const t = window.setInterval(load, 60_000);
+    return () => {
+      live = false;
+      window.clearInterval(t);
+    };
+  }, [enabled, fetchSummary]);
+  return summary;
+}
+
+/** "Google Meet · Mon 7 Dec, 10:00am · confirmed" on the card itself. */
+function MeetingLine({ r }: { r: CrmRecord }) {
+  const s = useContext(MeetingSummaryContext)[r.id];
+  if (r.business !== "legal" || !s || (!s.next && !s.last)) return null;
+  if (s.next)
+    return (
+      <div
+        className={"mt-1.5 rounded px-1.5 py-1 text-[11px] font-semibold " + (s.next.needsCall ? "bg-amber-100 text-amber-900" : s.next.confirmed ? "bg-emerald-50 text-emerald-800" : "bg-indigo-50 text-indigo-800")}
+      >
+        📅 Meet set · {dealTime(s.next.at, s.next.zone)}
+        {s.next.needsCall ? " · call them" : s.next.confirmed ? " · confirmed ✓" : " · awaiting YES"}
+      </div>
+    );
+  return <div className="mt-1.5 text-[11px] text-neutral-600">✓ Met · {dealTime(s.last!.at, s.last!.zone)}</div>;
+}
+
 function DealCardDetails({ r }: {r: CrmRecord}) {
+  const google = useContext(MeetingSummaryContext)[r.id];
   if (!r.deal) return null;
   const d=r.deal;
   const note = d.crm_pin_preview ?? d.crm_latest_note;
-  const meeting=dealMeeting({...d,calendly_start_at:r.nextAt});
+  const meeting=google && (google.next || google.last) ? null : dealMeeting({...d,calendly_start_at:r.nextAt});
   return <div className="mt-2 space-y-1 border-t border-neutral-100 pt-2 text-[11px] leading-snug text-neutral-600">
     <div>{d.crm_owner_name || "Unassigned"}</div>
     {meeting && <div className={meetingLabel(meeting)==="Next meeting" ? "font-semibold text-indigo-800" : ""}>{meetingLabel(meeting)} · {dealTime(meeting.at,meeting.zone)}</div>}
@@ -516,6 +559,7 @@ function RecordCard({
 }) {
   const c = BUSINESS_COLOR[r.business];
   const age = daysSince(r.createdAt);
+  const meet = useContext(MeetingSummaryContext)[r.id];
   return (
     <button
       type="button"
@@ -535,9 +579,10 @@ function RecordCard({
       <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px]" style={{ color: "#8a8a86" }}>
         {showStage && <span style={{ color: "#3f3f3c" }}>{stageDef(r.business, r.stage).label}</span>}
         {r.city && <span className="truncate">{r.city}</span>}
-        {r.nextAt && !r.deal && <span style={{ color: c.fg }}>{r.business === "legal" ? "Meeting" : "Follow up"} {fmtDay(r.nextAt)}</span>}
+        {r.nextAt && !r.deal && !meet && <span style={{ color: c.fg }}>{r.business === "legal" ? "Meeting" : "Follow up"} {fmtDay(r.nextAt)}</span>}
         <span className="ml-auto">{age === 0 ? "today" : `${age}d`}</span>
       </div>
+      <MeetingLine r={r} />
       <DealCardDetails r={r} />
     </button>
   );

@@ -189,3 +189,11 @@ export const searchFirmsForMeeting = createServerFn({ method: "POST" })
     if (error) throw new Error(error.message);
     return rows as { id: string; firm_name: string | null; first_name: string | null; last_name: string | null; email: string | null; phone: string | null }[];
   });
+
+export const getFirmMeetingSummary = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await assertFirmPipelineAccess(context.supabase);
+    const { meetingSummaryByFirm } = await import("./firm-meetings.server");
+    return meetingSummaryByFirm();
+  });

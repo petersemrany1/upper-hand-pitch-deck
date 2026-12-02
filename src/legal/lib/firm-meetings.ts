@@ -203,3 +203,62 @@ export function videoEmbed(url: string): { kind: "iframe" | "file"; src: string;
   }
   return { kind: "file", src: url };
 }
+
+// ---------- matching a calendar event to a firm ----------
+
+/** Our own domains: meetings with only these people are internal (e.g. the team huddle). */
+export const INTERNAL_DOMAINS = ["gobold.com.au", "bold-marketing.com.au", "bold-patients.com", "boldfamilylaw.com.au", "theboldportal.com"];
+const FREE_MAIL = /^(gmail|googlemail|yahoo|myyahoo|ymail|rocketmail|hotmail|outlook|live|msn|icloud|me|mac|bigpond|bigpond\.net|optusnet|iinet|tpg|aol|proton|protonmail|gmx|zoho)\./i;
+const FIRM_WORDS = /\b(lawyers?|legal|law|family|solicitors?|associates|partners|group|firm|pty|ltd|limited|the|and|&|co)\b/g;
+
+export type MatchableFirm = { id: string; firm_name: string | null; first_name: string | null; last_name: string | null; email: string | null };
+export type EventGuest = { email: string; name?: string | null };
+
+const norm = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[^a-z0-9@.\s]/g, " ").replace(/\s+/g, " ").trim();
+const domainOf = (email: string) => email.toLowerCase().split("@")[1] ?? "";
+
+/** Guests who aren't us (not the calendar owner, not our own domains, not rooms/bots). */
+export function externalGuests(guests: EventGuest[], ownerEmail: string): EventGuest[] {
+  const own = domainOf(ownerEmail);
+  return guests.filter((g) => {
+    const e = g.email.toLowerCase();
+    const d = domainOf(e);
+    if (!d || e === ownerEmail.toLowerCase()) return false;
+    if (/(calendar\.google\.com|resource\.calendar|noreply|no-reply|notifications?@)/.test(e)) return false;
+    if (INTERNAL_DOMAINS.includes(d)) return false;
+    if (!FREE_MAIL.test(d) && d === own) return false;
+    return true;
+  });
+}
+
+/**
+ * Which firm a meeting is with: the guest's email, then their work email domain,
+ * then the firm's name or the contact's full name in the meeting title or guest names.
+ * Null means it isn't a firm meeting and is ignored.
+ */
+export function matchFirm(title: string, guests: EventGuest[], firms: MatchableFirm[]): MatchableFirm | null {
+  const emails = guests.map((g) => g.email.toLowerCase());
+  const byEmail = firms.find((f) => f.email && emails.includes(f.email.trim().toLowerCase()));
+  if (byEmail) return byEmail;
+  const workDomains = emails.map(domainOf).filter((d) => d && !FREE_MAIL.test(d));
+  if (workDomains.length) {
+    const byDomain = firms.find((f) => f.email && workDomains.includes(domainOf(f.email.trim())));
+    if (byDomain) return byDomain;
+  }
+  const text = ` ${norm([title, ...guests.map((g) => g.name ?? ""), ...emails.map((e) => e.split("@")[0].replace(/[._-]+/g, " "))].join(" "))} `;
+  const byFirmName = firms.find((f) => {
+    if (!f.firm_name) return false;
+    const full = norm(f.firm_name);
+    if (full.length >= 5 && text.includes(` ${full} `)) return true;
+    const core = norm(full.replace(FIRM_WORDS, " "));
+    return core.length >= 5 && text.includes(` ${core} `);
+  });
+  if (byFirmName) return byFirmName;
+  return (
+    firms.find((f) => {
+      const first = norm(f.first_name ?? "");
+      const last = norm(f.last_name ?? "");
+      return first.length >= 2 && last.length >= 2 && text.includes(` ${first} ${last} `);
+    }) ?? null
+  );
+}
