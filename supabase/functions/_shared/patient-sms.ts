@@ -60,3 +60,9 @@ export function clinicSmsAddress(clinic: { address: string | null; city: string 
 export function rescheduleConfirmationSms(input: PatientSmsDetails): string {
   return appointmentDetails(input, `your hair transplant consultation has been rescheduled to ${input.date}`) + ` ${patientRescheduleNotice(input.clinicPhone)}`;
 }
+
+/** Reply to a patient's YES: short, no appointment details repeated. */
+export function confirmationThanksSms(firstName: string | null | undefined): string {
+  const name = (firstName ?? "").trim().split(/\s+/)[0];
+  return name ? `Thanks for confirming, ${name}!` : "Thanks for confirming!";
+}

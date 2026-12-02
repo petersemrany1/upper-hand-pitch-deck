@@ -1,4 +1,5 @@
 import { nextReminderAction, type ConfirmationFields, type ReminderAction, type ReminderSettings, type WorkflowBooking } from "../_shared/appointment-confirmation.ts";
+import { confirmationThanksSms } from "../_shared/patient-sms.ts";
 import { reminderCopy, formatAUPhone, type Reminder, type SendResult } from "./reminders.ts";
 
 export type ConfirmationBooking = Reminder & WorkflowBooking & ConfirmationFields & { patient_last_name?: string | null };
@@ -10,6 +11,7 @@ export type WorkflowDependencies = {
   log(row: ConfirmationBooking, to: string, body: string, result: SendResult): Promise<void>;
 };
 export function workflowSms(row: ConfirmationBooking, kind: Exclude<ReminderAction, "call_email">, anonymize = false): string {
+  if (kind === "ack") return confirmationThanksSms(anonymize ? "[name]" : row.patient_first_name);
   return reminderCopy(row, kind, anonymize);
 }
 const escape = (s: string) => s.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);

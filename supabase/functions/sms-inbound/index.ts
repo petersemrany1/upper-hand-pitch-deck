@@ -138,7 +138,7 @@ serve(async (req) => {
       return new Response("Message storage failed", { status: 500 });
     }
     // This RPC is independently idempotent: Twilio retries cannot confirm twice.
-    const { error: replyError } = await sb.rpc("consume_appointment_confirmation_reply", {
+    const { data: appointmentReply, error: replyError } = await sb.rpc("consume_appointment_confirmation_reply", {
       p_sid: messageSid, p_from: from, p_to: to, p_body: body,
       p_opt_out: form.get("OptOutType")?.toString() ?? null,
     });
@@ -146,14 +146,32 @@ serve(async (req) => {
       console.error("sms-inbound: appointment reply processing failed", replyError);
       return new Response("Reply processing failed", { status: 500 });
     }
-    // Independent of the confirmation flow and idempotent per MessageSid. A
-    // failure here never blocks the stored message or the confirmation.
+    const reply = (appointmentReply ?? {}) as { matched?: boolean; duplicate?: boolean; opted_in?: boolean; confirmed?: boolean };
+    const answeredReminder = Boolean(reply.matched || reply.duplicate || reply.opted_in);
+    // A YES: send "thanks for confirming" now rather than on the next 5-minute run.
+    if (reply.confirmed) {
+      const kick = fetch(`${supabaseUrl}/functions/v1/send-appointment-reminders`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${serviceKey}`, "Content-Type": "application/json" },
+        body: "{}",
+      }).then((r) => r.body?.cancel()).catch((e) => console.error("sms-inbound: reminder worker kick failed", e));
+      // deno-lint-ignore no-explicit-any
+      const runtime = (globalThis as any).EdgeRuntime;
+      if (runtime?.waitUntil) runtime.waitUntil(kick); else await kick;
+    }
+    // Replies to automatic lead texts: idempotent per MessageSid; a failure here
+    // never blocks the stored message or the confirmation. A reply to an
+    // appointment reminder ("Yes", "running late") is not a reply to a lead
+    // text, so it must never get the "we'll call you" answer; opt-outs still apply.
     const optOutType = form.get("OptOutType")?.toString() ?? null;
-    const { error: autoTextError } = await sb.rpc("record_lead_auto_text_reply", {
-      p_sid: messageSid, p_from: from, p_to: to, p_body: body,
-      p_opt_out: isAutoTextOptOut(body, optOutType),
-    });
-    if (autoTextError) console.error("sms-inbound: automatic text reply processing failed", autoTextError.message);
+    const optOut = isAutoTextOptOut(body, optOutType);
+    if (!answeredReminder || optOut) {
+      const { error: autoTextError } = await sb.rpc("record_lead_auto_text_reply", {
+        p_sid: messageSid, p_from: from, p_to: to, p_body: body,
+        p_opt_out: optOut,
+      });
+      if (autoTextError) console.error("sms-inbound: automatic text reply processing failed", autoTextError.message);
+    }
 
     return new Response("<?xml version=\"1.0\" encoding=\"UTF-8\"?><Response/>", {
       status: 200,

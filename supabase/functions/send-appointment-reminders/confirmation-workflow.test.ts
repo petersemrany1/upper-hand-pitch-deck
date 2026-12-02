@@ -200,3 +200,17 @@ test("all scheduled patient texts follow the saved slot, and an old reminder can
     }
   }
 });
+
+test("a fresh SMS YES gets one short thank-you; phone, old or already-thanked confirmations get none", () => {
+  const yes = booking({ confirmation_state: "confirmed", confirmation_method: "sms", confirmation_confirmed_at: at("10:03").toISOString() });
+  expect(nextReminderAction(yes, settings, at("10:04"))).toBe("ack");
+  expect(nextReminderAction(yes, settings, at("21:30"))).toBeNull(); // too old: no late thank-you
+  expect(nextReminderAction({ ...yes, confirmation_ack_at: at("10:04").toISOString() }, settings, at("10:05"))).toBeNull();
+  expect(nextReminderAction({ ...yes, confirmation_method: "phone" }, settings, at("10:04"))).toBeNull();
+  expect(nextReminderAction(yes, { ...settings, mode: "reminders" }, at("10:04"))).toBeNull();
+  // Late at night is fine: it answers the patient's own message.
+  const night = { ...yes, confirmation_confirmed_at: at("22:00").toISOString() };
+  expect(nextReminderAction(night, settings, at("22:01"))).toBe("ack");
+  expect(workflowSms(yes, "ack")).toBe("Thanks for confirming, Fixture!");
+  expect(workflowSms({ ...yes, patient_first_name: "  " }, "ack")).toBe("Thanks for confirming!");
+});
