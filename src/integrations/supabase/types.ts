@@ -2768,6 +2768,9 @@ export type Database = {
           auto_text_id: string
           body: string | null
           business: string
+          callback_at: string | null
+          callback_confirm: boolean
+          callback_skip_reason: string | null
           classified_at: string | null
           created_at: string
           intent: string | null
@@ -2782,6 +2785,9 @@ export type Database = {
           auto_text_id: string
           body?: string | null
           business: string
+          callback_at?: string | null
+          callback_confirm?: boolean
+          callback_skip_reason?: string | null
           classified_at?: string | null
           created_at?: string
           intent?: string | null
@@ -2795,6 +2801,9 @@ export type Database = {
           auto_text_id?: string
           body?: string | null
           business?: string
+          callback_at?: string | null
+          callback_confirm?: boolean
+          callback_skip_reason?: string | null
           classified_at?: string | null
           created_at?: string
           intent?: string | null
@@ -10414,6 +10423,15 @@ export type Database = {
       }
       get_clinic_schedule: { Args: { p_clinic: string }; Returns: Json }
       get_dashboard_stats: { Args: Record<PropertyKey, never>; Returns: Json }
+      hair_lead_callback_closed: {
+        Args: {
+          p_booking_date: string
+          p_deposit_paid_at: string
+          p_lead_class: string
+          p_status: string
+        }
+        Returns: boolean
+      }
       has_sales_role: { Args: { _roles: string[] }; Returns: boolean }
       is_admin_user: { Args: Record<PropertyKey, never>; Returns: boolean }
       is_clinic_setter_user: {
@@ -11455,6 +11473,10 @@ export type Database = {
           opens: number
           step: number
         }[]
+      }
+      schedule_lead_auto_text_callback: {
+        Args: { p_at: string; p_confirm: boolean; p_provider_id: string }
+        Returns: Json
       }
       schedule_minute: { Args: { p_time: string }; Returns: number }
       schedule_state: { Args: { p_state: string }; Returns: string }
