@@ -952,16 +952,17 @@ function SalesCallWorkspace({ practiceMode = false, testLeadId, storagePrefix }:
     }
   }, [activeId, step]);
 
-  // Scheduled callbacks: each one surfaces at its time and stays live for an
-  // hour (CALLBACK_WINDOW_MS). It goes to the front via the missed-call queue,
-  // which Next Lead serves first in or out of a session. Once the hour is up
-  // and it was never reached, it's withdrawn again.
+  // Scheduled callbacks: each one surfaces at its time and stays live until
+  // it's dialled or the day ends (callbackWindow). It goes to the front via the
+  // missed-call queue, which Next Lead serves first in or out of a session.
   const callbackSurfacedRef = useRef<Set<string>>(new Set());
   useEffect(() => {
     let cancelled = false;
     const check = async () => {
       const now = new Date();
-      const windowStart = new Date(now.getTime() - CALLBACK_WINDOW_MS);
+      // Everything due since midnight (or the last hour, just after midnight).
+      const dayStart = new Date(now); dayStart.setHours(0, 0, 0, 0);
+      const windowStart = new Date(Math.min(dayStart.getTime(), now.getTime() - CALLBACK_WINDOW_MS));
       const { data, error } = await supabase
         .from("meta_leads")
         .select(SALES_CALL_LEAD_SELECT)
@@ -982,7 +983,7 @@ function SalesCallWorkspace({ practiceMode = false, testLeadId, storagePrefix }:
       const knownRows = rows.filter((l) => callHistoryRef.current[l.id] !== undefined);
       const live = new Set(dueCallbackIds(knownRows, callHistoryRef.current, now, isLeadUnavailableRef.current));
       const surfaced = callbackSurfacedRef.current;
-      // Withdraw surfaced callbacks that are no longer live (hour passed, or dialled).
+      // Withdraw surfaced callbacks that are no longer live (day over, or dialled).
       const stale = Array.from(surfaced).filter((id) => !live.has(id));
       if (stale.length > 0) {
         const staleSet = new Set(stale);

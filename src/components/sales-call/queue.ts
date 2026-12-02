@@ -14,7 +14,8 @@ import { retryAssignment, type RetryProgress } from "./retry-assignments";
 // Every lead is served at most once per day, except leads in their first
 // YOUNG_LEAD_DAYS since first call, which get one turn before noon and one
 // after. Scheduled callbacks are NOT part of this queue: they surface at
-// their time via dueCallbackIds() and expire CALLBACK_WINDOW_MS later.
+// their time via dueCallbackIds() and stay live until they're dialled or the
+// day ends (at least CALLBACK_WINDOW_MS), so a promised call is never dropped.
 // ---------------------------------------------------------------------------
 
 export type QueueLead = {
@@ -109,13 +110,20 @@ export function isDueToday(h: CallHistory, now: Date): boolean {
   return !isAfternoon(new Date(last)) && isAfternoon(now);
 }
 
-/** A scheduled callback that is live right now: at its time, up to an hour after. */
+/** When a callback due at `t` stops being live: the end of that day, or an hour on if later. */
+export function callbackLiveUntil(t: number): number {
+  const endOfDay = new Date(t);
+  endOfDay.setHours(23, 59, 59, 999);
+  return Math.max(t + CALLBACK_WINDOW_MS, endOfDay.getTime());
+}
+
+/** A scheduled callback that is live right now: from its time until the end of that day. */
 export function callbackWindow(l: QueueLead, now: Date): "future" | "live" | "expired" | "none" {
   const t = ms(l.callback_scheduled_at);
   if (!Number.isFinite(t)) return "none";
   const n = now.getTime();
   if (n < t) return "future";
-  if (n <= t + CALLBACK_WINDOW_MS) return "live";
+  if (n <= callbackLiveUntil(t)) return "live";
   return "expired";
 }
 

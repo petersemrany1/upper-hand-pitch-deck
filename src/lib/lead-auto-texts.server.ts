@@ -25,6 +25,9 @@ import {
 } from "./lead-auto-texts";
 import { replyPlan, ruleIntent, type ReplyIntent } from "./lead-auto-text-replies";
 import { classifyReply } from "./lead-auto-text-replies.server";
+import {
+  CALLBACK_CONFIRM_TEMPLATE, nowForPrompt, resolveCallback, ruleWhen, whenLabel, zoneForPlace, type When,
+} from "./lead-callback-time";
 
 // Same stable public host the manual SMS paths give Twilio for callbacks.
 const PUBLIC_BASE = "https://hairtransplantgroup.lovable.app";
@@ -106,16 +109,56 @@ type ReplyRow = {
   body: string | null;
   received_at: string;
   intent: ReplyIntent | null;
+  callback_at: string | null;
+  callback_confirm: boolean | null;
   lead_auto_texts: { kind: AutoTextKind; body: string | null } | null;
 };
-const REPLY_COLS = "provider_id, business, lead_id, body, received_at, intent, lead_auto_texts(kind, body)";
+const REPLY_COLS = "provider_id, business, lead_id, body, received_at, intent, callback_at, callback_confirm, lead_auto_texts(kind, body)";
+
+/** The lead's own time zone: Hair from their clinic, Legal from their city. Sydney when unknown. */
+async function leadTimeZone(business: AutoTextBusiness, leadId: string): Promise<string> {
+  try {
+    if (business === "legal") {
+      const { data } = await db().from("legal_client_leads").select("city").eq("id", leadId).maybeSingle();
+      return zoneForPlace((data as { city?: string | null } | null)?.city);
+    }
+    const { data: lead } = await db().from("meta_leads").select("clinic_id").eq("id", leadId).maybeSingle();
+    const clinicId = (lead as { clinic_id?: string | null } | null)?.clinic_id;
+    if (!clinicId) return zoneForPlace(null);
+    const { data: clinic } = await db().from("clinics").select("state, city").eq("id", clinicId).maybeSingle();
+    const c = clinic as { state?: string | null; city?: string | null } | null;
+    return zoneForPlace(c?.state, c?.city);
+  } catch {
+    return zoneForPlace(null);
+  }
+}
+
+/**
+ * "Call me Friday at 2": book that callback on the lead. A named day or time
+ * also gets a "we'll call you Friday around 2pm" text (the reply_ack).
+ */
+async function bookLaterCallback(r: ReplyRow, when: When, tz: string) {
+  const received = new Date(r.received_at);
+  // Read against when they sent it, but never book a time already gone.
+  const base = new Date(Math.max(received.getTime(), Date.now() - 10 * 60_000));
+  const { at, asked } = resolveCallback(when, base, tz);
+  const out = await rpc<{ scheduled: boolean; reason?: string }>("schedule_lead_auto_text_callback", {
+    p_provider_id: r.provider_id, p_at: at.toISOString(), p_confirm: asked,
+  });
+  if (!out?.scheduled && out?.reason !== "already_done") {
+    console.log("lead-auto-texts: later reply not booked", r.provider_id, out?.reason);
+  }
+}
 
 async function readReply(r: ReplyRow): Promise<ReplyIntent> {
   const answered = r.lead_auto_texts?.kind ?? "intro";
-  const { intent, source } = await classifyReply({
+  const tz = await leadTimeZone(r.business, r.lead_id);
+  const { intent, source, when } = await classifyReply({
     body: r.body ?? "", sentText: r.lead_auto_texts?.body ?? null, answered, business: r.business,
+    now: nowForPrompt(new Date(r.received_at), tz),
   });
   await rpc("apply_lead_auto_text_reply_intent", { p_provider_id: r.provider_id, p_intent: intent, p_source: source });
+  if (intent === "later") await bookLaterCallback(r, when, tz);
   return intent;
 }
 
@@ -136,8 +179,8 @@ async function readNewReplies(): Promise<number> {
   return n;
 }
 
-/** null = go ahead and answer; otherwise why not (or wait until when). */
-async function replyAnswerCheck(row: ClaimedRow, now: Date): Promise<{ skip: string } | { wait: Date; reason: string } | null> {
+/** { send } = go ahead (with this wording, if not the usual one); otherwise why not (or wait until when). */
+async function replyAnswerCheck(row: ClaimedRow, now: Date): Promise<{ skip: string } | { wait: Date; reason: string } | { send: true; body?: string }> {
   const { data, error } = await db().from("lead_auto_text_replies").select(REPLY_COLS)
     .eq("business", row.business).eq("lead_id", row.lead_id).order("received_at", { ascending: false }).limit(1);
   if (error) throw new Error(`reply for answer: ${error.message}`);
@@ -149,12 +192,25 @@ async function replyAnswerCheck(row: ClaimedRow, now: Date): Promise<{ skip: str
     if (now.getTime() - received.getTime() < READ_WAIT_MS) return { wait: new Date(now.getTime() + 60_000), reason: "reading_reply" };
     intent = ruleIntent(reply.body, reply.lead_auto_texts?.kind ?? "intro");
     await rpc("apply_lead_auto_text_reply_intent", { p_provider_id: reply.provider_id, p_intent: intent, p_source: "rules" });
+    if (intent === "later") {
+      const tz = await leadTimeZone(reply.business, reply.lead_id);
+      await bookLaterCallback(reply, ruleWhen(reply.body), tz);
+      return { wait: new Date(now.getTime() + 5_000), reason: "booking_callback" };
+    }
   }
-  // "Thanks", questions, "call me later", "not interested": a person handles it.
-  if (!replyPlan(intent).autoAnswer) return { skip: `reply_${intent}` };
   const earliest = received.getTime() + REPLY_DELAY_MS;
+  // "Call me Friday at 2": confirm the callback we booked from it.
+  if (intent === "later" && reply.callback_at && reply.callback_confirm) {
+    const at = new Date(reply.callback_at);
+    if (at.getTime() <= now.getTime()) return { skip: "callback_passed" };
+    if (now.getTime() < earliest) return { wait: new Date(earliest), reason: "human_delay" };
+    const tz = await leadTimeZone(reply.business, reply.lead_id);
+    return { send: true, body: CALLBACK_CONFIRM_TEMPLATE.replace("{when}", whenLabel(at, now, tz)) };
+  }
+  // "Thanks", questions, "later" with no time, "not interested": a person handles it.
+  if (!replyPlan(intent).autoAnswer) return { skip: `reply_${intent}` };
   if (now.getTime() < earliest) return { wait: new Date(earliest), reason: "human_delay" };
-  return null;
+  return { send: true };
 }
 
 async function twilioSend(input: { from: string; to: string; body: string; mediaUrl?: string; statusCallback: string }) {
@@ -205,10 +261,12 @@ async function processRow(row: ClaimedRow, out: AutoTextRunResult) {
     await finish(row, "pending", { p_due_at: decision.until.toISOString(), p_reason: decision.reason });
     out.deferred++; return;
   }
+  let replyBody: string | undefined;
   if (row.kind === "reply_ack") {
     const check = await replyAnswerCheck(row, now);
-    if (check && "skip" in check) { await finish(row, "skipped", { p_reason: check.skip }); out.skipped++; return; }
-    if (check) { await finish(row, "pending", { p_due_at: check.wait.toISOString(), p_reason: check.reason }); out.deferred++; return; }
+    if ("skip" in check) { await finish(row, "skipped", { p_reason: check.skip }); out.skipped++; return; }
+    if ("wait" in check) { await finish(row, "pending", { p_due_at: check.wait.toISOString(), p_reason: check.reason }); out.deferred++; return; }
+    replyBody = check.body;
   }
 
   // The texted number is the number that calls them (Hair: voice_destination_routes,
@@ -223,7 +281,7 @@ async function processRow(row: ClaimedRow, out: AutoTextRunResult) {
     await finish(row, "pending", { p_due_at: new Date(now.getTime() + 15 * 60_000).toISOString(), p_reason: "no_sms_number" });
     out.deferred++; return;
   }
-  const body = fillTemplate(bodyFor(row.kind, settings), ctx.lead?.first_name);
+  const body = fillTemplate(replyBody ?? bodyFor(row.kind, settings), ctx.lead?.first_name);
   const withCard = wantCard && number.mms_enabled;
   row.attempted = true;
   const sent = await twilioSend({

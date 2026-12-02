@@ -236,3 +236,66 @@ await one(`SELECT apply_lead_auto_text_reply_intent('SMLIN9','wrong_number','ai'
 assert.equal((await one(`SELECT count(*)::int n FROM lead_auto_text_opt_outs WHERE business='legal' AND phone='61412000101'`)).n, 1);
 assert.equal((await one(`SELECT status FROM lead_auto_texts WHERE business='legal' AND kind='nudge' AND lead_id='${id(101)}'`)).status, 'skipped');
 console.log('legal + same-number lead auto texts: all database checks passed');
+// ───────── "Call me Friday at 2" books the callback (20261203100000) ─────────
+await db.exec(`ALTER TABLE meta_leads ADD COLUMN IF NOT EXISTS deposit_paid_at timestamptz;
+  ALTER TABLE legal_client_leads ADD COLUMN IF NOT EXISTS updated_at timestamptz;`);
+await db.exec(mig('20261203100000_later_reply_callbacks.sql'));
+const hairIntro = await one(`SELECT id,from_number FROM lead_auto_texts WHERE business='hair' AND lead_id='${id(10)}' AND status='sent' ORDER BY sent_at DESC LIMIT 1`);
+const later = async (sidv, leadId, autoId, business = 'hair') => {
+  await db.query(`INSERT INTO lead_auto_text_replies(provider_id,business,lead_id,auto_text_id,opted_out,body,received_at)
+    VALUES($1,$2,$3,$4,false,'call me friday at 2',now())`, [sidv, business, leadId, autoId]);
+  await one(`SELECT apply_lead_auto_text_reply_intent($1,'later','ai') r`, [sidv]);
+};
+await db.exec(`UPDATE meta_leads SET status='no_answer',callback_scheduled_at=NULL WHERE id='${id(10)}';
+  UPDATE lead_auto_texts SET status='skipped',skip_reason='reply_later' WHERE business='hair' AND lead_id='${id(10)}' AND kind='reply_ack';`);
+await later('SMHIN2', id(10), hairIntro.id);
+let cb = (await one(`SELECT schedule_lead_auto_text_callback('SMHIN2',now()+interval '1 day',true) r`)).r;
+assert.equal(cb.scheduled, true);
+assert.equal(cb.confirm_queued, true);
+let hl = await one(`SELECT status,callback_scheduled_at FROM meta_leads WHERE id='${id(10)}'`);
+assert.equal(hl.status, 'callback_scheduled', 'lead becomes a callback');
+assert.ok(hl.callback_scheduled_at);
+let cbAck = await one(`SELECT * FROM lead_auto_texts WHERE business='hair' AND lead_id='${id(10)}' AND kind='reply_ack'`);
+assert.equal(cbAck.status, 'pending', 'skipped reply_ack reused for the confirmation');
+assert.equal(cbAck.from_number, hairIntro.from_number, 'confirmed from the number they texted');
+assert.equal(cbAck.skip_reason, null);
+let rr = await one(`SELECT callback_at,callback_confirm FROM lead_auto_text_replies WHERE provider_id='SMHIN2'`);
+assert.ok(rr.callback_at); assert.equal(rr.callback_confirm, true);
+assert.equal((await one(`SELECT schedule_lead_auto_text_callback('SMHIN2',now()+interval '2 days',true) r`)).r.reason, 'already_done', 'once per reply');
+// No time named: callback booked, no text.
+await db.exec(`UPDATE lead_auto_texts SET status='sent' WHERE business='hair' AND lead_id='${id(10)}' AND kind='reply_ack'`);
+await later('SMHIN3', id(10), hairIntro.id);
+cb = (await one(`SELECT schedule_lead_auto_text_callback('SMHIN3',now()+interval '3 hours',false) r`)).r;
+assert.equal(cb.scheduled, true); assert.equal(cb.confirm_queued, false);
+assert.equal((await one(`SELECT status FROM lead_auto_texts WHERE business='hair' AND lead_id='${id(10)}' AND kind='reply_ack'`)).status, 'sent', 'no confirmation text');
+// An older reply never overrides a newer one.
+assert.equal((await one(`SELECT schedule_lead_auto_text_callback('SMHIN2',now()+interval '1 day',true) r`)).r.scheduled, false);
+await db.exec(`UPDATE lead_auto_text_replies SET callback_at=NULL,callback_skip_reason=NULL WHERE provider_id='SMHIN2'`);
+assert.equal((await one(`SELECT schedule_lead_auto_text_callback('SMHIN2',now()+interval '1 day',true) r`)).r.reason, 'newer_reply');
+// Booked or paid leads are left alone.
+await db.exec(`UPDATE meta_leads SET status='booked_no_deposit',callback_scheduled_at=NULL WHERE id='${id(10)}'`);
+await later('SMHIN4', id(10), hairIntro.id);
+assert.equal((await one(`SELECT schedule_lead_auto_text_callback('SMHIN4',now()+interval '1 day',true) r`)).r.reason, 'lead_closed');
+assert.equal((await one(`SELECT status FROM meta_leads WHERE id='${id(10)}'`)).status, 'booked_no_deposit');
+await db.exec(`UPDATE meta_leads SET status='no_answer',deposit_paid_at=now() WHERE id='${id(10)}'`);
+await later('SMHIN5', id(10), hairIntro.id);
+assert.equal((await one(`SELECT schedule_lead_auto_text_callback('SMHIN5',now()+interval '1 day',true) r`)).r.reason, 'lead_closed', 'deposit paid');
+// Only for "later" replies, and only sane times.
+assert.equal((await one(`SELECT schedule_lead_auto_text_callback('SMHIN1',now()+interval '1 day',true) r`)).r.reason, 'not_later');
+await assert.rejects(db.query(`SELECT schedule_lead_auto_text_callback('SMHIN5',now()-interval '1 hour',true)`), /out of range/);
+// Legal: a callback on the client, confirmed from the number they texted.
+const legalIntro = await one(`SELECT id,from_number FROM lead_auto_texts WHERE business='legal' AND lead_id='${id(101)}' AND kind='intro'`);
+await db.exec(`DELETE FROM lead_auto_text_opt_outs WHERE business='legal'`);
+await later('SMLIN10', id(101), legalIntro.id, 'legal');
+cb = (await one(`SELECT schedule_lead_auto_text_callback('SMLIN10',now()+interval '1 day',true) r`)).r;
+assert.equal(cb.scheduled, true);
+assert.equal((await one(`SELECT status FROM legal_client_leads WHERE id='${id(101)}'`)).status, 'callback_scheduled');
+cbAck = await one(`SELECT * FROM lead_auto_texts WHERE business='legal' AND lead_id='${id(101)}' AND kind='reply_ack'`);
+assert.equal(cbAck.status, 'pending'); assert.equal(cbAck.from_number, legalIntro.from_number);
+await db.exec(`UPDATE legal_client_leads SET status='not_interested' WHERE id='${id(101)}'`);
+await later('SMLIN11', id(101), legalIntro.id, 'legal');
+assert.equal((await one(`SELECT schedule_lead_auto_text_callback('SMLIN11',now()+interval '1 day',true) r`)).r.reason, 'lead_closed');
+// Not callable by signed-in users.
+assert.equal((await one(`SELECT has_function_privilege('authenticated','schedule_lead_auto_text_callback(text,timestamptz,boolean)','EXECUTE') p`)).p, false);
+console.log('later replies book callbacks: all database checks passed');
+

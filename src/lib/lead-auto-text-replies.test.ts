@@ -49,13 +49,32 @@ describe("AI reading", () => {
     process.env.LOVABLE_API_KEY = "test";
     let sent = "";
     const fake = (async (_u: string, init: RequestInit) => { sent = String(init.body); return new Response(JSON.stringify({ choices: [{ message: { content: '{"intent":"later"}' } }] })); }) as unknown as typeof fetch;
-    expect(await classifyReply({ body: "maybe arvo", sentText: "Hi Sam…", answered: "intro", business: "hair" }, fake)).toEqual({ intent: "later", source: "ai" });
+    expect(await classifyReply({ body: "maybe arvo", sentText: "Hi Sam…", answered: "intro", business: "hair" }, fake)).toMatchObject({ intent: "later", source: "ai" });
     expect(sent).toContain("maybe arvo");
     expect(sent).not.toMatch(/04\d{8}|\+614/);
   });
+  test("reads when they want the call", async () => {
+    process.env.LOVABLE_API_KEY = "test";
+    const r = await classifyReply({ body: "call me friday at 2", sentText: null, answered: "intro", business: "hair", now: "Thursday 2026-12-03 14:00" },
+      ok('{"intent":"later","when":{"day":"friday","time":"14:00","part":null}}'));
+    expect(r.when).toEqual({ day: "friday", time: "14:00", part: null });
+    // The AI said later but gave no time: the keyword reading fills it in.
+    const r2 = await classifyReply({ body: "tomorrow arvo pls", sentText: null, answered: "intro", business: "hair" }, ok('{"intent":"later"}'));
+    expect(r2.when).toEqual({ day: "tomorrow", time: null, part: "afternoon" });
+    // No time for anything but "later".
+    const r3 = await classifyReply({ body: "yes call me at 2", sentText: null, answered: "nudge", business: "hair" }, ok('{"intent":"call_me","when":{"time":"14:00"}}'));
+    expect(r3.when).toEqual({ day: null, time: null, part: null });
+    // Without AI, keywords alone.
+    delete process.env.LOVABLE_API_KEY;
+    const r4 = await classifyReply({ body: "busy now, after 5?", sentText: null, answered: "intro", business: "legal" }, ok("{}"));
+    expect(r4).toMatchObject({ intent: "later", source: "rules", when: { time: "17:00" } });
+  });
+  test("prompt carries their clock", () => {
+    expect(intentPrompt("hair", "Thursday 2026-12-03 14:00")).toContain("Their local time now: Thursday 2026-12-03 14:00");
+  });
   test("falls back to keywords on a bad answer, an error, or no key", async () => {
     process.env.LOVABLE_API_KEY = "test";
-    expect(await classifyReply({ body: "Thanks 👍", sentText: null, answered: "intro", business: "hair" }, ok('{"intent":"buy now"}'))).toEqual({ intent: "thanks", source: "rules" });
+    expect(await classifyReply({ body: "Thanks 👍", sentText: null, answered: "intro", business: "hair" }, ok('{"intent":"buy now"}'))).toMatchObject({ intent: "thanks", source: "rules" });
     const boom = (async () => { throw new Error("down"); }) as unknown as typeof fetch;
     expect((await classifyReply({ body: "yes", sentText: null, answered: "nudge", business: "legal" }, boom)).source).toBe("rules");
     delete process.env.LOVABLE_API_KEY;

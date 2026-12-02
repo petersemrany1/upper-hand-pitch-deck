@@ -113,13 +113,18 @@ describe("once a day, twice for young leads", () => {
 });
 
 describe("callbacks", () => {
-  test("live from its time until an hour after, then expired", () => {
+  test("live from its time until the end of that day, then expired", () => {
     const l = lead({ id: "cb", status: "callback_scheduled", callback_scheduled_at: iso(TODAY, "14:00") });
     expect(callbackWindow(l, at(TODAY, "13:59"))).toBe("future");
     expect(callbackWindow(l, at(TODAY, "14:00"))).toBe("live");
-    expect(callbackWindow(l, at(TODAY, "14:30"))).toBe("live");
-    expect(callbackWindow(l, at(TODAY, "15:00"))).toBe("live");
-    expect(callbackWindow(l, at(TODAY, "15:01"))).toBe("expired");
+    expect(callbackWindow(l, at(TODAY, "15:01"))).toBe("live");
+    expect(callbackWindow(l, at(TODAY, "19:30"))).toBe("live");
+    expect(callbackWindow(l, at("2026-09-08", "08:00"))).toBe("expired");
+  });
+  test("a late-night callback still gets its hour", () => {
+    const l = lead({ id: "cb", status: "callback_scheduled", callback_scheduled_at: iso(TODAY, "23:30") });
+    expect(callbackWindow(l, at("2026-09-08", "00:15"))).toBe("live");
+    expect(callbackWindow(l, at("2026-09-08", "00:31"))).toBe("expired");
   });
   test("dueCallbackIds: live ones, earliest first, skipping ones already dialled since their time", () => {
     const leads = [
@@ -135,8 +140,8 @@ describe("callbacks", () => {
   test("future and live callbacks stay out of the general queue; expired ones fall to the rest", () => {
     const leads = [
       lead({ id: "future", status: "callback_scheduled", callback_scheduled_at: iso(TODAY, "16:00") }),
-      lead({ id: "live", status: "callback_scheduled", callback_scheduled_at: iso(TODAY, "13:45") }),
-      lead({ id: "expired", status: "callback_scheduled", callback_scheduled_at: iso(TODAY, "09:00") }),
+      lead({ id: "live", status: "callback_scheduled", callback_scheduled_at: iso(TODAY, "09:00") }),
+      lead({ id: "expired", status: "callback_scheduled", callback_scheduled_at: iso("2026-09-06", "15:00") }),
     ];
     const q = buildQueue({ leads, history: {}, now: AFTERNOON });
     expect(q.order).toEqual(["expired"]);
