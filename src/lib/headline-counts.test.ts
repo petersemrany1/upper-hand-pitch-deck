@@ -58,7 +58,9 @@ describe("shows", () => {
       { id: "dec", appointment_date: "2026-12-01", state: "open" as const },
       { id: "none", appointment_date: null, state: "open" as const },
     ];
-    expect(countShows(rows, november)).toEqual({ showed: 2, stillToCome: 2 });
+    expect(countShows(rows, november)).toEqual({ showed: 2, stillToCome: 2, awaitingOutcome: 0 });
+    // Given today, a past consult with no outcome is awaiting one, not still to come.
+    expect(countShows(rows, november, "2026-11-20")).toEqual({ showed: 2, stillToCome: 1, awaitingOutcome: 1 });
   });
 
   it("reads Hair outcomes", () => {
@@ -100,7 +102,8 @@ describe("Legal headline counts", () => {
     expect(legalHeadlineCounts(rows, { from: "2026-11-01", to: "2026-11-29" }, now)).toEqual({
       bookingsMade: 4,
       showed: 1,
-      stillToCome: 2,
+      stillToCome: 1, // today's consult
+      awaitingOutcome: 1, // 25 Nov already happened, no outcome saved
     });
   });
 });

@@ -48,20 +48,25 @@ export type PeriodAppointment = { id: string; appointment_date: string | null; s
 
 /**
  * Consults whose appointment date is in the period. `showed` counts the ones
- * marked attended; `stillToCome` counts the ones with no outcome yet, which is
- * every appointment from today on plus any past one still waiting on an outcome.
+ * marked attended. Ones with no outcome yet split by date: from `today` on they
+ * are `stillToCome`; before today they already happened and are
+ * `awaitingOutcome` (the clinic has not marked them). Without `today`, every
+ * open consult counts as still to come.
  */
-export function countShows(rows: PeriodAppointment[], period: HeadlinePeriod) {
+export function countShows(rows: PeriodAppointment[], period: HeadlinePeriod, today?: string) {
   const seen = new Set<string>();
-  let showed = 0, stillToCome = 0;
+  let showed = 0, stillToCome = 0, awaitingOutcome = 0;
   for (const row of rows) {
     const day = row.appointment_date?.slice(0, 10);
     if (!day || seen.has(row.id) || (period.from && day < period.from) || day > period.to) continue;
     seen.add(row.id);
     if (row.state === "showed") showed++;
-    else if (row.state === "open") stillToCome++;
+    else if (row.state === "open") {
+      if (today && day < today) awaitingOutcome++;
+      else stillToCome++;
+    }
   }
-  return { showed, stillToCome };
+  return { showed, stillToCome, awaitingOutcome };
 }
 
 /** Hair: a clinic marks a consult "show" or "proceeded"; a disqualified one is closed. */
@@ -71,4 +76,4 @@ export function hairShowState(a: { outcome: string | null; disqualified_at: stri
   return "open";
 }
 
-export type HeadlineCounts = { bookingsMade: number; showed: number; stillToCome: number };
+export type HeadlineCounts = { bookingsMade: number; showed: number; stillToCome: number; awaitingOutcome?: number };

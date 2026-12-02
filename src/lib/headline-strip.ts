@@ -18,8 +18,10 @@ export type HeadlineInput = {
   bookingsMade: number | null;
   /** Appointments in the period marked attended (null: could not load). */
   showed: number | null;
-  /** Appointments in the period with no outcome yet (today on, or past and unrecorded). */
+  /** Appointments in the period from today on with no outcome yet. */
   stillToCome: number;
+  /** Appointments in the period that already happened but have no outcome saved. */
+  awaitingOutcome?: number;
   spend: number;
   /** False when the spend for the period is not all in yet. */
   spendComplete: boolean;
@@ -86,11 +88,12 @@ export function buildHeadline(i: HeadlineInput): HeadlineTile[] {
   const totalLine = (n: number) => (perMonth ? `avg/month · ${whole(n)} total` : "");
 
   const toCome = i.stillToCome > 0 ? `+${whole(i.stillToCome)} still to come` : "";
+  const awaiting = (i.awaitingOutcome ?? 0) > 0 ? `${whole(i.awaitingOutcome ?? 0)} awaiting outcome` : "";
   const unavailable = { value: "—", sub: "could not load" };
   const bookings = i.bookingsMade === null ? unavailable : { value: count(i.bookingsMade), sub: totalLine(i.bookingsMade) };
   const shows = i.showed === null
     ? unavailable
-    : { value: count(i.showed), sub: [totalLine(i.showed), toCome].filter(Boolean).join(" · ") };
+    : { value: count(i.showed), sub: [totalLine(i.showed), toCome, awaiting].filter(Boolean).join(" · ") };
 
   let cpl: Pick<HeadlineTile, "value" | "sub">;
   if (!i.spendComplete) cpl = { value: "—", sub: "spend still coming in" };

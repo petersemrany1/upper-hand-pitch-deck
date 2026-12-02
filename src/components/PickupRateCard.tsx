@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { sydneyMidnight } from "@/lib/reporting-period";
 
 const FONT = `"DM Sans", system-ui, -apple-system, sans-serif`;
 // The database aggregate uses the same 10-second proxy as number health.
@@ -16,12 +17,12 @@ function sydneyParts(now: Date = new Date()): { year: number; month: number; day
   const [y, m, d] = fmt.format(now).split("-").map((n) => parseInt(n, 10));
   return { year: y, month: m, day: d };
 }
+// Sydney midnight as a UTC instant, daylight-saving aware and independent of
+// the browser's own timezone (the old version came out at 00:00 UTC, i.e.
+// 11am Sydney, in a Sydney browser).
 function sydneyMidnightUTC(year: number, month: number, day: number): Date {
-  const guess = new Date(Date.UTC(year, month - 1, day, 0, 0, 0));
-  const sydStr = guess.toLocaleString("en-US", { timeZone: "Australia/Sydney" });
-  const sydAsLocal = new Date(sydStr);
-  const offsetMs = sydAsLocal.getTime() - guess.getTime();
-  return new Date(guess.getTime() - offsetMs);
+  const iso = `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+  return new Date(sydneyMidnight(iso));
 }
 function sydneyDayOfWeekMonFirst(now: Date = new Date()): number {
   // 0 = Monday, 6 = Sunday
@@ -38,9 +39,8 @@ function periodStartISO(period: Period): string | null {
   if (period === "month") return sydneyMidnightUTC(year, month, 1).toISOString();
   // week: Monday of the current Sydney week
   const dow = sydneyDayOfWeekMonFirst();
-  const todayMidnight = sydneyMidnightUTC(year, month, day);
-  const monday = new Date(todayMidnight.getTime() - dow * 24 * 60 * 60 * 1000);
-  return monday.toISOString();
+  const monday = new Date(Date.UTC(year, month - 1, day - dow));
+  return sydneyMidnightUTC(monday.getUTCFullYear(), monday.getUTCMonth() + 1, monday.getUTCDate()).toISOString();
 }
 
 const PERIOD_LABELS: Record<Period, string> = {

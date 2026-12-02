@@ -81,9 +81,9 @@ test("the strip counts November's bookings made and appointments, and keeps the 
   const byKey = Object.fromEntries(tiles.map((t) => [t.key, t]));
   expect(byKey.bookings!.value).toBe("2");
   expect(byKey.shows!.value).toBe("0");
-  // Shows are appointments dated in November: the 20 Nov consult has no
-  // outcome yet; the 3 Dec one belongs to December.
-  expect(byKey.shows!.sub).toBe("+1 still to come");
+  // Shows are appointments dated in November: the 20 Nov consult already
+  // happened with no outcome saved; the 3 Dec one belongs to December.
+  expect(byKey.shows!.sub).toBe("1 awaiting outcome");
   expect(byKey.cpl!.value).toBe("$104");
   expect(byKey.cpl!.sub).toBe("$3,125 ÷ 30 leads");
   expect(byKey.conversion!.value).toBe("6.7%");

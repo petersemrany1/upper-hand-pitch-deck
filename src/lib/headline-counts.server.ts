@@ -54,6 +54,7 @@ export async function readHairHeadlineCounts(
     inPeriod.filter((r) => !isExampleBooking(r.patient_name))
       .map((r) => ({ id: r.id, appointment_date: r.appointment_date, state: hairShowState(r) })),
     showDays,
+    today,
   );
   return {
     bookingsMade: countBookingsMade(made.filter((r) => !isExampleBooking(r.patient_name)), period, now),

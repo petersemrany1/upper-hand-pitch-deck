@@ -167,7 +167,7 @@ export function CityDetail({
             title="Labour"
             share={s.marketingShare === null ? null : 1 - s.marketingShare}
             big={s.hoursOk ? money(s.labourCost) : "—"}
-            sub={s.hoursOk ? `${oneDp(s.hours)} hours of calling · ${s.booked} booking${s.booked === 1 ? "" : "s"}` : "hours not available"}
+            sub={s.hoursOk ? `${oneDp(s.hours)} hours calling these leads · ${s.booked} booking${s.booked === 1 ? "" : "s"}` : "hours not available"}
             dotColor="#d8c6a8"
           />
         </div>

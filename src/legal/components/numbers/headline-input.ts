@@ -22,6 +22,7 @@ export function legalHeadlineInput(data: LegalNumbersReport): HeadlineInput {
     bookingsMade: data.headlineCounts?.bookingsMade ?? null,
     showed: data.headlineCounts?.showed ?? null,
     stillToCome: data.headlineCounts?.stillToCome ?? 0,
+    awaitingOutcome: data.headlineCounts?.awaitingOutcome ?? 0,
     spend: all.spend,
     spendComplete: data.coverageComplete,
   };

@@ -53,6 +53,7 @@ export function legalHeadlineCounts(
     ...countShows(
       real.map((a) => ({ id: a.id, appointment_date: a.appointment_date, state: legalShowState(a) })),
       showsPeriod(period, sydneyTodayISO(now)),
+      sydneyTodayISO(now),
     ),
   };
 }

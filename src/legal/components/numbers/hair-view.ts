@@ -106,6 +106,7 @@ export function legalNumbersView(report: LegalNumbersReport | undefined, city: s
         bookingsMade: report.headlineCounts?.bookingsMade ?? null,
         showed: report.headlineCounts?.showed ?? null,
         stillToCome: report.headlineCounts?.stillToCome ?? 0,
+        awaitingOutcome: report.headlineCounts?.awaitingOutcome ?? 0,
         spend: all.spend,
         spendComplete: report.coverageComplete,
       }

@@ -36,6 +36,7 @@ export function hairHeadlineInput(a: {
     bookingsMade: a.counts?.bookingsMade ?? null,
     showed: a.counts?.showed ?? null,
     stillToCome: a.counts?.stillToCome ?? 0,
+    awaitingOutcome: a.counts?.awaitingOutcome ?? 0,
     spend: a.all.spend,
     spendComplete: !staleness.stale && !spendGap,
   };

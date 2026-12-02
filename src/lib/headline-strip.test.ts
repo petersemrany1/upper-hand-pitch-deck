@@ -28,6 +28,13 @@ describe("headline strip", () => {
     expect([v.value, v.sub]).toEqual(["13%", "1 in 8 leads books"]);
   });
 
+  it("names past consults with no outcome as awaiting outcome, not still to come", () => {
+    const [, s] = buildHeadline({ ...base, stillToCome: 0, awaitingOutcome: 6 });
+    expect([s.value, s.sub]).toEqual(["7", "6 awaiting outcome"]);
+    const [, both] = buildHeadline({ ...base, stillToCome: 2, awaitingOutcome: 1 });
+    expect(both.sub).toBe("+2 still to come · 1 awaiting outcome");
+  });
+
   it("averages per month over longer periods", () => {
     const [b, s] = buildHeadline({ ...base, from: "2026-08-01", to: "2026-10-31", bookingsMade: 34, showed: 20, stillToCome: 0 });
     expect([b.value, b.sub]).toEqual(["11", "avg/month · 34 total"]);
