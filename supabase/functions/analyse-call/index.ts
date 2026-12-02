@@ -72,6 +72,8 @@ serve(async (req) => {
     const fd = new FormData();
     fd.append("file", audioBlob, "call.mp3");
     fd.append("model", "whisper-1");
+    // Force English: Whisper otherwise auto-detects and can mis-hear a phone call as Welsh etc.
+    fd.append("language", "en");
     fd.append("response_format", "text");
 
     const whisperResp = await fetch("https://api.openai.com/v1/audio/transcriptions", {
