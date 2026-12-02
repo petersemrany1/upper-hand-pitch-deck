@@ -71,6 +71,7 @@ import { Route as ApiCoachStreamRouteImport } from './routes/api.coach-stream'
 import { Route as ApiCrmCallPushRouteImport } from './routes/api.crm-call-push'
 import { Route as ApiLegalLiveRouteImport } from './routes/api.legal-live'
 import { Route as EmailUnsubscribeRouteImport } from './routes/email/unsubscribe'
+import { Route as MeetTokenRouteImport } from './routes/meet.$token'
 import { Route as DashboardLegalSplatRouteImport } from './routes/_dashboard.legal.$'
 import { Route as DashboardTrainingIndexRouteImport } from './routes/_dashboard.training.index'
 import { Route as DashboardTrainingAiRouteImport } from './routes/_dashboard.training.ai'
@@ -102,6 +103,7 @@ import { Route as ApiPublicFirmOffersHooksRouteImport } from './routes/api.publi
 import { Route as ApiPublicFirmOffersSmsStatusRouteImport } from './routes/api.public.firm-offers.sms-status'
 import { Route as ApiPublicFirmOffersWorkerRouteImport } from './routes/api.public.firm-offers.worker'
 import { Route as ApiPublicFirmOffersWorkspaceRouteImport } from './routes/api.public.firm-offers.workspace'
+import { Route as ApiPublicGoogleCalendarCallbackRouteImport } from './routes/api.public.google-calendar.callback'
 import { Route as ApiPublicHooksAdBriefingVoiceRouteImport } from './routes/api.public.hooks.ad-briefing-voice'
 import { Route as ApiPublicHooksAnnatureRouteImport } from './routes/api.public.hooks.annature'
 import { Route as ApiPublicHooksAutoAnalyseCallRouteImport } from './routes/api.public.hooks.auto-analyse-call'
@@ -126,6 +128,7 @@ import { Route as ApiPublicHooksTwilioStatusRouteImport } from './routes/api.pub
 import { Route as ApiPublicHooksTwilioVoiceInboundRouteImport } from './routes/api.public.hooks.twilio-voice-inbound'
 import { Route as ApiPublicHooksTwilioVoiceOutboundRouteImport } from './routes/api.public.hooks.twilio-voice-outbound'
 import { Route as ApiPublicLegalCronFirmBookingFollowUpsRouteImport } from './routes/api.public.legal-cron.firm-booking-follow-ups'
+import { Route as ApiPublicLegalCronFirmMeetingsRouteImport } from './routes/api.public.legal-cron.firm-meetings'
 import { Route as ApiPublicLegalCronFirmOffersWorkerRouteImport } from './routes/api.public.legal-cron.firm-offers-worker'
 import { Route as ApiPublicLegalCronImportFirmLeadSecretRouteImport } from './routes/api.public.legal-cron.import-firm-lead-secret'
 import { Route as ApiPublicLegalCronImportFirmPasswordsRouteImport } from './routes/api.public.legal-cron.import-firm-passwords'
@@ -467,6 +470,11 @@ const EmailUnsubscribeRoute = EmailUnsubscribeRouteImport.update({
   path: '/email/unsubscribe',
   getParentRoute: () => rootRouteImport,
 } as any)
+const MeetTokenRoute = MeetTokenRouteImport.update({
+  id: '/meet/$token',
+  path: '/meet/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const DashboardLegalSplatRoute = DashboardLegalSplatRouteImport.update({
   id: '/legal/$',
   path: '/legal/$',
@@ -646,6 +654,12 @@ const ApiPublicFirmOffersWorkspaceRoute =
     path: '/api/public/firm-offers/workspace',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPublicGoogleCalendarCallbackRoute =
+  ApiPublicGoogleCalendarCallbackRouteImport.update({
+    id: '/api/public/google-calendar/callback',
+    path: '/api/public/google-calendar/callback',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiPublicHooksAdBriefingVoiceRoute =
   ApiPublicHooksAdBriefingVoiceRouteImport.update({
     id: '/api/public/hooks/ad-briefing-voice',
@@ -789,6 +803,12 @@ const ApiPublicLegalCronFirmBookingFollowUpsRoute =
     path: '/api/public/legal-cron/firm-booking-follow-ups',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPublicLegalCronFirmMeetingsRoute =
+  ApiPublicLegalCronFirmMeetingsRouteImport.update({
+    id: '/api/public/legal-cron/firm-meetings',
+    path: '/api/public/legal-cron/firm-meetings',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiPublicLegalCronFirmOffersWorkerRoute =
   ApiPublicLegalCronFirmOffersWorkerRouteImport.update({
     id: '/api/public/legal-cron/firm-offers-worker',
@@ -929,6 +949,7 @@ export interface FileRoutesByFullPath {
   '/api/crm-call-push': typeof ApiCrmCallPushRoute
   '/api/legal-live': typeof ApiLegalLiveRoute
   '/email/unsubscribe': typeof EmailUnsubscribeRoute
+  '/meet/$token': typeof MeetTokenRoute
   '/legal/$': typeof DashboardLegalSplatRoute
   '/training/ai': typeof DashboardTrainingAiRoute
   '/training/audience': typeof DashboardTrainingAudienceRoute
@@ -959,6 +980,7 @@ export interface FileRoutesByFullPath {
   '/api/public/firm-offers/sms-status': typeof ApiPublicFirmOffersSmsStatusRoute
   '/api/public/firm-offers/worker': typeof ApiPublicFirmOffersWorkerRoute
   '/api/public/firm-offers/workspace': typeof ApiPublicFirmOffersWorkspaceRoute
+  '/api/public/google-calendar/callback': typeof ApiPublicGoogleCalendarCallbackRoute
   '/api/public/hooks/ad-briefing-voice': typeof ApiPublicHooksAdBriefingVoiceRoute
   '/api/public/hooks/annature': typeof ApiPublicHooksAnnatureRoute
   '/api/public/hooks/auto-analyse-call': typeof ApiPublicHooksAutoAnalyseCallRoute
@@ -983,6 +1005,7 @@ export interface FileRoutesByFullPath {
   '/api/public/hooks/twilio-voice-inbound': typeof ApiPublicHooksTwilioVoiceInboundRoute
   '/api/public/hooks/twilio-voice-outbound': typeof ApiPublicHooksTwilioVoiceOutboundRoute
   '/api/public/legal-cron/firm-booking-follow-ups': typeof ApiPublicLegalCronFirmBookingFollowUpsRoute
+  '/api/public/legal-cron/firm-meetings': typeof ApiPublicLegalCronFirmMeetingsRoute
   '/api/public/legal-cron/firm-offers-worker': typeof ApiPublicLegalCronFirmOffersWorkerRoute
   '/api/public/legal-cron/import-firm-lead-secret': typeof ApiPublicLegalCronImportFirmLeadSecretRoute
   '/api/public/legal-cron/import-firm-passwords': typeof ApiPublicLegalCronImportFirmPasswordsRoute
@@ -1058,6 +1081,7 @@ export interface FileRoutesByTo {
   '/api/crm-call-push': typeof ApiCrmCallPushRoute
   '/api/legal-live': typeof ApiLegalLiveRoute
   '/email/unsubscribe': typeof EmailUnsubscribeRoute
+  '/meet/$token': typeof MeetTokenRoute
   '/': typeof DashboardIndexRoute
   '/legal/$': typeof DashboardLegalSplatRoute
   '/training/ai': typeof DashboardTrainingAiRoute
@@ -1089,6 +1113,7 @@ export interface FileRoutesByTo {
   '/api/public/firm-offers/sms-status': typeof ApiPublicFirmOffersSmsStatusRoute
   '/api/public/firm-offers/worker': typeof ApiPublicFirmOffersWorkerRoute
   '/api/public/firm-offers/workspace': typeof ApiPublicFirmOffersWorkspaceRoute
+  '/api/public/google-calendar/callback': typeof ApiPublicGoogleCalendarCallbackRoute
   '/api/public/hooks/ad-briefing-voice': typeof ApiPublicHooksAdBriefingVoiceRoute
   '/api/public/hooks/annature': typeof ApiPublicHooksAnnatureRoute
   '/api/public/hooks/auto-analyse-call': typeof ApiPublicHooksAutoAnalyseCallRoute
@@ -1113,6 +1138,7 @@ export interface FileRoutesByTo {
   '/api/public/hooks/twilio-voice-inbound': typeof ApiPublicHooksTwilioVoiceInboundRoute
   '/api/public/hooks/twilio-voice-outbound': typeof ApiPublicHooksTwilioVoiceOutboundRoute
   '/api/public/legal-cron/firm-booking-follow-ups': typeof ApiPublicLegalCronFirmBookingFollowUpsRoute
+  '/api/public/legal-cron/firm-meetings': typeof ApiPublicLegalCronFirmMeetingsRoute
   '/api/public/legal-cron/firm-offers-worker': typeof ApiPublicLegalCronFirmOffersWorkerRoute
   '/api/public/legal-cron/import-firm-lead-secret': typeof ApiPublicLegalCronImportFirmLeadSecretRoute
   '/api/public/legal-cron/import-firm-passwords': typeof ApiPublicLegalCronImportFirmPasswordsRoute
@@ -1191,6 +1217,7 @@ export interface FileRoutesById {
   '/api/crm-call-push': typeof ApiCrmCallPushRoute
   '/api/legal-live': typeof ApiLegalLiveRoute
   '/email/unsubscribe': typeof EmailUnsubscribeRoute
+  '/meet/$token': typeof MeetTokenRoute
   '/_dashboard/': typeof DashboardIndexRoute
   '/_dashboard/legal/$': typeof DashboardLegalSplatRoute
   '/_dashboard/training/ai': typeof DashboardTrainingAiRoute
@@ -1222,6 +1249,7 @@ export interface FileRoutesById {
   '/api/public/firm-offers/sms-status': typeof ApiPublicFirmOffersSmsStatusRoute
   '/api/public/firm-offers/worker': typeof ApiPublicFirmOffersWorkerRoute
   '/api/public/firm-offers/workspace': typeof ApiPublicFirmOffersWorkspaceRoute
+  '/api/public/google-calendar/callback': typeof ApiPublicGoogleCalendarCallbackRoute
   '/api/public/hooks/ad-briefing-voice': typeof ApiPublicHooksAdBriefingVoiceRoute
   '/api/public/hooks/annature': typeof ApiPublicHooksAnnatureRoute
   '/api/public/hooks/auto-analyse-call': typeof ApiPublicHooksAutoAnalyseCallRoute
@@ -1246,6 +1274,7 @@ export interface FileRoutesById {
   '/api/public/hooks/twilio-voice-inbound': typeof ApiPublicHooksTwilioVoiceInboundRoute
   '/api/public/hooks/twilio-voice-outbound': typeof ApiPublicHooksTwilioVoiceOutboundRoute
   '/api/public/legal-cron/firm-booking-follow-ups': typeof ApiPublicLegalCronFirmBookingFollowUpsRoute
+  '/api/public/legal-cron/firm-meetings': typeof ApiPublicLegalCronFirmMeetingsRoute
   '/api/public/legal-cron/firm-offers-worker': typeof ApiPublicLegalCronFirmOffersWorkerRoute
   '/api/public/legal-cron/import-firm-lead-secret': typeof ApiPublicLegalCronImportFirmLeadSecretRoute
   '/api/public/legal-cron/import-firm-passwords': typeof ApiPublicLegalCronImportFirmPasswordsRoute
@@ -1325,6 +1354,7 @@ export interface FileRouteTypes {
     | '/api/crm-call-push'
     | '/api/legal-live'
     | '/email/unsubscribe'
+    | '/meet/$token'
     | '/legal/$'
     | '/training/ai'
     | '/training/audience'
@@ -1355,6 +1385,7 @@ export interface FileRouteTypes {
     | '/api/public/firm-offers/sms-status'
     | '/api/public/firm-offers/worker'
     | '/api/public/firm-offers/workspace'
+    | '/api/public/google-calendar/callback'
     | '/api/public/hooks/ad-briefing-voice'
     | '/api/public/hooks/annature'
     | '/api/public/hooks/auto-analyse-call'
@@ -1379,6 +1410,7 @@ export interface FileRouteTypes {
     | '/api/public/hooks/twilio-voice-inbound'
     | '/api/public/hooks/twilio-voice-outbound'
     | '/api/public/legal-cron/firm-booking-follow-ups'
+    | '/api/public/legal-cron/firm-meetings'
     | '/api/public/legal-cron/firm-offers-worker'
     | '/api/public/legal-cron/import-firm-lead-secret'
     | '/api/public/legal-cron/import-firm-passwords'
@@ -1454,6 +1486,7 @@ export interface FileRouteTypes {
     | '/api/crm-call-push'
     | '/api/legal-live'
     | '/email/unsubscribe'
+    | '/meet/$token'
     | '/'
     | '/legal/$'
     | '/training/ai'
@@ -1485,6 +1518,7 @@ export interface FileRouteTypes {
     | '/api/public/firm-offers/sms-status'
     | '/api/public/firm-offers/worker'
     | '/api/public/firm-offers/workspace'
+    | '/api/public/google-calendar/callback'
     | '/api/public/hooks/ad-briefing-voice'
     | '/api/public/hooks/annature'
     | '/api/public/hooks/auto-analyse-call'
@@ -1509,6 +1543,7 @@ export interface FileRouteTypes {
     | '/api/public/hooks/twilio-voice-inbound'
     | '/api/public/hooks/twilio-voice-outbound'
     | '/api/public/legal-cron/firm-booking-follow-ups'
+    | '/api/public/legal-cron/firm-meetings'
     | '/api/public/legal-cron/firm-offers-worker'
     | '/api/public/legal-cron/import-firm-lead-secret'
     | '/api/public/legal-cron/import-firm-passwords'
@@ -1586,6 +1621,7 @@ export interface FileRouteTypes {
     | '/api/crm-call-push'
     | '/api/legal-live'
     | '/email/unsubscribe'
+    | '/meet/$token'
     | '/_dashboard/'
     | '/_dashboard/legal/$'
     | '/_dashboard/training/ai'
@@ -1617,6 +1653,7 @@ export interface FileRouteTypes {
     | '/api/public/firm-offers/sms-status'
     | '/api/public/firm-offers/worker'
     | '/api/public/firm-offers/workspace'
+    | '/api/public/google-calendar/callback'
     | '/api/public/hooks/ad-briefing-voice'
     | '/api/public/hooks/annature'
     | '/api/public/hooks/auto-analyse-call'
@@ -1641,6 +1678,7 @@ export interface FileRouteTypes {
     | '/api/public/hooks/twilio-voice-inbound'
     | '/api/public/hooks/twilio-voice-outbound'
     | '/api/public/legal-cron/firm-booking-follow-ups'
+    | '/api/public/legal-cron/firm-meetings'
     | '/api/public/legal-cron/firm-offers-worker'
     | '/api/public/legal-cron/import-firm-lead-secret'
     | '/api/public/legal-cron/import-firm-passwords'
@@ -1689,6 +1727,7 @@ export interface RootRouteChildren {
   ApiCrmCallPushRoute: typeof ApiCrmCallPushRoute
   ApiLegalLiveRoute: typeof ApiLegalLiveRoute
   EmailUnsubscribeRoute: typeof EmailUnsubscribeRoute
+  MeetTokenRoute: typeof MeetTokenRoute
   ApiPublicClinicLeadsRoute: typeof ApiPublicClinicLeadsRoute
   ApiPublicConflictRoute: typeof ApiPublicConflictRoute
   ApiPublicLegalClientLeadsRoute: typeof ApiPublicLegalClientLeadsRoute
@@ -1707,6 +1746,7 @@ export interface RootRouteChildren {
   ApiPublicFirmOffersSmsStatusRoute: typeof ApiPublicFirmOffersSmsStatusRoute
   ApiPublicFirmOffersWorkerRoute: typeof ApiPublicFirmOffersWorkerRoute
   ApiPublicFirmOffersWorkspaceRoute: typeof ApiPublicFirmOffersWorkspaceRoute
+  ApiPublicGoogleCalendarCallbackRoute: typeof ApiPublicGoogleCalendarCallbackRoute
   ApiPublicHooksAdBriefingVoiceRoute: typeof ApiPublicHooksAdBriefingVoiceRoute
   ApiPublicHooksAnnatureRoute: typeof ApiPublicHooksAnnatureRoute
   ApiPublicHooksAutoAnalyseCallRoute: typeof ApiPublicHooksAutoAnalyseCallRoute
@@ -1731,6 +1771,7 @@ export interface RootRouteChildren {
   ApiPublicHooksTwilioVoiceInboundRoute: typeof ApiPublicHooksTwilioVoiceInboundRoute
   ApiPublicHooksTwilioVoiceOutboundRoute: typeof ApiPublicHooksTwilioVoiceOutboundRoute
   ApiPublicLegalCronFirmBookingFollowUpsRoute: typeof ApiPublicLegalCronFirmBookingFollowUpsRoute
+  ApiPublicLegalCronFirmMeetingsRoute: typeof ApiPublicLegalCronFirmMeetingsRoute
   ApiPublicLegalCronFirmOffersWorkerRoute: typeof ApiPublicLegalCronFirmOffersWorkerRoute
   ApiPublicLegalCronImportFirmLeadSecretRoute: typeof ApiPublicLegalCronImportFirmLeadSecretRoute
   ApiPublicLegalCronImportFirmPasswordsRoute: typeof ApiPublicLegalCronImportFirmPasswordsRoute
@@ -2182,6 +2223,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof EmailUnsubscribeRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/meet/$token': {
+      id: '/meet/$token'
+      path: '/meet/$token'
+      fullPath: '/meet/$token'
+      preLoaderRoute: typeof MeetTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_dashboard/legal/$': {
       id: '/_dashboard/legal/$'
       path: '/legal/$'
@@ -2399,6 +2447,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicFirmOffersWorkspaceRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/google-calendar/callback': {
+      id: '/api/public/google-calendar/callback'
+      path: '/api/public/google-calendar/callback'
+      fullPath: '/api/public/google-calendar/callback'
+      preLoaderRoute: typeof ApiPublicGoogleCalendarCallbackRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/hooks/ad-briefing-voice': {
       id: '/api/public/hooks/ad-briefing-voice'
       path: '/api/public/hooks/ad-briefing-voice'
@@ -2565,6 +2620,13 @@ declare module '@tanstack/react-router' {
       path: '/api/public/legal-cron/firm-booking-follow-ups'
       fullPath: '/api/public/legal-cron/firm-booking-follow-ups'
       preLoaderRoute: typeof ApiPublicLegalCronFirmBookingFollowUpsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/legal-cron/firm-meetings': {
+      id: '/api/public/legal-cron/firm-meetings'
+      path: '/api/public/legal-cron/firm-meetings'
+      fullPath: '/api/public/legal-cron/firm-meetings'
+      preLoaderRoute: typeof ApiPublicLegalCronFirmMeetingsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/public/legal-cron/firm-offers-worker': {
@@ -2805,6 +2867,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiCrmCallPushRoute: ApiCrmCallPushRoute,
   ApiLegalLiveRoute: ApiLegalLiveRoute,
   EmailUnsubscribeRoute: EmailUnsubscribeRoute,
+  MeetTokenRoute: MeetTokenRoute,
   ApiPublicClinicLeadsRoute: ApiPublicClinicLeadsRoute,
   ApiPublicConflictRoute: ApiPublicConflictRoute,
   ApiPublicLegalClientLeadsRoute: ApiPublicLegalClientLeadsRoute,
@@ -2823,6 +2886,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPublicFirmOffersSmsStatusRoute: ApiPublicFirmOffersSmsStatusRoute,
   ApiPublicFirmOffersWorkerRoute: ApiPublicFirmOffersWorkerRoute,
   ApiPublicFirmOffersWorkspaceRoute: ApiPublicFirmOffersWorkspaceRoute,
+  ApiPublicGoogleCalendarCallbackRoute: ApiPublicGoogleCalendarCallbackRoute,
   ApiPublicHooksAdBriefingVoiceRoute: ApiPublicHooksAdBriefingVoiceRoute,
   ApiPublicHooksAnnatureRoute: ApiPublicHooksAnnatureRoute,
   ApiPublicHooksAutoAnalyseCallRoute: ApiPublicHooksAutoAnalyseCallRoute,
@@ -2856,6 +2920,7 @@ const rootRouteChildren: RootRouteChildren = {
     ApiPublicHooksTwilioVoiceOutboundRoute,
   ApiPublicLegalCronFirmBookingFollowUpsRoute:
     ApiPublicLegalCronFirmBookingFollowUpsRoute,
+  ApiPublicLegalCronFirmMeetingsRoute: ApiPublicLegalCronFirmMeetingsRoute,
   ApiPublicLegalCronFirmOffersWorkerRoute:
     ApiPublicLegalCronFirmOffersWorkerRoute,
   ApiPublicLegalCronImportFirmLeadSecretRoute:

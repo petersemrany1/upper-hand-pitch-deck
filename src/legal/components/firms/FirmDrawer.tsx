@@ -38,6 +38,7 @@ import { FirmCallSheet } from "./FirmCallSheet";
 import { FirmCallControls } from "./FirmCallControls";
 import { StageDot } from "./firm-ui";
 import { FirmCalendlyBooking } from "./FirmCalendlyBooking";
+import { FirmGoogleMeeting } from "./FirmGoogleMeeting";
 import "./firm-crm.css";
 import type { DiallerState } from "@/legal/hooks/use-dialler";
 import type { FirmDuplicateMatch } from "@/legal/lib/firm-duplicates";
@@ -301,6 +302,7 @@ export function FirmDrawer({
           {panel !== "overview" && stageControl}
         </div>
         {!app.crm_ready && <FirmCalendlyBooking app={app} />}
+        <FirmGoogleMeeting app={app} />
         <FirmDuplicateNotice
           matches={duplicates}
           history={duplicateHistory.data}

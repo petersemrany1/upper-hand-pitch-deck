@@ -32,6 +32,7 @@ import { getFirmCallbackSettings, saveFirmCallbackSettings } from "@/legal/lib/f
 import { FirmCallbackSetting } from "@/legal/components/firms/FirmCallbackSetting";
 import { FirmIncomingCall } from "@/legal/components/firms/FirmIncomingCall";
 import { FirmMissedCalls } from "@/legal/components/firms/FirmMissedCalls";
+import { FirmMeetingsView } from "@/legal/components/firms/FirmMeetingsView";
 import { fetchCurrentStaff } from "@/legal/lib/client-leads";
 import { landingPathFor } from "@/legal/lib/roles";
 import { findFirmDuplicates } from "@/legal/lib/firm-duplicates";
@@ -82,7 +83,9 @@ function FirmsPage() {
     refetchInterval: 20_000,
   });
   const getInbox = useServerFn(getFirmConversationInbox);
-  const [view, setView] = useState<"pipeline" | "inbox" | "missed">("pipeline");
+  const [view, setView] = useState<"pipeline" | "inbox" | "missed" | "meetings">(() =>
+    typeof window !== "undefined" && new URLSearchParams(window.location.search).has("google") ? "meetings" : "pipeline",
+  );
   const [unreadOnly, setUnreadOnly] = useState(false);
   const inbox = useQuery({
     queryKey: ["firm-conversation-inbox"],
@@ -367,10 +370,21 @@ function FirmsPage() {
           >
             Missed calls
           </button>
+          <button
+            className={cn(
+              "rounded-md px-3 py-2 text-sm",
+              view === "meetings" && "bg-accent font-semibold",
+            )}
+            onClick={() => setView("meetings")}
+          >
+            Meetings
+          </button>
         </nav>
       </header>
 
-      {view === "missed" ? (
+      {view === "meetings" ? (
+        <FirmMeetingsView onOpenFirm={selectFirm} />
+      ) : view === "missed" ? (
         <FirmMissedCalls applications={apps} search={query} onSelect={selectFirm} />
       ) : view === "inbox" ? (
         <div className="mx-auto max-w-4xl p-4 sm:p-6">

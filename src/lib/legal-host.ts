@@ -16,7 +16,7 @@ export const PORTAL_BRAND = { name: "Bold Portal", logo: BOLD_LOGO_URL, alt: "Bo
 
 /** Pages members of the public (patients / legal clients) open from a text. */
 export function isClientFacingPath(pathname: string): boolean {
-  return /^\/(squarepayment|pay-deposit|thank-you|deposit-confirmed|deposit-cancelled)(\/|$)/.test(pathname);
+  return /^\/(squarepayment|pay-deposit|thank-you|deposit-confirmed|deposit-cancelled|meet)(\/|$)/.test(pathname);
 }
 
 

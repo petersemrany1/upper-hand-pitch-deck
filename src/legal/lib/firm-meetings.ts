@@ -1,0 +1,205 @@
+// Portal-owned (not from the Legal app). Firm Google Meet meetings: the reminder
+// schedule and wording. Pure, so it can be tested without a database.
+import { localClock } from "../../../supabase/functions/_shared/appointment-confirmation";
+import { localInstant } from "./appointment-reminders";
+
+export type FirmMeetingReminderKind = "booked" | "day_before" | "nudge" | "morning" | "hour" | "ten";
+export type FirmMeetingStatus = "scheduled" | "cancelled" | "completed";
+
+export const REMINDER_LABELS: Record<FirmMeetingReminderKind, string> = {
+  booked: "Booking text + video",
+  day_before: "Day before (reply YES)",
+  nudge: "Follow-up if no YES",
+  morning: "Morning of",
+  hour: "1 hour before",
+  ten: "10 minutes before",
+};
+
+/** Texts are only sent between these local times (minutes after midnight). */
+const QUIET_START = 7 * 60 + 30;
+const QUIET_END = 20 * 60 + 30;
+const MIN = 60_000;
+
+export type PlannedFirmReminder = { kind: FirmMeetingReminderKind; due_at: string };
+
+function localDay(at: number, zone: string) {
+  return localClock(new Date(at), zone);
+}
+
+function shiftDay(date: string, days: number) {
+  return new Date(Date.parse(`${date}T12:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+}
+
+/** The working day before the meeting (a Monday meeting is reminded on Friday). */
+export function dayBefore(date: string) {
+  let day = shiftDay(date, -1);
+  const weekday = new Date(`${date}T12:00:00Z`).getUTCDay();
+  if (weekday === 1) day = shiftDay(date, -3);
+  return day;
+}
+
+/** Next moment texts are allowed, at or after `at`. */
+export function nextSendable(at: number, zone: string): number {
+  const local = localDay(at, zone);
+  if (local.minute >= QUIET_START && local.minute < QUIET_END) return at;
+  const date = local.minute < QUIET_START ? local.date : shiftDay(local.date, 1);
+  return localInstant(date, "08:00", zone).getTime();
+}
+
+/**
+ * The full reminder schedule for one meeting. `bookedAt` is when the portal first
+ * saw it (booked here or found in the calendar). A reminder that would land too
+ * close to the one before it is dropped, so firms are chased hard but not spammed.
+ */
+export function planFirmMeetingReminders(input: {
+  startsAt: string;
+  zone: string;
+  bookedAt: string;
+}): PlannedFirmReminder[] {
+  const start = Date.parse(input.startsAt);
+  const booked = Date.parse(input.bookedAt);
+  const zone = input.zone;
+  if (!(start > booked)) return [];
+  const startLocal = localDay(start, zone);
+  const plan: PlannedFirmReminder[] = [];
+  const push = (kind: FirmMeetingReminderKind, at: number) =>
+    plan.push({ kind, due_at: new Date(at).toISOString() });
+
+  const bookedDue = nextSendable(booked, zone);
+  const sendsBooked = bookedDue < start - 70 * MIN;
+  if (sendsBooked) push("booked", bookedDue);
+  const after = sendsBooked ? bookedDue : booked;
+
+  const dayBeforeAt = localInstant(dayBefore(startLocal.date), "10:00", zone).getTime();
+  if (dayBeforeAt >= after + 3 * 60 * MIN && dayBeforeAt < start) {
+    push("day_before", dayBeforeAt);
+    // No YES by 3pm: one follow-up text (and the meeting is flagged for a call).
+    const nudgeAt = localInstant(dayBefore(startLocal.date), "15:00", zone).getTime();
+    if (nudgeAt < start - 3 * 60 * MIN) push("nudge", nudgeAt);
+  }
+
+  if (startLocal.minute >= 11 * 60) {
+    const morningAt = localInstant(startLocal.date, "08:30", zone).getTime();
+    if (morningAt >= after + 3 * 60 * MIN) push("morning", morningAt);
+  }
+
+  const hourAt = start - 60 * MIN;
+  if (hourAt >= after + 45 * MIN) push("hour", hourAt);
+
+  const tenAt = start - 10 * MIN;
+  if (tenAt >= booked + 5 * MIN) push("ten", tenAt);
+
+  return plan.sort((a, b) => a.due_at.localeCompare(b.due_at));
+}
+
+/** Whether a due reminder is still worth sending now (or has gone stale). */
+export function reminderStillUseful(kind: FirmMeetingReminderKind, dueAt: string, startsAt: string, now: number) {
+  const start = Date.parse(startsAt);
+  if (kind === "ten") return now < start + 2 * MIN;
+  if (now >= start - 15 * MIN) return false;
+  // A late cron or late sync: don't send a "tomorrow" text the next afternoon.
+  return now - Date.parse(dueAt) < (kind === "booked" ? 12 * 60 * MIN : 90 * MIN);
+}
+
+export function firstName(name: string | null | undefined) {
+  return (name ?? "").trim().split(/\s+/)[0] || "there";
+}
+
+function clock(at: string, zone: string) {
+  return new Intl.DateTimeFormat("en-AU", { timeZone: zone, hour: "numeric", minute: "2-digit" })
+    .format(new Date(at))
+    .replace(/\s+/g, "")
+    .toLowerCase();
+}
+
+/** "today at 2pm", "tomorrow at 2pm", "Mon 8 Dec at 2pm" in the meeting's zone. */
+export function whenPhrase(startsAt: string, zone: string, now: number) {
+  const start = localDay(Date.parse(startsAt), zone).date;
+  const today = localDay(now, zone).date;
+  const time = clock(startsAt, zone).replace(":00", "");
+  if (start === today) return `today at ${time}`;
+  if (start === shiftDay(today, 1)) return `tomorrow at ${time}`;
+  const day = new Intl.DateTimeFormat("en-AU", { timeZone: zone, weekday: "short", day: "numeric", month: "short" })
+    .format(new Date(startsAt));
+  return `${day} at ${time}`;
+}
+
+export function firmMeetingText(
+  kind: FirmMeetingReminderKind,
+  input: {
+    contactName: string | null;
+    hostName: string;
+    startsAt: string;
+    zone: string;
+    pageUrl: string;
+    meetUrl: string | null;
+    hasVideo: boolean;
+    now: number;
+  },
+): string {
+  const hi = firstName(input.contactName);
+  const when = whenPhrase(input.startsAt, input.zone, input.now);
+  const join = input.meetUrl ?? input.pageUrl;
+  const host = firstName(input.hostName);
+  const watch = input.hasVideo
+    ? `I've recorded a quick video so you know exactly what we'll cover: ${input.pageUrl}`
+    : `Your join link and details: ${input.pageUrl}`;
+  switch (kind) {
+    case "booked":
+      return `Hi ${hi}, ${host} from Bold here. Our Google Meet is locked in for ${when}. ${watch}`;
+    case "day_before":
+      return `Hi ${hi}, looking forward to our Google Meet ${when}. ${input.hasVideo ? `Worth a 2-minute watch before we chat: ${input.pageUrl}` : `Join link: ${join}`} Reply YES to confirm, or let me know if another time suits better. - ${host}`;
+    case "nudge":
+      return `Hi ${hi}, just checking you're still good for our Google Meet ${when}? A quick YES is all I need. - ${host}`;
+    case "morning":
+      return `Morning ${hi}, we're on ${when} (Google Meet). Join here: ${join} - ${host}`;
+    case "hour":
+      return `Hi ${hi}, see you in an hour (${clock(input.startsAt, input.zone)}). Join here: ${join}`;
+    case "ten":
+      return `Starting in 10 min, ${hi}. Join the Google Meet here: ${join}`;
+  }
+}
+
+/** A reply that confirms the meeting ("Yes", "yep see you then", "👍"). */
+export function isConfirmation(body: string) {
+  const t = body.trim().toLowerCase();
+  if (/\b(no|nope|not|who)\b/.test(t)) return false;
+  if (/\b(can'?t|cannot|unable|won'?t|sorry|cancel|resched|move|moving|change|another|instead|postpone|delay|later)/.test(t)) return false;
+  return /^(y|yes|yep|yeah|yup|ya|sure|confirmed?|definitely|absolutely|of course|all good|sounds good|see you|perfect|great|will do|ok(ay)?|👍|✅)\b/.test(t) ||
+    /^(👍|✅|👌)/u.test(t) || /\byes\b/.test(t);
+}
+
+export function defaultMeetingTitle(firmName: string | null | undefined, hostName: string) {
+  const firm = (firmName ?? "").trim();
+  return firm ? `${firm} × Bold — ${firstName(hostName)} (Google Meet)` : `Bold — ${firstName(hostName)} (Google Meet)`;
+}
+
+export const MEETING_LENGTHS = [15, 20, 30, 45, 60] as const;
+
+/** How the meeting page plays a video link: hosted players are embedded, files play natively at full quality. */
+export function videoEmbed(url: string): { kind: "iframe" | "file"; src: string; portrait?: boolean } | null {
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return null;
+  }
+  if (u.protocol !== "https:") return null;
+  const host = u.hostname.replace(/^www\./, "");
+  if (host === "loom.com") {
+    const id = /^\/(?:share|embed)\/([0-9a-f]{20,})/i.exec(u.pathname)?.[1];
+    return id ? { kind: "iframe", src: `https://www.loom.com/embed/${id}?hideEmbedTopBar=true&hide_owner=true&hide_share=true` } : null;
+  }
+  if (host === "youtube.com" || host === "m.youtube.com" || host === "youtu.be") {
+    const shorts = /^\/shorts\/([\w-]{6,})/.exec(u.pathname)?.[1];
+    const id = host === "youtu.be" ? u.pathname.slice(1) : shorts ?? u.searchParams.get("v");
+    return id && /^[\w-]{6,}$/.test(id)
+      ? { kind: "iframe", src: `https://www.youtube-nocookie.com/embed/${id}?rel=0&modestbranding=1&playsinline=1`, portrait: !!shorts }
+      : null;
+  }
+  if (host === "vimeo.com" || host === "player.vimeo.com") {
+    const id = /\/(\d{5,})/.exec(u.pathname)?.[1];
+    return id ? { kind: "iframe", src: `https://player.vimeo.com/video/${id}?title=0&byline=0&portrait=0` } : null;
+  }
+  return { kind: "file", src: url };
+}

@@ -1,0 +1,496 @@
+// Portal-owned (not from the Legal app). The firm's Google Meet: book one
+// (creates the Google Calendar invite with a Meet link), see the reminder texts,
+// move or cancel it.
+import { useMemo, useState, type FormEvent } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import { CalendarPlus, Check, Copy, ExternalLink, Pause, Play, Video, X } from "lucide-react";
+import { toast } from "sonner";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/legal/components/ui/dialog";
+import type { FirmApplication } from "@/legal/lib/firm-applications";
+import { CRM_ZONES, SYDNEY, crmInstant, dealTime, wallTime } from "@/legal/lib/firm-deal";
+import { MEETING_LENGTHS, REMINDER_LABELS, defaultMeetingTitle } from "@/legal/lib/firm-meetings";
+import {
+  bookFirmMeeting,
+  cancelFirmMeeting,
+  getMeetingSetup,
+  listFirmMeetings,
+  rescheduleFirmMeeting,
+  startGoogleConnect,
+  updateFirmMeeting,
+} from "@/legal/lib/firm-meetings.functions";
+
+type Meetings = Awaited<ReturnType<typeof listFirmMeetings>>;
+export type MeetingWithReminders = Meetings[number];
+
+const field =
+  "w-full rounded-md border border-border bg-background px-2.5 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring";
+
+export function useMeetingSetup() {
+  const fn = useServerFn(getMeetingSetup);
+  return useQuery({ queryKey: ["firm-meeting-setup"], queryFn: () => fn(), staleTime: 60_000 });
+}
+
+export function useConnectGoogle() {
+  const fn = useServerFn(startGoogleConnect);
+  return useMutation({
+    mutationFn: () => fn({ data: { returnTo: window.location.pathname + window.location.search } }),
+    onSuccess: ({ url }) => window.location.assign(url),
+    onError: (e: Error) => toast.error(e.message),
+  });
+}
+
+export function FirmGoogleMeeting({ app }: { app: FirmApplication }) {
+  const list = useServerFn(listFirmMeetings);
+  const meetings = useQuery({
+    queryKey: ["firm-meetings", app.id],
+    queryFn: () => list({ data: { applicationId: app.id } }),
+    refetchInterval: 60_000,
+  });
+  const setup = useMeetingSetup();
+  const [booking, setBooking] = useState(false);
+  const [moving, setMoving] = useState<MeetingWithReminders | null>(null);
+  const next = useMemo(
+    () =>
+      (meetings.data ?? [])
+        .filter((m) => m.status === "scheduled" && Date.parse(m.ends_at) > Date.now())
+        .sort((a, b) => a.starts_at.localeCompare(b.starts_at))[0] ?? null,
+    [meetings.data],
+  );
+  return (
+    <div className="my-2 rounded-lg border border-border bg-card p-3 text-sm">
+      <div className="flex items-center gap-2">
+        <Video className="h-4 w-4 shrink-0 text-emerald-600" aria-hidden />
+        <strong className="font-semibold">Google Meet</strong>
+        {!next && (
+          <button
+            type="button"
+            className="ml-auto inline-flex items-center gap-1 rounded-md bg-primary px-2.5 py-1.5 text-xs font-semibold text-primary-foreground"
+            onClick={() => setBooking(true)}
+          >
+            <CalendarPlus className="h-3.5 w-3.5" /> Book a Google Meet
+          </button>
+        )}
+      </div>
+      {meetings.isLoading && <p className="mt-2 text-xs text-muted-foreground">Loading…</p>}
+      {meetings.error && <p className="mt-2 text-xs text-destructive">{(meetings.error as Error).message}</p>}
+      {next ? (
+        <MeetingDetails meeting={next} app={app} onMove={() => setMoving(next)} />
+      ) : (
+        !meetings.isLoading && (
+          <p className="mt-1 text-xs text-muted-foreground">
+            No Google Meet booked. Booking one sends the calendar invite and starts the reminder texts.
+          </p>
+        )
+      )}
+      {booking && (
+        <BookMeetingDialog
+          app={app}
+          connected={!!setup.data?.connection}
+          googleReady={setup.data?.googleReady ?? true}
+          hostName={setup.data?.connection?.name ?? "Peter"}
+          onClose={() => setBooking(false)}
+        />
+      )}
+      {moving && <MoveMeetingDialog meeting={moving} onClose={() => setMoving(null)} />}
+    </div>
+  );
+}
+
+export function ReminderTimeline({ meeting }: { meeting: MeetingWithReminders }) {
+  if (!meeting.application_id)
+    return <p className="mt-2 text-xs text-amber-600">Link this meeting to a firm so the reminder texts can go out.</p>;
+  if (!meeting.reminders.length)
+    return <p className="mt-2 text-xs text-muted-foreground">No reminder texts planned (booked too close to the start).</p>;
+  return (
+    <ol className="mt-2 space-y-1">
+      {meeting.reminders.map((r) => (
+        <li key={r.id} className="flex items-center gap-2 text-xs">
+          <span
+            className={
+              r.state === "sent"
+                ? "h-2 w-2 rounded-full bg-emerald-500"
+                : r.state === "pending" || r.state === "sending"
+                  ? "h-2 w-2 rounded-full border border-muted-foreground"
+                  : r.state === "failed"
+                    ? "h-2 w-2 rounded-full bg-destructive"
+                    : "h-2 w-2 rounded-full bg-muted-foreground/40"
+            }
+          />
+          <span className="w-36 shrink-0">{REMINDER_LABELS[r.kind]}</span>
+          <span className="text-muted-foreground" title={r.body ?? undefined}>
+            {r.state === "sent"
+              ? `Sent ${dealTime(r.sent_at ?? r.due_at, meeting.zone)}`
+              : r.state === "pending" || r.state === "sending"
+                ? (meeting.reminders_paused ? "Paused · " : "") + dealTime(r.due_at, meeting.zone)
+                : `${r.state === "failed" ? "Failed" : "Not sent"}${r.error ? ` — ${r.error}` : ""}`}
+          </span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+export function AttendanceLine({
+  meeting,
+  onSet,
+  busy,
+}: {
+  meeting: MeetingWithReminders;
+  onSet: (patch: { needsCall?: boolean; confirmed?: boolean }) => void;
+  busy: boolean;
+}) {
+  return (
+    <div
+      className={
+        "mt-2 rounded-md px-2.5 py-2 text-xs " +
+        (meeting.needs_call
+          ? "bg-amber-500/15 text-amber-800 dark:text-amber-300"
+          : meeting.confirmed_at
+            ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+            : "bg-muted text-muted-foreground")
+      }
+    >
+      <p className="font-semibold">
+        {meeting.needs_call
+          ? meeting.latest_reply && !meeting.confirmed_at
+            ? "They replied — read it and call them"
+            : meeting.confirmed_at
+              ? "Confirmed, but they sent another message — check it"
+              : "No YES yet — give them a call"
+          : meeting.confirmed_at
+            ? "Confirmed — they replied YES"
+            : "Not confirmed yet"}
+      </p>
+      {meeting.latest_reply && <p className="mt-0.5 italic">“{meeting.latest_reply}”</p>}
+      <div className="mt-1.5 flex flex-wrap gap-1.5">
+        {!meeting.confirmed_at && (
+          <button type="button" disabled={busy} className="rounded border border-current/30 px-2 py-0.5" onClick={() => onSet({ confirmed: true })}>
+            Mark confirmed
+          </button>
+        )}
+        {meeting.needs_call && (
+          <button type="button" disabled={busy} className="rounded border border-current/30 px-2 py-0.5" onClick={() => onSet({ needsCall: false })}>
+            Called — clear flag
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export function MeetingDetails({
+  meeting,
+  app,
+  onMove,
+}: {
+  meeting: MeetingWithReminders;
+  app?: FirmApplication | null;
+  onMove: () => void;
+}) {
+  const client = useQueryClient();
+  const update = useServerFn(updateFirmMeeting);
+  const cancel = useServerFn(cancelFirmMeeting);
+  const refresh = () => {
+    void client.invalidateQueries({ queryKey: ["firm-meetings"] });
+    void client.invalidateQueries({ queryKey: ["firm-meetings-upcoming"] });
+    void client.invalidateQueries({ queryKey: ["firm-applications"] });
+  };
+  const pause = useMutation({
+    mutationFn: () => update({ data: { meetingId: meeting.id, paused: !meeting.reminders_paused } }),
+    onSuccess: refresh,
+    onError: (e: Error) => toast.error(e.message),
+  });
+  const cancelling = useMutation({
+    mutationFn: () => cancel({ data: { meetingId: meeting.id, notifyGoogle: true } }),
+    onSuccess: () => {
+      toast.success("Meeting cancelled. Google has emailed the guests.");
+      refresh();
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+  const setAttendance = useMutation({
+    mutationFn: (patch: { needsCall?: boolean; confirmed?: boolean }) => update({ data: { meetingId: meeting.id, ...patch } }),
+    onSuccess: refresh,
+    onError: (e: Error) => toast.error(e.message),
+  });
+  const copy = (text: string) =>
+    void navigator.clipboard.writeText(text).then(() => toast.success("Copied"), () => toast.error("Couldn't copy"));
+  return (
+    <div className="mt-2">
+      <p className="text-base font-semibold">{dealTime(meeting.starts_at, meeting.zone)}</p>
+      {meeting.zone !== SYDNEY && <p className="text-xs text-muted-foreground">{dealTime(meeting.starts_at, SYDNEY, false)}</p>}
+      <p className="mt-0.5 truncate text-xs text-muted-foreground" title={meeting.title}>
+        {meeting.title}
+        {meeting.contact_email ? ` · ${meeting.contact_email}` : ""}
+        {meeting.source === "google" ? " · from Google Calendar" : ""}
+      </p>
+      <div className="mt-2 flex flex-wrap gap-1.5">
+        {meeting.meet_url && (
+          <a
+            href={meeting.meet_url}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2.5 py-1.5 text-xs font-semibold text-white"
+          >
+            <ExternalLink className="h-3.5 w-3.5" /> Join
+          </a>
+        )}
+        {meeting.meet_url && (
+          <button type="button" className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-1.5 text-xs" onClick={() => copy(meeting.meet_url!)}>
+            <Copy className="h-3.5 w-3.5" /> Meet link
+          </button>
+        )}
+        <a
+          href={meeting.page_url}
+          target="_blank"
+          rel="noreferrer"
+          className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-1.5 text-xs"
+        >
+          <Video className="h-3.5 w-3.5" /> Firm's page
+        </a>
+        <button type="button" className="rounded-md border border-border px-2 py-1.5 text-xs" onClick={onMove}>
+          Move
+        </button>
+        <button
+          type="button"
+          className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-1.5 text-xs"
+          disabled={pause.isPending}
+          onClick={() => pause.mutate()}
+        >
+          {meeting.reminders_paused ? <Play className="h-3.5 w-3.5" /> : <Pause className="h-3.5 w-3.5" />}
+          {meeting.reminders_paused ? "Resume texts" : "Pause texts"}
+        </button>
+        <button
+          type="button"
+          className="inline-flex items-center gap-1 rounded-md border border-destructive/40 px-2 py-1.5 text-xs text-destructive"
+          disabled={cancelling.isPending}
+          onClick={() => {
+            if (window.confirm("Cancel this Google Meet? Google will email the guests and the reminder texts stop.")) cancelling.mutate();
+          }}
+        >
+          <X className="h-3.5 w-3.5" /> Cancel
+        </button>
+      </div>
+      <p className="mt-2 text-xs text-muted-foreground">
+        {meeting.page_views > 0
+          ? `Opened their page ${meeting.page_views}× · video played ${meeting.video_plays}×`
+          : "They haven't opened their page yet"}
+      </p>
+      <AttendanceLine meeting={meeting} onSet={(patch) => setAttendance.mutate(patch)} busy={setAttendance.isPending} />
+      <ReminderTimeline meeting={meeting} />
+      {app && !app.phone && <p className="mt-2 text-xs text-amber-600">Add a mobile number for this firm so the texts can go out.</p>}
+    </div>
+  );
+}
+
+function roundedNext(zone: string) {
+  const at = new Date(Date.now() + 24 * 3_600_000);
+  const local = wallTime(at.toISOString(), zone);
+  return `${local.slice(0, 11)}10:00`;
+}
+
+export function BookMeetingDialog({
+  app,
+  connected,
+  googleReady,
+  hostName,
+  onClose,
+}: {
+  app: FirmApplication;
+  connected: boolean;
+  googleReady: boolean;
+  hostName: string;
+  onClose: () => void;
+}) {
+  const client = useQueryClient();
+  const book = useServerFn(bookFirmMeeting);
+  const connect = useConnectGoogle();
+  const [zone, setZone] = useState(app.crm_meeting_zone && CRM_ZONES[app.crm_meeting_zone] ? app.crm_meeting_zone : SYDNEY);
+  const [title, setTitle] = useState(defaultMeetingTitle(app.firm_name, hostName));
+  const [local, setLocal] = useState(roundedNext(zone));
+  const [minutes, setMinutes] = useState(30);
+  const [email, setEmail] = useState(app.email ?? "");
+  const [extra, setExtra] = useState("");
+  const [agenda, setAgenda] = useState(
+    "Quick intro call: how pay-per-show works, what cases you want, and how many consults a month suit you.",
+  );
+  const save = useMutation({
+    mutationFn: () =>
+      book({
+        data: {
+          applicationId: app.id,
+          title: title.trim(),
+          startsAt: crmInstant(local, zone),
+          minutes,
+          zone,
+          email: email.trim() || null,
+          extraEmails: extra
+            .split(/[\s,;]+/)
+            .map((e) => e.trim())
+            .filter(Boolean),
+          agenda,
+        },
+      }),
+    onSuccess: (m) => {
+      toast.success(
+        m.reminders.some((r) => r.kind === "booked" && r.state === "sent")
+          ? "Booked. Invite emailed and the booking text has gone out."
+          : "Booked. Invite emailed; reminder texts are scheduled.",
+      );
+      void client.invalidateQueries({ queryKey: ["firm-meetings"] });
+      void client.invalidateQueries({ queryKey: ["firm-meetings-upcoming"] });
+      void client.invalidateQueries({ queryKey: ["firm-applications"] });
+      onClose();
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    save.mutate();
+  };
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="legal-scope max-w-lg">
+        <DialogHeader>
+          <DialogTitle>Book a Google Meet</DialogTitle>
+        </DialogHeader>
+        {!connected ? (
+          <div className="space-y-3 text-sm">
+            <p>Connect your Google Calendar once, so the portal can create the invite with a Meet link and send reminders.</p>
+            {!googleReady && (
+              <p className="text-amber-600">Google sign-in still needs its two keys added (GOOGLE_OAUTH_CLIENT_ID / SECRET).</p>
+            )}
+            <button
+              type="button"
+              disabled={!googleReady || connect.isPending}
+              className="rounded-md bg-primary px-3 py-2 font-semibold text-primary-foreground disabled:opacity-50"
+              onClick={() => connect.mutate()}
+            >
+              Sign in with Google
+            </button>
+          </div>
+        ) : (
+          <form className="space-y-3 text-sm" onSubmit={submit}>
+            <label className="block space-y-1">
+              <span className="text-xs font-medium text-muted-foreground">Meeting name (what they see in their calendar)</span>
+              <input className={field} value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} required />
+            </label>
+            <div className="grid grid-cols-2 gap-2">
+              <label className="col-span-2 block space-y-1 sm:col-span-1">
+                <span className="text-xs font-medium text-muted-foreground">Date and time</span>
+                <input className={field} type="datetime-local" value={local} onChange={(e) => setLocal(e.target.value)} required />
+              </label>
+              <label className="block space-y-1">
+                <span className="text-xs font-medium text-muted-foreground">Their time zone</span>
+                <select className={field} value={zone} onChange={(e) => setZone(e.target.value)}>
+                  {Object.entries(CRM_ZONES).map(([k, v]) => (
+                    <option key={k} value={k}>
+                      {v}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="block space-y-1">
+                <span className="text-xs font-medium text-muted-foreground">Length</span>
+                <select className={field} value={minutes} onChange={(e) => setMinutes(Number(e.target.value))}>
+                  {MEETING_LENGTHS.map((m) => (
+                    <option key={m} value={m}>
+                      {m} min
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <label className="block space-y-1">
+              <span className="text-xs font-medium text-muted-foreground">Invite (their email)</span>
+              <input className={field} type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@firm.com.au" />
+            </label>
+            <label className="block space-y-1">
+              <span className="text-xs font-medium text-muted-foreground">Also invite (optional, comma separated)</span>
+              <input className={field} value={extra} onChange={(e) => setExtra(e.target.value)} placeholder="partner@firm.com.au" />
+            </label>
+            <label className="block space-y-1">
+              <span className="text-xs font-medium text-muted-foreground">What it's about (goes in the invite)</span>
+              <textarea className={field} rows={3} value={agenda} onChange={(e) => setAgenda(e.target.value)} maxLength={2000} />
+            </label>
+            <p className="text-xs text-muted-foreground">
+              Texts go to {app.phone || "their mobile (none saved yet)"}: right away with your video, the working day before,
+              the morning of, 1 hour before and 10 minutes before.
+            </p>
+            <div className="flex justify-end gap-2">
+              <button type="button" className="rounded-md border border-border px-3 py-2" onClick={onClose}>
+                Cancel
+              </button>
+              <button type="submit" disabled={save.isPending} className="inline-flex items-center gap-1 rounded-md bg-primary px-3 py-2 font-semibold text-primary-foreground disabled:opacity-50">
+                <Check className="h-4 w-4" /> {save.isPending ? "Booking…" : "Book and send invite"}
+              </button>
+            </div>
+          </form>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+export function MoveMeetingDialog({ meeting, onClose }: { meeting: MeetingWithReminders; onClose: () => void }) {
+  const client = useQueryClient();
+  const move = useServerFn(rescheduleFirmMeeting);
+  const [zone, setZone] = useState(meeting.zone);
+  const [local, setLocal] = useState(wallTime(meeting.starts_at, meeting.zone));
+  const [minutes, setMinutes] = useState(Math.round((Date.parse(meeting.ends_at) - Date.parse(meeting.starts_at)) / 60_000));
+  const save = useMutation({
+    mutationFn: () => move({ data: { meetingId: meeting.id, startsAt: crmInstant(local, zone), minutes, zone } }),
+    onSuccess: () => {
+      toast.success("Moved. Google has emailed the new time and the reminders restart.");
+      void client.invalidateQueries({ queryKey: ["firm-meetings"] });
+      void client.invalidateQueries({ queryKey: ["firm-meetings-upcoming"] });
+      void client.invalidateQueries({ queryKey: ["firm-applications"] });
+      onClose();
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="legal-scope max-w-md">
+        <DialogHeader>
+          <DialogTitle>Move the Google Meet</DialogTitle>
+        </DialogHeader>
+        <form
+          className="space-y-3 text-sm"
+          onSubmit={(e) => {
+            e.preventDefault();
+            save.mutate();
+          }}
+        >
+          <input className={field} type="datetime-local" value={local} onChange={(e) => setLocal(e.target.value)} required />
+          <div className="grid grid-cols-2 gap-2">
+            <select className={field} value={zone} onChange={(e) => setZone(e.target.value)}>
+              {Object.entries(CRM_ZONES).map(([k, v]) => (
+                <option key={k} value={k}>
+                  {v}
+                </option>
+              ))}
+            </select>
+            <select className={field} value={minutes} onChange={(e) => setMinutes(Number(e.target.value))}>
+              {[...new Set([...MEETING_LENGTHS, minutes])].sort((a, b) => a - b).map((m) => (
+                <option key={m} value={m}>
+                  {m} min
+                </option>
+              ))}
+            </select>
+          </div>
+          <p className="text-xs text-muted-foreground">They get a "locked in for the new time" text, then the usual reminders.</p>
+          <div className="flex justify-end gap-2">
+            <button type="button" className="rounded-md border border-border px-3 py-2" onClick={onClose}>
+              Cancel
+            </button>
+            <button type="submit" disabled={save.isPending} className="rounded-md bg-primary px-3 py-2 font-semibold text-primary-foreground disabled:opacity-50">
+              {save.isPending ? "Moving…" : "Move meeting"}
+            </button>
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
