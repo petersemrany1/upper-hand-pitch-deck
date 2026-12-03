@@ -1560,8 +1560,8 @@ function SalesCallWorkspace({ practiceMode = false, testLeadId, storagePrefix }:
   }, [leads, ringBackIds, setMissedCallQueue]);
 
   // Build the ordered session queue. The rules live in ./sales-call/queue.ts
-  // (pure, unit tested): new → newest no-answers → the rest. Afternoon
-  // second turns follow everyone's first turn today. Scheduled callbacks are
+  // (pure, unit tested): new → fresh leads (up to 3 rounds a day, 2 h apart)
+  // → old leads once a day. Scheduled callbacks are
   // served separately at their time — see the callback watcher below.
   const buildSessionQueue = useCallback(
     (): string[] =>
@@ -1646,9 +1646,16 @@ function SalesCallWorkspace({ practiceMode = false, testLeadId, storagePrefix }:
   }, [sessionQueue, sessionIndex, activeId, pendingRetryKeys]);
   const orderedDueRef = useRef(dueLeadIds);
   orderedDueRef.current = dueLeadIds;
+  // Due another round (dialled earlier today, gap passed): may return even to
+  // the rep who served it this morning.
+  const dueAgainIdsRef = useRef<ReadonlySet<string>>(new Set());
+  dueAgainIdsRef.current = useMemo(
+    () => new Set(dueLeadIds.filter(id => (callHistory[id]?.todayAttempts ?? 0) > 0)),
+    [dueLeadIds, callHistory],
+  );
   const refreshWaitingQueue = useCallback((queue: string[], index: number, currentId: string | null) =>
     reorderSessionQueue({ queue, index, activeId: currentId, orderedIds: orderedDueRef.current,
-      priorityIds: missedCallQueueRef.current, topIds: repliedIdsRef.current, skipped: sessionSkipsRef.current, retryIds: new Set([...pendingRetryKeysRef.current].filter(([, key]) => !offeredRetriesRef.current.has(key)).map(([id]) => id)) }), []);
+      priorityIds: missedCallQueueRef.current, topIds: repliedIdsRef.current, skipped: sessionSkipsRef.current, dueAgainIds: dueAgainIdsRef.current, retryIds: new Set([...pendingRetryKeysRef.current].filter(([, key]) => !offeredRetriesRef.current.has(key)).map(([id]) => id)) }), []);
   useEffect(() => {
     if (!sessionActive || !queueDataReady || practiceMode || testLeadIds.length) return;
     setSessionQueue(q => refreshWaitingQueue(q, sessionIndex, activeId));

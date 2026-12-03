@@ -7,13 +7,14 @@ import { retryAssignment, type RetryProgress } from "./retry-assignments";
 // Order: REPLIED (answered an automatic text since their last dial, first
 //        reply first — "Replied to text — call now", ahead of everything)
 //      → NEW (never called, newest first)
-//      → NO ANSWER (newest enquiry first)
-//      → THE REST (chase-ups, expired callbacks, anything else; newest first)
-// Finish this first pass before serving any afternoon second turns.
+//      → YOUNG LEADS (first YOUNG_LEAD_DAYS) fewest rounds today first,
+//        then newest enquiry — so a fresh lead's 2nd/3rd round beats an old one
+//      → OLD LEADS (no answer, then the rest; newest first)
 //
-// Every lead is served at most once per day, except leads in their first
-// YOUNG_LEAD_DAYS since first call, which get one turn before noon and one
-// after. Scheduled callbacks are NOT part of this queue: they surface at
+// Old leads get one round a day. Young leads get up to ROUNDS_PER_DAY
+// rounds, each at least ROUND_GAP_MS after the last dial. A round is a
+// double dial (call, no answer, call straight back). Reps share one pool,
+// so the best lead goes to whichever rep is free next. Scheduled callbacks are NOT part of this queue: they surface at
 // their time via dueCallbackIds() and stay live until they're dialled or the
 // day ends (at least CALLBACK_WINDOW_MS), so a promised call is never dropped.
 // ---------------------------------------------------------------------------
@@ -39,6 +40,8 @@ export type CallHistory = {
   todayAttempts: number;
   todayFirstAttemptAt: string | null;
   todayLastAttemptAt: string | null;
+  /** Rounds started today (dials more than ROUND_SPLIT_MS apart start a new one). */
+  todayRounds?: number;
   retry?: RetryProgress;
 };
 
@@ -51,6 +54,16 @@ export const CALLBACK_WINDOW_MS = 60 * 60 * 1000;
 const EMPTY: CallHistory = { attempts: 0, firstCallAt: null, lastAttemptAt: null, todayAttempts: 0, todayFirstAttemptAt: null, todayLastAttemptAt: null };
 /** A sitting is up to two dials (call, no answer, call straight back). */
 export const DIALS_PER_SITTING = 2;
+/** Young leads: up to three double-dial rounds a day. */
+export const ROUNDS_PER_DAY = 3;
+/** Wait this long after a round before the next one. */
+export const ROUND_GAP_MS = 2 * 60 * 60 * 1000;
+/** Dials closer than this belong to the same round. */
+export const ROUND_SPLIT_MS = 15 * 60 * 1000;
+
+/** Rounds started today; older history objects only carry a dial count. */
+export const roundsToday = (h: CallHistory): number =>
+  h.todayRounds ?? Math.ceil(h.todayAttempts / DIALS_PER_SITTING);
 
 export const historyFor = (h: HistoryMap, id: string): CallHistory => h[id] ?? EMPTY;
 
@@ -60,7 +73,6 @@ const ms = (iso: string | null | undefined): number => {
   return Number.isFinite(t) ? t : NaN;
 };
 
-const isAfternoon = (d: Date) => d.getHours() >= NOON_HOUR;
 
 /** Statuses that never enter the queue. */
 const NEVER_CALLED: ReadonlySet<StatusKey> = new Set<StatusKey>([
@@ -96,18 +108,17 @@ export function isYoungLead(h: CallHistory, now: Date): boolean {
 }
 
 /**
- * Has this lead had its turn(s) for today? One sitting a day for everyone;
- * a young lead whose sitting was before noon gets a second sitting after
- * noon. A sitting is up to DIALS_PER_SITTING dials, so the morning's
- * call-and-call-back doesn't use up the afternoon.
+ * Is this lead due a round now? Everyone gets one round a day. A young lead
+ * gets up to ROUNDS_PER_DAY, each ROUND_GAP_MS after its last dial — so a
+ * lead Bec tried at 9am comes back to whoever is free from 11am.
  */
 export function isDueToday(h: CallHistory, now: Date): boolean {
   if (h.todayAttempts === 0) return true;
-  if (h.todayAttempts > DIALS_PER_SITTING) return false;
   if (!isYoungLead(h, now)) return false;
+  if (roundsToday(h) >= ROUNDS_PER_DAY) return false;
   const last = ms(h.todayLastAttemptAt ?? h.todayFirstAttemptAt);
   if (!Number.isFinite(last)) return false;
-  return !isAfternoon(new Date(last)) && isAfternoon(now);
+  return now.getTime() - last >= ROUND_GAP_MS;
 }
 
 /** When a callback due at `t` stops being live: the end of that day, or an hour on if later. */
@@ -227,9 +238,14 @@ export function buildQueue<L extends QueueLead>(input: {
   groups.no_answer.sort(newest);
   groups.rest.sort(newest);
 
-  const ordered = [...groups.new, ...groups.retry, ...groups.no_answer, ...groups.rest];
-  const firstTurn = (l: L) => group[l.id] === "retry" || historyFor(history, l.id).todayAttempts === 0;
-  const order = [...groups.replied, ...ordered.filter(firstTurn), ...ordered.filter(l => !firstTurn(l))].map(l => l.id);
+  // Fresh leads before old ones, whatever round they're on: an old lead's
+  // first round must not push a fresh lead's later rounds off the day.
+  const followUps = [...groups.no_answer, ...groups.rest];
+  const young = followUps.filter((l) => isYoungLead(historyFor(history, l.id), now))
+    .sort((a, b) => roundsToday(historyFor(history, a.id)) - roundsToday(historyFor(history, b.id))
+      || Number(group[a.id] === "rest") - Number(group[b.id] === "rest") || newest(a, b));
+  const old = followUps.filter((l) => !isYoungLead(historyFor(history, l.id), now));
+  const order = [...groups.replied, ...groups.new, ...groups.retry, ...young, ...old].map(l => l.id);
   return { order, group };
 }
 
@@ -244,6 +260,7 @@ export function buildHistory(
 ): HistoryMap {
   const dayStart = new Date(now); dayStart.setHours(0, 0, 0, 0);
   const out: Record<string, CallHistory> = {};
+  const todayDials: Record<string, number[]> = {};
   for (const row of allCalls) {
     if (!row.lead_id || !row.called_at) continue;
     const t = ms(row.called_at);
@@ -258,11 +275,18 @@ export function buildHistory(
     if (!h.firstCallAt || t < ms(h.firstCallAt)) h.firstCallAt = row.called_at;
     if (isDial && (!h.lastAttemptAt || t > ms(h.lastAttemptAt))) h.lastAttemptAt = row.called_at;
     if (t >= dayStart.getTime()) {
-      if (isDial) h.todayAttempts += 1;
+      if (isDial) {
+        h.todayAttempts += 1;
+        (todayDials[row.lead_id] ??= []).push(t);
+      }
       if (!h.todayFirstAttemptAt || t < ms(h.todayFirstAttemptAt)) h.todayFirstAttemptAt = row.called_at;
       if (isDial && (!h.todayLastAttemptAt || t > ms(h.todayLastAttemptAt))) h.todayLastAttemptAt = row.called_at;
     }
     out[row.lead_id] = h;
+  }
+  for (const [id, times] of Object.entries(todayDials)) {
+    times.sort((a, b) => a - b);
+    out[id].todayRounds = times.filter((t, i) => i === 0 || t - times[i - 1] > ROUND_SPLIT_MS).length;
   }
   return out;
 }

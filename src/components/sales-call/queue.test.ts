@@ -78,28 +78,33 @@ describe("already-booked repeat enquiries", () => {
   });
 });
 
-describe("once a day, twice for young leads", () => {
+describe("once a day, up to three rounds for young leads", () => {
   test("never called today → due", () => {
     expect(isDueToday(hist(), MORNING)).toBe(true);
   });
-  test("called this morning, young lead, now afternoon → due again", () => {
+  test("young lead called at 9 → due again from 11, not before", () => {
     const h = hist({ attempts: 1, firstCallAt: iso(TODAY, "09:00"), todayAttempts: 1, todayFirstAttemptAt: iso(TODAY, "09:00") });
-    expect(isDueToday(h, AFTERNOON)).toBe(true);
-    expect(isDueToday(h, at(TODAY, "11:00"))).toBe(false);
-  });
-  test("called this afternoon already → not due again", () => {
-    const h = hist({ attempts: 1, firstCallAt: iso(TODAY, "13:00"), todayAttempts: 1, todayFirstAttemptAt: iso(TODAY, "13:00") });
-    expect(isDueToday(h, at(TODAY, "16:00"))).toBe(false);
-  });
-  test("a morning call-and-call-back (2 dials) still gets the afternoon turn", () => {
-    const h = hist({ attempts: 2, firstCallAt: iso(TODAY, "09:00"), todayAttempts: 2, todayFirstAttemptAt: iso(TODAY, "09:00"), todayLastAttemptAt: iso(TODAY, "09:01") });
+    expect(isDueToday(h, at(TODAY, "10:59"))).toBe(false);
+    expect(isDueToday(h, at(TODAY, "11:00"))).toBe(true);
     expect(isDueToday(h, AFTERNOON)).toBe(true);
   });
-  test("morning and afternoon sittings done → finished for the day", () => {
-    const h = hist({ attempts: 3, firstCallAt: iso(TODAY, "09:00"), todayAttempts: 3, todayFirstAttemptAt: iso(TODAY, "09:00"), todayLastAttemptAt: iso(TODAY, "14:05") });
+  test("a double dial is one round", () => {
+    const h = hist({ attempts: 2, firstCallAt: iso(TODAY, "09:00"), todayAttempts: 2, todayRounds: 1,
+      todayFirstAttemptAt: iso(TODAY, "09:00"), todayLastAttemptAt: iso(TODAY, "09:01") });
+    expect(isDueToday(h, AFTERNOON)).toBe(true);
+  });
+  test("two rounds done → a third after the gap; three rounds → finished for the day", () => {
+    const two = hist({ attempts: 4, firstCallAt: iso(TODAY, "09:00"), todayAttempts: 4, todayRounds: 2,
+      todayFirstAttemptAt: iso(TODAY, "09:00"), todayLastAttemptAt: iso(TODAY, "12:01") });
+    expect(isDueToday(two, at(TODAY, "13:30"))).toBe(false);
+    expect(isDueToday(two, at(TODAY, "14:01"))).toBe(true);
+    const three = { ...two, attempts: 6, todayAttempts: 6, todayRounds: 3, todayLastAttemptAt: iso(TODAY, "14:05") };
+    expect(isDueToday(three, at(TODAY, "17:00"))).toBe(false);
+  });
+  test("without a round count, dials are paired into rounds", () => {
+    const h = hist({ attempts: 5, firstCallAt: iso(TODAY, "09:00"), todayAttempts: 5,
+      todayFirstAttemptAt: iso(TODAY, "09:00"), todayLastAttemptAt: iso(TODAY, "13:00") });
     expect(isDueToday(h, at(TODAY, "16:00"))).toBe(false);
-    const h2 = hist({ attempts: 2, firstCallAt: iso(TODAY, "09:00"), todayAttempts: 2, todayFirstAttemptAt: iso(TODAY, "09:00"), todayLastAttemptAt: iso(TODAY, "14:05") });
-    expect(isDueToday(h2, at(TODAY, "16:00"))).toBe(false);
   });
   test("old lead (first called 3 weeks ago) only once a day", () => {
     const h = hist({ attempts: 9, firstCallAt: iso("2026-08-15", "09:00"), todayAttempts: 1, todayFirstAttemptAt: iso(TODAY, "09:00") });
@@ -183,7 +188,7 @@ describe("buildQueue order", () => {
     expect(buildQueue({ leads, history, now: MORNING }).order).toEqual(["tried-pm", "tried-am"]);
   });
 
-  test("leads already served today are left out, young morning-called leads return after noon", () => {
+  test("leads already served today are left out until the gap passes; old leads once a day", () => {
     const leads = [lead({ id: "young", status: "no_answer" }), lead({ id: "old", status: "no_answer" })];
     const history = {
       young: hist({ attempts: 1, firstCallAt: iso(TODAY, "09:00"), lastAttemptAt: iso(TODAY, "09:00"), todayAttempts: 1, todayFirstAttemptAt: iso(TODAY, "09:00"), todayLastAttemptAt: iso(TODAY, "09:00") }),
@@ -209,18 +214,23 @@ describe("buildQueue order", () => {
     expect(q.order).toEqual(["new-byron", "new-syd", "na-byron"]);
   });
 
-  test("every first turn precedes afternoon repeats, even an older no-answer or chase-up", () => {
+  test("a fresh lead's next round beats old leads; fresh first rounds still go first", () => {
     const leads = [
-      lead({ id: "repeat", status: "no_answer", created_at: iso(TODAY, "08:00") }),
-      lead({ id: "june", status: "no_answer", created_at: iso("2026-06-01", "08:00") }),
+      lead({ id: "repeat", status: "no_answer", created_at: iso("2026-09-06", "08:00") }),
+      lead({ id: "may", status: "no_answer", created_at: iso("2026-05-01", "08:00") }),
+      lead({ id: "may-chase", status: "had_convo_chase_up", created_at: iso("2026-05-02", "08:00") }),
       lead({ id: "recent", status: "no_answer", created_at: iso("2026-09-05", "08:00") }),
-      lead({ id: "chase", status: "had_convo_chase_up" }),
       lead({ id: "fresh", status: "new" }),
     ];
-    const history = { repeat: hist({ attempts: 2, firstCallAt: iso(TODAY, "09:00"), todayAttempts: 2,
-      todayFirstAttemptAt: iso(TODAY, "09:00"), todayLastAttemptAt: iso(TODAY, "09:01") }) };
-    expect(buildQueue({ leads, history, now: AFTERNOON, isPriority: l => l.id === "repeat" }).order)
-      .toEqual(["fresh", "recent", "june", "chase", "repeat"]);
+    const history = {
+      repeat: hist({ attempts: 2, firstCallAt: iso(TODAY, "09:00"), todayAttempts: 2, todayRounds: 1,
+        todayFirstAttemptAt: iso(TODAY, "09:00"), todayLastAttemptAt: iso(TODAY, "09:01") }),
+      recent: hist({ attempts: 2, firstCallAt: iso("2026-09-05", "09:00"), lastAttemptAt: iso("2026-09-05", "09:01") }),
+      may: hist({ attempts: 8, firstCallAt: iso("2026-05-01", "09:00"), lastAttemptAt: iso("2026-09-01", "09:00") }),
+      "may-chase": hist({ attempts: 3, firstCallAt: iso("2026-05-02", "09:00"), lastAttemptAt: iso("2026-08-01", "09:00") }),
+    };
+    expect(buildQueue({ leads, history, now: AFTERNOON }).order)
+      .toEqual(["fresh", "recent", "repeat", "may", "may-chase"]);
   });
 
   test("the four untouched enquiries precede recent no-answers and morning retries", () => {
@@ -254,8 +264,20 @@ describe("buildHistory", () => {
       todayAttempts: 2,
       todayFirstAttemptAt: iso(TODAY, "08:50"),
       todayLastAttemptAt: iso(TODAY, "09:05"),
+      todayRounds: 1,
     });
     expect(h.b).toBeUndefined();
+  });
+
+  test("a double dial is one round; a later dial starts the next", () => {
+    const rows = [
+      { lead_id: "a", called_at: iso(TODAY, "13:00") },
+      { lead_id: "a", called_at: iso(TODAY, "09:00") },
+      { lead_id: "a", called_at: iso(TODAY, "09:01") },
+      { lead_id: "a", called_at: iso(TODAY, "13:02") },
+      { lead_id: "a", called_at: iso(TODAY, "13:10"), direction: "inbound" },
+    ];
+    expect(buildHistory(rows, AFTERNOON).a?.todayRounds).toBe(2);
   });
 
   test("inbound calls are not dial attempts (ring-back must stay callable)", () => {

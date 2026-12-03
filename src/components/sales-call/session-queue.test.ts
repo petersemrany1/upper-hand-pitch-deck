@@ -95,3 +95,13 @@ test("leads who replied to a text jump ahead of ring-backs, even if served earli
     orderedIds: ["texted", "waiting"], priorityIds: ["ringback"], topIds: ["texted"], retryIds: new Set(["texted"]) }))
     .toEqual(["texted", "current", "texted", "ringback", "waiting"]);
 });
+
+test("a lead this rep called earlier today comes back once it's due another round", () => {
+  const queue = ["morning", "current", "waiting"];
+  expect(reorderSessionQueue({ queue, index: 1, activeId: "current", orderedIds: ["morning", "waiting"] }))
+    .toEqual(["morning", "current", "waiting"]);
+  expect(reorderSessionQueue({ queue, index: 1, activeId: "current", orderedIds: ["morning", "waiting"], dueAgainIds: new Set(["morning"]) }))
+    .toEqual(["morning", "current", "morning", "waiting"]);
+  expect(reorderSessionQueue({ queue, index: 1, activeId: "current", orderedIds: ["morning", "waiting"],
+    dueAgainIds: new Set(["morning"]), skipped: new Set(["morning"]) })).toEqual(["morning", "current", "waiting"]);
+});
