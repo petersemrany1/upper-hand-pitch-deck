@@ -286,7 +286,7 @@ export async function setMeetingOutcome(input: { meetingId: string; outcome: "sh
     patch.needs_call = false;
   }
   must(await (await db()).from("legal_firm_meetings").update(patch).eq("id", m.id));
-  if (input.outcome) await cancelOldReminders(m.id, Number.MAX_SAFE_INTEGER);
+  if (input.outcome) await cancelOldReminders(m.id, null);
   if (m.application_id) await syncCrmMeeting(m.application_id);
 }
 
@@ -339,19 +339,20 @@ async function applyTimeChange(m: FirmMeetingRow, startsAt: string, endsAt: stri
 
 async function setStatus(m: FirmMeetingRow, status: FirmMeetingRow["status"]) {
   must(await (await db()).from("legal_firm_meetings").update({ status, updated_at: new Date().toISOString() }).eq("id", m.id));
-  if (status !== "scheduled") await cancelOldReminders(m.id, Number.MAX_SAFE_INTEGER);
+  if (status !== "scheduled") await cancelOldReminders(m.id, null);
   if (m.application_id) await syncCrmMeeting(m.application_id);
 }
 
-async function cancelOldReminders(meetingId: string, keepVersion: number) {
-  must(
-    await (await db())
-      .from("legal_firm_meeting_reminders")
-      .update({ state: "cancelled" })
-      .eq("meeting_id", meetingId)
-      .eq("state", "pending")
-      .lt("version", keepVersion),
-  );
+/** Cancel pending reminders older than keepVersion, or all of them when null.
+ *  (version is a Postgres integer: never pass Number.MAX_SAFE_INTEGER.) */
+async function cancelOldReminders(meetingId: string, keepVersion: number | null) {
+  let query = (await db())
+    .from("legal_firm_meeting_reminders")
+    .update({ state: "cancelled" })
+    .eq("meeting_id", meetingId)
+    .eq("state", "pending");
+  if (keepVersion !== null) query = query.lt("version", keepVersion);
+  must(await query);
 }
 
 /** Mirror the firm's next Google Meet into the CRM "Next meeting" card. */
