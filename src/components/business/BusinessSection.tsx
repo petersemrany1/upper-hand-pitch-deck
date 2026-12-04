@@ -1,4 +1,6 @@
-import { type ReactNode } from "react";
+import { lazy, Suspense, type ReactNode } from "react";
+import { useLegalRole } from "@/legal/runtime/legal-menu";
+const FirmAds = lazy(() => import("@/components/firm-ads/FirmAds"));
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import {
   BUSINESS_COLOR,
@@ -73,7 +75,21 @@ export function BusinessSection({
   hairAllowed?: boolean;
 }) {
   const [chosen, setView] = useBusinessView(section);
-  const { pathname } = useLocation();
+  const { pathname, searchStr } = useLocation();
+  const navigate = useNavigate();
+  const legalRole = useLegalRole();
+  const allowFirmAds = section.path === "/numbers" && legalRole?.isAdmin === true;
+  const firmAds = allowFirmAds && new URLSearchParams(searchStr).get("numbers") === "firm-ads";
+  const chooseBusiness = (next: BusinessView) => {
+    if (!firmAds) return setView(next);
+    rememberView(next);
+    const params = new URLSearchParams(searchStr); params.delete("numbers"); params.set("biz", next);
+    navigate({ href: `${pathname}?${params}`, replace: true });
+  };
+  const chooseFirmAds = () => {
+    const params = new URLSearchParams(searchStr); params.set("numbers", "firm-ads");
+    navigate({ href: `${pathname}?${params}`, replace: true });
+  };
   // Whole-page screens (dashboard, partner portal) only offer Legal to people
   // whose Legal role includes that screen; everyone else just sees Hair.
   const legalOk = useLegalMayOpen(section.legalPath);
@@ -94,6 +110,7 @@ export function BusinessSection({
   );
 
   const body =
+    firmAds ? <Suspense fallback={<div className="p-6 text-sm text-gray-500">Loading firm ads…</div>}><FirmAds /></Suspense> :
     view === "hair" ? (
       children
     ) : view === "legal" ? (
@@ -130,18 +147,19 @@ export function BusinessSection({
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div
-        className="sticky top-0 z-30 flex shrink-0 items-center gap-3 px-4 py-2 md:pr-16"
+        className="sticky top-0 z-30 flex shrink-0 flex-wrap items-center gap-3 px-4 py-2 md:pr-16"
         style={{
           background: view === "both" ? "#f7f7f5" : BUSINESS_COLOR[view].bg,
           borderBottom: `2px solid ${view === "both" ? "#ebebeb" : BUSINESS_COLOR[view].fg}`,
         }}
       >
-        {hairAllowed && !hairOnly && <BusinessSwitch value={view} onChange={setView} allowBoth={section.both} />}
+        {hairAllowed && !hairOnly && <BusinessSwitch value={view} onChange={chooseBusiness} allowBoth={section.both} inactive={firmAds} />}
+        {allowFirmAds && <button type="button" aria-pressed={firmAds} onClick={chooseFirmAds} className="rounded-full px-3 py-1.5 text-[13px] font-medium" style={{ color: firmAds ? "#171719" : "#6b6b68", background: firmAds ? "#fff" : "transparent", border: firmAds ? "1px solid #d9d9d6" : "1px solid transparent" }}>Ads for firms</button>}
         <span
           className="hidden items-center gap-2 text-xs sm:inline-flex"
           style={{ color: view === "both" ? "#6b6b68" : BUSINESS_COLOR[view].fg }}
         >
-          {view !== "both" && (
+          {!firmAds && view !== "both" && (
             <span className="text-[11px] font-bold uppercase" style={{ letterSpacing: "0.08em" }}>
               {view === "hair" ? "Hair Transplant Group" : "Legal Group"}
             </span>

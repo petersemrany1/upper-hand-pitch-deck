@@ -5,11 +5,12 @@ type Props = {
   onChange: (next: BusinessView) => void;
   allowBoth?: boolean;
   size?: "sm" | "md";
+  inactive?: boolean;
 };
 
 // Segmented Hair Transplants / Legal (/ Both) control. Each business keeps its
 // own colour everywhere in the portal so it is always obvious which one you're in.
-export function BusinessSwitch({ value, onChange, allowBoth, size = "md" }: Props) {
+export function BusinessSwitch({ value, onChange, allowBoth, size = "md", inactive = false }: Props) {
   const options: BusinessView[] = allowBoth ? ["hair", "legal", "both"] : ["hair", "legal"];
   const pad = size === "sm" ? "4px 10px" : "6px 14px";
   return (
@@ -20,7 +21,7 @@ export function BusinessSwitch({ value, onChange, allowBoth, size = "md" }: Prop
       style={{ background: "#f1f1ef", border: "1px solid #e6e6e3" }}
     >
       {options.map((opt) => {
-        const active = opt === value;
+        const active = !inactive && opt === value;
         const color = opt === "both" ? { fg: "#111111", bg: "#ffffff", border: "#d9d9d6" } : BUSINESS_COLOR[opt];
         return (
           <button

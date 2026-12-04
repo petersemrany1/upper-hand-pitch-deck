@@ -1,5 +1,4 @@
 // Ported from the Legal app (family-law-floater/src/lib/firm-leads.server.ts). Re-run the port script to refresh.
-import { legalEnv } from "@/legal/runtime/env";
 // Server-only ingestion logic for the public firm-application webhook.
 // Rule #1: never reject a request. Always store the raw body, map what we can.
 
@@ -140,7 +139,12 @@ export async function ingestFirmLead(body: unknown): Promise<{ status: string }>
   await withdrawFromColdCalling({ id: created?.id ?? "", ...mapped });
 
   // Email alert — must never block or fail the lead save.
-  await sendNewApplicationEmail(mapped);
+  try {
+    const { sendNewFirmLeadAlert } = await import("./firm-lead-alert.server");
+    if (created?.id) await sendNewFirmLeadAlert(mapped, created.id);
+  } catch {
+    console.error("[firm-leads] alert failed after lead was saved");
+  }
 
   return { status: "created" };
 }
@@ -163,60 +167,6 @@ async function withdrawFromColdCalling(app: {
     console.error("[firm-leads] cold calling withdrawal threw", error);
   }
 }
-
-const ALERT_TO = "peter@gobold.com.au";
-const ALERT_FROM = "Bold Alerts <alerts@bold-patients.com>";
-
-function dash(value: string | null): string {
-  return value && value.trim().length ? value.trim() : "-";
-}
-
-async function sendNewApplicationEmail(lead: MappedLead): Promise<void> {
-  try {
-    const lovableKey = legalEnv['LOVABLE_API_KEY'];
-    const resendKey = legalEnv['RESEND_API_KEY'];
-    if (!lovableKey || !resendKey) {
-      console.error("[firm-leads] email skipped: missing LOVABLE_API_KEY or RESEND_API_KEY");
-      return;
-    }
-
-    const name = dash([lead.first_name, lead.last_name].filter(Boolean).join(" ") || null);
-    const text = [
-      "🎉 New Legal Firm Application 🎉",
-      "",
-      `Name: ${name}`,
-      `Company: ${dash(lead.firm_name)}`,
-      `Phone: ${dash(lead.phone)}`,
-      `Email: ${dash(lead.email)}`,
-      `Campaign: ${dash(lead.campaign_name)}`,
-    ].join("\n");
-
-    const response = await fetch("https://connector-gateway.lovable.dev/resend/emails", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${lovableKey}`,
-        "X-Connection-Api-Key": resendKey,
-      },
-      body: JSON.stringify({
-        from: ALERT_FROM,
-        to: [ALERT_TO],
-        subject: "🎉 New Legal Firm Application 🎉",
-        text,
-      }),
-    });
-
-    if (!response.ok) {
-      const errorBody = await response.text();
-      console.error(`[firm-leads] email send failed [${response.status}]: ${errorBody}`);
-      return;
-    }
-    console.log("[firm-leads] email alert sent to", ALERT_TO);
-  } catch (error) {
-    console.error("[firm-leads] email send threw", error);
-  }
-}
-
 
 export async function handleFirmLeadRequest(request: Request): Promise<Response> {
   const { authenticatedLeadTrigger, enqueueFirmBookingFollowUps } =
