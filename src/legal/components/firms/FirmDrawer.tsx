@@ -302,7 +302,7 @@ export function FirmDrawer({
           {panel !== "overview" && stageControl}
         </div>
         {!app.crm_ready && <FirmCalendlyBooking app={app} />}
-        <FirmGoogleMeeting app={app} />
+        <FirmGoogleMeeting app={app} compact={panel === "messages"} />
         <FirmDuplicateNotice
           matches={duplicates}
           history={duplicateHistory.data}

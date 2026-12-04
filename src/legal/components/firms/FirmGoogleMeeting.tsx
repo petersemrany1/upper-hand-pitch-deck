@@ -4,7 +4,7 @@
 import { useMemo, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { CalendarPlus, Check, Copy, ExternalLink, Pause, Play, Video, X } from "lucide-react";
+import { CalendarPlus, Check, ChevronDown, ChevronUp, Copy, ExternalLink, Pause, Play, Video, X } from "lucide-react";
 import { toast } from "sonner";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/legal/components/ui/dialog";
 import type { FirmApplication } from "@/legal/lib/firm-applications";
@@ -41,7 +41,8 @@ export function useConnectGoogle() {
   });
 }
 
-export function FirmGoogleMeeting({ app }: { app: FirmApplication }) {
+// compact: one line (time + Join) so the Messages tab keeps room for the texts.
+export function FirmGoogleMeeting({ app, compact = false }: { app: FirmApplication; compact?: boolean }) {
   const list = useServerFn(listFirmMeetings);
   const meetings = useQuery({
     queryKey: ["firm-meetings", app.id],
@@ -51,6 +52,8 @@ export function FirmGoogleMeeting({ app }: { app: FirmApplication }) {
   const setup = useMeetingSetup();
   const [booking, setBooking] = useState(false);
   const [moving, setMoving] = useState<MeetingWithReminders | null>(null);
+  const [expanded, setExpanded] = useState(false);
+  const collapsed = compact && !expanded;
   const next = useMemo(
     () =>
       (meetings.data ?? [])
@@ -62,10 +65,36 @@ export function FirmGoogleMeeting({ app }: { app: FirmApplication }) {
     .filter((m) => m.status !== "cancelled" && Date.parse(m.starts_at) <= Date.now() && m.id !== next?.id)
     .slice(0, 6);
   return (
-    <div className="my-2 rounded-lg border border-border bg-card p-3 text-sm">
+    <div className={`${collapsed ? "my-1 px-3 py-2" : "my-2 p-3"} rounded-lg border border-border bg-card text-sm`}>
       <div className="flex items-center gap-2">
         <Video className="h-4 w-4 shrink-0 text-emerald-600" aria-hidden />
-        <strong className="font-semibold">Google Meet</strong>
+        <strong className="shrink-0 font-semibold">Google Meet</strong>
+        {collapsed && next && (
+          <span className="min-w-0 truncate text-xs text-muted-foreground">
+            {dealTime(next.starts_at, next.zone)}
+          </span>
+        )}
+        {collapsed && next?.meet_url && (
+          <a
+            href={next.meet_url}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex shrink-0 items-center gap-1 rounded-md bg-emerald-600 px-2 py-1 text-xs font-semibold text-white"
+          >
+            <ExternalLink className="h-3.5 w-3.5" /> Join
+          </a>
+        )}
+        {compact && (next || past.length > 0) && (
+          <button
+            type="button"
+            className="ml-auto inline-flex shrink-0 items-center gap-1 rounded-md border border-border px-2 py-1 text-xs"
+            aria-expanded={expanded}
+            onClick={() => setExpanded((open) => !open)}
+          >
+            {expanded ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+            {expanded ? "Less" : "Meeting details"}
+          </button>
+        )}
         {!next && (
           <button
             type="button"
@@ -78,7 +107,7 @@ export function FirmGoogleMeeting({ app }: { app: FirmApplication }) {
       </div>
       {meetings.isLoading && <p className="mt-2 text-xs text-muted-foreground">Loading…</p>}
       {meetings.error && <p className="mt-2 text-xs text-destructive">{(meetings.error as Error).message}</p>}
-      {next ? (
+      {collapsed ? null : next ? (
         <MeetingDetails meeting={next} app={app} onMove={() => setMoving(next)} />
       ) : (
         !meetings.isLoading && (
@@ -87,7 +116,7 @@ export function FirmGoogleMeeting({ app }: { app: FirmApplication }) {
           </p>
         )
       )}
-      <PastMeetings meetings={past} />
+      {!collapsed && <PastMeetings meetings={past} />}
       {booking && (
         <BookMeetingDialog
           app={app}
