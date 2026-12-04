@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { RefreshCw, Search, ExternalLink, Mail } from "lucide-react";
 import { getFirmAdReport, getFirmLeadAlertStatus, testFirmLeadAlert } from "@/lib/firm-ads.functions";
-import { adManagerUrl, firmAdMetrics, firmAdSignal, FIRM_BOOKING_URL, type FirmAdReport } from "@/lib/firm-ads";
+import { adManagerUrl, firmAdMetrics, firmAdSignal, groupFirmAds, FIRM_BOOKING_URL, type FirmAdReport } from "@/lib/firm-ads";
 import "./firm-ads.css";
 const integer = (n: number) => n.toLocaleString("en-AU");
 const pct = (n: number | null) => n === null ? "—" : `${(n * 100).toFixed(1)}%`;
@@ -39,14 +39,15 @@ export default function FirmAds() {
   }, [fetchReport, period, from, to, refresh]);
   const rows = useMemo(() => {
     const selected = (report?.ads ?? []).filter(a => (!campaign || a.campaign === campaign) && (delivery === "all" || (delivery === "active" ? a.status === "ACTIVE" : a.status !== null && a.status !== "ACTIVE")) && `${a.name} ${a.adset} ${a.campaign} ${a.id}`.toLowerCase().includes(search.toLowerCase()));
-    return selected.sort((a,b) => {
-      const am = firmAdMetrics([a]), bm = firmAdMetrics([b]);
+    return groupFirmAds(selected).sort((a,b) => {
+      const am = firmAdMetrics(a.ads), bm = firmAdMetrics(b.ads);
       if(sort === "costPerLead") return (am.costPerLead ?? Infinity) - (bm.costPerLead ?? Infinity);
       const key = sort as "spend" | "leads" | "hookRate" | "holdRate";
       return (bm[key] ?? -1) - (am[key] ?? -1);
     });
   }, [report, campaign, delivery, search, sort]);
-  const metrics = firmAdMetrics(rows);
+  const selectedAds = rows.flatMap(row => row.ads);
+  const metrics = firmAdMetrics(selectedAds);
   const money = (n: number | null) => n === null ? "—" : new Intl.NumberFormat("en-AU", {style:"currency", currency: report?.currency ?? "AUD"}).format(n);
   const latest = health?.attempts[0];
   async function testEmail() {
@@ -77,10 +78,26 @@ export default function FirmAds() {
         <label>Delivery<select value={delivery} onChange={e=>setDelivery(e.target.value)}><option value="all">All statuses</option><option value="active">Active</option><option value="other">Paused / other</option></select></label>
         <label>Sort by<select value={sort} onChange={e=>setSort(e.target.value)}><option value="spend">Spend</option><option value="leads">Leads</option><option value="costPerLead">Lowest cost per lead</option><option value="hookRate">Hook rate</option><option value="holdRate">Hold rate</option></select></label>
       </div>
-      <div className="fa-table-wrap"><table><caption>{rows.length} ads with delivery in the selected period · Meta attribution: 7-day click / 1-day view</caption><thead><tr>{["Ad / campaign","Delivery","Spend","Leads","Cost / lead","Hook","Hold","Link CTR","Impressions","3-sec plays","ThruPlays","Readout"].map(t=><th key={t} scope="col">{t}</th>)}</tr></thead><tbody>
-        {rows.map(a=>{const m=firmAdMetrics([a]); return <tr key={a.id}><td><a href={adManagerUrl(a.id)} target="_blank" rel="noreferrer">{a.name} <ExternalLink size={12}/></a><small>{a.campaign} · {a.adset}</small><small>Ad {a.id}</small></td><td><span className={`fa-status ${a.status === "ACTIVE" ? "fa-active" : ""}`}>{a.status ? a.status.toLowerCase().replaceAll("_"," ") : "Unavailable"}</span></td><td>{money(a.spend)}</td><td>{integer(a.leads)}</td><td>{money(m.costPerLead)}</td><td>{pct(m.hookRate)}</td><td>{pct(m.holdRate)}</td><td>{pct(m.linkCtr)}</td><td>{integer(a.impressions)}</td><td>{a.threeSecond === null ? "—" : integer(a.threeSecond)}</td><td>{a.thruPlays === null ? "—" : integer(a.thruPlays)}</td><td>{firmAdSignal(a,report.ads)}</td></tr>})}
+      <div className="fa-table-wrap"><table><caption>{rows.length} {rows.length === 1 ? "creative" : "creatives"} · {selectedAds.length} {selectedAds.length === 1 ? "ad" : "ads"} with delivery in the selected period · Copies combined · Meta attribution: 7-day click / 1-day view</caption><thead><tr>{["Ad / campaign","Delivery","Spend","Leads","Cost / lead","Hook","Hold","Link CTR","Impressions","3-sec plays","ThruPlays","Readout"].map(t=><th key={t} scope="col">{t}</th>)}</tr></thead><tbody>
+        {rows.map(group => {
+          const m = firmAdMetrics(group.ads);
+          const statuses = [...new Set(group.ads.map(a => a.status))];
+          const statusLabel = (status: string | null) => status ? status.toLowerCase().replaceAll("_", " ") : "unavailable";
+          const videoAds = group.ads.filter(a => a.threeSecond !== null);
+          const videoTotal = (key: "threeSecond" | "thruPlays") => videoAds.length && videoAds.every(a => a[key] !== null) ? integer(videoAds.reduce((n, a) => n + a[key]!, 0)) : "—";
+          return <tr key={group.id}>
+            <td><a href={adManagerUrl(group.ads.map(a => a.id))} target="_blank" rel="noreferrer">{group.name} <ExternalLink size={12}/></a>
+              <small>{[...new Set(group.ads.map(a => a.campaign))].join(" · ")}</small>
+              {group.ads.length > 1 ? <details className="fa-copies"><summary>{group.ads.length} ads combined</summary>
+                {group.ads.map(a => <div key={a.id}><a href={adManagerUrl(a.id)} target="_blank" rel="noreferrer">{a.name} <ExternalLink size={12}/></a><small>{a.adset} · {statusLabel(a.status)}</small><small>Ad {a.id}</small></div>)}
+              </details> : <small>{group.ads[0].adset} · Ad {group.ads[0].id}</small>}
+            </td>
+            <td><span className={`fa-status ${statuses.length === 1 && statuses[0] === "ACTIVE" ? "fa-active" : ""}`}>{statuses.length > 1 ? "Mixed" : statusLabel(statuses[0])}</span>{statuses.length > 1 && statuses.map(status => <small key={status ?? "unknown"}>{group.ads.filter(a => a.status === status).length} {statusLabel(status)}</small>)}</td>
+            <td>{money(m.spend)}</td><td>{integer(m.leads)}</td><td>{money(m.costPerLead)}</td><td>{pct(m.hookRate)}</td><td>{pct(m.holdRate)}</td><td>{pct(m.linkCtr)}</td><td>{integer(m.impressions)}</td><td>{videoTotal("threeSecond")}</td><td>{videoTotal("thruPlays")}</td><td>{firmAdSignal(m, report.ads)}</td>
+          </tr>;
+        })}
       </tbody></table>{!rows.length && <div className="fa-loading">No ads with delivery match this period and these filters.</div>}</div>
-      <p className="fa-footnote">Includes ads that have since been paused, deleted or archived. All available history uses Meta’s maximum retained reporting period. Lead totals are Meta-attributed results and may differ from the CRM. Readouts compare cost per lead with this account’s average; fewer than 5 leads or 1,000 impressions is early data.</p>
+      <p className="fa-footnote">Copies with the same ad name are combined, including names ending in “Copy”. Filters select which copies contribute; rates use their combined counts. Includes ads that have since been paused, deleted or archived. All available history uses Meta’s maximum retained reporting period. Lead totals are Meta-attributed results and may differ from the CRM. Readouts compare cost per lead with this account’s average; fewer than 5 leads or 1,000 impressions is early data.</p>
     </>}
     <details className="fa-followup"><summary><Mail size={16}/> Lead follow-up <span>{health ? (health.configured ? "Email connection configured" : "Email needs attention") : "Check email and calendar"}</span></summary>
       <div className="fa-followup-body"><div><h2>New-firm email alerts</h2>{healthError && <p role="alert">{healthError}</p>}{health && <><p>Recipient: <strong>{health.recipient}</strong></p><p>{!health.configured ? "The email connection needs attention." : latest ? `Last attempt: ${latest.status === "sent" ? "accepted by provider" : latest.status} · ${date(latest.created_at)}` : "No recorded send receipt yet. Send a test to verify the connection."}</p>{latest?.error_message && <p role="alert">{latest.error_message}</p>}{!health.logAvailable && <p>Email log unavailable; receipt history could not be checked.</p>}{health.latestLeadAt && <p>Latest CRM application: {date(health.latestLeadAt)}</p>}</>}

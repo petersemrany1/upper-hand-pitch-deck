@@ -33,3 +33,29 @@ test("period switches ignore stale responses, failed refresh clears figures, and
   expect(host.textContent).toContain("Meta access unavailable");expect(host.textContent).not.toContain("$100.00");expect(testsSent).toBe(0);
  }finally{await act(async()=>root.unmount());host.remove();}
 });
+test("renders one row per creative, with combined totals and filters applied to individual copies", async () => {
+ const host=document.createElement("div");document.body.append(host);const root=createRoot(host);
+ try {
+  const request=pending.length;
+  await act(async()=>root.render(createElement(FirmAds)));
+  await act(async()=>pending[request].resolve({...report, ads:[
+   {...report.ads[0],name:"Legal Green Screen | AUS – Copy",spend:200,leads:2},
+   {...report.ads[0],id:"2",name:"Legal Green Screen | AUS",adset:"Old audience",status:"ADSET_PAUSED",spend:100,leads:4},
+  ]}));
+  expect(host.querySelectorAll("tbody tr").length).toBe(1);
+  expect(host.querySelector("caption")?.textContent).toContain("1 creative · 2 ads");
+  let cells=host.querySelectorAll("tbody tr td");
+  expect(cells[0].querySelector("a")?.textContent).toContain("Legal Green Screen | AUS");
+  expect(cells[0].querySelector("a")?.textContent).not.toContain("Copy");
+  expect(cells[0].querySelector("details summary")?.textContent).toBe("2 ads combined");
+  expect(cells[1].textContent).toContain("Mixed");
+  expect(cells[2].textContent).toBe("$300.00");expect(cells[3].textContent).toBe("6");expect(cells[4].textContent).toBe("$50.00");
+  const delivery=[...host.querySelectorAll("label")].find(l=>l.textContent?.startsWith("Delivery"))!.querySelector("select")!;
+  await act(async()=>{delivery.value="active";delivery.dispatchEvent(new browser.Event("change",{bubbles:true}) as unknown as Event);});
+  cells=host.querySelectorAll("tbody tr td");
+  expect(cells[2].textContent).toBe("$200.00");expect(cells[3].textContent).toBe("2");
+  expect(host.querySelector("caption")?.textContent).toContain("1 creative · 1 ad");
+  expect(host.querySelector("tbody details")).toBeNull();
+  expect(testsSent).toBe(0);
+ } finally {await act(async()=>root.unmount());host.remove();}
+});
