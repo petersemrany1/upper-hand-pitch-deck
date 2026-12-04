@@ -1,7 +1,37 @@
 import { expect, test } from "bun:test";
 import { fetchFirmAds } from "./firm-ads.server";
-import { firmAdMetrics, type FirmAd } from "./firm-ads";
+import { adManagerUrl, firmAdMetrics, groupFirmAds, type FirmAd } from "./firm-ads";
 const base: FirmAd = { id:"1", name:"Same name", campaign:"Firms", adset:"Lawyers", status:"ACTIVE", spend:100, impressions:1000, leads:4, linkClicks:12, threeSecond:300, thruPlays:90, p50:null,p100:null };
+test("combines duplicate pitch and green-screen copies across ad sets without losing performance", () => {
+  const ads = [
+    {...base, id:"52553656070835", name:"Legal Pitch | Targeted", spend:4854.95, leads:21, impressions:44690, threeSecond:9140, thruPlays:3843},
+    {...base, id:"52545648608235", name:"Legal Pitch | Targeted", adset:"Old audience", status:"ADSET_PAUSED", spend:1612.67, leads:20, impressions:18079, threeSecond:3397, thruPlays:1227},
+    {...base, id:"52563168710835", name:"Legal Green Screen | AUS – Copy", spend:1641.41, leads:13, impressions:19111, threeSecond:2762, thruPlays:772},
+    {...base, id:"52560940761435", name:"Legal Green Screen | AUS", adset:"Green screen", spend:1037.75, leads:11, impressions:11880, threeSecond:1799, thruPlays:662},
+    {...base, id:"other", name:"Legal | Targeted"},
+  ];
+  const groups = groupFirmAds(ads);
+  expect(groups.map(g => g.name)).toEqual(["Legal Pitch | Targeted", "Legal Green Screen | AUS", "Legal | Targeted"]);
+  const pitch = firmAdMetrics(groups[0].ads), green = firmAdMetrics(groups[1].ads);
+  expect(pitch.spend).toBe(6467.62); expect(pitch.leads).toBe(41);
+  expect(pitch.hookRate).toBeCloseTo(12537 / 62769); expect(pitch.holdRate).toBeCloseTo(5070 / 12537);
+  expect(green.spend).toBe(2679.16); expect(green.leads).toBe(24);
+  expect(green.costPerLead).toBeCloseTo(2679.16 / 24);
+  expect(green.hookRate).toBeCloseTo(4561 / 30991); expect(green.holdRate).toBeCloseTo(1434 / 4561);
+  expect(firmAdMetrics(groups.flatMap(g => g.ads))).toEqual(firmAdMetrics(ads));
+  expect(new URL(adManagerUrl(groups[0].ads.map(a => a.id))).searchParams.get("selected_ad_ids")).toBe("52553656070835,52545648608235");
+  expect(ads[2].name).toBe("Legal Green Screen | AUS – Copy");
+});
+test("copy suffixes group consistently while real creative variants stay separate", () => {
+  const names = ["Green Screen – Copy", "Green Screen - Copy (2)", "Green Screen — Copy - Copy", "Green Screen", "Green Screen – New Hook", "Copywriting"];
+  const groups = groupFirmAds(names.map((name, i) => ({...base, id:String(i), name})));
+  expect(groups.map(g => [g.name, g.ads.length])).toEqual([["Green Screen", 4], ["Green Screen – New Hook", 1], ["Copywriting", 1]]);
+});
+test("grouping retains raw video availability for weighted rates", () => {
+  const group = groupFirmAds([base, {...base, id:"2", name:"Same name – Copy", threeSecond:null, thruPlays:null, impressions:5000}])[0];
+  expect(firmAdMetrics(group.ads).hookRate).toBe(.3);
+  expect(firmAdMetrics(group.ads).holdRate).toBe(.3);
+});
 test("rates weight underlying counts, exclude image impressions, and keep zero leads undefined",()=>{
   const report = firmAdMetrics([base,{...base,id:"2",spend:50,impressions:100,leads:0,threeSecond:50,thruPlays:10},{...base,id:"image",impressions:5000,threeSecond:null,thruPlays:null}]);
   expect(report.hookRate).toBeCloseTo(350/1100); expect(report.holdRate).toBeCloseTo(100/350);
