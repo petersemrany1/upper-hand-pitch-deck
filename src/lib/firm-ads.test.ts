@@ -10,13 +10,16 @@ test("rates weight underlying counts, exclude image impressions, and keep zero l
   expect(firmAdMetrics([base,{...base,thruPlays:null}]).holdRate).toBeNull();
 });
 const raw = { ad_id:"1",ad_name:"Same name",spend:"100.25",impressions:"1000",actions:[{action_type:"lead",value:"3"},{action_type:"onsite_conversion.lead_grouped",value:"3"},{action_type:"video_view",value:"250"}],video_thruplay_watched_actions:[{action_type:"video_view",value:"75"}] };
-function mocked(page: (url: URL)=>unknown) {
+function mocked(page: (url: URL)=>unknown, accountId = "act_1196309936030194") {
   return (async (url: RequestInfo | URL, init?: RequestInit)=> {
     const u = new URL(String(url)); expect(u.origin).toBe("https://graph.facebook.com"); expect(u.pathname).toContain("act_1196309936030194");
     expect(u.searchParams.has("access_token")).toBe(false); expect((init?.headers as Record<string,string>).Authorization).toBe("Bearer fixture");
-    return Response.json(u.pathname.endsWith("/insights") ? page(u) : u.pathname.endsWith("/ads") ? {data:[{id:"1",effective_status:"PAUSED"},{id:"2",effective_status:"ARCHIVED"}]} : {id:"1196309936030194",name:"Bold - Marketing",currency:"AUD",timezone_name:"Australia/Sydney"});
+    return Response.json(u.pathname.endsWith("/insights") ? page(u) : u.pathname.endsWith("/ads") ? {data:[{id:"1",effective_status:"PAUSED"},{id:"2",effective_status:"ARCHIVED"}]} : {id:accountId,name:"Bold - Marketing",currency:"AUD",timezone_name:"Australia/Sydney"});
   }) as typeof fetch;
 }
+test("requires the exact Bold Marketing account in Meta's prefixed format",async()=>{
+  await expect(fetchFirmAds("fixture",{},mocked(()=>({data:[raw]}),"act_999"))).rejects.toThrow();
+});
 test("reads every page, preserves identical names by ID, includes archived ads, no lead double counting",async()=>{
   const r=await fetchFirmAds("fixture",{},mocked(u=> {
     expect(u.searchParams.get("date_preset")).toBe("maximum"); expect(u.searchParams.get("filtering")).toContain("DELETED");

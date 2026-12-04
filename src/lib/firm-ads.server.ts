@@ -31,7 +31,8 @@ export async function fetchFirmAds(token: string, range: FirmAdRange, fetcher: t
     } while (after);
     return rows;
   }
-  const account = z.object({ id: z.literal(FIRM_AD_ACCOUNT), name: z.string(), currency: z.string().regex(/^[A-Z]{3}$/), timezone_name: z.string() }).parse(await graph(accountPath, { fields: "id,name,currency,timezone_name" }));
+  // Graph's ad-account `id` includes the act_ prefix (unlike account_id).
+  const account = z.object({ id: z.literal(accountPath), name: z.string(), currency: z.string().regex(/^[A-Z]{3}$/), timezone_name: z.string() }).parse(await graph(accountPath, { fields: "id,name,currency,timezone_name" }));
   const raw = await pages(`${accountPath}/insights`, {
     level: "ad", fields: "ad_id,ad_name,campaign_name,adset_name,spend,impressions,inline_link_clicks,actions,video_thruplay_watched_actions,video_p50_watched_actions,video_p100_watched_actions",
     ...(range.from && range.to ? { time_range: JSON.stringify({ since: range.from, until: range.to }) } : { date_preset: "maximum" }),
@@ -75,5 +76,6 @@ export async function loadFirmAds(range: FirmAdRange, refresh = false) {
     try { const report = await fetchFirmAds(token, range); cached = { key, at: Date.now(), report }; return report; }
     catch (e) { last = e; }
   }
+  if (last instanceof z.ZodError) throw new Error("Meta returned an unexpected report format. No partial totals are shown. Please refresh or check the Meta connection.");
   throw last;
 }
