@@ -2,9 +2,10 @@ import { beforeEach, expect, mock, test } from "bun:test";
 const notes = new Map<string, string>();
 let blocked = false;
 let providerFails = false;
+let messagePrefix = "MM";
 let phone = "0412345678";
 const send = mock(async () => ({ ok: !providerFails, status: providerFails ? 403 : 201,
-  json: providerFails ? { code: 20003 } : { sid: "SM" + "a".repeat(32) } }));
+  json: providerFails ? { code: 20003 } : { sid: messagePrefix + "a".repeat(32) } }));
 mock.module("@/legal/integrations/supabase/client.server", () => ({ supabaseAdmin: { from: (table: string) => {
   if (table === "firm_applications") return { select: () => ({ eq: () => ({ maybeSingle: async () => ({
     data: { id: "app", phone }, error: null }) }) }) };
@@ -27,7 +28,7 @@ const { sendFirmWalkthrough, walkthroughRecipient } = await import("./firm-walkt
 const valid = () => ({ form_id: "1878354043168698", page_id: "1209516142251694", lead_id: "123456789",
   wa_checkbox_key: "consent", wa_checkbox_checked: "1", first_name: "Alex Jones",
   phone: "0412345678", meta_created_at: new Date().toISOString() });
-beforeEach(() => { notes.clear(); send.mockClear(); blocked = false; providerFails = false; phone = "0412345678"; });
+beforeEach(() => { notes.clear(); send.mockClear(); blocked = false; providerFails = false; messagePrefix = "MM"; phone = "0412345678"; });
 test("other forms, missing data, stale submissions and unchecked boxes never send", async () => {
   for (const patch of [{form_id: "old"}, {page_id:"another"}, {wa_checkbox_checked:"0"},
     {wa_checkbox_checked:"false"}, {wa_checkbox_checked:""}, {wa_checkbox_key:""}, {lead_id:"test"},
@@ -56,4 +57,12 @@ test("records a provider failure and holds an automatic replay", async () => {
   expect([...notes.values()][0]).toContain("20003");
   expect(await sendFirmWalkthrough(valid())).toBe("already_processed");
   expect(send).toHaveBeenCalledTimes(1);
+});
+
+test("records both Twilio media and standard message receipts", async () => {
+  for (const [index, prefix] of ["MM", "SM"].entries()) {
+    messagePrefix = prefix;
+    expect(await sendFirmWalkthrough({ ...valid(), lead_id: String(123456789 + index) })).toBe("accepted");
+    expect([...notes.values()].at(-1)).toContain(prefix + "a".repeat(32));
+  }
 });
