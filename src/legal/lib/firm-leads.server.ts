@@ -89,7 +89,23 @@ export function mapLead(body: unknown): MappedLead {
   };
 }
 
-export async function ingestFirmLead(body: unknown): Promise<{ status: string }> {
+type RecentFirmContact = { id: string; email: string | null; phone: string | null };
+
+export function matchRecentFirmContact(recent: RecentFirmContact[], phone: string | null, email: string | null) {
+  const tail = digits(phone).slice(-9);
+  const candidates = recent.map(row => ({
+    id: row.id,
+    emailMatches: !!email && row.email?.toLowerCase() === email,
+    mobileMatches: tail.length === 9 && digits(row.phone).slice(-9) === tail,
+  })).filter(row => row.emailMatches || row.mobileMatches);
+  if (!candidates.length) return null;
+  // Deduplicate on either contact field. A fresh video request may be attached
+  // only when both fields identify exactly one stored application.
+  const exact = candidates.filter(row => row.emailMatches && row.mobileMatches);
+  return { status: "duplicate_contact", applicationId: exact.length === 1 ? exact[0].id : undefined };
+}
+
+export async function ingestFirmLead(body: unknown): Promise<{ status: string; applicationId?: string }> {
   const { supabaseAdmin } = await import("@/legal/integrations/supabase/client.server");
   const mapped = mapLead(body);
   const raw = (body && typeof body === "object" ? body : { value: body }) as AnyRecord;
@@ -100,7 +116,7 @@ export async function ingestFirmLead(body: unknown): Promise<{ status: string }>
       .select("id")
       .eq("lead_id", mapped.lead_id)
       .maybeSingle();
-    if (data) return { status: "duplicate_lead_id" };
+    if (data) return { status: "duplicate_lead_id", applicationId: data.id };
   }
 
   const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
@@ -112,12 +128,8 @@ export async function ingestFirmLead(body: unknown): Promise<{ status: string }>
       .select("id, phone, email")
       .gte("created_at", since)
       .limit(2000);
-    const dup = (recent ?? []).some((row) => {
-      if (mapped.email && row.email && row.email.toLowerCase() === mapped.email) return true;
-      if (tail.length === 9 && digits(row.phone).slice(-9) === tail) return true;
-      return false;
-    });
-    if (dup) return { status: "duplicate_contact" };
+    const existing = matchRecentFirmContact(recent ?? [], mapped.phone, mapped.email);
+    if (existing) return existing;
   }
 
   const { data: created, error } = await supabaseAdmin
@@ -146,7 +158,7 @@ export async function ingestFirmLead(body: unknown): Promise<{ status: string }>
     console.error("[firm-leads] alert failed after lead was saved");
   }
 
-  return { status: "created" };
+  return { status: "created", applicationId: created?.id };
 }
 
 async function withdrawFromColdCalling(app: {
@@ -198,15 +210,16 @@ export async function handleFirmLeadRequest(request: Request): Promise<Response>
   let walkthrough: string | undefined;
   let bookingFollowUp: Awaited<ReturnType<typeof enqueueFirmBookingFollowUps>> | undefined;
   try {
-    if (body !== null) status = (await ingestFirmLead(body)).status;
+    const intake = body !== null ? await ingestFirmLead(body) : undefined;
+    status = intake?.status ?? status;
     if (automatedDelivery && body !== null) {
       if (status === "error_logged") throw new Error("Lead could not be saved");
       const [booking, video] = await Promise.allSettled([
         enqueueFirmBookingFollowUps(mapLead(body).lead_id),
         (async () => {
-          if (status !== "created" && status !== "duplicate_lead_id") return "skipped";
+          if (!intake?.applicationId) return "skipped";
           const { sendFirmWalkthrough } = await import("./firm-walkthrough.server");
-          return sendFirmWalkthrough(body);
+          return sendFirmWalkthrough(body, intake.applicationId);
         })(),
       ]);
       if (booking.status === "rejected") throw booking.reason;

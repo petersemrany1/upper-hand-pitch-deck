@@ -34,12 +34,12 @@ function receiptId(leadId: string) {
 
 /** Only called with the verified Make request. Source fields from a public CRM row
  * must never authorise a WhatsApp send or change its destination. */
-export async function sendFirmWalkthrough(input: unknown) {
+export async function sendFirmWalkthrough(input: unknown, applicationId: string) {
   const recipient = walkthroughRecipient(input);
   if (!recipient) return "skipped";
   const { leadId, phone, firstName } = recipient;
   const { data: app, error } = await supabaseAdmin.from("firm_applications")
-    .select("id,phone").eq("lead_id", leadId).maybeSingle();
+    .select("id,phone").eq("id", applicationId).maybeSingle();
   if (error) throw error;
   if (!app || toAuE164(app.phone) !== phone) return "no_matching_application";
   if (await firmTextBlocked(phone)) return "opted_out";
