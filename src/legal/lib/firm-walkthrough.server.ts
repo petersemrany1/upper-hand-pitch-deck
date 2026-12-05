@@ -65,7 +65,7 @@ export async function sendFirmWalkthrough(input: unknown) {
     return "unconfirmed";
   }
   const sid = result.json.sid;
-  if (!result.ok || typeof sid !== "string" || !/^SM[0-9a-f]{32}$/i.test(sid)) {
+  if (!result.ok || typeof sid !== "string" || !/^(?:SM|MM)[0-9a-f]{32}$/i.test(sid)) {
     const code = typeof result.json.code === "number" ? result.json.code : result.status;
     await record("WhatsApp walkthrough was not confirmed by Twilio (code " + code + "). Check the message log.");
     return "provider_error";
