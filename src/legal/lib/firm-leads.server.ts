@@ -195,12 +195,24 @@ export async function handleFirmLeadRequest(request: Request): Promise<Response>
   }
 
   let status = "ignored";
+  let walkthrough: string | undefined;
   let bookingFollowUp: Awaited<ReturnType<typeof enqueueFirmBookingFollowUps>> | undefined;
   try {
     if (body !== null) status = (await ingestFirmLead(body)).status;
     if (automatedDelivery && body !== null) {
       if (status === "error_logged") throw new Error("Lead could not be saved");
-      bookingFollowUp = await enqueueFirmBookingFollowUps(mapLead(body).lead_id);
+      const [booking, video] = await Promise.allSettled([
+        enqueueFirmBookingFollowUps(mapLead(body).lead_id),
+        (async () => {
+          if (status !== "created" && status !== "duplicate_lead_id") return "skipped";
+          const { sendFirmWalkthrough } = await import("./firm-walkthrough.server");
+          return sendFirmWalkthrough(body);
+        })(),
+      ]);
+      if (booking.status === "rejected") throw booking.reason;
+      if (video.status === "rejected") throw video.reason;
+      bookingFollowUp = booking.value;
+      walkthrough = video.value;
     }
   } catch (error) {
     console.error("[firm-leads] ingest failed", error);
@@ -210,7 +222,7 @@ export async function handleFirmLeadRequest(request: Request): Promise<Response>
     if (automatedDelivery) return Response.json({ ok: false, status }, { status: 500 });
   }
 
-  return new Response(JSON.stringify({ ok: true, status, booking_follow_up: bookingFollowUp }), {
+  return new Response(JSON.stringify({ ok: true, status, booking_follow_up: bookingFollowUp, whatsapp_walkthrough: walkthrough }), {
     status: 200,
     headers: { "content-type": "application/json" },
   });
