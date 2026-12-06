@@ -5333,6 +5333,122 @@ export type Database = {
           },
         ]
       }
+      legal_firm_final_videos: {
+        Row: {
+          application_id: string
+          approved_at: string | null
+          approved_by: string | null
+          created_at: string
+          email_attempt_at: string | null
+          email_error: string | null
+          first_name: string
+          id: string
+          last_error: string | null
+          media_expires_at: string | null
+          media_path: string | null
+          media_token: string
+          message_sid: string | null
+          next_check_at: string | null
+          notes: string
+          phone_snapshot: string
+          render_input: string | null
+          render_job: string | null
+          render_key: string
+          render_phase: string | null
+          review_email_at: string | null
+          sms_id: string | null
+          sms_permission: boolean
+          state: string
+          template: string
+          updated_at: string
+          version: number
+          wa_permission: boolean
+        }
+        ComputedFields: never
+        Insert: {
+          application_id: string
+          approved_at?: string | null
+          approved_by?: string | null
+          created_at?: string
+          email_attempt_at?: string | null
+          email_error?: string | null
+          first_name: string
+          id?: string
+          last_error?: string | null
+          media_expires_at?: string | null
+          media_path?: string | null
+          media_token?: string
+          message_sid?: string | null
+          next_check_at?: string | null
+          notes?: string
+          phone_snapshot: string
+          render_input?: string | null
+          render_job?: string | null
+          render_key?: string
+          render_phase?: string | null
+          review_email_at?: string | null
+          sms_id?: string | null
+          sms_permission?: boolean
+          state?: string
+          template: string
+          updated_at?: string
+          version?: number
+          wa_permission?: boolean
+        }
+        Update: {
+          application_id?: string
+          approved_at?: string | null
+          approved_by?: string | null
+          created_at?: string
+          email_attempt_at?: string | null
+          email_error?: string | null
+          first_name?: string
+          id?: string
+          last_error?: string | null
+          media_expires_at?: string | null
+          media_path?: string | null
+          media_token?: string
+          message_sid?: string | null
+          next_check_at?: string | null
+          notes?: string
+          phone_snapshot?: string
+          render_input?: string | null
+          render_job?: string | null
+          render_key?: string
+          render_phase?: string | null
+          review_email_at?: string | null
+          sms_id?: string | null
+          sms_permission?: boolean
+          state?: string
+          template?: string
+          updated_at?: string
+          version?: number
+          wa_permission?: boolean
+        }
+        Relationships: [
+          {
+            foreignKeyName: "legal_firm_final_videos_application_id_fkey"
+            columns: ["application_id"]
+            isOneToOne: false
+            referencedRelation: "legal_crm_firm_overview"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "legal_firm_final_videos_application_id_fkey"
+            columns: ["application_id"]
+            isOneToOne: false
+            referencedRelation: "legal_firm_applications"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "legal_firm_final_videos_application_id_fkey"
+            columns: ["application_id"]
+            isOneToOne: false
+            referencedRelation: "legal_firm_video_preparation"
+            referencedColumns: ["application_id"]
+          },
+        ]
+      }
       legal_firm_greeting_clips: {
         Row: {
           created_at: string
@@ -6322,6 +6438,7 @@ export type Database = {
           clip_id: string | null
           completed_at: string | null
           enrolled_at: string
+          receipt_check_at: string | null
           revision: number
           source: string
           walkthrough_status: string
@@ -6332,6 +6449,7 @@ export type Database = {
           clip_id?: string | null
           completed_at?: string | null
           enrolled_at?: string
+          receipt_check_at?: string | null
           revision?: number
           source: string
           walkthrough_status?: string
@@ -6341,6 +6459,7 @@ export type Database = {
           clip_id?: string | null
           completed_at?: string | null
           enrolled_at?: string
+          receipt_check_at?: string | null
           revision?: number
           source?: string
           walkthrough_status?: string
@@ -6375,6 +6494,40 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      legal_firm_video_settings: {
+        Row: {
+          benefits_source: string | null
+          reviewer: string | null
+          singleton: boolean
+          wa_candidate: string | null
+          wa_check_at: string | null
+          wa_status: string | null
+          wa_template: string | null
+          walkthrough_source: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          benefits_source?: string | null
+          reviewer?: string | null
+          singleton?: boolean
+          wa_candidate?: string | null
+          wa_check_at?: string | null
+          wa_status?: string | null
+          wa_template?: string | null
+          walkthrough_source?: string | null
+        }
+        Update: {
+          benefits_source?: string | null
+          reviewer?: string | null
+          singleton?: boolean
+          wa_candidate?: string | null
+          wa_check_at?: string | null
+          wa_status?: string | null
+          wa_template?: string | null
+          walkthrough_source?: string | null
+        }
+        Relationships: []
       }
       legal_firm_voice_checks: {
         Row: {
@@ -10145,12 +10298,23 @@ export type Database = {
       legal_firm_video_queue: {
         Row: {
           application_id: string | null
+          change_request: string | null
           clip_id: string | null
           clip_name: string | null
           clip_state: string | null
+          due_at: string | null
+          email_error: string | null
           enrolled_at: string | null
+          final_error: string | null
+          final_id: string | null
+          final_state: string | null
+          final_template: string | null
+          final_updated_at: string | null
+          final_version: number | null
           first_name: string | null
+          missed_calls: number | null
           next_step: string | null
+          review_email_at: string | null
           revision: number | null
           template: string | null
           walkthrough_status: string | null
@@ -10955,6 +11119,10 @@ export type Database = {
         }
         Returns: string
       }
+      legal_claim_final_video_send: {
+        Args: { p_id: string; p_sms: boolean }
+        Returns: boolean
+      }
       legal_claim_firm_meeting_reminder: {
         Args: { p_id: string }
         Returns: boolean
@@ -11001,6 +11169,18 @@ export type Database = {
       legal_current_sales_rep_id: {
         Args: Record<PropertyKey, never>
         Returns: string
+      }
+      legal_decide_final_video: {
+        Args: {
+          p_actor: string
+          p_app: string
+          p_approve: boolean
+          p_notes: string
+          p_sms: boolean
+          p_video: string
+          p_wa: boolean
+        }
+        Returns: undefined
       }
       legal_finish_firm_pack_notification: {
         Args: { p_claim: string; p_order: string; p_sent: boolean }
@@ -11322,6 +11502,7 @@ export type Database = {
         Args: { p_rep_id: string }
         Returns: string[]
       }
+      legal_start_final_video: { Args: { p_app: string }; Returns: string }
       legal_store_contact_inbound: {
         Args: {
           p_body: string
