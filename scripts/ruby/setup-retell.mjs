@@ -26,7 +26,7 @@ const llmBody = {
   begin_message: null,
   general_prompt: prompt,
   general_tools: [
-    { type: "end_call", name: "end_call", description: "Hang up. Only after you have told the patient the outcome and said your full goodbye line out loud (e.g. \"Okay great, thanks for that. We look forward to seeing you then. Bye!\"). Never straight after another tool call." },
+    { type: "end_call", name: "end_call", description: "Hang up. Only after you have told the patient the outcome and said your full goodbye line out loud (e.g. \"Okay great, thanks for that. We look forward to seeing you on Tuesday. Have a good one. Bye!\"). Never straight after another tool call." },
     tool("confirm_appointment", "Mark the booking as confirmed. Call this as soon as the patient clearly says they're coming.", { type: "object", properties: {} }),
     tool("get_available_times", "Look up open consultation times at the patient's clinic. Optionally limit to a date range.", {
       type: "object",
@@ -87,7 +87,12 @@ const agentBody = {
   webhook_events: ["call_started", "call_ended", "call_analyzed"],
   max_call_duration_ms: 6 * 60 * 1000,
   end_call_after_silence_ms: 20000,
-  enable_backchannel: true,
+  // Peter (2026-12-06): the automatic "uh-huh" sounded the same each time and came across condescending.
+  enable_backchannel: false,
+  // Line noise right after "hello" was cutting off her first words and restarting them.
+  interruption_sensitivity: 0.6,
+  // Phones that screen unknown callers get a clear who-and-why.
+  call_screening_option: { agent_identity: "Ruby, calling on behalf of the hair transplant clinic", call_purpose: "about your upcoming hair transplant consultation" },
   // Peter (2026-12-06): no voicemail message; just try again at the next call time.
   voicemail_option: { action: { type: "hangup" } },
 };
