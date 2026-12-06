@@ -23,6 +23,7 @@ export const estimateNameEdit = createServerFn({ method: "POST" })
   });
 const hours = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 const input = z.discriminatedUnion("action", [
+  z.object({action:z.literal("private-test"), id:z.string().uuid(), key:z.string().regex(/^[a-f0-9]{64}$/), stop:z.boolean()}),
   z.object({
     action: z.literal("approve"),
     key: z.string().regex(/^[a-f0-9]{64}$/),
@@ -57,6 +58,10 @@ export const changeWhatsAppDesk = createServerFn({ method: "POST" })
         .eq("id", data.app)
         .maybeSingle();
       if (a.error || !a.data) throw Error("Applicant unavailable");
+    }
+    if (data.action === "private-test") {
+      await (await import("./firm-whatsapp.server")).decidePrivateTest(context.userId,data.id,data.key,data.stop);
+      return {ok:true};
     }
     if (data.action === "approve") {
       await (

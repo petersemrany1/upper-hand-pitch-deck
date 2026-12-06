@@ -586,6 +586,74 @@ async function prepareDraft(j: Job) {
   };
 }
 
+async function submitWhatsAppTemplate(phone: string, name: string, sid: string, mediaFile?: string) {
+  const vars: Record<string, string> = { "1": name };
+  if (mediaFile) vars["2"] = mediaFile;
+  return twilioForm("/Messages.json", {
+    From: WA_FROM, To: "whatsapp:" + phone, ContentSid: sid, ContentVariables: JSON.stringify(vars),
+  }, true);
+}
+
+const privateTests = () => db.from("legal_firm_private_wa_tests");
+async function privateTestPreview() {
+  const app = legalEnv["SYNC_TEST_APPLICATION_ID"];
+  if (!app) return null;
+  const row = result(await privateTests().select("*").eq("application_id", app)
+    .order("created_at", { ascending: false }).limit(1).maybeSingle());
+  if (!row) return null;
+  const media = portal + videos.business.path;
+  const body = previewBody("business", row.first_name, media, false);
+  const key = createHash("sha256").update(JSON.stringify([row.id, app, row.phone, row.template_sid, body, media])).digest("hex");
+  const status = row.status === "ready" && Date.parse(row.expires_at) <= Date.now() ? "expired" : row.status;
+  return { id: String(row.id), key, phone: String(row.phone), name: String(row.first_name), body, media, status: String(status) };
+}
+
+export async function decidePrivateTest(actor: string, id: string, key: string, stop: boolean) {
+  const profile = await videoSettings();
+  if (!actor || profile.reviewer !== actor) throw Error("Only Peter can approve his private test.");
+  const view = await privateTestPreview();
+  if (!view || view.id !== id || view.key !== key || view.status !== "ready") throw Error("Refresh the private test preview.");
+  if (stop) {
+    result(await privateTests().update({status:"stopped"}).eq("id",id).eq("status","ready"));
+    return;
+  }
+  const app = legalEnv["SYNC_TEST_APPLICATION_ID"]!;
+  const [person, template, config] = await Promise.all([
+    db.from("legal_firm_applications").select("phone,first_name").eq("id",app).single().then(result),
+    templates().select("sid,status").eq("variant","business").single().then(result),
+    settings().select("enabled").single().then(result),
+  ]);
+  if (!config?.enabled || !person || person.first_name !== view.name || toAuE164(person.phone) !== view.phone ||
+      template?.status !== "approved" || !template.sid || await firmTextBlocked(view.phone))
+    throw Error("Private test recipient, template or sending settings need review.");
+  const claim = result(await privateTests().update({status:"sending",approved_by:actor,approved_at:now()})
+    .eq("id",id).eq("application_id",app).eq("phone",view.phone).eq("first_name",view.name).eq("template_sid",template.sid)
+    .eq("status","ready").gt("expires_at",now()).select("id").maybeSingle());
+  if (!claim) throw Error("This private test has already been handled.");
+  let status = "unknown", sid: string | null = null;
+  try {
+    const out = await submitWhatsAppTemplate(view.phone,view.name,template.sid);
+    if (out.ok && /^(SM|MM)[0-9a-f]{32}$/i.test(String(out.json.sid))) { status = "accepted"; sid = String(out.json.sid); }
+    else if (!out.ok && out.status >= 400 && out.status < 500) status = "failed";
+  } finally {
+    result(await privateTests().update({status,sid}).eq("id",id).eq("status","sending"));
+  }
+  if (status !== "accepted") throw Error("Check the provider receipt before another test.");
+}
+
+async function refreshPrivateTestReceipt() {
+  const app = legalEnv["SYNC_TEST_APPLICATION_ID"];
+  if (!app) return;
+  const row = result(await privateTests().select("id,sid,phone,status").eq("application_id",app)
+    .in("status",["accepted","sent","delivered"]).order("created_at",{ascending:false}).limit(1).maybeSingle());
+  if (!row?.sid) return;
+  const m = await providerGet("/"+encodeURIComponent(row.sid)+".json");
+  if (m.sid!==row.sid || m.to!=="whatsapp:"+row.phone || m.from!==WA_FROM) return;
+  const state = ["failed","undelivered","canceled"].includes(m.status) ? "failed" : m.status;
+  if (["sent","delivered","read","failed"].includes(state) && state!==row.status)
+    result(await privateTests().update({status:state}).eq("id",row.id).eq("status",row.status));
+}
+
 export async function approveOutreach(
   app: string,
   id: string,
@@ -634,18 +702,7 @@ export async function approveOutreach(
           ? "accepted"
           : "unknown";
     } else {
-      const vars: Record<string, string> = { "1": draft.name };
-      if (draft.finalId) vars["2"] = draft.url.split("/").pop()!;
-      const out = await twilioForm(
-        "/Messages.json",
-        {
-          From: WA_FROM,
-          To: "whatsapp:" + draft.phone,
-          ContentSid: draft.sid!,
-          ContentVariables: JSON.stringify(vars),
-        },
-        true,
-      );
+      const out = await submitWhatsAppTemplate(draft.phone, draft.name, draft.sid!, draft.finalId ? draft.url.split("/").pop() : undefined);
       if (out.ok && /^(SM|MM)[0-9a-f]{32}$/i.test(String(out.json.sid))) {
         status = "accepted";
         providerSid = String(out.json.sid);
@@ -877,6 +934,7 @@ export async function processFirmWa(id?: string) {
     ) as Job[];
     checks.push(
       ...receipts.map(receipt),
+      refreshPrivateTestReceipt(),
       ...Object.keys(videos)
         .filter((v) => v !== "personal_short")
         .map((v) => prepareVariant(v as OutreachVariant)),
@@ -948,6 +1006,7 @@ export async function waDashboard(app?: string, actor?: string) {
     }
   }
   return {
+    privateTest: !app && actor && actor === profile.reviewer ? await privateTestPreview() : null,
     reviewer: !!actor && actor === profile.reviewer,
     quotesConnected: !!(legalEnv["SYNC_TEST_API_KEY"] || legalEnv["SYNC_API_KEY"]),
     renderSources: !!profile.benefits_source && !!profile.walkthrough_source,

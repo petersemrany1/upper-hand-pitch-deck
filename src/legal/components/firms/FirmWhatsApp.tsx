@@ -77,7 +77,7 @@ export function FirmWhatsApp({
       change({ data }),
     onSuccess: (_, d) =>
       setFlash(
-        d.action === "approve"
+        d.action === "private-test" ? (d.stop ? "Private test stopped." : "Private WhatsApp submitted. The delivery status updates here.") : d.action === "approve"
           ? "Submitted to the provider. Delivery updates appear in History."
           : d.action === "stop"
             ? "Follow-up stopped."
@@ -278,6 +278,20 @@ export function FirmWhatsApp({
           </button>
         )}
       </div>
+      {d.privateTest && (
+        <article className="space-y-2 rounded-xl border p-4">
+          <h3 className="font-semibold">Private WhatsApp test · {d.privateTest.name}</h3>
+          <p className="text-sm">{d.privateTest.phone} · {statuses[d.privateTest.status] ?? (d.privateTest.status === "ready" ? "Ready for your approval" : d.privateTest.status)}</p>
+          {d.privateTest.status === "ready" && <>
+            <p className="rounded-lg bg-muted p-3 text-sm">{d.privateTest.body}</p>
+            <details><summary className="cursor-pointer py-2">Preview main walkthrough</summary><video controls playsInline preload="none" src={d.privateTest.media} className="max-h-80 w-full rounded-lg bg-black" /></details>
+            <div className="flex flex-wrap gap-2">
+              <button className={primary} disabled={mutation.isPending || !d.settings.enabled} onClick={()=>take({action:"private-test",id:d.privateTest!.id,key:d.privateTest!.key,stop:false})}>Approve &amp; send my test WhatsApp</button>
+              <button className={button} disabled={mutation.isPending} onClick={()=>take({action:"private-test",id:d.privateTest!.id,key:d.privateTest!.key,stop:true})}>Stop test</button>
+            </div>
+          </>}
+        </article>
+      )}
       {!app && (
         <details className="rounded-xl border px-4">
           <summary className="cursor-pointer py-3 font-medium">
