@@ -26,7 +26,14 @@ const llmBody = {
   begin_message: null,
   general_prompt: prompt,
   general_tools: [
-    { type: "end_call", name: "end_call", description: "Hang up. Only after you have told the patient the outcome and said your full goodbye line out loud (e.g. \"Okay great, thanks for that. We look forward to seeing you on Tuesday. Have a good one. Bye!\"). Never straight after another tool call." },
+    {
+      type: "end_call", name: "end_call",
+      description: "Hang up the call. Whatever you pass as the spoken message is said out loud right before hanging up, so it must be the WHOLE closing, never just \"Bye!\".",
+      // Peter (2026-12-06): she kept ending on "Locking that in now. Bye!". The hang-up line itself now carries the full goodbye.
+      speak_during_execution: true,
+      execution_message_description: "The complete closing, said in full. If the booking was confirmed or moved: say the outcome then the goodbye, e.g. \"All done, you're booked in for Thursday the 10th of December at 11 am, your deposit carries over and a text is on its way. Okay great, thanks for that. We look forward to seeing you on Thursday. Have a good one. Bye!\" (for a plain confirm: \"Okay great, thanks for that. We look forward to seeing you on Tuesday. Have a good one. Bye!\"). Any other ending: \"Okay, thanks for taking my call. Have a good one. Bye!\" Never just \"Bye!\".",
+    },
+
     tool("confirm_appointment", "Mark the booking as confirmed. Call this as soon as the patient clearly says they're coming.", { type: "object", properties: {} }),
     tool("get_available_times", "Look up open consultation times at the patient's clinic. Optionally limit to a date range.", {
       type: "object",
@@ -82,6 +89,9 @@ const agentBody = {
   agent_name: "Ruby – Hair confirmation calls",
   response_engine: { type: "retell-llm", llm_id: llmId },
   voice_id: voiceId,
+  // Keep the Australian accent steady: ElevenLabs' highest-stability model, low variation.
+  voice_model: "eleven_multilingual_v2",
+  voice_temperature: 0.4,
   language: "en-AU",
   webhook_url: `${appUrl}/api/public/hooks/retell-events`,
   webhook_events: ["call_started", "call_ended", "call_analyzed"],
