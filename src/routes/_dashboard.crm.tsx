@@ -34,9 +34,9 @@ import {
 
 export const Route = createFileRoute("/_dashboard/crm")({
   head: () => ({ meta: [{ title: "CRM" }], links: [{ rel: "manifest", href: "/crm.webmanifest" }, { rel: "apple-touch-icon", href: "/crm-icon-192.png" }] }),
-  validateSearch: (s: Record<string, unknown>): { biz?: BusinessView; tab?: "meta-leads" } => ({
+  validateSearch: (s: Record<string, unknown>): { biz?: BusinessView; tab?: "meta-leads" | "videos" } => ({
     biz: s.tab === "firms" ? "legal" : s.biz === "hair" || s.biz === "legal" || s.biz === "both" ? s.biz : undefined,
-    tab: s.tab === "meta-leads" ? s.tab : undefined,
+    tab: s.tab === "meta-leads" || s.tab === "videos" ? s.tab : undefined,
   }),
   component: CrmPage,
 });
@@ -221,7 +221,7 @@ function CrmPage() {
       {!metaLeads ? (
         <>
           <div className="px-4 pt-3 md:px-6">
-            {hairOk && firmsOk && <BusinessSwitch value={view} allowBoth onChange={(biz) => { rememberView(biz); navigate({ search: (s) => ({ ...s, biz }), replace: true }); }} />}
+            {hairOk && firmsOk && <BusinessSwitch value={view} allowBoth onChange={(biz) => { rememberView(biz); navigate({ search: (s) => ({ ...s, biz, tab: s.tab === "videos" ? undefined : s.tab }), replace: true }); }} />}
           </div>
           {view !== "hair" && firmsOk === undefined ? (
             <div className="p-6 text-sm">Loading pipeline…</div>
