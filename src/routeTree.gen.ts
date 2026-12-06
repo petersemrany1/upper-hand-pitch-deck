@@ -120,6 +120,7 @@ import { Route as ApiPublicHooksReconcileCallDurationsRouteImport } from './rout
 import { Route as ApiPublicHooksRefundNotificationsRouteImport } from './routes/api.public.hooks.refund-notifications'
 import { Route as ApiPublicHooksRetellEventsRouteImport } from './routes/api.public.hooks.retell-events'
 import { Route as ApiPublicHooksRetellToolsRouteImport } from './routes/api.public.hooks.retell-tools'
+import { Route as ApiPublicHooksRubyTestCallRouteImport } from './routes/api.public.hooks.ruby-test-call'
 import { Route as ApiPublicHooksSendRemindersRouteImport } from './routes/api.public.hooks.send-reminders'
 import { Route as ApiPublicHooksSpendStaleCheckRouteImport } from './routes/api.public.hooks.spend-stale-check'
 import { Route as ApiPublicHooksSquareDepositRouteImport } from './routes/api.public.hooks.square-deposit'
@@ -757,6 +758,12 @@ const ApiPublicHooksRetellToolsRoute =
     path: '/api/public/hooks/retell-tools',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPublicHooksRubyTestCallRoute =
+  ApiPublicHooksRubyTestCallRouteImport.update({
+    id: '/api/public/hooks/ruby-test-call',
+    path: '/api/public/hooks/ruby-test-call',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiPublicHooksSendRemindersRoute =
   ApiPublicHooksSendRemindersRouteImport.update({
     id: '/api/public/hooks/send-reminders',
@@ -1029,6 +1036,7 @@ export interface FileRoutesByFullPath {
   '/api/public/hooks/refund-notifications': typeof ApiPublicHooksRefundNotificationsRoute
   '/api/public/hooks/retell-events': typeof ApiPublicHooksRetellEventsRoute
   '/api/public/hooks/retell-tools': typeof ApiPublicHooksRetellToolsRoute
+  '/api/public/hooks/ruby-test-call': typeof ApiPublicHooksRubyTestCallRoute
   '/api/public/hooks/send-reminders': typeof ApiPublicHooksSendRemindersRoute
   '/api/public/hooks/spend-stale-check': typeof ApiPublicHooksSpendStaleCheckRoute
   '/api/public/hooks/square-deposit': typeof ApiPublicHooksSquareDepositRoute
@@ -1167,6 +1175,7 @@ export interface FileRoutesByTo {
   '/api/public/hooks/refund-notifications': typeof ApiPublicHooksRefundNotificationsRoute
   '/api/public/hooks/retell-events': typeof ApiPublicHooksRetellEventsRoute
   '/api/public/hooks/retell-tools': typeof ApiPublicHooksRetellToolsRoute
+  '/api/public/hooks/ruby-test-call': typeof ApiPublicHooksRubyTestCallRoute
   '/api/public/hooks/send-reminders': typeof ApiPublicHooksSendRemindersRoute
   '/api/public/hooks/spend-stale-check': typeof ApiPublicHooksSpendStaleCheckRoute
   '/api/public/hooks/square-deposit': typeof ApiPublicHooksSquareDepositRoute
@@ -1308,6 +1317,7 @@ export interface FileRoutesById {
   '/api/public/hooks/refund-notifications': typeof ApiPublicHooksRefundNotificationsRoute
   '/api/public/hooks/retell-events': typeof ApiPublicHooksRetellEventsRoute
   '/api/public/hooks/retell-tools': typeof ApiPublicHooksRetellToolsRoute
+  '/api/public/hooks/ruby-test-call': typeof ApiPublicHooksRubyTestCallRoute
   '/api/public/hooks/send-reminders': typeof ApiPublicHooksSendRemindersRoute
   '/api/public/hooks/spend-stale-check': typeof ApiPublicHooksSpendStaleCheckRoute
   '/api/public/hooks/square-deposit': typeof ApiPublicHooksSquareDepositRoute
@@ -1449,6 +1459,7 @@ export interface FileRouteTypes {
     | '/api/public/hooks/refund-notifications'
     | '/api/public/hooks/retell-events'
     | '/api/public/hooks/retell-tools'
+    | '/api/public/hooks/ruby-test-call'
     | '/api/public/hooks/send-reminders'
     | '/api/public/hooks/spend-stale-check'
     | '/api/public/hooks/square-deposit'
@@ -1587,6 +1598,7 @@ export interface FileRouteTypes {
     | '/api/public/hooks/refund-notifications'
     | '/api/public/hooks/retell-events'
     | '/api/public/hooks/retell-tools'
+    | '/api/public/hooks/ruby-test-call'
     | '/api/public/hooks/send-reminders'
     | '/api/public/hooks/spend-stale-check'
     | '/api/public/hooks/square-deposit'
@@ -1727,6 +1739,7 @@ export interface FileRouteTypes {
     | '/api/public/hooks/refund-notifications'
     | '/api/public/hooks/retell-events'
     | '/api/public/hooks/retell-tools'
+    | '/api/public/hooks/ruby-test-call'
     | '/api/public/hooks/send-reminders'
     | '/api/public/hooks/spend-stale-check'
     | '/api/public/hooks/square-deposit'
@@ -1825,6 +1838,7 @@ export interface RootRouteChildren {
   ApiPublicHooksRefundNotificationsRoute: typeof ApiPublicHooksRefundNotificationsRoute
   ApiPublicHooksRetellEventsRoute: typeof ApiPublicHooksRetellEventsRoute
   ApiPublicHooksRetellToolsRoute: typeof ApiPublicHooksRetellToolsRoute
+  ApiPublicHooksRubyTestCallRoute: typeof ApiPublicHooksRubyTestCallRoute
   ApiPublicHooksSendRemindersRoute: typeof ApiPublicHooksSendRemindersRoute
   ApiPublicHooksSpendStaleCheckRoute: typeof ApiPublicHooksSpendStaleCheckRoute
   ApiPublicHooksSquareDepositRoute: typeof ApiPublicHooksSquareDepositRoute
@@ -2633,6 +2647,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicHooksRetellToolsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/hooks/ruby-test-call': {
+      id: '/api/public/hooks/ruby-test-call'
+      path: '/api/public/hooks/ruby-test-call'
+      fullPath: '/api/public/hooks/ruby-test-call'
+      preLoaderRoute: typeof ApiPublicHooksRubyTestCallRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/hooks/send-reminders': {
       id: '/api/public/hooks/send-reminders'
       path: '/api/public/hooks/send-reminders'
@@ -3011,6 +3032,7 @@ const rootRouteChildren: RootRouteChildren = {
     ApiPublicHooksRefundNotificationsRoute,
   ApiPublicHooksRetellEventsRoute: ApiPublicHooksRetellEventsRoute,
   ApiPublicHooksRetellToolsRoute: ApiPublicHooksRetellToolsRoute,
+  ApiPublicHooksRubyTestCallRoute: ApiPublicHooksRubyTestCallRoute,
   ApiPublicHooksSendRemindersRoute: ApiPublicHooksSendRemindersRoute,
   ApiPublicHooksSpendStaleCheckRoute: ApiPublicHooksSpendStaleCheckRoute,
   ApiPublicHooksSquareDepositRoute: ApiPublicHooksSquareDepositRoute,

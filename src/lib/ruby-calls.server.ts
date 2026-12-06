@@ -8,7 +8,7 @@ import { formatAUPhone, consultationName, reminderCopy, type Reminder } from "..
 import { sendSms } from "../../supabase/functions/send-appointment-reminders/twilio";
 import { getSmsSender } from "@/utils/sms-sender.server";
 import { PATIENT_SMS_FROM } from "@/lib/booking-confirmation-sms";
-import { clinicSmsAddress } from "../../supabase/functions/_shared/patient-sms";
+import { appointmentReminderSms, clinicSmsAddress } from "../../supabase/functions/_shared/patient-sms";
 import { localClock, shiftDate } from "../../supabase/functions/_shared/appointment-confirmation";
 import { RUBY_DAILY_CAP, RUBY_MAX_ATTEMPTS, nextRubyAttempt, offerableTimes, rubyMayCallNow, rubyVariables, spokenDay, spokenFullDate, spokenTime, zonedTime, type RubyBooking, type RubyCallRow } from "./ruby-calls";
 
@@ -137,7 +137,7 @@ async function markUnreachedIfFinished(reminderId: string) {
 
 // ---------------------------------------------------------------- tools ----
 
-type ToolRequest = { name: string; args: Record<string, unknown>; call?: { call_id?: string; metadata?: Record<string, unknown>; retell_llm_dynamic_variables?: Record<string, string> } };
+type ToolRequest = { name: string; args: Record<string, unknown>; call?: { call_id?: string; to_number?: string; metadata?: Record<string, unknown>; retell_llm_dynamic_variables?: Record<string, string> } };
 
 async function callRow(req: ToolRequest) {
   const fromMeta = req.call?.metadata?.ruby_call_id ?? req.call?.retell_llm_dynamic_variables?.ruby_call_id;
@@ -159,6 +159,8 @@ async function snapshot(appointmentId: string): Promise<RescheduleSnapshot> {
 
 /** Answers Ruby's tool calls. Always returns plain words she can act on. */
 export async function handleRubyTool(req: ToolRequest, now = new Date()): Promise<string> {
+  // Test calls (started by startRubyTestCall; metadata comes from Retell's own signed call record) never touch a booking.
+  if (req.call?.metadata?.ruby_test === true) return handleTestTool(req, now);
   const call = await callRow(req);
   if (!call?.appointment_id) return "I couldn't find this booking. Tell the patient a team member will call them back, then call flag_for_team if possible and end the call politely.";
   switch (req.name) {
@@ -287,4 +289,84 @@ export async function handleRetellEvent(e: RetellEvent) {
     return;
   }
   if (row.attempt >= RUBY_MAX_ATTEMPTS) await markUnreachedIfFinished(row.reminder_id);
+}
+
+// ------------------------------------------------------------ test calls ----
+
+/**
+ * A full practice call to a staff phone: real clinic details and real open
+ * times (read-only), but confirming, moving, callbacks and flags change nothing.
+ */
+export async function startRubyTestCall(to: string, clinicName: string, now = new Date()) {
+  const config = retellConfig();
+  if (!config.ready) throw new Error("Ruby is not configured");
+  const phone = formatAUPhone(to);
+  if (!phone) throw new Error("Invalid phone");
+  const { data: clinic, error } = await db().from("partner_clinics").select("id,clinic_name,address,city,state,phone,parking_info,team:partner_doctors(id,name,is_active,conducts_consultations)").ilike("clinic_name", `%${clinicName}%`).limit(1).maybeSingle();
+  if (error || !clinic) throw new Error("Clinic not found");
+  const { data: settings } = await db().from("clinic_reminder_settings").select("timezone").eq("clinic_id", clinic.id).maybeSingle();
+  const timezone = settings?.timezone ?? "Australia/Sydney";
+  const today = localClock(now, timezone).date;
+  const { data: appt } = await db().from("clinic_appointments").select("id,doctor_id").eq("clinic_id", clinic.id).gte("appointment_date", today).is("outcome", null).order("appointment_date").limit(1).maybeSingle();
+  if (!appt) throw new Error("No upcoming booking at this clinic to read availability from");
+  const team = (clinic.team ?? []).filter((d: { is_active: boolean; conducts_consultations: boolean }) => d.is_active && d.conducts_consultations);
+  const consultant = team.find((d: { id: string }) => d.id === appt.doctor_id) ?? team[0];
+  let bookingDate = shiftDate(today, 2);
+  if (new Date(`${bookingDate}T12:00:00Z`).getUTCDay() === 0) bookingDate = shiftDate(bookingDate, 1);
+  const variables = rubyVariables({ firstName: "Peter", bookingDate, bookingTime: "11:00", today, clinicName: clinic.clinic_name, clinicAddress: clinicSmsAddress(clinic), clinicPhone: clinic.phone ?? "", consultantName: consultant?.name ?? "the specialist", parking: clinic.parking_info });
+  const res = await fetch(`${RETELL_API}/v2/create-phone-call`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${config.apiKey}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ from_number: config.fromNumber, to_number: phone, override_agent_id: config.agentId,
+      metadata: { ruby_test: true, test_appointment_id: appt.id, timezone },
+      retell_llm_dynamic_variables: { ...variables, ruby_call_id: "test" } }),
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok || !body.call_id) throw new Error(body?.message || `Retell HTTP ${res.status}`);
+  return { call_id: body.call_id, variables };
+}
+
+async function handleTestTool(req: ToolRequest, now: Date): Promise<string> {
+  const vars = req.call?.retell_llm_dynamic_variables ?? {};
+  const meta = req.call?.metadata ?? {};
+  const timezone = typeof meta.timezone === "string" ? meta.timezone : "Australia/Sydney";
+  const today = localClock(now, timezone).date;
+  switch (req.name) {
+    case "confirm_appointment": return "Confirmed. The booking is marked as confirmed.";
+    case "get_available_times": {
+      const snap = await snapshot(String(meta.test_appointment_id));
+      const from = typeof req.args.from_date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(req.args.from_date) ? req.args.from_date : shiftDate(today, 1);
+      const to = typeof req.args.to_date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(req.args.to_date) ? req.args.to_date : shiftDate(from, 13);
+      const days: Array<{ date: string; times: string[] }> = [];
+      for (let d = from; d <= to && d <= shiftDate(today, 120); d = shiftDate(d, 1)) days.push({ date: d, times: availableRescheduleSlots(snap, d, now).map(s => s.time) });
+      const offer = offerableTimes(days, today);
+      if (!offer.length) return "There are no open times in that range. Ask if another week suits, or offer to have the team call them.";
+      return JSON.stringify({ instructions: "Offer two or three of these at most, by day and spoken time. Use the date and time values when booking.", options: offer });
+    }
+    case "reschedule_appointment": {
+      const date = String(req.args.date ?? ""), time = String(req.args.time ?? "").slice(0, 5);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:\d{2}$/.test(time)) return "Use a date (YYYY-MM-DD) and time (HH:MM) from get_available_times.";
+      const snap = await snapshot(String(meta.test_appointment_id));
+      if (!availableRescheduleSlots(snap, date, now).some(s => s.time === time)) return "NOT BOOKED (that time isn't open). Do not tell them it's done. Offer another time from get_available_times once; if that also fails, tell them the team will text them to lock in a new time, call flag_for_team with reason follow_up, then say goodbye.";
+      return `Done, it is booked in the system. The consultation is now ${spokenFullDate(date)} at ${spokenTime(time)} (${spokenDay(date, today)}). Their $75 deposit carries over. A text with the new time and address is on its way.`;
+    }
+    case "schedule_callback": {
+      const date = String(req.args.date ?? ""), time = String(req.args.time ?? "").slice(0, 5);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:\d{2}$/.test(time)) return "Use a date (YYYY-MM-DD) and time (HH:MM, 24 hour) for the callback.";
+      const [h, m] = time.split(":").map(Number);
+      if (date >= (vars.appointment_date_iso ?? "")) return "Callbacks have to be before the day of the consultation. Ask for an earlier time, or just do the quick check now.";
+      if (!rubyMayCallNow(date, h * 60 + m, null)) return "That time is outside calling hours (weekdays 9am to 7:45pm, Saturday 9am to 4:45pm, never Sunday or public holidays). Suggest a time inside those hours.";
+      return `Booked. You'll call them back ${spokenDay(date, today)} at ${spokenTime(time)}. Tell them that, then say goodbye.`;
+    }
+    case "send_booking_details": {
+      const account = process.env.TWILIO_ACCOUNT_SID, token = process.env.TWILIO_AUTH_TOKEN;
+      const phone = formatAUPhone(req.call?.to_number ?? null);
+      if (!account || !token || !phone) return "Couldn't send the text. Tell them to check the reminder texts already sent.";
+      const body = "[Ruby test] " + appointmentReminderSms({ firstName: vars.first_name ?? "there", date: vars.appointment_full_date ?? "", time: vars.appointment_time ?? "", consultantName: vars.consultant_name, clinicName: vars.clinic_name ?? "", clinicAddress: vars.clinic_address || "address on file", clinicPhone: vars.clinic_phone || "the clinic" }, "3day");
+      const result = await sendSms(account, token, phone, body, await getSmsSender(PATIENT_SMS_FROM)).catch(() => ({ ok: false }));
+      return result.ok ? "Sent. Tell them a text with the date, time and address is on its way." : "Couldn't send the text. Tell them to check the reminder texts already sent.";
+    }
+    case "flag_for_team": return "Noted for the team. Let the patient know someone from the team will be in touch, then wrap up politely.";
+    default: return "Unknown tool.";
+  }
 }
