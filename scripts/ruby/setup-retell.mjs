@@ -26,7 +26,7 @@ const llmBody = {
   begin_message: null,
   general_prompt: prompt,
   general_tools: [
-    { type: "end_call", name: "end_call", description: "Hang up. Only after you have already said your full goodbye line out loud (e.g. \"Okay, thanks for taking my call. Have a good one. Bye!\")." },
+    { type: "end_call", name: "end_call", description: "Hang up. Only after you have told the patient the outcome and said your full goodbye line out loud (e.g. \"Okay great, thanks for that. We look forward to seeing you then. Bye!\"). Never straight after another tool call." },
     tool("confirm_appointment", "Mark the booking as confirmed. Call this as soon as the patient clearly says they're coming.", { type: "object", properties: {} }),
     tool("get_available_times", "Look up open consultation times at the patient's clinic. Optionally limit to a date range.", {
       type: "object",

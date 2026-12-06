@@ -196,7 +196,7 @@ export async function handleRubyTool(req: ToolRequest, now = new Date()): Promis
       if (error) return `NOT BOOKED (${error.message}). Do not tell them it's done. Offer another time from get_available_times once; if that also fails, tell them the team will text them to lock in a new time, call flag_for_team with reason follow_up and the time they wanted, then say goodbye.`;
       const sms = await deliverRescheduleSms(eventId).catch(() => ({ status: "uncertain" }));
       const today = localClock(now, "Australia/Sydney").date;
-      return `Done, it is booked in the system. The consultation is now ${spokenFullDate(date)} at ${spokenTime(time)} (${spokenDay(date, today)}). Their $75 deposit carries over. ${sms.status === "accepted" ? "A text with the new time and address is on its way." : "Tell them the team will text the new details shortly."}`;
+      return `Done, it is booked in the system. Now tell the patient out loud before anything else: it's all done, the new day, date and time, their deposit carries over, and a text is coming. Then the confirmed goodbye, then end_call. The consultation is now ${spokenFullDate(date)} at ${spokenTime(time)} (${spokenDay(date, today)}). Their $75 deposit carries over. ${sms.status === "accepted" ? "A text with the new time and address is on its way." : "Tell them the team will text the new details shortly."}`;
     }
     case "schedule_callback": {
       const date = String(req.args.date ?? ""), time = String(req.args.time ?? "").slice(0, 5);
@@ -348,7 +348,7 @@ async function handleTestTool(req: ToolRequest, now: Date): Promise<string> {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:\d{2}$/.test(time)) return "Use a date (YYYY-MM-DD) and time (HH:MM) from get_available_times.";
       const snap = await snapshot(String(meta.test_appointment_id));
       if (!availableRescheduleSlots(snap, date, now).some(s => s.time === time)) return "NOT BOOKED (that time isn't open). Do not tell them it's done. Offer another time from get_available_times once; if that also fails, tell them the team will text them to lock in a new time, call flag_for_team with reason follow_up, then say goodbye.";
-      return `Done, it is booked in the system. The consultation is now ${spokenFullDate(date)} at ${spokenTime(time)} (${spokenDay(date, today)}). Their $75 deposit carries over. A text with the new time and address is on its way.`;
+      return `Done, it is booked in the system. Now tell the patient out loud before anything else: it's all done, the new day, date and time, their deposit carries over, and a text is coming. Then the confirmed goodbye, then end_call. The consultation is now ${spokenFullDate(date)} at ${spokenTime(time)} (${spokenDay(date, today)}). Their $75 deposit carries over. A text with the new time and address is on its way.`;
     }
     case "schedule_callback": {
       const date = String(req.args.date ?? ""), time = String(req.args.time ?? "").slice(0, 5);
