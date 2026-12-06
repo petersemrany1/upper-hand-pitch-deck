@@ -1,3 +1,4 @@
+import sampleVideo from "@/assets/firm-video-template-sample.mp4?inline";
 import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
@@ -472,18 +473,11 @@ export async function runFinalWorkflow() {
 }
 export async function finalMedia(token: string, request: Request) {
   if (token === "sample.mp4") {
-    const r = await fetch(origin + "/firm-video-template-sample.mp4", {
-      method: request.method,
-      redirect: "manual",
-    });
-    if (!r.ok || !r.headers.get("content-type")?.startsWith("video/mp4"))
-      return new Response(null, { status: 404 });
-    return new Response(r.body, {
+    const data = Uint8Array.from(Buffer.from(sampleVideo.split(",")[1], "base64"));
+    return new Response(request.method === "HEAD" ? null : data, {
       headers: {
         "Content-Type": "video/mp4",
-        ...(r.headers.has("content-length")
-          ? { "Content-Length": r.headers.get("content-length")! }
-          : {}),
+        "Content-Length": String(data.length),
         "Cache-Control": "public, max-age=3600",
       },
     });
