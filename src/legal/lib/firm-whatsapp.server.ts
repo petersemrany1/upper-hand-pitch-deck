@@ -77,17 +77,6 @@ async function prepareVariant(key: Variant) {
     url = origin + mediaPath(key),
     name = "bold_firm_" + key + "_v2";
   try {
-    const head = await fetch(url, {
-      method: "HEAD",
-      redirect: "manual",
-      signal: AbortSignal.timeout(8000),
-    });
-    if (
-      !head.ok ||
-      head.headers.get("content-type")?.split(";")[0] !== "video/mp4" ||
-      Number(head.headers.get("content-length")) !== asset.bytes
-    )
-      throw Error("Waiting for the published MP4");
     let sid: string | undefined = lock.sid;
     if (!sid) {
       let page: string | null = "/v1/Content?PageSize=100";
