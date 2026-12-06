@@ -15,7 +15,7 @@ export async function estimateNameEditForPeter(actor: string, seconds: number) {
     method: "POST",
     headers: { "Content-Type": "application/json", "x-api-key": key },
     body: JSON.stringify({ model: "sync-3", duration, fps: framesPerSecond }),
-    redirect: "error",
+    redirect: "manual",
     signal: AbortSignal.timeout(15000),
   });
   if (!r.ok) throw Error("Sync could not quote that duration (HTTP " + r.status + ").");
