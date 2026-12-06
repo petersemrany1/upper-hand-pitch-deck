@@ -100,7 +100,9 @@ const agentBody = {
   // Peter (2026-12-06): the automatic "uh-huh" sounded the same each time and came across condescending.
   enable_backchannel: false,
   // Line noise right after "hello" was cutting off her first words and restarting them.
-  interruption_sensitivity: 0.6,
+  // Peter (2026-12-06): still too jumpy on the third test (stray noise got "what did you say?").
+  interruption_sensitivity: 0.4,
+  denoising_mode: "noise-and-background-speech-cancellation",
   // Phones that screen unknown callers get a clear who-and-why.
   call_screening_option: { agent_identity: "Ruby, calling on behalf of the hair transplant clinic", call_purpose: "about your upcoming hair transplant consultation" },
   // Peter (2026-12-06): no voicemail message; just try again at the next call time.
