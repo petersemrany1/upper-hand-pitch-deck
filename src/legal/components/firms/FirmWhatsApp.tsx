@@ -124,6 +124,21 @@ export function FirmWhatsApp({
       </p>
     );
   const ready = data.templates.filter((t) => t.status === "approved").length;
+  const preparing = ["preparing", "waiting for the published mp4", "unsubmitted"];
+  const reviewing = ["submitted", "received", "pending", "in_review", "pending_review"];
+  const statuses = data.templates.map((t) => t.status.toLowerCase());
+  let automationStatus = "Preparing WhatsApp videos";
+  if (!data.settings.enabled) {
+    automationStatus = "Automatic application and booking videos are paused";
+  } else if (ready === variants.length) {
+    automationStatus = "Automatic application and booking videos are on";
+  } else if (statuses.some((s) => ![...preparing, ...reviewing, "approved"].includes(s))) {
+    automationStatus = "WhatsApp setup needs attention";
+  } else if (ready > 0) {
+    automationStatus = ready + " of " + variants.length + " videos approved for sending";
+  } else if (statuses.some((s) => reviewing.includes(s))) {
+    automationStatus = "WhatsApp is reviewing the videos";
+  }
   const list = app ? rows : rows.filter((r) => group(r.status) === filter);
   return (
     <section
@@ -137,13 +152,7 @@ export function FirmWhatsApp({
             WhatsApp
           </h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            {data.settings.enabled
-              ? ready === 3
-                ? "Automatic application and booking videos are on"
-                : ready === 0
-                  ? "Waiting for WhatsApp to approve the videos"
-                  : ready + " of 3 videos approved for sending"
-              : "Automatic application and booking videos are paused"}
+            {automationStatus}
           </p>
         </div>
         {admin && !app && (
