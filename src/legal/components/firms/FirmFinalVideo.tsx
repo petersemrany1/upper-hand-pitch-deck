@@ -1,0 +1,193 @@
+import { useState } from "react";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import { supabase } from "@/integrations/supabase/client";
+import { VIDEO_BUCKET } from "@/legal/lib/firm-videos";
+import {
+  getFinalVideo,
+  openFinalUpload,
+  attachFinalVideo,
+  decideFinalVideo,
+} from "@/legal/lib/firm-videos.functions";
+const btn = "min-h-10 rounded-md border px-3 py-2 text-sm font-medium disabled:opacity-50";
+export function FirmFinalVideo({
+  id,
+  next,
+  linked,
+  onHistory,
+}: {
+  id: string;
+  next: string;
+  linked?: string;
+  onHistory: () => void;
+}) {
+  const load = useServerFn(getFinalVideo),
+    start = useServerFn(openFinalUpload),
+    attach = useServerFn(attachFinalVideo),
+    decide = useServerFn(decideFinalVideo),
+    qc = useQueryClient();
+  const info = useQuery({
+    queryKey: ["firm-final", id],
+    queryFn: () => load({ data: { applicationId: id } }),
+    refetchInterval: 30000,
+  });
+  const f = info.data?.final;
+  const [played, play] = useState(""),
+    [notes, setNotes] = useState(""),
+    [wa, setWa] = useState(false),
+    [sms, setSms] = useState(false),
+    [latest, useLatest] = useState(false);
+  const write = useMutation({
+    mutationFn: (act: () => Promise<void>) => act(),
+    onSettled: async () => {
+      await Promise.all(
+        [
+          ["firm-final", id],
+          ["firm-video-queue"],
+          ["firm-video", id],
+          ["firm-application-notes", id],
+        ].map((queryKey) => qc.invalidateQueries({ queryKey })),
+      );
+    },
+  });
+  const stale = info.isSuccess && linked && linked !== f?.id && !latest;
+  const submit = (approve: boolean) => {
+    if (!f) return;
+    write.mutate(async () => {
+      await decide({ data: { applicationId: id, video: f.id, approve, notes, wa, sms } });
+      setNotes("");
+    });
+  };
+  const upload = async (file: File) => {
+    if (!file.name.toLowerCase().endsWith(".mp4") || !file.size || file.size > 16_000_000)
+      throw Error("Choose a finished MP4 under 16 MB.");
+    const s = await start({ data: { applicationId: id } });
+    const up = await supabase.storage
+      .from(VIDEO_BUCKET)
+      .uploadToSignedUrl(s.path, s.token, file, { contentType: "video/mp4" });
+    if (up.error) throw Error(up.error.message);
+    await attach({ data: { applicationId: id, video: s.id, asset: s.asset } });
+  };
+  return (
+    <section
+      aria-label="Next video action"
+      className="m-3 space-y-3 rounded-lg border border-blue-200 bg-blue-50/40 p-4"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="font-semibold">Next video action</h3>
+        <button className="text-sm underline" onClick={onHistory}>
+          Video history
+        </button>
+      </div>
+      <p className="text-sm font-medium">{next}</p>
+      {info.isError && (
+        <button className={btn} onClick={() => void info.refetch()}>
+          Couldn’t load the video. Try again
+        </button>
+      )}
+      {f?.error && (
+        <p role="status" className="text-sm">
+          {f.error}
+        </p>
+      )}
+      {f?.notes && (
+        <p className="text-sm">
+          <strong>Requested changes</strong> · {f.notes}
+        </p>
+      )}
+      {f?.emailError && <p className="text-sm">Review email needs attention. {f.emailError}</p>}
+      {stale && (
+        <p role="status" className="text-sm">
+          This email refers to an earlier version.{" "}
+          <button className="underline" onClick={() => useLatest(true)}>
+            Open the current version
+          </button>
+        </p>
+      )}
+      {!stale && f?.url && (
+        <>
+          <p className="text-sm">Finished video · version {f.version}</p>
+          <video
+            key={f.id}
+            controls
+            playsInline
+            preload="metadata"
+            aria-label="Finished applicant video"
+            src={f.url}
+            onPlay={() => play(f.id)}
+            className="max-h-72 w-full rounded-md bg-black"
+          />
+        </>
+      )}
+      {!stale && f?.state === "review" && info.data?.reviewer && (
+        <div className="space-y-3">
+          <label className="flex items-start gap-2 text-sm">
+            <input type="checkbox" checked={wa} onChange={(e) => setWa(e.target.checked)} />
+            This applicant agreed to this WhatsApp follow-up.
+          </label>
+          <label className="flex items-start gap-2 text-sm">
+            <input type="checkbox" checked={sms} onChange={(e) => setSms(e.target.checked)} />
+            If their mobile is unavailable on WhatsApp, they agreed to one SMS with the video link.
+          </label>
+          <button
+            className={btn + " bg-primary text-primary-foreground"}
+            disabled={write.isPending || played !== f.id || !wa}
+            onClick={() => submit(true)}
+          >
+            Approve for delivery
+          </button>
+          <details>
+            <summary className="cursor-pointer text-sm font-medium">Request changes</summary>
+            <label className="my-2 block text-sm">
+              What should change?
+              <textarea
+                className="mt-1 block w-full rounded border p-2"
+                rows={2}
+                value={notes}
+                maxLength={600}
+                onChange={(e) => setNotes(e.target.value)}
+              />
+            </label>
+            <button
+              className={btn}
+              disabled={write.isPending || !notes.trim()}
+              onClick={() => submit(false)}
+            >
+              Return for changes
+            </button>
+          </details>
+        </div>
+      )}
+      {!stale && (!f || ["preparing", "rendering", "changes", "blocked"].includes(f.state)) && (
+        <details>
+          <summary className="cursor-pointer text-sm">Attach a finished video</summary>
+          <p className="my-2 text-xs">
+            Use the full personalised MP4. Peter receives a review email.
+          </p>
+          <input
+            type="file"
+            className="w-full text-sm"
+            accept="video/mp4,.mp4"
+            aria-label="Attach finished applicant video"
+            disabled={write.isPending}
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = "";
+              if (file) write.mutate(() => upload(file));
+            }}
+          />
+        </details>
+      )}
+      {write.isPending && (
+        <p role="status" className="text-sm">
+          Saving…
+        </p>
+      )}
+      {write.isError && (
+        <p className="text-sm text-destructive" role="alert">
+          {write.error.message}
+        </p>
+      )}
+    </section>
+  );
+}

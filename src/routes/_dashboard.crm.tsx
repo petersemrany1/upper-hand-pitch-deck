@@ -34,8 +34,10 @@ import {
 
 export const Route = createFileRoute("/_dashboard/crm")({
   head: () => ({ meta: [{ title: "CRM" }], links: [{ rel: "manifest", href: "/crm.webmanifest" }, { rel: "apple-touch-icon", href: "/crm-icon-192.png" }] }),
-  validateSearch: (s: Record<string, unknown>): { biz?: BusinessView; tab?: "meta-leads" | "videos" } => ({
+  validateSearch: (s: Record<string, unknown>): { biz?: BusinessView; tab?: "meta-leads" | "videos"; firm?: string; video?: string } => ({
     biz: s.tab === "firms" ? "legal" : s.biz === "hair" || s.biz === "legal" || s.biz === "both" ? s.biz : undefined,
+    firm: typeof s.firm === "string" && /^[0-9a-f-]{36}$/i.test(s.firm) ? s.firm : undefined,
+    video: typeof s.video === "string" && /^[0-9a-f-]{36}$/i.test(s.video) ? s.video : undefined,
     tab: s.tab === "meta-leads" || s.tab === "videos" ? s.tab : undefined,
   }),
   component: CrmPage,
@@ -136,6 +138,7 @@ function firmRecord(r: LegalRow): CrmRecord {
     stage: r.stage,
     createdAt: r.created_at,
     nextAt: r.calendly_start_at ?? null,
+    videoNext: r.crm_video_next,
     deal: r.crm_ready ? r : undefined,
     source: r.ad_name || r.campaign_name,
   };
@@ -589,6 +592,7 @@ function RecordCard({
         {r.nextAt && !r.deal && !meet && <span style={{ color: c.fg }}>{r.business === "legal" ? "Meeting" : "Follow up"} {fmtDay(r.nextAt)}</span>}
         <span className="ml-auto">{age === 0 ? "today" : `${age}d`}</span>
       </div>
+      {r.videoNext && <p className="mt-2 rounded bg-blue-50 px-2 py-1 text-xs text-blue-900">Video · {r.videoNext}</p>}
       <MeetingLine r={r} />
       <DealCardDetails r={r} />
     </button>
@@ -606,6 +610,7 @@ function ListView({ rows, onOpen, compact }: { compact: boolean; rows: CrmRecord
           <span className="min-w-0">
             <strong className="block">{r.name}</strong>
             {r.person && <span className="block text-xs text-neutral-600">{r.person}</span>}
+            {r.videoNext && <span className="block text-xs text-blue-900">Video · {r.videoNext}</span>}
             <span className="block text-xs text-neutral-700">{stageDef(r.business, r.stage).label}</span>
           </span>
           <span className="text-right"><BusinessChip business={r.business} /><small className="block text-neutral-500">{fmtDay(r.createdAt)}</small></span>
@@ -634,6 +639,7 @@ function ListView({ rows, onOpen, compact }: { compact: boolean; rows: CrmRecord
               <td className="px-3 py-2">
                 <div className="font-medium" style={{ color: "#111" }}>{r.name}</div>
                 {r.person && <div className="text-xs" style={{ color: "#6b6b68" }}>{r.person}</div>}
+                {r.videoNext && <div className="text-xs text-blue-900">Video · {r.videoNext}</div>}
               </td>
               <td className="px-3 py-2" style={{ color: "#3f3f3c" }}>{stageDef(r.business, r.stage).label}</td>
               {showDeal && <td className="min-w-48 max-w-80 px-3 py-2"><DealCardDetails r={r} /></td>}

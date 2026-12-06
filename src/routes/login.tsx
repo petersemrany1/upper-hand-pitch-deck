@@ -21,16 +21,21 @@ function LoginPage() {
   useEffect(() => {
     if (loading || !ready || !session) return;
     if (userType === "unknown") return; // wait for type resolution
-    const search = new URLSearchParams(location.search);
+    const search = new URLSearchParams(location.searchStr);
     const next = search.get("redirect");
     if (userType === "clinic") {
       navigate({ to: "/clinic-portal", replace: true });
     } else if (userType === "caller") {
       navigate({ to: "/clinics", replace: true });
     } else {
-      navigate({ to: next && next !== "/login" ? next : "/", replace: true });
+      if(next?.startsWith("/crm?")){
+        const target=new URL(next,window.location.origin);
+        navigate({to:"/crm",search:Object.fromEntries(target.searchParams),replace:true});
+      } else {
+        navigate({ to: next && next.startsWith("/") && !next.startsWith("//") && next!=="/login" ? next : "/", replace: true });
+      }
     }
-  }, [loading, ready, session, userType, navigate, location.search]);
+  }, [loading, ready, session, userType, navigate, location.searchStr]);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();

@@ -31,6 +31,7 @@ import {
 } from "@/legal/lib/firm-calling.functions";
 import { usePhoneViewport } from "@/hooks/use-phone-viewport";
 import { FirmContactEditor } from "./FirmContactEditor";
+import { FirmFinalVideo } from "./FirmFinalVideo";
 import { FirmDealOverview } from "./FirmDealOverview";
 import {
   FirmConversation,
@@ -54,6 +55,7 @@ export function FirmDrawer({
   notesError,
   onRetryNotes,
   initialPanel = "overview",
+  reviewVersion,
   onClose,
   onMove,
   userId,
@@ -73,6 +75,7 @@ export function FirmDrawer({
   notesLoading: boolean;
   notesError?: string;
   onRetryNotes: () => void;
+  reviewVersion?: string;
   initialPanel?: "overview" | "messages" | "videos";
   onClose: () => void;
   onMove: (stage: StageValue) => void;
@@ -395,6 +398,7 @@ export function FirmDrawer({
             )}
           </div>
           <div className="crm-notes-panel" hidden={panel !== "overview"}>
+            {app.crm_video_next && <FirmFinalVideo id={app.id} next={app.crm_video_next} linked={reviewVersion} onHistory={()=>setPanel("videos")}/>}
             <FirmDealOverview
               stageControl={stageControl}
               app={app}

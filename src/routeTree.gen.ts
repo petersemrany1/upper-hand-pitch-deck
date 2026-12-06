@@ -105,6 +105,7 @@ import { Route as ApiPublicFirmOffersHooksRouteImport } from './routes/api.publi
 import { Route as ApiPublicFirmOffersSmsStatusRouteImport } from './routes/api.public.firm-offers.sms-status'
 import { Route as ApiPublicFirmOffersWorkerRouteImport } from './routes/api.public.firm-offers.worker'
 import { Route as ApiPublicFirmOffersWorkspaceRouteImport } from './routes/api.public.firm-offers.workspace'
+import { Route as ApiPublicFirmVideoTokenRouteImport } from './routes/api.public.firm-video.$token'
 import { Route as ApiPublicGoogleCalendarCallbackRouteImport } from './routes/api.public.google-calendar.callback'
 import { Route as ApiPublicHooksAdBriefingVoiceRouteImport } from './routes/api.public.hooks.ad-briefing-voice'
 import { Route as ApiPublicHooksAnnatureRouteImport } from './routes/api.public.hooks.annature'
@@ -668,6 +669,11 @@ const ApiPublicFirmOffersWorkspaceRoute =
     path: '/api/public/firm-offers/workspace',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPublicFirmVideoTokenRoute = ApiPublicFirmVideoTokenRouteImport.update({
+  id: '/api/public/firm-video/$token',
+  path: '/api/public/firm-video/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicGoogleCalendarCallbackRoute =
   ApiPublicGoogleCalendarCallbackRouteImport.update({
     id: '/api/public/google-calendar/callback',
@@ -1008,6 +1014,7 @@ export interface FileRoutesByFullPath {
   '/api/public/firm-offers/sms-status': typeof ApiPublicFirmOffersSmsStatusRoute
   '/api/public/firm-offers/worker': typeof ApiPublicFirmOffersWorkerRoute
   '/api/public/firm-offers/workspace': typeof ApiPublicFirmOffersWorkspaceRoute
+  '/api/public/firm-video/$token': typeof ApiPublicFirmVideoTokenRoute
   '/api/public/google-calendar/callback': typeof ApiPublicGoogleCalendarCallbackRoute
   '/api/public/hooks/ad-briefing-voice': typeof ApiPublicHooksAdBriefingVoiceRoute
   '/api/public/hooks/annature': typeof ApiPublicHooksAnnatureRoute
@@ -1145,6 +1152,7 @@ export interface FileRoutesByTo {
   '/api/public/firm-offers/sms-status': typeof ApiPublicFirmOffersSmsStatusRoute
   '/api/public/firm-offers/worker': typeof ApiPublicFirmOffersWorkerRoute
   '/api/public/firm-offers/workspace': typeof ApiPublicFirmOffersWorkspaceRoute
+  '/api/public/firm-video/$token': typeof ApiPublicFirmVideoTokenRoute
   '/api/public/google-calendar/callback': typeof ApiPublicGoogleCalendarCallbackRoute
   '/api/public/hooks/ad-briefing-voice': typeof ApiPublicHooksAdBriefingVoiceRoute
   '/api/public/hooks/annature': typeof ApiPublicHooksAnnatureRoute
@@ -1285,6 +1293,7 @@ export interface FileRoutesById {
   '/api/public/firm-offers/sms-status': typeof ApiPublicFirmOffersSmsStatusRoute
   '/api/public/firm-offers/worker': typeof ApiPublicFirmOffersWorkerRoute
   '/api/public/firm-offers/workspace': typeof ApiPublicFirmOffersWorkspaceRoute
+  '/api/public/firm-video/$token': typeof ApiPublicFirmVideoTokenRoute
   '/api/public/google-calendar/callback': typeof ApiPublicGoogleCalendarCallbackRoute
   '/api/public/hooks/ad-briefing-voice': typeof ApiPublicHooksAdBriefingVoiceRoute
   '/api/public/hooks/annature': typeof ApiPublicHooksAnnatureRoute
@@ -1425,6 +1434,7 @@ export interface FileRouteTypes {
     | '/api/public/firm-offers/sms-status'
     | '/api/public/firm-offers/worker'
     | '/api/public/firm-offers/workspace'
+    | '/api/public/firm-video/$token'
     | '/api/public/google-calendar/callback'
     | '/api/public/hooks/ad-briefing-voice'
     | '/api/public/hooks/annature'
@@ -1562,6 +1572,7 @@ export interface FileRouteTypes {
     | '/api/public/firm-offers/sms-status'
     | '/api/public/firm-offers/worker'
     | '/api/public/firm-offers/workspace'
+    | '/api/public/firm-video/$token'
     | '/api/public/google-calendar/callback'
     | '/api/public/hooks/ad-briefing-voice'
     | '/api/public/hooks/annature'
@@ -1701,6 +1712,7 @@ export interface FileRouteTypes {
     | '/api/public/firm-offers/sms-status'
     | '/api/public/firm-offers/worker'
     | '/api/public/firm-offers/workspace'
+    | '/api/public/firm-video/$token'
     | '/api/public/google-calendar/callback'
     | '/api/public/hooks/ad-briefing-voice'
     | '/api/public/hooks/annature'
@@ -1798,6 +1810,7 @@ export interface RootRouteChildren {
   ApiPublicFirmOffersSmsStatusRoute: typeof ApiPublicFirmOffersSmsStatusRoute
   ApiPublicFirmOffersWorkerRoute: typeof ApiPublicFirmOffersWorkerRoute
   ApiPublicFirmOffersWorkspaceRoute: typeof ApiPublicFirmOffersWorkspaceRoute
+  ApiPublicFirmVideoTokenRoute: typeof ApiPublicFirmVideoTokenRoute
   ApiPublicGoogleCalendarCallbackRoute: typeof ApiPublicGoogleCalendarCallbackRoute
   ApiPublicHooksAdBriefingVoiceRoute: typeof ApiPublicHooksAdBriefingVoiceRoute
   ApiPublicHooksAnnatureRoute: typeof ApiPublicHooksAnnatureRoute
@@ -2515,6 +2528,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicFirmOffersWorkspaceRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/firm-video/$token': {
+      id: '/api/public/firm-video/$token'
+      path: '/api/public/firm-video/$token'
+      fullPath: '/api/public/firm-video/$token'
+      preLoaderRoute: typeof ApiPublicFirmVideoTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/google-calendar/callback': {
       id: '/api/public/google-calendar/callback'
       path: '/api/public/google-calendar/callback'
@@ -2970,6 +2990,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPublicFirmOffersSmsStatusRoute: ApiPublicFirmOffersSmsStatusRoute,
   ApiPublicFirmOffersWorkerRoute: ApiPublicFirmOffersWorkerRoute,
   ApiPublicFirmOffersWorkspaceRoute: ApiPublicFirmOffersWorkspaceRoute,
+  ApiPublicFirmVideoTokenRoute: ApiPublicFirmVideoTokenRoute,
   ApiPublicGoogleCalendarCallbackRoute: ApiPublicGoogleCalendarCallbackRoute,
   ApiPublicHooksAdBriefingVoiceRoute: ApiPublicHooksAdBriefingVoiceRoute,
   ApiPublicHooksAnnatureRoute: ApiPublicHooksAnnatureRoute,

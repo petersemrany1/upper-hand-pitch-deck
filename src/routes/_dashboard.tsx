@@ -50,11 +50,11 @@ function DashboardLayout() {
     if (ready && !session) {
       navigate({
         to: "/login",
-        search: { redirect: location.pathname } as never,
+        search: { redirect: location.pathname+location.searchStr } as never,
         replace: true,
       });
     }
-  }, [ready, session, navigate, location.pathname]);
+  }, [ready, session, navigate, location.pathname, location.searchStr]);
 
   // Clinic-portal users have no business in the admin dashboard.
   useEffect(() => {

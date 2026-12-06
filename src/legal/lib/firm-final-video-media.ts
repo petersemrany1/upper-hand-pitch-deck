@@ -1,0 +1,31 @@
+// ISO BMFF movie header. A short voice test must never become a full applicant video.
+export function requireCompleteVideo(bytes: Uint8Array) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const tag = (i: number) => String.fromCharCode(...bytes.subarray(i, i + 4));
+  if (bytes.length > 16_000_000 || bytes.length < 64 || tag(4) !== "ftyp")
+    throw Error("Use a complete WhatsApp-ready MP4 under 16 MB.");
+  for (let pos = 0; pos + 8 <= bytes.length; ) {
+    const size = view.getUint32(pos);
+    if (size < 8 || pos + size > bytes.length) break;
+    if (tag(pos + 4) === "moov") {
+      for (let i = pos + 8; i + 8 <= pos + size; ) {
+        const sub = view.getUint32(i);
+        if (sub < 8 || i + sub > pos + size) break;
+        if (tag(i + 4) === "mvhd" && sub >= 32) {
+          const v = bytes[i + 8];
+          const scale = i + (v === 1 ? 28 : 20);
+          if ((v === 0 || v === 1) && scale + (v === 1 ? 12 : 8) <= i + sub) {
+            const t = view.getUint32(scale),
+              ticks = v === 1 ? Number(view.getBigUint64(scale + 4)) : view.getUint32(scale + 4);
+            if (t > 0 && ticks / t >= 20 && ticks / t <= 3600) return;
+          }
+        }
+        i += sub;
+      }
+    }
+    pos += size;
+  }
+  throw Error(
+    "Upload the finished applicant video with the full body. Short voice checks and openings belong in greeting review.",
+  );
+}
