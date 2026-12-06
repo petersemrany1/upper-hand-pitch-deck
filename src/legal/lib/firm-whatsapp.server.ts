@@ -6,63 +6,58 @@ import {
   hasCalendlyBooking,
 } from "./firm-booking-follow-up.server";
 import { firmTextBlocked, matchFirmPhone } from "./firm-conversations.server";
-import { walkthroughRecipient } from "./firm-walkthrough.server";
+import { createHash } from "node:crypto";
+import { getFinal, startFinal, videoSettings } from "./firm-final-video.server";
+import { sendFirmText } from "./firm-conversations.server";
+import { VIDEO_BUCKET } from "./firm-videos";
+import {
+  videos,
+  templateBody,
+  previewBody,
+  portal,
+  isPersonal,
+  type OutreachVariant,
+} from "./firm-outreach";
 import { toAuE164, twilioEnv, twilioForm } from "./twilio.server";
 import {
   applicationState,
   classifyApplication,
   callAtOpening,
-  media,
-  mediaPath,
-  type Variant,
 } from "./firm-whatsapp";
-import { alertFirmSetter } from "./firm-lead-alert.server";
+import { alertFirmSetter, notifyVideoApproval } from "./firm-lead-alert.server";
 import { normaliseState } from "@/legal/data/au-public-holidays";
 
 const jobs = () => db.from("legal_firm_wa_jobs");
 const contacts = () => db.from("legal_firm_wa_contacts");
-const templates = () => db.from("legal_firm_wa_templates");
+const templates = () => db.from("legal_firm_outreach_templates");
 const settings = () => db.from("legal_firm_wa_settings");
 const now = () => new Date().toISOString();
-const origin = "https://theboldportal.com";
+const editable = ["queued", "review", "held", "call"];
 export async function enrolWhatsApp(input: unknown, app: string) {
-  const dest = walkthroughRecipient(input);
-  if (!dest) return "ineligible";
-  const event = input as Record<string, unknown>;
-  const enrolled = String(
-    result(
-      await db.rpc("legal_enrol_firm_wa", {
-        p_app: app,
-        p_lead: dest.leadId,
-        p_phone: dest.phone,
-        p_applied: event.meta_created_at,
-        p_state: applicationState(event),
-      }),
-    ),
+  const event = input as Record<string, unknown> | null;
+  if (
+    !event ||
+    !["2025049588173008", "1742897453674050", "1878354043168698"].includes(
+      String(event.form_id),
+    )
+  )
+    return "ineligible";
+  const c = result(
+    await contacts().select("form_id").eq("application_id", app).maybeSingle(),
   );
-  if (enrolled === "enrolled") {
-    const config = result(await settings().select("opens,closes").single());
-    const applied = new Date(String(event.meta_created_at));
-    if (
-      config &&
-      classifyApplication(applied, applicationState(event), config) ===
-        "business"
-    ) {
-      const job = result(
-        await jobs()
-          .update({ due_at: now() })
-          .eq("application_id", app)
-          .eq("phase", "application")
-          .eq("status", "queued")
-          .select("id")
-          .maybeSingle(),
-      );
-      if (job) await processFirmWa(job.id);
-    }
+  if (c?.form_id) {
+    const j = result(
+      await jobs()
+        .select("id")
+        .eq("application_id", app)
+        .eq("phase", "application")
+        .maybeSingle(),
+    );
+    if (j) await processFirmWa(j.id);
   }
-  return enrolled;
+  return c?.form_id ? "drafted" : "not_enrolled";
 }
-async function prepareVariant(key: Variant) {
+async function prepareVariant(key: OutreachVariant) {
   const later = new Date(Date.now() + 5 * 60000).toISOString();
   const lock = result(
     await templates()
@@ -73,9 +68,11 @@ async function prepareVariant(key: Variant) {
       .maybeSingle(),
   );
   if (!lock) return;
-  const asset = media[key],
-    url = origin + mediaPath(key),
-    name = "bold_firm_" + key + "_v2";
+  const asset = videos[key];
+  const url = portal + asset.path;
+  const name = "bold_firm_" + key + "_peter_v3";
+  const kind = asset.link ? "twilio/text" : "twilio/media";
+  const body = templateBody(key);
   try {
     let sid: string | undefined = lock.sid;
     if (!sid) {
@@ -85,8 +82,8 @@ async function prepareVariant(key: Variant) {
         const found = list.contents?.find((c) => c.friendly_name === name);
         if (found) {
           if (
-            found.types?.["twilio/media"]?.body !== asset.caption ||
-            found.types?.["twilio/media"]?.media?.[0] !== url
+            found.types?.[kind]?.body !== body ||
+            (!asset.link && found.types?.[kind]?.media?.[0] !== url)
           )
             throw Error("Template media or caption mismatch");
           sid = found.sid;
@@ -99,7 +96,10 @@ async function prepareVariant(key: Variant) {
           await content("/v1/Content", {
             friendly_name: name,
             language: "en",
-            types: { "twilio/media": { body: asset.caption, media: [url] } },
+            variables: isPersonal(key)
+              ? { "1": "Alex", "2": "sample.mp4" }
+              : { "1": "Alex" },
+            types: { [kind]: asset.link ? { body } : { body, media: [url] } },
           })
         ).sid;
       if (!sid || !/^HX[0-9a-f]{32}$/i.test(sid))
@@ -145,7 +145,16 @@ type Job = {
   status: string;
   due_at: string;
   expires_at: string;
-  variant: Variant | null;
+  variant: OutreachVariant | null;
+  parent_id: string | null;
+  first_name: string | null;
+  final_id: string | null;
+  media_url: string | null;
+  draft_key: string | null;
+  template_sid: string | null;
+  body: string | null;
+  submitted_at: string | null;
+  notified_key: string | null;
   sid: string | null;
 };
 async function providerGet(path: string) {
@@ -198,6 +207,32 @@ async function receipt(j: Job) {
       .eq("application_id", j.application_id)
       .single(),
   );
+  if (j.parent_id) {
+    const m = result(
+      await db
+        .from("legal_firm_application_messages")
+        .select("status")
+        .eq("id", j.id)
+        .eq("application_id", j.application_id)
+        .maybeSingle(),
+    );
+    const state = m?.status;
+    const status = ["failed", "undelivered"].includes(state)
+      ? "failed"
+      : ["sent", "delivered"].includes(state)
+        ? state
+        : j.status;
+    result(
+      await jobs()
+        .update({
+          status,
+          check_at: new Date(Date.now() + 600000).toISOString(),
+        })
+        .eq("id", j.id)
+        .eq("status", j.status),
+    );
+    return;
+  }
   const m = await providerGet("/" + encodeURIComponent(j.sid!) + ".json");
   if (
     !c ||
@@ -228,7 +263,10 @@ async function receipt(j: Job) {
       .eq("id", j.id)
       .eq("status", j.status),
   );
-  if (received && j.variant !== "booked_short") {
+  if (
+    received &&
+    ["after_hours", "business", "personal_full"].includes(j.variant ?? "")
+  ) {
     result(
       await db
         .from("legal_firm_video_intake")
@@ -238,199 +276,410 @@ async function receipt(j: Job) {
     );
   }
 }
-async function planJob(j: Job) {
+async function prepareDraft(j: Job) {
   const appId = j.application_id;
-  const [contactRow, appRow, settingsRow, prepRow, meetingRows] =
-    await Promise.all([
-      contacts().select("*").eq("application_id", appId).single(),
-      db
-        .from("legal_firm_applications")
-        .select(
-          "lead_id,email,calendly_booking_email,phone,stage,crm_meeting_at,crm_meeting_state,calendly_start_at,first_name,last_name",
-        )
-        .eq("id", appId)
-        .single(),
-      settings().select("*").single(),
-      db
-        .from("legal_firm_video_preparation")
-        .select("next_step")
-        .eq("application_id", appId)
-        .maybeSingle(),
-      db
-        .from("legal_firm_meetings")
-        .select("id")
-        .eq("application_id", appId)
-        .eq("status", "scheduled")
-        .gte("starts_at", now())
-        .limit(1),
-    ]);
-  const c = result(contactRow),
-    a = result(appRow),
-    s = result(settingsRow),
-    prep = result(prepRow),
-    meeting = result(meetingRows) ?? [];
-  if (!a || !s || !c) throw Error("Application unavailable");
-  const update = (
+  const [
+    contact,
+    application,
+    config,
+    prepResult,
+    callsResult,
+    meetingsResult,
+  ] = await Promise.all([
+    contacts().select("*").eq("application_id", appId).single(),
+    db
+      .from("legal_firm_applications")
+      .select(
+        "first_name,phone,lead_id,stage,email,calendly_booking_email,calendly_start_at,crm_meeting_at,crm_meeting_state,city,raw_payload",
+      )
+      .eq("id", appId)
+      .single(),
+    settings().select("*").single(),
+    db
+      .from("legal_firm_video_preparation")
+      .select("next_step")
+      .eq("application_id", appId)
+      .maybeSingle(),
+    db
+      .from("legal_firm_application_calls")
+      .select("id,twilio_call_sid,status,direction")
+      .eq("application_id", appId)
+      .eq("direction", "outbound"),
+    db
+      .from("legal_firm_meetings")
+      .select("id")
+      .eq("application_id", appId)
+      .eq("status", "scheduled")
+      .gte("starts_at", now())
+      .limit(1),
+  ]);
+  const c = result(contact),
+    a = result(application),
+    s = result(config),
+    prep = result(prepResult),
+    calls = result(callsResult) ?? [],
+    meetings = result(meetingsResult) ?? [];
+  const change = async (
     status: string,
     reason: string,
     extra: Record<string, unknown> = {},
-  ) =>
-    jobs()
-      .update({ status, reason, updated_at: now(), ...extra })
-      .eq("id", j.id)
-      .in("status", ["queued", "held"])
-      .then(result);
-  if (Date.parse(j.expires_at) <= Date.now())
-    return update("expired", "The fresh-send window closed");
+  ) => {
+    result(
+      await jobs()
+        .update({
+          status,
+          reason,
+          draft_key: null,
+          updated_at: now(),
+          check_at: new Date(Date.now() + 60000).toISOString(),
+          ...extra,
+        })
+        .eq("id", j.id)
+        .in("status", editable),
+    );
+    return null;
+  };
+  if (!c || !a || !s || !s.enabled) return null;
   if (
-    !s.enabled ||
+    !c.form_id ||
     c.stopped_at ||
-    c.applied_at < s.activated_at ||
-    appId === legalEnv["SYNC_TEST_APPLICATION_ID"]
-  )
-    return update("stopped", "Delivery paused");
-  if (
+    appId === legalEnv["SYNC_TEST_APPLICATION_ID"] ||
     a.lead_id !== c.lead_id ||
-    toAuE164(a.phone) !== c.phone ||
-    (await matchFirmPhone(c.phone)) !== appId
+    toAuE164(a.phone) !== c.phone
   )
-    return update("stopped", "Mobile or application identity changed");
+    return change("stopped", "Stopped or applicant details changed");
+  if (Date.parse(j.expires_at) <= Date.now())
+    return change("expired", "Fresh-send window closed");
+  const name = a.first_name?.trim();
+  if (!name || name.length > 60 || /[{}\p{C}]/u.test(name))
+    return change("held", "Check the applicant’s first name");
   if (
-    !prep ||
-    ["completed", "hold_replied", "hold_contact"].includes(prep.next_step) ||
-    (await firmTextBlocked(c.phone)) ||
-    (await recentReplies(c.phone)).length > 0
+    (await matchFirmPhone(c.phone)) !== appId ||
+    (await firmTextBlocked(c.phone))
   )
-    return update("stopped", "Handled, replied or opted out");
+    return change("stopped", "Duplicate mobile or opted out");
   const token = legalEnv["CALENDLY_API_TOKEN"],
     email = a.calendly_booking_email || a.email;
-  if (!token || !email)
-    return update(
-      "held",
-      "Booking check needs the Calendly connection and applicant email",
-    );
+  if (!email || !token) return change("held", "Booking check unavailable");
   const booked =
-    (await hasCalendlyBooking(
-      email,
-      now(),
-      await calendlyOwner(token),
-      token,
-    )) ||
-    !!meeting.length ||
+    meetings.length > 0 ||
     [
       a.calendly_start_at,
       a.crm_meeting_state === "scheduled" ? a.crm_meeting_at : null,
-    ].some((t) => t && Date.parse(t) > Date.now());
-  if (booked && j.phase === "application") {
+    ].some((t) => t && Date.parse(t) > Date.now()) ||
+    (await hasCalendlyBooking(email, now(), await calendlyOwner(token), token));
+  if (booked && !["booking", "sms_booking"].includes(j.phase)) {
     result(await db.rpc("legal_queue_booked_wa", { p_app: appId }));
-    return;
+    return null;
   }
-  let variant: Variant = "after_hours";
-  if (j.phase === "booking") {
-    if (!booked) return update("stopped", "Booking is no longer active");
-    const prior = result(
+  if (!booked && ["booking", "sms_booking"].includes(j.phase))
+    return change("stopped", "Booking is no longer active");
+  if (!booked && !["new", "no_answer"].includes(a.stage))
+    return change("stopped", "Applicant moved on");
+  if (
+    !prep ||
+    prep.next_step === "completed" ||
+    (!booked && ["hold_contact", "hold_replied"].includes(prep.next_step))
+  )
+    return change("stopped", "Handled, called or replied");
+  const since = j.parent_id
+    ? new Date(Date.parse(j.due_at) - 4 * 3600000).toISOString()
+    : booked
+      ? j.due_at
+      : c.applied_at;
+  const replies = await recentReplies(c.phone);
+  if (replies.some((r) => Date.parse(r.at) >= Date.parse(since)))
+    return change("stopped", "Applicant replied on WhatsApp");
+  const inbound = result(
+    await db
+      .from("legal_firm_application_messages")
+      .select("id")
+      .eq("application_id", appId)
+      .eq("direction", "inbound")
+      .gte("created_at", since)
+      .limit(1),
+  );
+  if (inbound?.length) return change("stopped", "Applicant replied by SMS");
+  let variant: OutreachVariant = "booked",
+    finalId: string | null = null,
+    mediaUrl = "",
+    expires = j.expires_at;
+  if (j.parent_id) {
+    const parent = result(
       await jobs()
-        .select("status")
+        .select("*")
+        .eq("id", j.parent_id)
         .eq("application_id", appId)
-        .eq("phase", "application")
-        .maybeSingle(),
+        .single(),
     );
+    if (
+      !parent?.submitted_at ||
+      !parent.approved_by ||
+      !parent.sid ||
+      !parent.variant
+    )
+      return change("held", "Check WhatsApp submission");
+    if (parent.status === "unknown")
+      return change("held", "Check WhatsApp delivery before following up");
+    if (parent.first_name !== name)
+      return change(
+        "held",
+        "The applicant name changed after WhatsApp delivery",
+      );
+    variant = parent.variant;
+    finalId = parent.final_id;
+    mediaUrl = parent.media_url;
+    if (Date.now() < Date.parse(parent.submitted_at) + 4 * 3600000) return null;
+  } else if (j.phase === "missed") {
+    const misses = new Set(
+      calls
+        .filter((r) => ["no-answer", "voicemail"].includes(r.status))
+        .map((r) => r.twilio_call_sid || r.id),
+    );
+    if (misses.size < 3)
+      return change("held", "Waiting for three unanswered calls");
     const intake = result(
       await db
         .from("legal_firm_video_intake")
         .select("walkthrough_status")
         .eq("application_id", appId)
-        .maybeSingle(),
+        .single(),
     );
+    if (intake?.walkthrough_status === "unknown") {
+      const prior = result(
+        await jobs()
+          .select("status")
+          .eq("application_id", appId)
+          .eq("phase", "application")
+          .maybeSingle(),
+      );
+      if (
+        prior &&
+        ["sending", "accepted", "sent", "unknown"].includes(prior.status)
+      )
+        return change("held", "Check the walkthrough delivery receipt");
+      const known =
+        prior && ["delivered", "read"].includes(prior.status)
+          ? "received"
+          : "not_received";
+      result(
+        await db
+          .from("legal_firm_video_intake")
+          .update({ walkthrough_status: known })
+          .eq("application_id", appId)
+          .eq("walkthrough_status", "unknown"),
+      );
+    }
+    await startFinal(appId);
+    const f = await getFinal(appId);
     if (
-      intake?.walkthrough_status === "received" ||
-      ["delivered", "read"].includes(prior?.status)
+      !f ||
+      f.first_name !== name ||
+      f.state !== "review" ||
+      !f.media_path ||
+      f.render_phase !== "opening_approved"
     )
-      variant = "booked_short";
-    else if (["sending", "accepted", "sent", "unknown"].includes(prior?.status))
-      return update("held", "Waiting for the first video's delivery receipt");
-    else variant = "booked_full";
-  } else {
-    if (!["new", "no_answer"].includes(a.stage))
-      return update("stopped", "Applicant moved on in the pipeline");
-    const applied = new Date(c.applied_at),
-      state = normaliseState(c.state_code);
+      return change(
+        "held",
+        "Personalised video · " +
+          (f?.last_error ||
+            "Prepare and check the spoken name in the applicant record"),
+      );
+    variant = f.template === "benefits-v1" ? "personal_short" : "personal_full";
+    mediaUrl = portal + "/api/public/firm-video/" + f.media_token + ".mp4";
+    finalId = f.id;
+  } else if (j.phase === "application") {
+    const applied = new Date(c.applied_at);
+    const state =
+      normaliseState(c.state_code) ??
+      applicationState({
+        ...a.raw_payload,
+        city: a.city ?? a.raw_payload?.city,
+      });
     const time = classifyApplication(applied, state, s);
     if (time === "unknown")
-      return update("held", "Set business hours or verify the firm’s state");
-    if (time === "business") {
-      result(
-        await contacts()
-          .update({ call_due_at: c.applied_at })
-          .eq("application_id", appId)
-          .is("call_due_at", null),
-      );
-      await update("call", "Business hours · call the applicant");
-      await notifyDueSetter(appId);
-      return;
-    }
-    const callDue = callAtOpening(applied, state, s);
-    if (callDue)
+      return change("held", "Confirm the firm’s state for local office hours");
+    const callDue =
+      time === "business" ? c.applied_at : callAtOpening(applied, state, s);
+    if (callDue && !c.call_due_at)
       result(
         await contacts()
           .update({ call_due_at: callDue })
           .eq("application_id", appId)
           .is("call_due_at", null),
       );
+    if (time === "business") {
+      if (!c.call_alerted_at) await notifyDueSetter(appId);
+      if (calls.length)
+        return change("stopped", "An outbound call was already made");
+      const due = new Date(applied.getTime() + 15 * 60000).toISOString();
+      if (Date.parse(due) > Date.now())
+        return change(
+          "call",
+          "Call now · video review if no call in 15 minutes",
+          { due_at: due },
+        );
+      variant = "business";
+    } else {
+      expires = new Date(applied.getTime() + 10 * 60000).toISOString();
+      if (Date.parse(expires) <= Date.now())
+        return change("expired", "After-hours introduction is no longer fresh");
+      variant = "after_hours";
+    }
   }
+  if (!mediaUrl) mediaUrl = portal + videos[variant].path;
   const template = result(
-    await templates().select("status").eq("variant", variant).single(),
+    await templates()
+      .select("status,sid")
+      .eq("variant", isPersonal(variant) ? "personal_full" : variant)
+      .single(),
   );
-  if (template?.status !== "approved")
-    return update(
+  if (!j.parent_id && (template?.status !== "approved" || !template?.sid))
+    return change(
       "held",
-      "WhatsApp template · " + (template?.status ?? "missing"),
+      "WhatsApp template · " + (template?.status ?? "unavailable"),
       { variant },
     );
-  const sid = result(
-    await db.rpc("legal_claim_firm_wa", { p_job: j.id, p_variant: variant }),
+  const sid = j.parent_id ? null : String(template?.sid);
+  const body = previewBody(variant, name, mediaUrl, !!j.parent_id);
+  const key = createHash("sha256")
+    .update(
+      JSON.stringify([
+        j.id,
+        c.phone,
+        name,
+        variant,
+        body,
+        mediaUrl,
+        finalId,
+        sid,
+      ]),
+    )
+    .digest("hex");
+  const row = result(
+    await jobs()
+      .update({
+        status: "review",
+        draft_key: key,
+        body,
+        variant,
+        media_url: mediaUrl,
+        final_id: finalId,
+        first_name: name,
+        template_sid: sid,
+        reason: null,
+        expires_at: expires,
+        check_at: new Date(Date.now() + 120000).toISOString(),
+        updated_at: now(),
+      })
+      .eq("id", j.id)
+      .in("status", editable)
+      .select("id")
+      .maybeSingle(),
   );
-  if (!sid) return;
-  let outbound;
+  if (!row) return null;
+  return {
+    key,
+    name,
+    phone: c.phone,
+    variant,
+    url: mediaUrl,
+    body,
+    sid,
+    finalId,
+  };
+}
+
+export async function approveOutreach(
+  app: string,
+  id: string,
+  key: string,
+  actor: string,
+  permission: string,
+) {
+  if ((await videoSettings()).reviewer !== actor)
+    throw Error("Only Peter can approve a send.");
+  const job = result(
+    await jobs().select("*").eq("id", id).eq("application_id", app).single(),
+  ) as Job;
+  if (job.status !== "review" || job.draft_key !== key)
+    throw Error("This draft changed. Open the latest preview.");
+  const draft = await prepareDraft(job);
+  if (!draft || draft.key !== key)
+    throw Error("The applicant or message changed. Refresh the preview.");
+  const ok = result(
+    await db.rpc("legal_approve_outreach", {
+      p_app: app,
+      p_id: id,
+      p_key: key,
+      p_actor: actor,
+      p_permission: permission,
+    }),
+  );
+  if (!ok)
+    throw Error(
+      "This draft is no longer available to send. Refresh the queue.",
+    );
+  let status = "unknown",
+    providerSid: string | null = null,
+    reason: string | null = null;
   try {
-    outbound = await twilioForm(
-      "/Messages.json",
-      { From: WA_FROM, To: "whatsapp:" + c.phone, ContentSid: sid },
-      true,
-    );
+    if (job.parent_id) {
+      const m = await sendFirmText({
+        applicationId: app,
+        id,
+        body: draft.body,
+        userId: actor,
+      });
+      providerSid = m?.twilio_sid ?? null;
+      status = ["failed", "undelivered"].includes(m?.status ?? "")
+        ? "failed"
+        : providerSid
+          ? "accepted"
+          : "unknown";
+    } else {
+      const vars: Record<string, string> = { "1": draft.name };
+      if (draft.finalId) vars["2"] = draft.url.split("/").pop()!;
+      const out = await twilioForm(
+        "/Messages.json",
+        {
+          From: WA_FROM,
+          To: "whatsapp:" + draft.phone,
+          ContentSid: draft.sid!,
+          ContentVariables: JSON.stringify(vars),
+        },
+        true,
+      );
+      if (out.ok && /^(SM|MM)[0-9a-f]{32}$/i.test(String(out.json.sid))) {
+        status = "accepted";
+        providerSid = String(out.json.sid);
+      } else {
+        status = out.status >= 500 || out.ok ? "unknown" : "failed";
+        reason = "Twilio response " + out.status;
+      }
+    }
   } catch {
-    result(
-      await jobs()
-        .update({
-          status: "unknown",
-          reason: "Check Twilio before another send",
-          updated_at: now(),
-        })
-        .eq("id", j.id)
-        .eq("status", "sending"),
-    );
-    return;
+    reason = "Check the provider log before another send";
   }
-  const accepted =
-    outbound.ok &&
-    typeof outbound.json.sid === "string" &&
-    /^(SM|MM)[a-f0-9]{32}$/i.test(outbound.json.sid);
   result(
     await jobs()
       .update({
-        status: accepted
-          ? "accepted"
-          : outbound.status >= 500 || outbound.ok
-            ? "unknown"
-            : "failed",
-        sid: accepted ? outbound.json.sid : null,
-        submitted_at: accepted ? now() : null,
+        status,
+        sid: providerSid,
+        submitted_at: providerSid ? now() : null,
         updated_at: now(),
-        reason: accepted ? null : "Twilio response " + outbound.status,
+        check_at: now(),
+        reason,
       })
-      .eq("id", j.id)
+      .eq("id", id)
       .eq("status", "sending"),
   );
+  if (status !== "accepted")
+    throw Error(
+      status === "failed"
+        ? "The provider declined this message. See history."
+        : "Delivery is unconfirmed. Check history before another send.",
+    );
 }
 async function notifyDueSetter(appId: string) {
   const c = result(
@@ -452,7 +701,7 @@ async function notifyDueSetter(appId: string) {
   const config = result(
     await settings().select("enabled,activated_at").single(),
   );
-  if (!config?.enabled || c.applied_at < config.activated_at) return;
+  if (!config?.enabled) return;
   const a = result(
     await db
       .from("legal_firm_applications")
@@ -565,26 +814,42 @@ export async function processFirmWa(id?: string) {
   );
   let query = jobs()
     .select("*")
-    .in("status", ["queued", "held"])
+    .in("status", editable)
     .lte("due_at", stamp)
-    .order("due_at")
-    .limit(20);
-  if (id) query = query.eq("id", id);
+    .order("check_at")
+    .limit(35);
+  query = id ? query.eq("id", id) : query.lte("check_at", stamp);
   const pending = result(await query) as Job[];
-  const checks = pending.map(async (j) => {
+  const checks: Promise<unknown>[] = pending.map(async (j) => {
     try {
-      await planJob(j);
+      const draft = await prepareDraft(j);
+      if (draft && j.notified_key !== draft.key) {
+        const emailed = await notifyVideoApproval(
+          j.id,
+          draft.key,
+          draft.name,
+          !!j.parent_id,
+          videos[draft.variant].label,
+        );
+        if (emailed.ok)
+          result(
+            await jobs()
+              .update({ notified_key: draft.key })
+              .eq("id", j.id)
+              .eq("draft_key", draft.key),
+          );
+      }
     } catch {
       result(
         await jobs()
           .update({
             status: "held",
-            reason:
-              "Couldn’t verify booking, replies or delivery. Retrying within the send window.",
-            updated_at: now(),
+            draft_key: null,
+            reason: "Could not verify booking, replies or video. Retrying.",
+            check_at: new Date(Date.now() + 60000).toISOString(),
           })
           .eq("id", j.id)
-          .in("status", ["queued", "held"]),
+          .in("status", editable),
       );
     }
   });
@@ -598,7 +863,7 @@ export async function processFirmWa(id?: string) {
             .select("application_id")
             .is("stopped_at", null)
             .is("call_alerted_at", null)
-            .gte("applied_at", config.activated_at)
+            .not("form_id", "is", null)
             .lte("call_due_at", stamp)
             .order("call_due_at")
             .limit(20),
@@ -616,7 +881,9 @@ export async function processFirmWa(id?: string) {
     ) as Job[];
     checks.push(
       ...receipts.map(receipt),
-      ...Object.keys(media).map((v) => prepareVariant(v as Variant)),
+      ...Object.keys(videos)
+        .filter((v) => v !== "personal_short")
+        .map((v) => prepareVariant(v as OutreachVariant)),
     );
   }
   const outcomes = await Promise.allSettled(checks);
@@ -625,10 +892,10 @@ export async function processFirmWa(id?: string) {
     errors: outcomes.filter((x) => x.status === "rejected").length,
   };
 }
-export async function waDashboard(app?: string) {
+export async function waDashboard(app?: string, actor?: string) {
   let q = jobs()
     .select(
-      "id,application_id,phase,status,variant,reason,due_at,submitted_at,updated_at,expires_at",
+      "id,application_id,phase,status,variant,reason,due_at,submitted_at,updated_at,expires_at,draft_key,body,first_name,media_url,final_id,parent_id",
     )
     .order("due_at", { ascending: false })
     .limit(app ? 5 : 150);
@@ -642,16 +909,23 @@ export async function waDashboard(app?: string) {
     rows = result(list) ?? [];
   if (!configData) throw Error("WhatsApp settings unavailable");
   const ids = [...new Set(rows.map((r) => r.application_id))];
-  const names = ids.length
-    ? (result(
-        await db
+  const [names, people] = ids.length
+    ? await Promise.all([
+        db
           .from("legal_firm_applications")
           .select("id,first_name,last_name,firm_name")
-          .in("id", ids),
-      ) ?? [])
-    : [];
+          .in("id", ids)
+          .then(result),
+        contacts()
+          .select("application_id,phone,state_code,form_id")
+          .in("application_id", ids)
+          .then(result),
+      ])
+    : [[], []];
+  const profile = await videoSettings();
+  const byContact = new Map((people ?? []).map((c) => [c.application_id, c]));
   const byId = new Map(
-    names.map((a) => [
+    (names ?? []).map((a) => [
       a.id,
       [a.first_name, a.last_name].filter(Boolean).join(" ") ||
         a.firm_name ||
@@ -678,6 +952,9 @@ export async function waDashboard(app?: string) {
     }
   }
   return {
+    reviewer: !!actor && actor === profile.reviewer,
+    renderConnected: !!legalEnv["SYNC_API_KEY"],
+    renderSources: !!profile.benefits_source && !!profile.walkthrough_source,
     settings: configData,
     contact: contact
       ? {
@@ -689,36 +966,52 @@ export async function waDashboard(app?: string) {
     replies,
     replyUnavailable,
     templates: result(library) ?? [],
-    rows: rows.map((r) => ({
-      ...r,
-      applicant_name: byId.get(r.application_id),
-    })),
+    rows: await Promise.all(
+      rows.map(async (r) => {
+        const contact = byContact.get(r.application_id);
+        let preview = r.media_url;
+        if (r.final_id) {
+          const final = await getFinal(r.application_id);
+          preview =
+            final && final.id === r.final_id && final.media_path
+              ? result(
+                  await db.storage
+                    .from(VIDEO_BUCKET)
+                    .createSignedUrl(final.media_path, 900),
+                )?.signedUrl
+              : null;
+        }
+        return {
+          ...r,
+          applicant_name: byId.get(r.application_id),
+          phone: contact?.phone,
+          form_id: contact?.form_id,
+          state_code: contact?.state_code,
+          preview,
+        };
+      }),
+    ),
   };
+}
+export async function setFirmState(app: string, state: string) {
+  result(
+    await contacts().update({ state_code: state }).eq("application_id", app),
+  );
+  result(
+    await jobs()
+      .update({ check_at: now() })
+      .eq("application_id", app)
+      .in("status", editable),
+  );
 }
 export async function waAction(
   action: string,
   app?: string,
-  id?: string,
   opens?: string,
   closes?: string,
 ) {
   if (action === "hours") {
     result(await settings().update({ opens, closes }).eq("singleton", true));
-    return;
-  }
-  if (action === "now") {
-    const j = result(
-      await jobs()
-        .update({ due_at: now() })
-        .eq("id", id!)
-        .eq("application_id", app!)
-        .in("status", ["queued", "held"])
-        .gt("expires_at", now())
-        .select("id")
-        .maybeSingle(),
-    );
-    if (!j) throw Error("This message is no longer waiting to send.");
-    await processFirmWa(j.id);
     return;
   }
   result(

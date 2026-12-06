@@ -48,8 +48,6 @@ export function FirmFinalVideo({
   const f = info.data?.final;
   const [played, play] = useState<{ id: string; url: string } | null>(null),
     [notes, setNotes] = useState(""),
-    [wa, setWa] = useState(false),
-    [sms, setSms] = useState(false),
     [latest, useLatest] = useState(false);
   const [quality, setQuality] = useState<{
     id: string;
@@ -59,8 +57,6 @@ export function FirmFinalVideo({
   useEffect(() => {
     setOpeningName("");
     setQuality(null);
-    setWa(false);
-    setSms(false);
   }, [id, f?.id]);
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState("");
@@ -96,11 +92,11 @@ export function FirmFinalVideo({
     },
   });
   const stale = info.isSuccess && linked && linked !== f?.id && !latest;
-  const submit = (approve: boolean) => {
+  const requestChanges = () => {
     if (!f) return;
     write.mutate(async () => {
       await decide({
-        data: { applicationId: id, video: f.id, approve, notes, wa, sms },
+        data: { applicationId: id, video: f.id, approve:false, notes, wa:false, sms:false },
       });
       setNotes("");
     });
@@ -277,35 +273,7 @@ export function FirmFinalVideo({
             </div>
           ) : (
             <>
-              <label className="flex items-start gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  checked={wa}
-                  onChange={(e) => setWa(e.target.checked)}
-                />
-                This applicant agreed to this WhatsApp follow-up.
-              </label>
-              <label className="flex items-start gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  checked={sms}
-                  onChange={(e) => setSms(e.target.checked)}
-                />
-                If their mobile is unavailable on WhatsApp, they agreed to one
-                SMS with the video link.
-              </label>
-              <button
-                className={btn + " bg-primary text-primary-foreground"}
-                disabled={
-                  write.isPending ||
-                  info.data?.privateTest ||
-                  played?.id !== f.id ||
-                  !wa
-                }
-                onClick={() => submit(true)}
-              >
-                Approve for delivery
-              </button>
+              <a className={btn} href="/crm?biz=legal&tab=whatsapp">Open WhatsApp approvals</a>
             </>
           )}
           <details>
@@ -325,7 +293,7 @@ export function FirmFinalVideo({
             <button
               className={btn}
               disabled={write.isPending || !notes.trim()}
-              onClick={() => submit(false)}
+              onClick={() => requestChanges()}
             >
               Return for changes
             </button>

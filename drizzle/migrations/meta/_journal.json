@@ -330,6 +330,13 @@
       "when": 1796547182106,
       "tag": "0046_firm_whatsapp",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1796600000000,
+      "tag": "0047_firm_video_approvals",
+      "breakpoints": true
     }
   ]
 }

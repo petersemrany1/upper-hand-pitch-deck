@@ -165,7 +165,11 @@ export async function advanceRender(f: FinalVideo) {
     let phase = f.render_phase ?? "transcription";
     let job: Job;
     if (!f.render_job) {
-      if (!f.render_input && !new URL(source).hostname.endsWith(".sync.so")) {
+      if (!f.render_input && source.startsWith("storage:")) {
+        const master = result(await videoDb.storage.from(VIDEO_BUCKET).download(source.slice(8)));
+        if (!master) throw Error("The private video master is unavailable.");
+        source = await hostedVideo(master, key);
+      } else if (!f.render_input && !new URL(source).hostname.endsWith(".sync.so")) {
         const media = await fetch(source, {
           redirect: "manual",
           signal: AbortSignal.timeout(40000),
