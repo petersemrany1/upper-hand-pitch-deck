@@ -8,6 +8,9 @@ import { ArrowLeft, ChevronRight, Search } from "lucide-react";
 import { toast } from "sonner";
 
 import { CardSkeleton, FirmCard, StageDot } from "@/legal/components/firms/firm-ui";
+import { FirmVideoQueue } from "@/legal/components/firms/FirmVideoQueue";
+import { listFirmVideoReviews } from "@/legal/lib/firm-videos.functions";
+import { reviewSummary } from "@/legal/lib/firm-videos";
 import { FirmDrawer } from "@/legal/components/firms/FirmDrawer";
 import {
   STAGES,
@@ -83,9 +86,14 @@ function FirmsPage() {
     refetchInterval: 20_000,
   });
   const getInbox = useServerFn(getFirmConversationInbox);
-  const [view, setView] = useState<"pipeline" | "inbox" | "missed" | "meetings">(() =>
-    typeof window !== "undefined" && new URLSearchParams(window.location.search).has("google") ? "meetings" : "pipeline",
-  );
+  const [view, setView] = useState<"pipeline" | "inbox" | "missed" | "meetings" | "videos">(() => {
+    if (typeof window === "undefined") return "pipeline";
+    const params = new URLSearchParams(window.location.search);
+    return params.has("google") ? "meetings" : params.get("tab") === "videos" ? "videos" : "pipeline";
+  });
+  const getVideos = useServerFn(listFirmVideoReviews);
+  const videos = useQuery({ queryKey: ["firm-video-queue", user.id], queryFn: () => getVideos(), refetchInterval: 60000 });
+  const videoCount = videos.data?.filter(row => reviewSummary(row).group === "attention").length;
   const [unreadOnly, setUnreadOnly] = useState(false);
   const inbox = useQuery({
     queryKey: ["firm-conversation-inbox"],
@@ -379,10 +387,15 @@ function FirmsPage() {
           >
             Meetings
           </button>
+          <button type="button" aria-pressed={view === "videos"} className={cn("rounded-md px-3 py-2 text-sm",view === "videos" && "bg-accent font-semibold")} onClick={() => setView("videos")}>
+            Videos{videoCount ? <span className="ml-1 rounded-full bg-primary px-2 py-0.5 text-primary-foreground">{videoCount}</span> : null}
+          </button>
         </nav>
       </header>
 
-      {view === "meetings" ? (
+      {view === "videos" ? (
+        <FirmVideoQueue admin={role.isAdmin} apps={filtered} rows={videos.data ?? []} loading={isLoading || videos.isLoading} error={!!error || videos.isError} retry={() => {void videos.refetch();void queryClient.invalidateQueries({queryKey:["firm-applications"]});}} open={selectFirm}/>
+      ) : view === "meetings" ? (
         <FirmMeetingsView onOpenFirm={selectFirm} />
       ) : view === "missed" ? (
         <FirmMissedCalls applications={apps} search={query} onSelect={selectFirm} />
@@ -613,7 +626,7 @@ function FirmsPage() {
       {selected && (
         <FirmDrawer
           key={selected.id}
-          initialPanel={view === "inbox" || view === "missed" ? "messages" : "overview"}
+          initialPanel={view === "videos" ? "videos" : view === "inbox" || view === "missed" ? "messages" : "overview"}
           app={selected}
           duplicates={duplicates.get(selected.id) ?? []}
           onOpenApplication={selectFirm}

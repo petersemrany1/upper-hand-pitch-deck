@@ -1,10 +1,12 @@
 // Ported from the Legal app (family-law-floater/src/components/firms/FirmDrawer.tsx). Re-run the port script to refresh.
 import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { FirmVideoReview } from "./FirmVideoReview";
 import { FirmOfferPanel } from "../firm-offers/FirmOfferPanel";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import {
   ArrowUpRight,
+  Video,
   BookOpen,
   ClipboardList,
   Mail,
@@ -71,7 +73,7 @@ export function FirmDrawer({
   notesLoading: boolean;
   notesError?: string;
   onRetryNotes: () => void;
-  initialPanel?: "overview" | "messages";
+  initialPanel?: "overview" | "messages" | "videos";
   onClose: () => void;
   onMove: (stage: StageValue) => void;
   userId: string;
@@ -93,7 +95,7 @@ export function FirmDrawer({
   usePhoneViewport(drawer);
 
   const [offerOpen, setOfferOpen] = useState(false);
-  const [panel, setPanel] = useState<"guide" | "overview" | "messages">(
+  const [panel, setPanel] = useState<"guide" | "overview" | "messages" | "videos">(
     initialPanel,
   );
   const conversation = useFirmConversationHistory(app.id);
@@ -357,8 +359,12 @@ export function FirmDrawer({
           >
             <BookOpen size={15} /> Call guide
           </button>
+          <button type="button" role="tab" aria-selected={panel === "videos"} onClick={() => setPanel("videos")}>
+            <Video size={15} /> Videos
+          </button>
         </div>
         <div className="crm-workspace">
+          {panel === "videos" && <div className="crm-notes-panel"><FirmVideoReview id={app.id} admin={canManageOffers}/></div>}
           <div className="crm-guide-panel" hidden={panel !== "guide"}>
             {workspace.isLoading ||
             (!workspace.isFetchedAfterMount && !workspace.error) ? (
