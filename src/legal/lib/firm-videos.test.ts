@@ -86,3 +86,13 @@ test("reuses a reviewed voice only for the identical source and reads old source
   expect(approvedSourceVoice(rows,source)).toBe("reviewed");
   expect(approvedSourceVoice(rows,source+"-different")).toBeNull();
 });
+
+test("a quiet camera with real motion before speech passes", () => {
+  const motion = new OpeningMotion();
+  for (let frame=0;frame<=120;frame++) {
+    const pixels = new Uint8ClampedArray(16);
+    if(frame % 2) { pixels[0]=2; pixels[1]=2; pixels[2]=2; }
+    motion.frame(pixels,frame/30);
+  }
+  expect(motion.passed).toBe(true);
+});

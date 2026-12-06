@@ -26,7 +26,9 @@ export class OpeningMotion {
           Math.abs(pixels[i + 2] - this.previous[i + 2]);
       }
       const mean = difference / (pixels.length * 0.75);
-      if (mean > 0.9) this.stillSince = time;
+      // A nearly stationary camera still has sensor motion. Only flag frames
+      // that are near-identical after compression (mean channel units out of 255).
+      if (mean > 0.25) this.stillSince = time;
       else if (time - this.stillSince >= 0.125) this.failed = true;
     }
     this.frames++;
