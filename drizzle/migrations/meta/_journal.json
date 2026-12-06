@@ -302,6 +302,13 @@
       "when": 1796542070396,
       "tag": "0042_firm_video_reviews",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1796545173362,
+      "tag": "0043_ruby_confirmation_calls",
+      "breakpoints": true
     }
   ]
 }

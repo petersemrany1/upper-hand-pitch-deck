@@ -113,6 +113,115 @@ export type Database = {
         }
         Relationships: []
       }
+      appointment_ai_calls: {
+        Row: {
+          answered: boolean | null
+          appointment_id: string | null
+          attempt: number
+          created_at: string
+          disconnection_reason: string | null
+          duration_ms: number | null
+          ended_at: string | null
+          error: string | null
+          from_number: string | null
+          id: string
+          outcome: string | null
+          outcome_note: string | null
+          recording_url: string | null
+          reminder_id: string
+          retell_call_id: string | null
+          revision: string
+          status: string
+          summary: string | null
+          to_number: string
+          transcript: string | null
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          answered?: boolean | null
+          appointment_id?: string | null
+          attempt: number
+          created_at?: string
+          disconnection_reason?: string | null
+          duration_ms?: number | null
+          ended_at?: string | null
+          error?: string | null
+          from_number?: string | null
+          id?: string
+          outcome?: string | null
+          outcome_note?: string | null
+          recording_url?: string | null
+          reminder_id: string
+          retell_call_id?: string | null
+          revision: string
+          status?: string
+          summary?: string | null
+          to_number: string
+          transcript?: string | null
+          updated_at?: string
+        }
+        Update: {
+          answered?: boolean | null
+          appointment_id?: string | null
+          attempt?: number
+          created_at?: string
+          disconnection_reason?: string | null
+          duration_ms?: number | null
+          ended_at?: string | null
+          error?: string | null
+          from_number?: string | null
+          id?: string
+          outcome?: string | null
+          outcome_note?: string | null
+          recording_url?: string | null
+          reminder_id?: string
+          retell_call_id?: string | null
+          revision?: string
+          status?: string
+          summary?: string | null
+          to_number?: string
+          transcript?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "appointment_ai_calls_appointment_id_fkey"
+            columns: ["appointment_id"]
+            isOneToOne: false
+            referencedRelation: "ad_lead_outcomes"
+            referencedColumns: ["appointment_id"]
+          },
+          {
+            foreignKeyName: "appointment_ai_calls_appointment_id_fkey"
+            columns: ["appointment_id"]
+            isOneToOne: false
+            referencedRelation: "booking_rep_attribution"
+            referencedColumns: ["appointment_id"]
+          },
+          {
+            foreignKeyName: "appointment_ai_calls_appointment_id_fkey"
+            columns: ["appointment_id"]
+            isOneToOne: false
+            referencedRelation: "clinic_appointments"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "appointment_ai_calls_appointment_id_fkey"
+            columns: ["appointment_id"]
+            isOneToOne: false
+            referencedRelation: "pending_clinic_handovers"
+            referencedColumns: ["appointment_id"]
+          },
+          {
+            foreignKeyName: "appointment_ai_calls_reminder_id_fkey"
+            columns: ["reminder_id"]
+            isOneToOne: false
+            referencedRelation: "appointment_reminders"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       appointment_confirmation_callbacks: {
         Row: {
           actor_id: string
@@ -1533,6 +1642,7 @@ export type Database = {
       }
       clinic_reminder_settings: {
         Row: {
+          ai_calls: boolean
           alert_email: string
           call_days: number[]
           clinic_id: string
@@ -1544,6 +1654,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          ai_calls?: boolean
           alert_email?: string
           call_days?: number[]
           clinic_id: string
@@ -1554,6 +1665,7 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          ai_calls?: boolean
           alert_email?: string
           call_days?: number[]
           clinic_id?: string
@@ -10267,6 +10379,23 @@ export type Database = {
           upcoming: number
         }[]
       }
+      ai_call_reason_allows: { Args: { p_reason: string }; Returns: boolean }
+      ai_commit_reschedule: {
+        Args: {
+          p_call: string
+          p_date: string
+          p_phone: string
+          p_request: string
+          p_sms: string
+          p_time: string
+        }
+        Returns: string
+      }
+      ai_confirm_appointment: { Args: { p_call: string }; Returns: string }
+      ai_flag_appointment: {
+        Args: { p_call: string; p_note: string; p_outcome: string }
+        Returns: undefined
+      }
       apply_lead_auto_text_reply_intent: {
         Args: { p_intent: string; p_provider_id: string; p_source: string }
         Returns: Json
@@ -10310,6 +10439,16 @@ export type Database = {
         Returns: boolean
       }
       can_manage_booking: { Args: { p_id: string }; Returns: boolean }
+      claim_ai_confirmation_call: {
+        Args: {
+          p_attempt: number
+          p_from: string
+          p_reminder: string
+          p_revision: string
+          p_to: string
+        }
+        Returns: string
+      }
       claim_appointment_reminder: {
         Args: {
           p_claim: string
@@ -11708,6 +11847,7 @@ export type Database = {
           p_version: string
         }
         Returns: {
+          ai_calls: boolean
           alert_email: string
           call_days: number[]
           clinic_id: string
@@ -11779,6 +11919,26 @@ export type Database = {
       select_sms_sender: {
         Args: { p_mms?: boolean; p_preferred?: string }
         Returns: string
+      }
+      set_clinic_ai_calls: {
+        Args: { p_clinic: string; p_enabled: boolean }
+        Returns: {
+          ai_calls: boolean
+          alert_email: string
+          call_days: number[]
+          clinic_id: string
+          closed_dates: string[]
+          mode: string
+          normal_send_time: string
+          timezone: string
+          updated_at: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "clinic_reminder_settings"
+          isOneToOne: true
+          isSetofReturn: false
+        }
       }
       spend_location: {
         Args: { p_campaign: string; p_location: string }
