@@ -4004,6 +4004,13 @@ export type Database = {
             referencedColumns: ["id"]
           },
           {
+            foreignKeyName: "legal_crm_firm_tasks_application_id_fkey"
+            columns: ["application_id"]
+            isOneToOne: false
+            referencedRelation: "legal_firm_video_preparation"
+            referencedColumns: ["application_id"]
+          },
+          {
             foreignKeyName: "legal_crm_firm_tasks_assignee_id_fkey"
             columns: ["assignee_id"]
             isOneToOne: false
@@ -4160,6 +4167,13 @@ export type Database = {
             referencedRelation: "legal_firm_applications"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "legal_firm_application_call_sheets_application_id_fkey"
+            columns: ["application_id"]
+            isOneToOne: true
+            referencedRelation: "legal_firm_video_preparation"
+            referencedColumns: ["application_id"]
+          },
         ]
       }
       legal_firm_application_calls: {
@@ -4243,6 +4257,13 @@ export type Database = {
             referencedColumns: ["id"]
           },
           {
+            foreignKeyName: "legal_firm_application_calls_application_id_fkey"
+            columns: ["application_id"]
+            isOneToOne: false
+            referencedRelation: "legal_firm_video_preparation"
+            referencedColumns: ["application_id"]
+          },
+          {
             foreignKeyName: "legal_firm_application_calls_rep_id_fkey"
             columns: ["rep_id"]
             isOneToOne: false
@@ -4313,6 +4334,13 @@ export type Database = {
             referencedRelation: "legal_firm_applications"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "legal_firm_application_messages_application_id_fkey"
+            columns: ["application_id"]
+            isOneToOne: false
+            referencedRelation: "legal_firm_video_preparation"
+            referencedColumns: ["application_id"]
+          },
         ]
       }
       legal_firm_application_notes: {
@@ -4361,6 +4389,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "legal_firm_applications"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "legal_firm_application_notes_application_id_fkey"
+            columns: ["application_id"]
+            isOneToOne: false
+            referencedRelation: "legal_firm_video_preparation"
+            referencedColumns: ["application_id"]
           },
           {
             foreignKeyName: "legal_firm_application_notes_firm_call_id_fkey"
@@ -4870,6 +4905,13 @@ export type Database = {
             referencedRelation: "legal_firm_applications"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "legal_firm_booking_follow_ups_application_id_fkey"
+            columns: ["application_id"]
+            isOneToOne: false
+            referencedRelation: "legal_firm_video_preparation"
+            referencedColumns: ["application_id"]
+          },
         ]
       }
       legal_firm_calendar_history: {
@@ -5179,6 +5221,77 @@ export type Database = {
           },
         ]
       }
+      legal_firm_greeting_clips: {
+        Row: {
+          created_at: string
+          created_by: string
+          feedback: string
+          first_name: string
+          id: string
+          pronunciation: string
+          reusable: boolean
+          reviewed_at: string | null
+          reviewed_by: string | null
+          source_application_id: string | null
+          state: string
+          storage_path: string
+          template: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          created_by: string
+          feedback?: string
+          first_name: string
+          id: string
+          pronunciation?: string
+          reusable?: boolean
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          source_application_id?: string | null
+          state?: string
+          storage_path: string
+          template: string
+        }
+        Update: {
+          created_at?: string
+          created_by?: string
+          feedback?: string
+          first_name?: string
+          id?: string
+          pronunciation?: string
+          reusable?: boolean
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          source_application_id?: string | null
+          state?: string
+          storage_path?: string
+          template?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "legal_firm_greeting_clips_source_application_id_fkey"
+            columns: ["source_application_id"]
+            isOneToOne: false
+            referencedRelation: "legal_crm_firm_overview"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "legal_firm_greeting_clips_source_application_id_fkey"
+            columns: ["source_application_id"]
+            isOneToOne: false
+            referencedRelation: "legal_firm_applications"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "legal_firm_greeting_clips_source_application_id_fkey"
+            columns: ["source_application_id"]
+            isOneToOne: false
+            referencedRelation: "legal_firm_video_preparation"
+            referencedColumns: ["application_id"]
+          },
+        ]
+      }
       legal_firm_lawyers: {
         Row: {
           accredited_specialist: boolean
@@ -5454,6 +5567,13 @@ export type Database = {
             referencedRelation: "legal_firm_applications"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "legal_firm_meetings_application_id_fkey"
+            columns: ["application_id"]
+            isOneToOne: false
+            referencedRelation: "legal_firm_video_preparation"
+            referencedColumns: ["application_id"]
+          },
         ]
       }
       legal_firm_offer_events: {
@@ -5688,6 +5808,13 @@ export type Database = {
             referencedRelation: "legal_firm_applications"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "legal_firm_offers_application_id_fkey"
+            columns: ["application_id"]
+            isOneToOne: false
+            referencedRelation: "legal_firm_video_preparation"
+            referencedColumns: ["application_id"]
+          },
         ]
       }
       legal_firm_pack_orders: {
@@ -5846,6 +5973,13 @@ export type Database = {
             isOneToOne: true
             referencedRelation: "legal_firm_applications"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "legal_firm_pipeline_portals_application_id_fkey"
+            columns: ["application_id"]
+            isOneToOne: true
+            referencedRelation: "legal_firm_video_preparation"
+            referencedColumns: ["application_id"]
           },
           {
             foreignKeyName: "legal_firm_pipeline_portals_firm_id_fkey"
@@ -6069,6 +6203,100 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      legal_firm_video_intake: {
+        Row: {
+          application_id: string
+          clip_id: string | null
+          completed_at: string | null
+          enrolled_at: string
+          revision: number
+          source: string
+          walkthrough_status: string
+        }
+        ComputedFields: never
+        Insert: {
+          application_id: string
+          clip_id?: string | null
+          completed_at?: string | null
+          enrolled_at?: string
+          revision?: number
+          source: string
+          walkthrough_status?: string
+        }
+        Update: {
+          application_id?: string
+          clip_id?: string | null
+          completed_at?: string | null
+          enrolled_at?: string
+          revision?: number
+          source?: string
+          walkthrough_status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "legal_firm_video_intake_application_id_fkey"
+            columns: ["application_id"]
+            isOneToOne: true
+            referencedRelation: "legal_crm_firm_overview"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "legal_firm_video_intake_application_id_fkey"
+            columns: ["application_id"]
+            isOneToOne: true
+            referencedRelation: "legal_firm_applications"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "legal_firm_video_intake_application_id_fkey"
+            columns: ["application_id"]
+            isOneToOne: true
+            referencedRelation: "legal_firm_video_preparation"
+            referencedColumns: ["application_id"]
+          },
+          {
+            foreignKeyName: "legal_firm_video_intake_clip_id_fkey"
+            columns: ["clip_id"]
+            isOneToOne: false
+            referencedRelation: "legal_firm_greeting_clips"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      legal_firm_voice_checks: {
+        Row: {
+          created_at: string
+          created_by: string
+          decision: string | null
+          id: string
+          reviewed_at: string | null
+          reviewed_by: string | null
+          storage_path: string
+          title: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          created_by: string
+          decision?: string | null
+          id: string
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          storage_path: string
+          title: string
+        }
+        Update: {
+          created_at?: string
+          created_by?: string
+          decision?: string | null
+          id?: string
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          storage_path?: string
+          title?: string
+        }
+        Relationships: []
       }
       legal_firms: {
         Row: {
@@ -9793,6 +10021,60 @@ export type Database = {
         ComputedFields: never
         Relationships: []
       }
+      legal_firm_video_preparation: {
+        Row: {
+          application_id: string | null
+          first_name: string | null
+          next_step: string | null
+        }
+        ComputedFields: never
+        Relationships: []
+      }
+      legal_firm_video_queue: {
+        Row: {
+          application_id: string | null
+          clip_id: string | null
+          clip_name: string | null
+          clip_state: string | null
+          enrolled_at: string | null
+          first_name: string | null
+          next_step: string | null
+          revision: number | null
+          template: string | null
+          walkthrough_status: string | null
+        }
+        ComputedFields: never
+        Relationships: [
+          {
+            foreignKeyName: "legal_firm_video_intake_application_id_fkey"
+            columns: ["application_id"]
+            isOneToOne: true
+            referencedRelation: "legal_crm_firm_overview"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "legal_firm_video_intake_application_id_fkey"
+            columns: ["application_id"]
+            isOneToOne: true
+            referencedRelation: "legal_firm_applications"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "legal_firm_video_intake_application_id_fkey"
+            columns: ["application_id"]
+            isOneToOne: true
+            referencedRelation: "legal_firm_video_preparation"
+            referencedColumns: ["application_id"]
+          },
+          {
+            foreignKeyName: "legal_firm_video_intake_clip_id_fkey"
+            columns: ["clip_id"]
+            isOneToOne: false
+            referencedRelation: "legal_firm_greeting_clips"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       norwood_preview_comparison: {
         Row: {
           ai_confidence: string | null
@@ -10805,6 +11087,20 @@ export type Database = {
       legal_reserve_lead_text_number: {
         Args: { p_id: string; p_token: string }
         Returns: Json
+      }
+      legal_review_firm_video: {
+        Args: {
+          p_action: string
+          p_actor: string
+          p_app: string
+          p_clip?: string
+          p_name?: string
+          p_reuse?: boolean
+          p_rev: number
+          p_template?: string
+          p_value?: string
+        }
+        Returns: undefined
       }
       legal_sales_booking_times: {
         Args: { p_firm_id: string }
