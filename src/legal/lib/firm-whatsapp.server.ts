@@ -207,6 +207,12 @@ async function receipt(j: Job) {
       .eq("application_id", j.application_id)
       .single(),
   );
+  async function markReceived() {
+    if (!["after_hours", "business", "booked", "personal_full"].includes(j.variant ?? "")) return;
+    result(await db.from("legal_firm_video_intake")
+      .update({ walkthrough_status: "received", receipt_check_at: now() })
+      .eq("application_id", j.application_id).neq("walkthrough_status", "received"));
+  }
   if (j.parent_id) {
     const m = result(
       await db
@@ -231,6 +237,7 @@ async function receipt(j: Job) {
         .eq("id", j.id)
         .eq("status", j.status),
     );
+    if (status === "delivered") await markReceived();
     return;
   }
   const m = await providerGet("/" + encodeURIComponent(j.sid!) + ".json");
@@ -263,18 +270,7 @@ async function receipt(j: Job) {
       .eq("id", j.id)
       .eq("status", j.status),
   );
-  if (
-    received &&
-    ["after_hours", "business", "personal_full"].includes(j.variant ?? "")
-  ) {
-    result(
-      await db
-        .from("legal_firm_video_intake")
-        .update({ walkthrough_status: "received", receipt_check_at: now() })
-        .eq("application_id", j.application_id)
-        .neq("walkthrough_status", "received"),
-    );
-  }
+  if (received) await markReceived();
 }
 async function prepareDraft(j: Job) {
   const appId = j.application_id;
@@ -953,7 +949,7 @@ export async function waDashboard(app?: string, actor?: string) {
   }
   return {
     reviewer: !!actor && actor === profile.reviewer,
-    renderConnected: !!legalEnv["SYNC_API_KEY"],
+    quotesConnected: !!(legalEnv["SYNC_TEST_API_KEY"] || legalEnv["SYNC_API_KEY"]),
     renderSources: !!profile.benefits_source && !!profile.walkthrough_source,
     settings: configData,
     contact: contact

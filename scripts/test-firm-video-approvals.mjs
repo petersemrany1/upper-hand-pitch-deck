@@ -15,7 +15,7 @@ try {
  create table legal_firm_video_intake(application_id uuid,completed_at timestamptz,walkthrough_status text);
  create table legal_firm_final_videos(id uuid primary key,application_id uuid,first_name text,state text,render_phase text,media_path text,template text,media_expires_at timestamptz);
  create table legal_firm_video_settings(singleton boolean,reviewer uuid,benefits_source text,walkthrough_source text);`);
-  for (const f of ["0046_firm_whatsapp", "0047_firm_video_approvals"])
+  for (const f of ["0046_firm_whatsapp", "0047_firm_video_approvals", "0048_firm_render_spend"])
     await db.exec(
       await readFile(
         new URL("../drizzle/migrations/" + f + ".sql", import.meta.url),

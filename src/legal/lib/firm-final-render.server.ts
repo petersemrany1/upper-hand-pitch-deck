@@ -134,6 +134,11 @@ export async function advanceRender(f: FinalVideo) {
         .eq("state", f.state)
         .eq("next_check_at", lease),
     );
+  // Each revision has a new render_key. An approval to send cannot authorise spending.
+  if (f.application_id !== legalEnv["SYNC_TEST_APPLICATION_ID"] && f.authorised_render_key !== f.render_key) {
+    await update({ last_error: "Paid edit is waiting for Peter’s price approval. You can also attach a finished MP4.", next_check_at: next(15) });
+    return;
+  }
   if (!key || !source) {
     await update({
       last_error:

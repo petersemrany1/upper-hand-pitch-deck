@@ -36,6 +36,7 @@ export type FinalVideo = {
   render_phase: string | null;
   render_input: string | null;
   render_key: string;
+  authorised_render_key?: string | null;
   review_email_at: string | null;
   email_error: string | null;
   last_error: string | null;

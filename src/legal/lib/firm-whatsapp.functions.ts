@@ -13,6 +13,14 @@ export const getWhatsAppDesk = createServerFn({ method: "POST" })
       context.userId,
     );
   });
+const estimateInput = z.object({ seconds: z.number().min(1 / 30).max(600) });
+export const estimateNameEdit = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((v: z.infer<typeof estimateInput>) => estimateInput.parse(v))
+  .handler(async ({ context, data }) => {
+    await assertFirmPipelineAccess(context.supabase);
+    return (await import("./firm-name-quote.server")).estimateNameEditForPeter(context.userId, data.seconds);
+  });
 const hours = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 const input = z.discriminatedUnion("action", [
   z.object({

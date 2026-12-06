@@ -4,6 +4,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { MessageCircle, Pause, Play, Video } from "lucide-react";
 import {
   changeWhatsAppDesk,
+  estimateNameEdit,
   getWhatsAppDesk,
 } from "@/legal/lib/firm-whatsapp.functions";
 import {
@@ -84,6 +85,9 @@ export function FirmWhatsApp({
       ),
     onSettled: () => cache.invalidateQueries({ queryKey: ["firm-whatsapp"] }),
   });
+  const quote = useServerFn(estimateNameEdit);
+  const [seconds, setSeconds] = useState("1");
+  const price = useMutation({ mutationFn: (duration: number) => quote({ data: { seconds: duration } }) });
   const d = q.data;
   const take = (data: Parameters<typeof change>[0]["data"]) => {
     setFlash("");
@@ -121,7 +125,7 @@ export function FirmWhatsApp({
     const consent =
       r.form_id === "1878354043168698" && !sms && r.phase === "application"
         ? "Applicant requested the video on the Facebook form"
-        : evidence[r.id]?.trim();
+        : evidence[r.id]?.trim() || "Peter confirmed the applicant’s written permission for this " + (sms ? "SMS" : "WhatsApp") + " follow-up at approval.";
     return (
       <article
         key={r.id}
@@ -199,21 +203,15 @@ export function FirmWhatsApp({
               !sms &&
               r.phase === "application"
             ) && (
-              <label className="block space-y-1 text-sm">
-                <span>
-                  Where did they agree to this {sms ? "SMS" : "WhatsApp"}{" "}
-                  follow-up?
-                </span>
-                <input
-                  className="min-h-11 w-full rounded-lg border px-3"
-                  maxLength={400}
-                  value={evidence[r.id] ?? ""}
-                  onChange={(e) =>
-                    setEvidence({ ...evidence, [r.id]: e.target.value })
-                  }
-                  placeholder="e.g. applicant’s dated written request"
-                />
-              </label>
+              <div className="space-y-1 text-sm">
+                <p>By approving, you confirm this applicant gave written permission for this {sms ? "SMS" : "WhatsApp"} follow-up.</p>
+                <details>
+                  <summary className="cursor-pointer py-2">Add a permission reference</summary>
+                  <input aria-label="Permission reference" className="min-h-11 w-full rounded-lg border px-3" maxLength={400}
+                    value={evidence[r.id] ?? ""} onChange={(e) => setEvidence({ ...evidence, [r.id]: e.target.value })}
+                    placeholder="e.g. the applicant’s dated written request" />
+                </details>
+              </div>
             )}
             <button
               className={primary}
@@ -330,12 +328,27 @@ export function FirmWhatsApp({
                 className="max-h-80 w-full rounded-lg bg-black"
               />
             )}
-            <p>
-              Name-personalised rendering ·{" "}
-              {d.renderConnected
-                ? "Sync connected"
-                : "Production Sync key needed"}
-            </p>
+            {d.reviewer && (
+              <div className="space-y-2 border-t pt-3">
+                <h4 className="font-medium">Name edit pricing</h4>
+                <p>Sync prices the part of the greeting it lip-syncs. Use the edited duration to check the estimated price. Voice editing and transcription are outside this estimate.</p>
+                <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => {
+                  e.preventDefault();
+                  price.mutate(Number(seconds));
+                }}>
+                  <label className="text-sm">Seconds of edited video
+                    <input className={button + " ml-2 w-20"} type="number" min="0.04" max="600" step="any"
+                      required value={seconds} onChange={e => {setSeconds(e.target.value); price.reset();}} />
+                  </label>
+                  <button className={button} disabled={!d.quotesConnected || price.isPending}>
+                    {price.isPending ? "Getting price…" : "Check price"}
+                  </button>
+                </form>
+                <div role="status">{price.error?.message || (price.data &&
+                  `Sync estimate for ${price.data.frames} frames at ${price.data.fps} fps · US$${price.data.usd.toLocaleString("en-US", {minimumFractionDigits: 2, maximumFractionDigits: 6})}${price.data.allowed === false ? " · exceeds the plan limit" : ""}`)}</div>
+                <p>Paid edits are on hold until you approve the cost for that person. You can attach a finished video in their record.</p>
+              </div>
+            )}
             {admin && (
               <form
                 className="flex flex-wrap items-end gap-2"
