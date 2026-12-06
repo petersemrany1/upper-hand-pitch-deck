@@ -214,18 +214,9 @@ export async function handleFirmLeadRequest(request: Request): Promise<Response>
     status = intake?.status ?? status;
     if (automatedDelivery && body !== null) {
       if (status === "error_logged") throw new Error("Lead could not be saved");
-      const [booking, video] = await Promise.allSettled([
-        enqueueFirmBookingFollowUps(mapLead(body).lead_id),
-        (async () => {
-          if (!intake?.applicationId) return "skipped";
-          const { sendFirmWalkthrough } = await import("./firm-walkthrough.server");
-          return sendFirmWalkthrough(body, intake.applicationId);
-        })(),
-      ]);
-      if (booking.status === "rejected") throw booking.reason;
-      if (video.status === "rejected") throw video.reason;
-      bookingFollowUp = booking.value;
-      walkthrough = video.value;
+      const { enrolWhatsApp } = await import("./firm-whatsapp.server");
+      walkthrough = intake?.applicationId ? await enrolWhatsApp(body, intake.applicationId) : "ineligible";
+      if (walkthrough === "ineligible") bookingFollowUp = await enqueueFirmBookingFollowUps(mapLead(body).lead_id);
     }
   } catch (error) {
     console.error("[firm-leads] ingest failed", error);

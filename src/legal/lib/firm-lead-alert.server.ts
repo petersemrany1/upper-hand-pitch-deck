@@ -11,7 +11,7 @@ export function firmAlertAuth(env: Record<string, string | undefined>, hostKey?:
   if (key?.startsWith("lovc_") && gateway) return { key, gateway };
   return null;
 }
-async function send(text: string, idempotencyKey: string, test = false) {
+async function send(text: string, idempotencyKey: string, test = false, recipient = FIRM_ALERT_TO, subject?: string) {
   const auth = firmAlertAuth(legalEnv, process.env.LOVABLE_API_KEY);
   let status = "failed", messageId: string | null = null, error: string | null = null;
   try {
@@ -19,17 +19,17 @@ async function send(text: string, idempotencyKey: string, test = false) {
     const res = await fetch(auth.gateway ? "https://connector-gateway.lovable.dev/resend/emails" : "https://api.resend.com/emails", {
       method: "POST", signal: AbortSignal.timeout(15_000),
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${auth.gateway || auth.key}`, ...(auth.gateway ? { "X-Connection-Api-Key": auth.key } : {}), "Idempotency-Key": idempotencyKey },
-      body: JSON.stringify({ from: FROM, to: [FIRM_ALERT_TO], subject: test ? "Bold firm lead alerts — test" : "🎉 New Legal Firm Application 🎉", text }),
+      body: JSON.stringify({ from: FROM, to: [recipient], subject: subject ?? (test ? "Bold firm lead alerts — test" : "🎉 New Legal Firm Application 🎉"), text }),
     });
     if (!res.ok) throw new Error(`Email provider rejected the alert (HTTP ${res.status}).`);
     const body = await res.json();
     if (typeof body.id !== "string" || !body.id.trim()) throw new Error("Email provider did not return a receipt; delivery is unconfirmed.");
     messageId = body.id; status = "sent";
   } catch (e) { error = e instanceof Error && e.message.startsWith("Email provider") ? e.message : auth ? "The email send could not be confirmed. Check the provider before retrying." : "New-firm email alerts are not configured."; }
-  const log = await supabaseAdmin.from("email_send_log").insert({ template_name: TEMPLATE, recipient_email: FIRM_ALERT_TO, status, message_id: messageId, error_message: error, metadata: { test, idempotency_key: idempotencyKey } });
+  const log = await supabaseAdmin.from("email_send_log").insert({ template_name: TEMPLATE, recipient_email: recipient, status, message_id: messageId, error_message: error, metadata: { test, idempotency_key: idempotencyKey } });
   if (log.error) console.error("[firm-leads] could not save alert receipt");
   if (error) console.error("[firm-leads]", error);
-  return { ok: status === "sent", error, recipient: FIRM_ALERT_TO, receipt: messageId, logged: !log.error };
+  return { ok: status === "sent", error, recipient, receipt: messageId, logged: !log.error };
 }
 export async function sendNewFirmLeadAlert(lead: MappedLead, applicationId: string) {
   const value = (v: string | null) => v?.trim() || "—";
@@ -51,4 +51,9 @@ export async function firmLeadAlertStatus() {
 export async function sendFirmLeadAlertTest() {
   // Same content and key for double clicks in this ten-minute window; no lead is created.
   return send("This is a test of Bold Portal's new-firm lead email alerts. Future new firm applications will use this sender and recipient. No lead or customer message was created.\n\nhttps://theboldportal.com/numbers?numbers=firm-ads", `firm-lead-alert/test/${Math.floor(Date.now() / 600_000)}`, true);
+}
+
+export function alertFirmSetter(applicationId:string, name:string, assignedEmail?:string) {
+  return send("Call "+name+" about their Facebook application. They have not booked a time.\n\nOpen the record: https://theboldportal.com/crm?biz=legal&firm="+applicationId,
+    "firm-setter-call/"+applicationId,false,assignedEmail||FIRM_ALERT_TO,"Call "+name+" · BOLD application");
 }

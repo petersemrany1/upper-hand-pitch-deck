@@ -32,6 +32,7 @@ import {
 import { usePhoneViewport } from "@/hooks/use-phone-viewport";
 import { FirmContactEditor } from "./FirmContactEditor";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { FirmWhatsApp } from "./FirmWhatsApp";
 import { FirmFinalVideo } from "./FirmFinalVideo";
 import { FirmDealOverview } from "./FirmDealOverview";
 import {
@@ -358,7 +359,7 @@ export function FirmDrawer({
             aria-selected={panel === "overview"}
             onClick={() => setPanel("overview")}
           >
-            <ClipboardList size={15} /> Deal overview
+            <ClipboardList size={15} /> Overview
           </button>
           <button
             type="button"
@@ -377,11 +378,11 @@ export function FirmDrawer({
             <BookOpen size={15} /> Call guide
           </button>
           <button type="button" role="tab" aria-selected={panel === "videos"} onClick={() => setPanel("videos")}>
-            <Video size={15} /> Videos
+            <Video size={15} /> WhatsApp
           </button>
         </div>
         <div className="crm-workspace">
-          {panel === "videos" && <div className="crm-notes-panel"><FirmVideoReview id={app.id} admin={canManageOffers}/></div>}
+          {panel === "videos" && <div className="crm-notes-panel"><FirmWhatsApp app={app.id}/><details className="m-4 rounded-lg border"><summary className="cursor-pointer p-3 font-semibold">Personalised video</summary><FirmFinalVideo id={app.id} expectedName={app.first_name ?? ""} next={app.crm_video_next ?? ""}/><FirmVideoReview id={app.id} admin={canManageOffers}/></details></div>}
           <div className="crm-guide-panel" hidden={panel !== "guide"}>
             {workspace.isLoading ||
             (!workspace.isFetchedAfterMount && !workspace.error) ? (
@@ -412,7 +413,7 @@ export function FirmDrawer({
             )}
           </div>
           <div className="crm-notes-panel" hidden={panel !== "overview"}>
-            {app.crm_video_next && <FirmFinalVideo id={app.id} expectedName={app.first_name ?? ""} next={app.crm_video_next} onHistory={()=>setPanel("videos")}/>}
+            {app.crm_video_next && <button className="crm-video-shortcut" onClick={()=>setPanel("videos")}><Video size={16}/> WhatsApp and video history <span aria-hidden>→</span></button>}
             <FirmDealOverview
               stageControl={stageControl}
               app={app}
