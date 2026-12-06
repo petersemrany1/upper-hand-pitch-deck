@@ -1,5 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import * as Dialog from "@radix-ui/react-dialog";
+import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { getFirmMeetingSummary } from "@/legal/lib/firm-meetings.functions";
 import { useAuth } from "@/hooks/useAuth";
@@ -285,6 +287,7 @@ function PipelineView({ firms, hairOnly = false }: { firms?: FirmPipelineProps; 
     setLayouts(next);
     try {localStorage.setItem("bold.crm.layouts",JSON.stringify(next));}catch { /* Storage is optional. */ }
   };
+  const [columnLimits, setColumnLimits] = useState<Record<string, number>>({});
   const [showLost, setShowLost] = useState(false);
   const [openId, setOpenId] = useState<{ business: Business; id: string } | null>(null);
   const [dragId, setDragId] = useState<string | null>(null);
@@ -432,7 +435,7 @@ function PipelineView({ firms, hairOnly = false }: { firms?: FirmPipelineProps; 
                   <span className="ml-auto rounded-full px-1.5 text-[11px] font-medium" style={{ background: "#fff", color: "#6b6b68" }}>{col.rows.length}</span>
                 </div>
                 <div className="min-h-0 flex-1 space-y-2 overflow-y-auto px-2 pb-2">
-                  {col.rows.slice(0, 150).map((r) => (
+                  {col.rows.slice(0, columnLimits[view + ":" + col.key] ?? 150).map((r) => (
                     <RecordCard
                       key={`${r.business}:${r.id}`}
                       r={r}
@@ -443,10 +446,18 @@ function PipelineView({ firms, hairOnly = false }: { firms?: FirmPipelineProps; 
                     />
                   ))}
                   {compact && col.rows.length === 0 && <p className="p-2 text-sm">No matching records in this stage.</p>}
-                  {col.rows.length > 150 && (
-                    <div className="px-1 py-1 text-center text-[11px]" style={{ color: "#8a8a86" }}>
-                      +{col.rows.length - 150} more — search to narrow
-                    </div>
+                  {col.rows.length > (columnLimits[view + ":" + col.key] ?? 150) && (
+                    <button
+                      type="button"
+                      className="crm-load-more w-full"
+                      aria-label={"Show more records in " + col.label}
+                      onClick={() => {
+                        const key = view + ":" + col.key;
+                        setColumnLimits(previous => ({ ...previous, [key]: (previous[key] ?? 150) + 150 }));
+                      }}
+                    >
+                      Show more records
+                    </button>
                   )}
                 </div>
               </div>
@@ -458,7 +469,7 @@ function PipelineView({ firms, hairOnly = false }: { firms?: FirmPipelineProps; 
         <ListView compact={compact} rows={all.filter(r=>(showLost || phaseOf(r)!=="lost") && (!selectedStage || (single?r.stage:phaseOf(r))===selectedStage))} onOpen={openRecord} />
       )}
 
-      {open && <RecordDrawer r={open} onClose={() => setOpenId(null)} onMove={move} />}
+      {open && <RecordDrawer key={open.business + ":" + open.id} r={open} onClose={() => setOpenId(null)} onMove={move} />}
     </div>
     </MeetingSummaryContext.Provider>
   );
@@ -660,91 +671,83 @@ function ListView({ rows, onOpen, compact }: { compact: boolean; rows: CrmRecord
 type ActivityItem = { id: string; at: string; text: string; kind: "note" | "system" | "contact" };
 
 function useActivity(r: CrmRecord) {
-  const [items, setItems] = useState<ActivityItem[] | null>(null);
-  const load = useCallback(async () => {
-    if (r.business === "legal") {
-      const { data } = await legalDb()
-        .from("firm_application_notes")
-        .select("id, body, kind, created_at")
-        .eq("application_id", r.id)
-        .order("created_at", { ascending: false })
-        .limit(50);
-      setItems(
-        ((data ?? []) as { id: string; body: string; kind: string; created_at: string }[]).map((n) => ({
-          id: n.id,
-          at: n.created_at,
-          text: n.body,
-          kind: n.kind === "system" ? "system" : "note",
-        })),
-      );
-    } else {
-      const { data } = await supabase
+  return useQuery({
+    queryKey: ["crm-record-activity", r.business, r.id],
+    gcTime: 0,
+    queryFn: async (): Promise<ActivityItem[]> => {
+      if (r.business === "legal") {
+        const { data, error } = await legalDb()
+          .from("firm_application_notes")
+          .select("id, body, kind, created_at")
+          .eq("application_id", r.id)
+          .order("created_at", { ascending: false })
+          .limit(50);
+        if (error) throw error;
+        return (data ?? []).map((n: { id: string; created_at: string; body: string; kind: string }) => ({
+          id: n.id, at: n.created_at, text: n.body, kind: n.kind === "system" ? "system" : "note",
+        }));
+      }
+      const { data, error } = await supabase
         .from("clinic_contacts")
         .select("id, contact_type, outcome, notes, created_at")
         .eq("clinic_id", r.id)
         .order("created_at", { ascending: false })
         .limit(50);
-      setItems(
-        (data ?? []).map((c) => ({
-          id: c.id,
-          at: c.created_at,
-          text: [c.contact_type, c.outcome].filter(Boolean).join(" · ") + (c.notes ? ` — ${c.notes}` : ""),
-          kind: "contact" as const,
-        })),
-      );
-    }
-  }, [r.business, r.id]);
-  useEffect(() => {
-    setItems(null);
-    void load();
-  }, [load]);
-  return { items, reload: load };
+      if (error) throw error;
+      return (data ?? []).map(c => ({
+        id: c.id, at: c.created_at, kind: "contact",
+        text: [c.contact_type, c.outcome, c.notes].filter(Boolean).join(" · "),
+      }));
+    },
+  });
 }
 
 function RecordDrawer({ r, onClose, onMove }: { r: CrmRecord; onClose: () => void; onMove: (r: CrmRecord, stage: string) => Promise<void> }) {
   const c = BUSINESS_COLOR[r.business];
-  const { items, reload } = useActivity(r);
+  const activity = useActivity(r);
+  const items = activity.data;
+  const opener = useRef(typeof document === "undefined" ? null : document.activeElement);
+  const closeButton = useRef<HTMLButtonElement>(null);
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
 
   const addNote = async () => {
     if (saving || !note.trim()) return;
     setSaving(true);
-    const { error } =
-      r.business === "legal"
+    try {
+      const { error } = r.business === "legal"
         ? await legalDb().from("firm_application_notes").insert({ application_id: r.id, body: note.trim(), kind: "user" })
         : await supabase.from("clinic_contacts").insert({ clinic_id: r.id, contact_type: "Note", notes: note.trim() });
-    setSaving(false);
-    if (error) {
-      toast.error(error.message);
-      return;
+      if (error) throw error;
+      setNote("");
+      await activity.refetch();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not save the note. Try again.");
+    } finally {
+      setSaving(false);
     }
-    setNote("");
-    void reload();
   };
 
   return (
-    <div className="fixed inset-0 z-[70] flex justify-end" style={{ background: "rgba(17,17,17,0.18)" }} onClick={onClose}>
-      <aside
-        aria-label={r.name}
-        role="dialog" aria-modal="true"
-        className="crm-record flex h-full w-full max-w-md flex-col overflow-hidden"
+    <Dialog.Root open onOpenChange={open => { if (!open) onClose(); }}>
+      <Dialog.Overlay className="fixed inset-0 z-[70] bg-black/20" />
+      <Dialog.Content
+        aria-describedby={undefined}
+        onOpenAutoFocus={event => { event.preventDefault(); closeButton.current?.focus(); }}
+        onCloseAutoFocus={event => {
+          event.preventDefault();
+          if (opener.current instanceof HTMLElement && opener.current.isConnected) opener.current.focus();
+        }}
+        className="crm-record fixed inset-y-0 right-0 z-[71] flex h-full w-full max-w-md flex-col overflow-hidden"
         style={{ background: "#fff", borderLeft: `3px solid ${c.fg}` }}
-        onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start gap-3 px-5 pb-3 pt-5" style={{ borderBottom: "1px solid #f1f1ef" }}>
           <div className="min-w-0 flex-1">
             <BusinessChip business={r.business} />
-            <h2 className="mt-1.5 truncate text-lg font-bold" style={{ color: "#111" }}>{r.name}</h2>
+            <Dialog.Title className="mt-1.5 text-lg font-bold leading-snug text-neutral-950">{r.name}</Dialog.Title>
             {r.person && r.person.trim().toLowerCase()!==r.name.trim().toLowerCase() && <div className="text-sm" style={{ color: "#6b6b68" }}>{r.person}</div>}
           </div>
-          <button type="button" onClick={onClose} aria-label="Close" className="rounded p-1 hover:bg-neutral-100">
+          <button ref={closeButton} type="button" onClick={onClose} aria-label="Close" className="grid size-11 shrink-0 place-items-center rounded-md hover:bg-neutral-100">
             <X className="h-4 w-4" />
           </button>
         </div>
@@ -829,7 +832,12 @@ function RecordDrawer({ r, onClose, onMove }: { r: CrmRecord; onClose: () => voi
                 Save
               </button>
             </div>
-            {!items ? (
+            {activity.isError && (
+              <p role="alert" className="mb-2 text-sm">Couldn’t load the latest activity.{" "}
+                <button className="underline" onClick={() => void activity.refetch()}>Retry</button>
+              </p>
+            )}
+            {!items && activity.isError ? null : !items ? (
               <div className="text-xs" style={{ color: "#8a8a86" }}>Loading…</div>
             ) : items.length === 0 ? (
               <div className="text-xs" style={{ color: "#8a8a86" }}>No activity yet.</div>
@@ -850,7 +858,7 @@ function RecordDrawer({ r, onClose, onMove }: { r: CrmRecord; onClose: () => voi
             )}
           </div>
         </div>
-      </aside>
-    </div>
+      </Dialog.Content>
+    </Dialog.Root>
   );
 }
