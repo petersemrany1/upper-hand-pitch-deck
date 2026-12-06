@@ -5,8 +5,12 @@ import templates from "./templates.server.json";
 import editorial from "./editorial.server.json";
 import commercial from "./commercial.server.json";
 import { money, pricing, TEMPLATE_VERSION, type Offer } from "./model";
-export function templateDigest(variant: "upfront" | "split", version = TEMPLATE_VERSION) {
-  if (version === "bold-combined-2026-10-03-v1") return templates[variant].sourceDigest;
+export function templateDigest(
+  variant: "upfront" | "split",
+  version = TEMPLATE_VERSION,
+) {
+  if (version === "bold-combined-2026-10-03-v1")
+    return templates[variant].sourceDigest;
   if (
     version !== editorial.version &&
     version !== "bold-combined-2026-10-04-v3" &&
@@ -22,14 +26,19 @@ export function templateDigest(variant: "upfront" | "split", version = TEMPLATE_
 }
 export async function generateDocument(o: Offer) {
   const t = templates[o.draft.arrangement];
-  if (o.templateDigest !== templateDigest(o.draft.arrangement, o.templateVersion))
+  if (
+    o.templateDigest !== templateDigest(o.draft.arrangement, o.templateVersion)
+  )
     throw new Error("Template checksum mismatch");
   const revised = o.templateVersion !== "bold-combined-2026-10-03-v1";
   const direct = o.draft.workflow === "call_signing";
+  // Firm not set up yet: it types its legal name, ABN/ACN and address into Annature when signing.
+  const firmCompletes = direct && !!o.draft.businessDetails?.firmCompletes;
   // Keep previously reviewed/sent PDFs byte-identical. Only new revisions leave Bold's name blank.
   const customPacks = o.templateVersion === commercial.version;
   const editableCountersigner =
-    direct && (o.templateVersion === "bold-combined-2026-10-04-v4" || customPacks);
+    direct &&
+    (o.templateVersion === "bold-combined-2026-10-04-v4" || customPacks);
   if (
     !customPacks &&
     ((o.draft.showCount ?? 10) !== 10 ||
@@ -42,16 +51,24 @@ export async function generateDocument(o: Offer) {
     o.draft.showCount,
     o.draft.firstBlockShows,
   );
-  const mergeFields = customPacks ? commercial[o.draft.arrangement].fields : t.fields;
+  const mergeFields = customPacks
+    ? commercial[o.draft.arrangement].fields
+    : t.fields;
   const amount = (n: number) => money(n).replace(/\.00$/, "");
   const values: Record<string, string> = {
     pageCount: String(t.pages),
     firmName: o.details?.tradingName || o.draft.firmName,
     contactName: o.draft.contactName,
-    legalName: o.details?.legalName ?? "To be confirmed by the firm",
-    registration: o.details?.registration ?? "To be confirmed",
-    address: o.details?.address ?? "To be confirmed",
-    signatoryName: direct ? "" : (o.details?.signatoryName ?? o.draft.contactName),
+    legalName: firmCompletes
+      ? ""
+      : (o.details?.legalName ?? "To be confirmed by the firm"),
+    registration: firmCompletes
+      ? ""
+      : (o.details?.registration ?? "To be confirmed"),
+    address: firmCompletes ? "" : (o.details?.address ?? "To be confirmed"),
+    signatoryName: direct
+      ? ""
+      : (o.details?.signatoryName ?? o.draft.contactName),
     position: direct ? "" : (o.details?.position ?? "To be confirmed"),
     signatoryEmail: o.details?.signatoryEmail ?? o.draft.email,
     companyName: o.company.name,
@@ -72,10 +89,14 @@ export async function generateDocument(o: Offer) {
     secondBlockTotal: amount(p.secondBlockCents),
   };
   const pdf = await PDFDocument.create();
-  const common = await PDFDocument.load(Buffer.from(templates.common, "base64"));
+  const common = await PDFDocument.load(
+    Buffer.from(templates.common, "base64"),
+  );
   const tail = await PDFDocument.load(Buffer.from(t.pdf, "base64"));
-  for (const page of await pdf.copyPages(common, common.getPageIndices())) pdf.addPage(page);
-  for (const page of await pdf.copyPages(tail, tail.getPageIndices())) pdf.addPage(page);
+  for (const page of await pdf.copyPages(common, common.getPageIndices()))
+    pdf.addPage(page);
+  for (const page of await pdf.copyPages(tail, tail.getPageIndices()))
+    pdf.addPage(page);
   if (revised) {
     const patch = await PDFDocument.load(Buffer.from(editorial.pdf, "base64"));
     const pages = await pdf.copyPages(patch, patch.getPageIndices());
@@ -97,8 +118,12 @@ export async function generateDocument(o: Offer) {
     bold = await pdf.embedFont(StandardFonts.HelveticaBold);
   for (const f of mergeFields) {
     if (revised && f.page === 0 && f.pattern === "{{preparedBy}}") continue;
-    const text = f.pattern.replace(/\{\{(\w+)\}\}/g, (_, key: string) => values[key] ?? "");
-    if (/\{\{|\[Law company|\[Client name/.test(text)) throw new Error("Unresolved merge field");
+    const text = f.pattern.replace(
+      /\{\{(\w+)\}\}/g,
+      (_, key: string) => values[key] ?? "",
+    );
+    if (/\{\{|\[Law company|\[Client name/.test(text))
+      throw new Error("Unresolved merge field");
     const font = f.bold ? bold : regular;
     let size = f.size,
       lines: string[] = [];
@@ -120,7 +145,9 @@ export async function generateDocument(o: Offer) {
       if (lines.length * size * 1.12 <= f.height) break;
     }
     if (size < 6)
-      throw new Error("Document layout overflow: shorten the supplied firm detail before sending");
+      throw new Error(
+        "Document layout overflow: shorten the supplied firm detail before sending",
+      );
     const page = pdf.getPage(f.page);
     lines.forEach((line, i) =>
       page.drawText(line, {
@@ -164,6 +191,30 @@ export async function generateDocument(o: Offer) {
         x_coordinate: 108,
         y_coordinate: Math.round(pdf.getPage(f.page).getHeight() - f.top),
         width: 175,
+        height: 15,
+        required: true,
+        font_size: 10,
+        font_type: "helvetica",
+      });
+    }
+  }
+  if (firmCompletes) {
+    for (const [key, id] of [
+      ["legalName", "firm_legal_name"],
+      ["registration", "firm_registration"],
+      ["address", "firm_address"],
+    ] as const) {
+      const f = mergeFields.find((f) => f.pattern === `{{${key}}}`);
+      if (!f)
+        throw new Error(`Template has no ${key} line for the firm to fill in`);
+      fields.push({
+        id,
+        party: "firm",
+        type: "input",
+        page: f.page + 1,
+        x_coordinate: Math.round(f.x),
+        y_coordinate: Math.round(pdf.getPage(f.page).getHeight() - f.top),
+        width: key === "registration" ? 200 : 380,
         height: 15,
         required: true,
         font_size: 10,

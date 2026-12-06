@@ -61,7 +61,10 @@ export function OfferAdminView({
   notice,
 }: Props) {
   const latest = offers[0];
-  const locked = !!latest && latest.signature !== "not_started" && latest.proposal === "sent";
+  const locked =
+    !!latest &&
+    latest.signature !== "not_started" &&
+    latest.proposal === "sent";
   const [draft, setDraft] = useState<OfferDraft>({
     ...initial,
     workflow: "call_signing",
@@ -78,7 +81,9 @@ export function OfferAdminView({
   const [firstBlockShows, setFirstBlockShows] = useState(
     String(initial.firstBlockShows ?? Math.ceil((initial.showCount ?? 10) / 2)),
   );
-  const [step, setStep] = useState(latest ? (latest.proposal === "sent" ? 3 : 2) : 1);
+  const [step, setStep] = useState(
+    latest ? (latest.proposal === "sent" ? 3 : 2) : 1,
+  );
   const screen = useRef<HTMLDivElement>(null);
   useEffect(() => {
     screen.current?.scrollIntoView({ block: "start" });
@@ -107,7 +112,8 @@ export function OfferAdminView({
     Number(showCount) !== (initial.showCount ?? 10) ||
     (draft.arrangement === "split" &&
       Number(firstBlockShows) !==
-        (initial.firstBlockShows ?? Math.ceil((initial.showCount ?? 10) / 2))) ||
+        (initial.firstBlockShows ??
+          Math.ceil((initial.showCount ?? 10) / 2))) ||
     ["firmName", "contactName", "email", "arrangement"].some(
       (k) => draft[k as keyof OfferDraft] !== initial[k as keyof OfferDraft],
     ) ||
@@ -165,7 +171,11 @@ export function OfferAdminView({
             : latest.signature === "pending"
               ? "Waiting for client signature"
               : "Ready for signing";
-  const input = (key: "firmName" | "contactName" | "email", label: string, help?: string) => (
+  const input = (
+    key: "firmName" | "contactName" | "email",
+    label: string,
+    help?: string,
+  ) => (
     <label>
       {label}
       <input
@@ -188,7 +198,8 @@ export function OfferAdminView({
         businessDetails: validBusiness,
         priceCents: parsePrice(price),
         showCount: Number(showCount),
-        firstBlockShows: draft.arrangement === "split" ? Number(firstBlockShows) : undefined,
+        firstBlockShows:
+          draft.arrangement === "split" ? Number(firstBlockShows) : undefined,
         workflow: "call_signing",
         reminderConsent: false,
       });
@@ -215,7 +226,10 @@ export function OfferAdminView({
             </span>
           </div>
           {onClose && (
-            <button disabled={busy} onClick={() => (dirty ? setConfirmClose(true) : onClose())}>
+            <button
+              disabled={busy}
+              onClick={() => (dirty ? setConfirmClose(true) : onClose())}
+            >
               Close
             </button>
           )}
@@ -225,25 +239,27 @@ export function OfferAdminView({
             <p className="eyebrow">{draft.firmName || "New firm proposal"}</p>
             <h1>Prepare. Present. Sign.</h1>
             <p className="muted">
-              Your meeting, in one place. Prepare the PDF now and share a signing link when they’re
-              ready.
+              Your meeting, in one place. Prepare the PDF now and share a
+              signing link when they’re ready.
             </p>
           </div>
           <span className="pill">{status}</span>
         </div>
         <nav className="studio-steps" aria-label="Proposal steps">
-          {["Prepare proposal", "Preview PDF", "Get it signed"].map((label, i) => (
-            <button
-              key={label}
-              aria-current={step === i + 1 ? "step" : undefined}
-              disabled={busy || (i > 0 && (!latest || dirty))}
-              onClick={() => setStep(i + 1)}
-            >
-              <b>{i + 1}</b>
-              <span>{label}</span>
-              {i < 2 && <ArrowRight size={16} />}
-            </button>
-          ))}
+          {["Prepare proposal", "Preview PDF", "Get it signed"].map(
+            (label, i) => (
+              <button
+                key={label}
+                aria-current={step === i + 1 ? "step" : undefined}
+                disabled={busy || (i > 0 && (!latest || dirty))}
+                onClick={() => setStep(i + 1)}
+              >
+                <b>{i + 1}</b>
+                <span>{label}</span>
+                {i < 2 && <ArrowRight size={16} />}
+              </button>
+            ),
+          )}
         </nav>
         {(error || formError) && (
           <div className="notice error" role="alert">
@@ -260,7 +276,9 @@ export function OfferAdminView({
             <b>You have unsaved changes.</b>
             <p>Generate the PDF to save them, or discard these edits.</p>
             <div className="actions">
-              <button onClick={() => setConfirmClose(false)}>Keep editing</button>
+              <button onClick={() => setConfirmClose(false)}>
+                Keep editing
+              </button>
               <button onClick={onClose}>Discard edits and close</button>
             </div>
           </section>
@@ -274,52 +292,103 @@ export function OfferAdminView({
                   <div>
                     <h2>Prepare the firm’s proposal</h2>
                     <p className="muted">
-                      You fill this in. The client only signs, enters their full name and position,
-                      and has the signing date recorded.
+                      You fill this in. The client only signs, enters their full
+                      name and position, and has the signing date recorded.
                     </p>
                   </div>
                 </div>
                 {locked && (
                   <div className="notice">
-                    Signing has started. These details are locked. If nobody has signed, withdraw
-                    the link under Agreement options before preparing a revision.
+                    Signing has started. These details are locked. If nobody has
+                    signed, withdraw the link under Agreement options before
+                    preparing a revision.
                   </div>
                 )}
                 <fieldset disabled={busy || locked}>
                   <h3>Firm details</h3>
                   <div className="grid">
-                    {input("firmName", "Firm / trading name", "Shown on the proposal cover.")}
-                    <label>
-                      Firm legal name
+                    {input(
+                      "firmName",
+                      "Firm / trading name",
+                      "Shown on the proposal cover.",
+                    )}
+                    <label
+                      className="wide"
+                      style={{
+                        display: "flex",
+                        gap: 10,
+                        alignItems: "flex-start",
+                      }}
+                    >
                       <input
-                        required
-                        maxLength={180}
-                        value={business.legalName}
+                        type="checkbox"
+                        style={{ width: "auto", marginTop: 3 }}
+                        checked={!!business.firmCompletes}
                         onChange={(e) =>
                           setDraft({
                             ...draft,
-                            businessDetails: { ...business, legalName: e.target.value },
+                            businessDetails: {
+                              ...business,
+                              firmCompletes: e.target.checked,
+                            },
                           })
                         }
                       />
-                      <small>The legal entity entering the agreement.</small>
+                      <span>
+                        <strong>
+                          Let the firm fill in its legal name, ABN / ACN and
+                          address when signing
+                        </strong>
+                        <small style={{ display: "block" }}>
+                          For a firm that isn’t set up yet. Those lines are left
+                          blank on the proposal and become boxes the firm must
+                          fill in before it can sign.
+                        </small>
+                      </span>
                     </label>
-                    <label>
-                      ABN or ACN
-                      <input
-                        required
-                        maxLength={20}
-                        inputMode="numeric"
-                        value={business.registration}
-                        onChange={(e) =>
-                          setDraft({
-                            ...draft,
-                            businessDetails: { ...business, registration: e.target.value },
-                          })
-                        }
-                      />
-                      <small>11-digit ABN or 9-digit ACN.</small>
-                    </label>
+                    {!business.firmCompletes && (
+                      <>
+                        <label>
+                          Firm legal name
+                          <input
+                            required
+                            maxLength={180}
+                            value={business.legalName}
+                            onChange={(e) =>
+                              setDraft({
+                                ...draft,
+                                businessDetails: {
+                                  ...business,
+                                  legalName: e.target.value,
+                                },
+                              })
+                            }
+                          />
+                          <small>
+                            The legal entity entering the agreement.
+                          </small>
+                        </label>
+                        <label>
+                          ABN or ACN
+                          <input
+                            required
+                            maxLength={20}
+                            inputMode="numeric"
+                            value={business.registration}
+                            onChange={(e) =>
+                              setDraft({
+                                ...draft,
+                                businessDetails: {
+                                  ...business,
+                                  registration: e.target.value,
+                                },
+                              })
+                            }
+                          />
+                          <small>11-digit ABN or 9-digit ACN.</small>
+                        </label>
+                      </>
+                    )}
                     <label>
                       Billing email
                       <input
@@ -330,27 +399,35 @@ export function OfferAdminView({
                         onChange={(e) =>
                           setDraft({
                             ...draft,
-                            businessDetails: { ...business, billingEmail: e.target.value },
+                            businessDetails: {
+                              ...business,
+                              billingEmail: e.target.value,
+                            },
                           })
                         }
                       />
                     </label>
-                    <label className="wide">
-                      Registered business address
-                      <textarea
-                        required
-                        minLength={8}
-                        maxLength={240}
-                        rows={2}
-                        value={business.address}
-                        onChange={(e) =>
-                          setDraft({
-                            ...draft,
-                            businessDetails: { ...business, address: e.target.value },
-                          })
-                        }
-                      />
-                    </label>
+                    {!business.firmCompletes && (
+                      <label className="wide">
+                        Registered business address
+                        <textarea
+                          required
+                          minLength={8}
+                          maxLength={240}
+                          rows={2}
+                          value={business.address}
+                          onChange={(e) =>
+                            setDraft({
+                              ...draft,
+                              businessDetails: {
+                                ...business,
+                                address: e.target.value,
+                              },
+                            })
+                          }
+                        />
+                      </label>
+                    )}
                   </div>
                   <h3 className="form-section">Who will sign?</h3>
                   <div className="grid">
@@ -378,10 +455,14 @@ export function OfferAdminView({
                         value={showCount}
                         onChange={(e) => {
                           setShowCount(e.target.value);
-                          setFirstBlockShows(String(Math.ceil(Number(e.target.value) / 2)));
+                          setFirstBlockShows(
+                            String(Math.ceil(Number(e.target.value) / 2)),
+                          );
                         }}
                       />
-                      <small>Set the agreed pack size, for example 5 shows.</small>
+                      <small>
+                        Set the agreed pack size, for example 5 shows.
+                      </small>
                     </label>
                     <label>
                       Price per Qualified Show, excluding GST (AUD)
@@ -392,7 +473,10 @@ export function OfferAdminView({
                         value={price}
                         onChange={(e) => setPrice(e.target.value)}
                       />
-                      <small>The pack total is calculated from the show count and price.</small>
+                      <small>
+                        The pack total is calculated from the show count and
+                        price.
+                      </small>
                     </label>
                   </div>
                   <div className="price-options">
@@ -404,7 +488,9 @@ export function OfferAdminView({
                         className={draft.arrangement === a ? "selected" : ""}
                         onClick={() => setDraft({ ...draft, arrangement: a })}
                       >
-                        {a === "upfront" ? "Pay upfront" : "Split into two payments"}
+                        {a === "upfront"
+                          ? "Pay upfront"
+                          : "Split into two payments"}
                         <small>
                           {a === "upfront"
                             ? "One payment for the full pack"
@@ -434,7 +520,8 @@ export function OfferAdminView({
                   )}
                   <div className="form-footer">
                     <p className="muted">
-                      Generating a PDF saves this version. Nothing is sent to the client.
+                      Generating a PDF saves this version. Nothing is sent to
+                      the client.
                     </p>
                     <button className="primary" type="submit">
                       {busy ? "Generating…" : "Generate PDF"}
@@ -451,7 +538,8 @@ export function OfferAdminView({
                   <div>
                     <h2>Your meeting document</h2>
                     <p className="muted">
-                      Review the details and price, then present or download this PDF.
+                      Review the details and price, then present or download
+                      this PDF.
                     </p>
                   </div>
                 </div>
@@ -502,7 +590,8 @@ export function OfferAdminView({
                 )}
                 <div className="form-footer">
                   <p className="muted">
-                    Revision {latest?.revision}. You’ll share this exact version for signing.
+                    Revision {latest?.revision}. You’ll share this exact version
+                    for signing.
                   </p>
                   <button
                     className="primary"
@@ -526,7 +615,8 @@ export function OfferAdminView({
                         : "Get it signed on the call"}
                     </h2>
                     <p className="muted">
-                      The link opens directly in Annature. No client account or firm-details form.
+                      The link opens directly in Annature. No client account or
+                      firm-details form.
                     </p>
                   </div>
                 </div>
@@ -553,7 +643,9 @@ export function OfferAdminView({
                     Date signed
                   </span>
                 </div>
-                <p className="muted">Annature records the date when they finish signing.</p>
+                <p className="muted">
+                  Annature records the date when they finish signing.
+                </p>
                 {canSign && (
                   <>
                     <label className="review-check">
@@ -594,8 +686,8 @@ export function OfferAdminView({
                       {signingHelp}
                     </p>
                     <p className="muted" style={{ marginTop: 12 }}>
-                      This locks the reviewed document and creates its Annature envelope. You choose
-                      where to share the link.
+                      This locks the reviewed document and creates its Annature
+                      envelope. You choose where to share the link.
                     </p>
                   </>
                 )}
@@ -603,10 +695,14 @@ export function OfferAdminView({
                   <div className="actions">
                     <button
                       className="primary"
-                      disabled={busy || latest.proposal !== "sent" || latest.paused}
+                      disabled={
+                        busy || latest.proposal !== "sent" || latest.paused
+                      }
                       onClick={requestSigningLink}
                     >
-                      {signingLink ? "Get a fresh signing link" : "Get signing link"}
+                      {signingLink
+                        ? "Get a fresh signing link"
+                        : "Get signing link"}
                     </button>
                   </div>
                 )}
@@ -614,7 +710,11 @@ export function OfferAdminView({
                   <div className="link-box">
                     <label>
                       Client signing link
-                      <input readOnly value={signingLink} onFocus={(e) => e.target.select()} />
+                      <input
+                        readOnly
+                        value={signingLink}
+                        onFocus={(e) => e.target.select()}
+                      />
                     </label>
                     <button
                       className="primary"
@@ -623,7 +723,9 @@ export function OfferAdminView({
                           await navigator.clipboard.writeText(signingLink);
                           setCopied(true);
                         } catch {
-                          setFormError("Select the link above and copy it manually.");
+                          setFormError(
+                            "Select the link above and copy it manually.",
+                          );
                         }
                       }}
                     >
@@ -631,7 +733,8 @@ export function OfferAdminView({
                       {copied ? "Copied" : "Copy link"}
                     </button>
                     <p className="muted">
-                      Paste it into your chat, text or email while you’re on the call.
+                      Paste it into your chat, text or email while you’re on the
+                      call.
                       {linkExpiresAt &&
                         ` Expires ${new Date(linkExpiresAt).toLocaleString("en-AU")}.`}{" "}
                       Get a fresh link here if needed.
@@ -642,7 +745,10 @@ export function OfferAdminView({
                   <div className="signing-status" role="status">
                     <span className="pill">{status}</span>
                     <div className="actions">
-                      <button disabled={busy} onClick={() => onAction(latest, "reconcile")}>
+                      <button
+                        disabled={busy}
+                        onClick={() => onAction(latest, "reconcile")}
+                      >
                         <RefreshCw size={16} />
                         Refresh signing status
                       </button>
@@ -657,13 +763,19 @@ export function OfferAdminView({
                         </button>
                       )}
                       {latest.signedPath && (
-                        <button disabled={busy} onClick={() => onAction(latest, "signed")}>
+                        <button
+                          disabled={busy}
+                          onClick={() => onAction(latest, "signed")}
+                        >
                           <Download size={16} />
                           Signed PDF
                         </button>
                       )}
                       {latest.certificatePath && (
-                        <button disabled={busy} onClick={() => onAction(latest, "certificate")}>
+                        <button
+                          disabled={busy}
+                          onClick={() => onAction(latest, "certificate")}
+                        >
                           Signing certificate
                         </button>
                       )}
@@ -672,13 +784,17 @@ export function OfferAdminView({
                 )}
                 {!!blockers.length && latest.signature !== "executed" && (
                   <div className="notice" ref={signingSetup} tabIndex={-1}>
-                    <b>PDFs are ready to use. Annature setup is still needed.</b>
+                    <b>
+                      PDFs are ready to use. Annature setup is still needed.
+                    </b>
                     <p>
-                      You can prepare, present and download now. Signing links will become available
-                      once the connection is configured.
+                      You can prepare, present and download now. Signing links
+                      will become available once the connection is configured.
                     </p>
                     <details open={signingAttempted}>
-                      <summary>View setup requirements ({blockers.length})</summary>
+                      <summary>
+                        View setup requirements ({blockers.length})
+                      </summary>
                       <ul>
                         {blockers.map((b) => (
                           <li key={b}>{b}</li>
@@ -694,7 +810,9 @@ export function OfferAdminView({
             <section className="card">
               <p className="eyebrow">Proposal summary · AUD</p>
               <h2>{draft.firmName || "Your firm"}</h2>
-              <div className="amount">{amounts ? money(amounts.totalCents) : "—"}</div>
+              <div className="amount">
+                {amounts ? money(amounts.totalCents) : "—"}
+              </div>
               <p className="muted">Total including GST</p>
               <div className="summary-row">
                 <span>{showCount || "—"} Qualified Shows</span>
@@ -705,7 +823,11 @@ export function OfferAdminView({
                 <b>{amounts ? money(amounts.gstCents) : "—"}</b>
               </div>
               <div className="summary-row">
-                <span>{draft.arrangement === "split" ? "First payment" : "Upfront payment"}</span>
+                <span>
+                  {draft.arrangement === "split"
+                    ? "First payment"
+                    : "Upfront payment"}
+                </span>
                 <b>{amounts ? money(amounts.blockCents) : "—"}</b>
               </div>
               {draft.arrangement === "split" && (
@@ -745,12 +867,16 @@ export function OfferAdminView({
           <details className="agreement-options">
             <summary>Agreement options & history</summary>
             <p className="muted">
-              Revision {latest.revision} · {latest.proposal.replaceAll("_", " ")}. Older PDFs remain
-              tied to their original revision.
+              Revision {latest.revision} ·{" "}
+              {latest.proposal.replaceAll("_", " ")}. Older PDFs remain tied to
+              their original revision.
             </p>
             {latest.proposal === "sent" &&
               !["awaiting_peter", "executed"].includes(latest.signature) && (
-                <button disabled={busy} onClick={() => onAction(latest, "withdraw")}>
+                <button
+                  disabled={busy}
+                  onClick={() => onAction(latest, "withdraw")}
+                >
                   Withdraw unsigned signing link
                 </button>
               )}
@@ -758,7 +884,9 @@ export function OfferAdminView({
               {latest.activity.map((a, i) => (
                 <li key={i}>
                   <b>{a.kind}</b>
-                  <div className="muted">{new Date(a.at).toLocaleString("en-AU")}</div>
+                  <div className="muted">
+                    {new Date(a.at).toLocaleString("en-AU")}
+                  </div>
                   {a.note && <p>{a.note}</p>}
                 </li>
               ))}
