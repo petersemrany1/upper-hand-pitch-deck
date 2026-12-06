@@ -4,10 +4,13 @@ import { verify as verifyRetellSignature } from "retell-sdk";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { availableRescheduleSlots, rescheduleText, validateReschedule, type RescheduleSnapshot } from "@/lib/booking-reschedule";
 import { deliverRescheduleSms } from "@/utils/reschedule-sms.server";
-import { formatAUPhone, consultationName } from "../../supabase/functions/send-appointment-reminders/reminders";
+import { formatAUPhone, consultationName, reminderCopy, type Reminder } from "../../supabase/functions/send-appointment-reminders/reminders";
+import { sendSms } from "../../supabase/functions/send-appointment-reminders/twilio";
+import { getSmsSender } from "@/utils/sms-sender.server";
+import { PATIENT_SMS_FROM } from "@/lib/booking-confirmation-sms";
 import { clinicSmsAddress } from "../../supabase/functions/_shared/patient-sms";
 import { localClock, shiftDate } from "../../supabase/functions/_shared/appointment-confirmation";
-import { RUBY_MAX_ATTEMPTS, nextRubyAttempt, offerableTimes, rubyMayCallNow, rubyVariables, spokenDay, spokenTime, zonedTime, type RubyBooking, type RubyCallRow } from "./ruby-calls";
+import { RUBY_DAILY_CAP, RUBY_MAX_ATTEMPTS, nextRubyAttempt, offerableTimes, rubyMayCallNow, rubyVariables, spokenDay, spokenFullDate, spokenTime, zonedTime, type RubyBooking, type RubyCallRow } from "./ruby-calls";
 
 // deno-lint-ignore no-explicit-any
 const db = () => supabaseAdmin as any;
@@ -34,7 +37,7 @@ export async function verifyRetellRequest(request: Request): Promise<{ ok: true;
 type ReminderRow = RubyBooking & {
   id: string; appointment_id: string; patient_first_name: string | null; patient_phone: string | null; confirmation_revision: string;
   appointment: { id: string; clinic_id: string; doctor_id: string | null; appointment_date: string; appointment_time: string; outcome: string | null; disqualified_at: string | null;
-    clinic: { clinic_name: string; address: string | null; city: string | null; state: string | null; phone: string | null; team: Array<{ id: string; name: string; is_active: boolean; conducts_consultations: boolean }> } | null } | null;
+    clinic: { clinic_name: string; address: string | null; city: string | null; state: string | null; phone: string | null; parking_info?: string | null; team: Array<{ id: string; name: string; is_active: boolean; conducts_consultations: boolean }> } | null } | null;
 };
 
 /** Cron: ring every patient whose next Ruby call is due. Safe to run concurrently. */
@@ -52,7 +55,7 @@ export async function runRubyCalls(now = new Date()) {
     confirmation_ack_at, confirmation_confirmed_at, confirmation_method, confirmation_last_reply, confirmation_last_reply_at, confirmation_call_result, confirmation_last_call_at,
     appointment:clinic_appointments!appointment_reminders_appointment_id_fkey(
       id, clinic_id, doctor_id, appointment_date, appointment_time, outcome, disqualified_at,
-      clinic:partner_clinics!clinic_appointments_clinic_id_fkey(clinic_name,address,city,state,phone,team:partner_doctors(id,name,is_active,conducts_consultations))
+      clinic:partner_clinics!clinic_appointments_clinic_id_fkey(clinic_name,address,city,state,phone,parking_info,team:partner_doctors(id,name,is_active,conducts_consultations))
     )`).eq("status", "confirmed").neq("confirmation_state", "confirmed")
     .gte("booking_date", now.toISOString().slice(0, 10)).lte("booking_date", shiftDate(now.toISOString().slice(0, 10), 4));
   if (error) throw error;
@@ -60,9 +63,15 @@ export async function runRubyCalls(now = new Date()) {
   if (!candidates.length) return { started: 0 };
   const { data: callRows, error: callError } = await db().from("appointment_ai_calls").select("reminder_id,revision,attempt,status,created_at,callback_at").in("reminder_id", candidates.map(r => r.id));
   if (callError) throw callError;
+  // Daily cap across every clinic: lots of calls from one number gets it labelled "Spam likely".
+  const dayStart = zonedTime(localClock(now, "Australia/Sydney").date, "00:00", "Australia/Sydney").toISOString();
+  const { count: todayCount } = await db().from("appointment_ai_calls").select("id", { count: "exact", head: true }).gte("created_at", dayStart);
+  const dailyCap = Number(process.env.RETELL_RUBY_DAILY_CAP) || RUBY_DAILY_CAP;
+  const room = Math.max(0, Math.min(CALLS_PER_RUN, dailyCap - (todayCount ?? 0)));
+  if (!room) return { started: 0, note: `Daily cap of ${dailyCap} Ruby calls reached` };
   const results: Array<Record<string, unknown>> = [];
   for (const row of candidates) {
-    if (results.filter(r => r.started).length >= CALLS_PER_RUN) break;
+    if (results.filter(r => r.started).length >= room) break;
     const clinic = row.appointment!.clinic;
     const timezone = byClinic.get(row.appointment!.clinic_id)!.timezone;
     const calls: RubyCallRow[] = (callRows ?? []).filter((c: { reminder_id: string; revision: string }) => c.reminder_id === row.id && c.revision === row.confirmation_revision);
@@ -80,10 +89,10 @@ export async function runRubyCalls(now = new Date()) {
     if (claimError) { results.push({ id: row.id, error: claimError.message }); continue; }
     if (!callId) continue;
     const variables = rubyVariables({
-      firstName: (row.patient_first_name ?? "").trim().split(/\s+/)[0] || "there",
+      firstName: row.patient_first_name ?? "",
       bookingDate: row.booking_date!, bookingTime: row.booking_time!.slice(0, 5), today: localClock(now, timezone).date,
       clinicName: clinic.clinic_name, clinicAddress: clinicSmsAddress(clinic), clinicPhone: clinic.phone ?? "",
-      consultantName: consultationName(row.appointment as never),
+      consultantName: consultationName(row.appointment as never), parking: clinic.parking_info,
     });
     try {
       const res = await fetch(`${RETELL_API}/v2/create-phone-call`, {
@@ -182,10 +191,10 @@ export async function handleRubyTool(req: ToolRequest, now = new Date()): Promis
       const phone = formatAUPhone(snap.appointment.patient_phone);
       if (!phone) return "The booking has no valid mobile number. Tell them the team will call to finish moving it, and call flag_for_team.";
       const { data: eventId, error } = await db().rpc("ai_commit_reschedule", { p_call: call.id, p_request: crypto.randomUUID(), p_date: date, p_time: time, p_sms: rescheduleText(snap, date, time), p_phone: phone });
-      if (error) return `It didn't go through: ${error.message} Offer another time from get_available_times.`;
+      if (error) return `NOT BOOKED (${error.message}). Do not tell them it's done. Offer another time from get_available_times once; if that also fails, tell them the team will text them to lock in a new time, call flag_for_team with reason follow_up and the time they wanted, then say goodbye.`;
       const sms = await deliverRescheduleSms(eventId).catch(() => ({ status: "uncertain" }));
       const today = localClock(now, "Australia/Sydney").date;
-      return `Done. The consultation is now ${spokenDay(date, today)} at ${spokenTime(time)}. Their $75 deposit carries over. ${sms.status === "accepted" ? "A text with the new time and address is on its way." : "Tell them the team will text the new details shortly."}`;
+      return `Done, it is booked in the system. The consultation is now ${spokenFullDate(date)} at ${spokenTime(time)} (${spokenDay(date, today)}). Their $75 deposit carries over. ${sms.status === "accepted" ? "A text with the new time and address is on its way." : "Tell them the team will text the new details shortly."}`;
     }
     case "schedule_callback": {
       const date = String(req.args.date ?? ""), time = String(req.args.time ?? "").slice(0, 5);
@@ -201,6 +210,33 @@ export async function handleRubyTool(req: ToolRequest, now = new Date()): Promis
       await db().rpc("ai_schedule_callback", { p_call: call.id, p_at: at.toISOString(), p_note: String(req.args.note ?? "").slice(0, 480) });
       const today = localClock(now, timezone).date;
       return `Booked. You'll call them back ${spokenDay(date, today)} at ${spokenTime(time)}. Tell them that, then say goodbye.`;
+    }
+    case "send_booking_details": {
+      const { data: row } = await db().from("appointment_reminders").select(`
+        id, appointment_id, status, updated_at, booking_date, booking_time, patient_first_name, patient_phone, lead_id,
+        three_day_sms_sent, twentyfour_hour_sms_sent, three_day_sms_claim, twentyfour_hour_sms_claim,
+        appointment:clinic_appointments!appointment_reminders_appointment_id_fkey(
+          id, appointment_date, appointment_time, doctor_id, outcome, disqualified_at,
+          clinic:partner_clinics!clinic_appointments_clinic_id_fkey(clinic_name,address,city,state,phone,team:partner_doctors(id,name,is_active,conducts_consultations))
+        )`).eq("id", call.reminder_id).maybeSingle();
+      const phone = formatAUPhone(row?.patient_phone ?? null);
+      let body: string;
+      try { if (!row || !phone) throw new Error("no booking"); body = reminderCopy(row as Reminder, "3day"); }
+      catch { return "Couldn't send the text. Tell them the details are in the reminder texts already sent to them, and give the address out loud if they want it."; }
+      // Once per call is plenty: the same text to the same phone in the last 15 minutes counts.
+      const { data: recent } = await db().from("sms_messages").select("id").eq("to_number", phone).eq("body", body).gte("sent_at", new Date(now.getTime() - 15 * 60_000).toISOString()).limit(1);
+      if (recent?.length) return "Already sent during this call. Tell them it should be with them now.";
+      const account = process.env.TWILIO_ACCOUNT_SID, token = process.env.TWILIO_AUTH_TOKEN;
+      if (!account || !token) return "Couldn't send the text. Tell them to check the reminder texts already sent, and give the address out loud if they want it.";
+      const result = await sendSms(account, token, phone, body, await getSmsSender(PATIENT_SMS_FROM)).catch(() => ({ ok: false as const, sid: undefined, status: undefined, from: undefined }));
+      if (!result.ok) return "Couldn't send the text. Tell them to check the reminder texts already sent, and give the address out loud if they want it.";
+      try {
+        const { data: existing } = await db().from("sms_threads").select("id").eq("phone", phone).maybeSingle();
+        let threadId = existing?.id;
+        if (!threadId) threadId = (await db().from("sms_threads").insert({ phone, display_name: row!.patient_first_name }).select("id").single()).data?.id;
+        if (threadId) await db().from("sms_messages").insert({ thread_id: threadId, direction: "outbound", body, twilio_message_sid: result.sid, status: result.status ?? "queued", from_number: result.from, to_number: phone, lead_id: row!.lead_id, sent_at: new Date().toISOString() });
+      } catch (e) { console.warn("Ruby details text sent but inbox logging failed", e); }
+      return "Sent. Tell them a text with the date, time and address is on its way.";
     }
     case "flag_for_team": {
       const outcome = String(req.args.reason ?? "follow_up");

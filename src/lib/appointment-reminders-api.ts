@@ -33,6 +33,20 @@ export async function loadAiCalls(reminderIds: string[]): Promise<AiCall[]> {
   }
   return rows;
 }
+/** Ruby's last 7 days, across clinics: how many calls were answered, and any the network marked as spam. */
+export async function loadRubyHealth(): Promise<{ calls: number; answered: number; spam: number; today: number }> {
+  const since = new Date(Date.now() - 7 * 86_400_000).toISOString();
+  const { data, error } = await db().from("appointment_ai_calls").select("answered,status,disconnection_reason,created_at").gte("created_at", since).limit(5000);
+  if (error) throw new Error("Could not load Ruby call stats");
+  const finished = (data as Array<{ answered: boolean | null; status: string; disconnection_reason: string | null; created_at: string }>).filter(c => c.status === "ended");
+  const todayKey = new Date().toLocaleDateString("en-CA", { timeZone: "Australia/Sydney" });
+  return {
+    calls: finished.length,
+    answered: finished.filter(c => c.answered).length,
+    spam: finished.filter(c => c.disconnection_reason === "marked_as_spam" || c.disconnection_reason === "scam_detected").length,
+    today: (data as Array<{ created_at: string }>).filter(c => new Date(c.created_at).toLocaleDateString("en-CA", { timeZone: "Australia/Sydney" }) === todayKey).length,
+  };
+}
 export async function setClinicAiCalls(settings: ClinicReminderSettings, enabled: boolean): Promise<ClinicReminderSettings> {
   const { data, error } = await db().rpc("set_clinic_ai_calls", { p_clinic: settings.clinic_id, p_enabled: enabled });
   if (error) throw new Error(error.message);

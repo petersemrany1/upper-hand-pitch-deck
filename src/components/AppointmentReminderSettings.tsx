@@ -1,16 +1,35 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { CLINIC_TIMEZONES, REMINDER_MODE_LABELS, confirmationAlertRecipients, type ReminderMode } from "../../supabase/functions/_shared/appointment-confirmation";
-import { saveClinicReminderSettings, setClinicAiCalls, type ClinicReminderSettings } from "@/lib/appointment-reminders-api";
+import { loadRubyHealth, saveClinicReminderSettings, setClinicAiCalls, type ClinicReminderSettings } from "@/lib/appointment-reminders-api";
+import { RUBY_DAILY_CAP, RUBY_LOW_ANSWER_RATE } from "@/lib/ruby-calls";
 import "./appointment-reminders.css";
 
 export function AppointmentReminderSettings({ settings, onSaved }: { settings: ClinicReminderSettings[]; onSaved: (settings: ClinicReminderSettings) => void }) {
   return <details className="appointment-reminder-settings">
     <summary>Clinic reminder settings <span>Choose Off, Text reminders or YES confirmation for each clinic</span></summary>
+    {settings.some(s => s.ai_calls) && <RubyHealth />}
     <div className="appointment-reminder-settings-list">
       {settings.map(s => <ClinicSettings key={`${s.clinic_id}:${s.updated_at}`} settings={s} onSaved={onSaved} />)}
     </div>
   </details>;
+}
+/**
+ * One number ringing lots of people can get labelled "Spam likely", and then
+ * nobody answers. Show the answer rate so a drop is noticed early.
+ */
+function RubyHealth() {
+  const [health, setHealth] = useState<Awaited<ReturnType<typeof loadRubyHealth>> | null>(null);
+  useEffect(() => { loadRubyHealth().then(setHealth).catch(() => setHealth(null)); }, []);
+  if (!health) return null;
+  const rate = health.calls ? health.answered / health.calls : null;
+  const low = rate !== null && health.calls >= 20 && rate < RUBY_LOW_ANSWER_RATE;
+  const warn = low || health.spam > 0;
+  return <p className={`appointment-reminder-ruby-health${warn ? " is-warning" : ""}`}>
+    <strong>Ruby, last 7 days:</strong> {health.calls ? `${health.answered} of ${health.calls} calls answered (${Math.round(rate! * 100)}%)` : "no calls yet"} · {health.today} of {RUBY_DAILY_CAP} calls used today
+    {health.spam > 0 && <> · <strong>{health.spam} blocked as spam by the phone network</strong></>}
+    {warn && <> — her number may be getting flagged as spam. Tell Claude so we can register the number or add a second one.</>}
+  </p>;
 }
 function ClinicSettings({ settings, onSaved }: { settings: ClinicReminderSettings; onSaved: (settings: ClinicReminderSettings) => void }) {
   const [draft, setDraft] = useState(settings);

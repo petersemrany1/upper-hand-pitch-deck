@@ -10,6 +10,10 @@ export const RUBY_MAX_WITH_CALLBACKS = 6;
 export const RUBY_GAP_MINUTES = 90;
 /** A fresh booking (or one just moved) is left alone this long. */
 export const RUBY_SETTLE_MINUTES = 120;
+/** Across all clinics, at most this many Ruby calls a day from one number (keeps it off spam lists). */
+export const RUBY_DAILY_CAP = 60;
+/** Below this answer rate (over enough calls) the number may be getting labelled as spam. */
+export const RUBY_LOW_ANSWER_RATE = 0.35;
 
 export type RubyCallRow = { attempt: number; status: string; created_at: string; callback_at?: string | null };
 export type RubyBooking = ConfirmationFields & {
@@ -98,6 +102,21 @@ export function spokenFullDate(date: string): string {
   return `${WEEKDAYS[d.getUTCDay()]} the ${ORDINAL(d.getUTCDate())} of ${MONTHS[d.getUTCMonth()]}`;
 }
 
+const NOT_A_NAME = new Set(["mr", "mrs", "ms", "miss", "dr", "mister", "sir", "test", "testing", "unknown", "none", "na", "client", "patient", "customer", "user", "lead", "hair", "facebook", "fb"]);
+/**
+ * The first name, tidied ("MIKE" -> "Mike"), or "" when Ruby might mangle it
+ * (digits, initials, titles, non-Latin script, unpronounceable clusters).
+ * Peter (2026-12-06): if she can't say it properly, she skips the name.
+ */
+export function speakableFirstName(raw: string | null | undefined): string {
+  const word = (raw ?? "").trim().split(/\s+/)[0] ?? "";
+  if (!/^[\p{Script=Latin}][\p{Script=Latin}'-]{1,14}$/u.test(word)) return "";
+  if (NOT_A_NAME.has(word.toLowerCase().replace(/\.$/, ""))) return "";
+  if (!/[aeiouyàáâäèéêëìíîïòóôöùúûü]/i.test(word)) return "";
+  if (/[bcdfghjklmnpqrstvwxz]{4,}/i.test(word)) return "";
+  return word.split("-").map(p => p.charAt(0).toUpperCase() + p.slice(1).toLowerCase()).join("-");
+}
+
 /** "the doctor" only when the booked consultant really is one; otherwise "the specialist". */
 export function consultantTitle(name: string): string {
   return /^\s*(dr\.?|doctor)\s/i.test(name) || /\b(dr\.?|doctor|surgeon)\b/i.test(name.split(/[—–-]/).slice(1).join(" ")) ? "the doctor" : "the specialist";
@@ -114,12 +133,15 @@ export function zonedTime(date: string, time: string, timeZone: string): Date {
 
 export type RubyCallDetails = {
   firstName: string; bookingDate: string; bookingTime: string; today: string;
-  clinicName: string; clinicAddress: string; clinicPhone: string; consultantName: string;
+  clinicName: string; clinicAddress: string; clinicPhone: string; consultantName: string; parking?: string | null;
 };
+/** Peter (2026-12-06): parking is out the front at the Hair clinics unless the clinic notes say otherwise. */
+export const DEFAULT_PARKING = "Yes, there's parking out the front.";
 /** Retell dynamic variables (strings only). */
 export function rubyVariables(d: RubyCallDetails): Record<string, string> {
   return {
-    first_name: d.firstName,
+    // "NONE" tells Ruby not to use a name at all (Retell leaves blank variables unreplaced).
+    first_name: speakableFirstName(d.firstName) || "NONE",
     appointment_day: spokenDay(d.bookingDate, d.today),
     appointment_full_date: spokenFullDate(d.bookingDate),
     appointment_time: spokenTime(d.bookingTime),
@@ -131,6 +153,7 @@ export function rubyVariables(d: RubyCallDetails): Record<string, string> {
     clinic_phone: d.clinicPhone,
     consultant_name: d.consultantName,
     consultant_title: consultantTitle(d.consultantName),
+    parking: d.parking?.trim() || DEFAULT_PARKING,
   };
 }
 
@@ -139,6 +162,7 @@ export function offerableTimes(slotsByDate: Array<{ date: string; times: string[
   return slotsByDate.filter(d => d.times.length).slice(0, limitDays).map(d => ({
     date: d.date,
     day: spokenDay(d.date, today),
+    full_date: spokenFullDate(d.date),
     times: spreadTimes(d.times, perDay).map(time => ({ time, spoken: spokenTime(time) })),
   }));
 }

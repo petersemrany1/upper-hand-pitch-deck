@@ -41,3 +41,4 @@
 
 @media(max-width:700px){.appointment-card-layout{flex-wrap:wrap}.appointment-card-actions{flex-basis:100%;flex-direction:row!important;align-items:center!important;flex-wrap:wrap}}
 .appointment-reminder-ai{display:flex;gap:8px;align-items:center;font-size:13px;margin:8px 0 2px;cursor:pointer}.appointment-reminder-ai input{width:16px;height:16px}
+.appointment-reminder-ruby-health{font-size:13px;margin:14px 0 0;padding:8px 10px;border-radius:8px;background:var(--muted,#f4f4f5)}.appointment-reminder-ruby-health.is-warning{background:#fef3c7;color:#92400e}

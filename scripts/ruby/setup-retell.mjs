@@ -52,6 +52,7 @@ const llmBody = {
       },
       required: ["date", "time"],
     }),
+    tool("send_booking_details", "Re-send the patient a text with their booking date, time, who they're seeing and the clinic address. Only when they ask for the details or address by text.", { type: "object", properties: {} }),
     tool("flag_for_team", "Hand the booking to a human team member (cancel request, wants a person, wrong number, or anything unresolved).", {
       type: "object",
       properties: {

@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { nextRubyAttempt, rubySlots, rubyMayCallNow, spokenTime, spokenDay, spreadTimes, consultantTitle, zonedTime, type RubyBooking } from "./ruby-calls";
+import { nextRubyAttempt, rubySlots, rubyMayCallNow, spokenTime, spokenDay, spreadTimes, consultantTitle, zonedTime, speakableFirstName, rubyVariables, offerableTimes, type RubyBooking } from "./ruby-calls";
 import { nextReminderAction, type ReminderSettings } from "../../supabase/functions/_shared/appointment-confirmation";
 import { wasAnswered } from "./ruby-calls.server";
 
@@ -92,4 +92,20 @@ test("doctor only when the consultant is one", () => {
 test("clinic local time to UTC", () => {
   expect(zonedTime("2026-12-08", "17:00", "Australia/Sydney").toISOString()).toBe("2026-12-08T06:00:00.000Z");
   expect(zonedTime("2026-12-08", "17:00", "Australia/Perth").toISOString()).toBe("2026-12-08T09:00:00.000Z");
+});
+
+test("names Ruby can't say properly are skipped", () => {
+  expect(speakableFirstName("MIKE smith")).toBe("Mike");
+  expect(speakableFirstName("josé")).toBe("José");
+  expect(speakableFirstName("Mary-anne")).toBe("Mary-Anne");
+  for (const bad of ["mike123", "J", "Mr", "Dr.", "test", "", null, "李", "Xzq", "Brrrt", "ok!"]) expect(speakableFirstName(bad)).toBe("");
+});
+test("call variables: NONE for an odd name, parking falls back to out the front", () => {
+  const base = { bookingDate: "2026-12-10", bookingTime: "10:00", today: "2026-12-08", clinicName: "C", clinicAddress: "A", clinicPhone: "P", consultantName: "Dr Sam" };
+  expect(rubyVariables({ ...base, firstName: "mike123" }).first_name).toBe("NONE");
+  expect(rubyVariables({ ...base, firstName: "Mike" }).parking).toBe("Yes, there's parking out the front.");
+  expect(rubyVariables({ ...base, firstName: "Mike", parking: "Street parking on Smith St" }).parking).toBe("Street parking on Smith St");
+});
+test("offered times carry the full date so Ruby can repeat it back", () => {
+  expect(offerableTimes([{ date: "2026-12-15", times: ["14:30"] }], "2026-12-08")[0].full_date).toBe("Tuesday the 15th of December");
 });
