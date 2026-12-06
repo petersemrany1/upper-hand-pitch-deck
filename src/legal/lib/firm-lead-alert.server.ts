@@ -57,3 +57,9 @@ export function alertFirmSetter(applicationId:string, name:string, assignedEmail
   return send("Call "+name+" about their Facebook application. They have not booked a time.\n\nOpen the record: https://theboldportal.com/crm?biz=legal&firm="+applicationId,
     "firm-setter-call/"+applicationId,false,assignedEmail||FIRM_ALERT_TO,"Call "+name+" · BOLD application");
 }
+
+export function notifyVideoApproval(id:string,key:string,name:string,sms:boolean,video:string) {
+  const channel=sms?"SMS":"WhatsApp";
+  return send("Hi Peter,\n\n"+name+"’s "+channel+" is ready for your approval.\n"+video+"\n\nReview the message and send it here:\nhttps://theboldportal.com/crm?biz=legal&tab=whatsapp#approval-"+id,
+    "firm-video-approval/"+id+"/"+key,false,FIRM_ALERT_TO,name+" · approve "+channel+" video");
+}

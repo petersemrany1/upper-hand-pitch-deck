@@ -1,59 +1,58 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import {
-  MessageCircle,
-  Pause,
-  Play,
-  Video,
-  Settings2,
-  ChevronDown,
-} from "lucide-react";
+import { MessageCircle, Pause, Play, Video } from "lucide-react";
 import {
   changeWhatsAppDesk,
+  estimateNameEdit,
   getWhatsAppDesk,
 } from "@/legal/lib/firm-whatsapp.functions";
-import { media, mediaPath, type Variant } from "@/legal/lib/firm-whatsapp";
 import {
-  personName,
-  displayName,
-  type FirmApplication,
-} from "@/legal/lib/firm-applications";
-const stamp = (s: string) =>
-  new Intl.DateTimeFormat("en-AU", {
-    weekday: "short",
+  videos,
+  portal,
+  isPersonal,
+  type OutreachVariant,
+} from "@/legal/lib/firm-outreach";
+import type { FirmApplication } from "@/legal/lib/firm-applications";
+
+const button =
+  "inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium disabled:opacity-50";
+const primary = button + " bg-primary text-primary-foreground";
+const stamp = (v: string) =>
+  new Date(v).toLocaleString("en-AU", {
+    day: "numeric",
+    month: "short",
     hour: "numeric",
     minute: "2-digit",
-    timeZoneName: "short",
-  }).format(new Date(s));
-const variants = Object.keys(media) as Variant[];
-const states: Record<string, string> = {
+  });
+const variants = Object.keys(videos) as OutreachVariant[];
+const group = (status: string) =>
+  status === "review"
+    ? "Ready"
+    : ["queued", "held", "call"].includes(status)
+      ? "Waiting"
+      : "History";
+const statuses: Record<string, string> = {
+  review: "Ready for your approval",
   queued: "Scheduled",
   held: "Waiting for a check",
-  stopped: "Stopped",
-  expired: "Expired",
+  call: "Call applicant",
   sending: "Submitting",
-  accepted: "Accepted by WhatsApp",
+  accepted: "Accepted by provider",
   sent: "Sent",
   delivered: "Delivered",
   read: "Read",
   unknown: "Delivery unconfirmed",
-  failed: "Failed",
-  call: "Call applicant",
-  superseded: "Applicant booked",
+  failed: "Delivery failed",
+  stopped: "Stopped",
+  expired: "Expired",
+  superseded: "Replaced",
 };
-const btn =
-  "inline-flex items-center justify-center gap-2 rounded-md border px-3 py-2 text-sm font-medium hover:bg-accent disabled:opacity-50";
-const group = (s: string) =>
-  ["queued", "sending", "accepted", "sent"].includes(s)
-    ? "active"
-    : ["held", "unknown", "failed", "expired", "call"].includes(s)
-      ? "attention"
-      : "history";
+type Desk = Awaited<ReturnType<typeof getWhatsAppDesk>>;
+type Row = Desk["rows"][number];
 export function FirmWhatsApp({
   admin = false,
   app,
-  apps = [],
   open,
 }: {
   admin?: boolean;
@@ -69,181 +68,321 @@ export function FirmWhatsApp({
     queryFn: () => get({ data: { app } }),
     refetchInterval: 10000,
   });
-  const [filter, setFilter] = useState("active"),
-    [preview, setPreview] = useState<Variant | null>(null),
-    [start, setStart] = useState(""),
-    [end, setEnd] = useState("");
-  const mutate = useMutation({
+  const [tab, setTab] = useState("Ready"),
+    [demo, setDemo] = useState<OutreachVariant | null>(null),
+    [flash, setFlash] = useState("");
+  const [evidence, setEvidence] = useState<Record<string, string>>({});
+  const mutation = useMutation({
     mutationFn: (data: Parameters<typeof change>[0]["data"]) =>
       change({ data }),
+    onSuccess: (_, d) =>
+      setFlash(
+        d.action === "approve"
+          ? "Submitted to the provider. Delivery updates appear in History."
+          : d.action === "stop"
+            ? "Follow-up stopped."
+            : "Settings saved.",
+      ),
     onSettled: () => cache.invalidateQueries({ queryKey: ["firm-whatsapp"] }),
   });
-  const data = q.data,
-    rows = data?.rows ?? [],
-    byId = new Map(apps.map((a) => [a.id, a]));
-  const invalid = mutate.error instanceof Error ? mutate.error.message : "";
-  function player() {
-    if (!preview) return null;
+  const quote = useServerFn(estimateNameEdit);
+  const [seconds, setSeconds] = useState("1");
+  const price = useMutation({ mutationFn: (duration: number) => quote({ data: { seconds: duration } }) });
+  const d = q.data;
+  const take = (data: Parameters<typeof change>[0]["data"]) => {
+    setFlash("");
+    mutation.mutate(data);
+  };
+  const hash =
+    typeof window !== "undefined" ? window.location.hash.slice(1) : "";
+  useEffect(() => {
+    if (!d || !hash.startsWith("approval-")) return;
+    const r = d.rows.find((r) => "approval-" + r.id === hash);
+    if (r) setTab(group(r.status));
+  }, [hash, !!d]);
+  useEffect(() => {
+    if (hash)
+      document.getElementById(hash)?.scrollIntoView({ block: "nearest" });
+  }, [hash, tab, !!d]);
+  if (!d)
     return (
-      <div className="space-y-3 rounded-lg border p-3">
-        <div className="flex items-center justify-between">
-          <strong>{media[preview].label}</strong>
-          <button
-            type="button"
-            onClick={() => setPreview(null)}
-            className={btn}
-          >
-            Close preview
+      <div className="p-5" role="status">
+        {q.isError ? (
+          <button className={button} onClick={() => void q.refetch()}>
+            Couldn’t load approvals · Retry
           </button>
+        ) : (
+          "Loading approvals…"
+        )}
+      </div>
+    );
+  const rows = d.rows.filter((r) => app || group(r.status) === tab);
+  const stop = (appId: string) => take({ action: "stop", app: appId });
+  function card(r: Row) {
+    const sms = !!r.parent_id,
+      key = r.variant as OutreachVariant,
+      ready = r.status === "review";
+    const consent =
+      r.form_id === "1878354043168698" && !sms && r.phase === "application"
+        ? "Applicant requested the video on the Facebook form"
+        : evidence[r.id]?.trim() || "Peter confirmed the applicant’s written permission for this " + (sms ? "SMS" : "WhatsApp") + " follow-up at approval.";
+    return (
+      <article
+        key={r.id}
+        id={"approval-" + r.id}
+        className="space-y-3 rounded-xl border bg-background p-4"
+      >
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <h3 className="font-semibold">{r.applicant_name || "Applicant"}</h3>
+            <p className="break-words text-sm">
+              {sms ? "SMS" : "WhatsApp"} · {r.phone || "Mobile unavailable"}
+            </p>
+          </div>
+          <span className="text-sm font-medium">
+            {statuses[r.status] ?? r.status}
+          </span>
         </div>
-        <video
-          key={preview}
-          controls
-          playsInline
-          preload="metadata"
-          className="max-h-80 w-full rounded-md bg-black"
-          src={mediaPath(preview)}
-        />
-        <p className="text-sm">{media[preview].caption}</p>
-      </div>
+        <p className="text-sm">
+          {videos[key]?.label ??
+            (r.phase === "missed"
+              ? "Three unanswered calls"
+              : r.phase === "booking"
+                ? "Booked walkthrough"
+                : "New application")}{" "}
+          · {stamp(r.due_at)}
+        </p>
+        {r.reason && <p className="text-sm">{r.reason}</p>}
+        {r.reason?.includes("firm’s state") && (
+          <label className="block text-sm">
+            Firm’s state{" "}
+            <select
+              className={button}
+              defaultValue=""
+              onChange={(e) => {
+                if (e.target.value)
+                  take({
+                    action: "state",
+                    app: r.application_id,
+                    state: e.target.value as "NSW",
+                  });
+              }}
+            >
+              <option value="">Choose state</option>
+              {["ACT", "NSW", "NT", "QLD", "SA", "TAS", "VIC", "WA"].map(
+                (s) => (
+                  <option key={s}>{s}</option>
+                ),
+              )}
+            </select>
+          </label>
+        )}
+        {r.body && (
+          <p className="whitespace-pre-line break-words rounded-lg bg-muted p-3 text-sm">
+            {r.body}
+          </p>
+        )}
+        {r.preview && (
+          <details>
+            <summary className="inline-flex min-h-11 cursor-pointer items-center gap-2 text-sm font-medium">
+              <Video size={16} /> Preview video
+            </summary>
+            <video
+              controls
+              playsInline
+              preload="none"
+              src={r.preview}
+              className="max-h-96 w-full rounded-lg bg-black"
+            />
+          </details>
+        )}
+        {ready && d?.reviewer && d.settings.enabled && (
+          <>
+            {!(
+              r.form_id === "1878354043168698" &&
+              !sms &&
+              r.phase === "application"
+            ) && (
+              <div className="space-y-1 text-sm">
+                <p>By approving, you confirm this applicant gave written permission for this {sms ? "SMS" : "WhatsApp"} follow-up.</p>
+                <details>
+                  <summary className="cursor-pointer py-2">Add a permission reference</summary>
+                  <input aria-label="Permission reference" className="min-h-11 w-full rounded-lg border px-3" maxLength={400}
+                    value={evidence[r.id] ?? ""} onChange={(e) => setEvidence({ ...evidence, [r.id]: e.target.value })}
+                    placeholder="e.g. the applicant’s dated written request" />
+                </details>
+              </div>
+            )}
+            <button
+              className={primary}
+              disabled={mutation.isPending || !consent}
+              onClick={() =>
+                take({
+                  action: "approve",
+                  app: r.application_id,
+                  id: r.id,
+                  key: r.draft_key,
+                  permission: consent!,
+                })
+              }
+            >
+              Approve &amp; send {sms ? "SMS" : "WhatsApp"} now
+            </button>
+          </>
+        )}
+        <div className="flex flex-wrap gap-2">
+          {open && (
+            <button className={button} onClick={() => open(r.application_id)}>
+              Open applicant
+            </button>
+          )}
+          {["Ready", "Waiting"].includes(group(r.status)) && (
+            <button
+              className={button}
+              disabled={mutation.isPending}
+              onClick={() => stop(r.application_id)}
+            >
+              Stop follow-up
+            </button>
+          )}
+        </div>
+      </article>
     );
   }
-  if (q.isError)
-    return (
-      <div role="alert" className="m-4 rounded-md border p-4">
-        WhatsApp status unavailable.{" "}
-        <button className="underline" onClick={() => void q.refetch()}>
-          Try again
-        </button>
-      </div>
-    );
-  if (!data)
-    return (
-      <p className="p-4 text-sm" role="status">
-        Loading WhatsApp…
-      </p>
-    );
-  const ready = data.templates.filter((t) => t.status === "approved").length;
-  const preparing = ["preparing", "waiting for the published mp4", "unsubmitted"];
-  const reviewing = ["submitted", "received", "pending", "in_review", "pending_review"];
-  const statuses = data.templates.map((t) => t.status.toLowerCase());
-  let automationStatus = "Preparing WhatsApp videos";
-  if (!data.settings.enabled) {
-    automationStatus = "Automatic application and booking videos are paused";
-  } else if (ready === variants.length) {
-    automationStatus = "Automatic application and booking videos are on";
-  } else if (statuses.some((s) => ![...preparing, ...reviewing, "approved"].includes(s))) {
-    automationStatus = "WhatsApp setup needs attention";
-  } else if (ready > 0) {
-    automationStatus = ready + " of " + variants.length + " videos approved for sending";
-  } else if (statuses.some((s) => reviewing.includes(s))) {
-    automationStatus = "WhatsApp is reviewing the videos";
-  }
-  const list = app ? rows : rows.filter((r) => group(r.status) === filter);
   return (
     <section
       aria-label="WhatsApp messages"
-      className="mx-auto max-w-4xl space-y-4 p-4 sm:p-6"
+      className="mx-auto max-w-3xl space-y-4 p-4 sm:p-6"
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="flex items-center gap-2 text-xl font-semibold">
-            <MessageCircle size={21} />
-            WhatsApp
+            <MessageCircle size={22} /> Video approvals
           </h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            {automationStatus}
+            {d.settings.enabled
+              ? "Peter’s approval is required for each WhatsApp and each SMS."
+              : "Sending is paused."}
           </p>
         </div>
         {admin && !app && (
           <button
-            type="button"
-            className={btn}
-            disabled={mutate.isPending}
+            className={button}
+            disabled={mutation.isPending}
             onClick={() =>
-              mutate.mutate({
-                action: data.settings.enabled ? "pause" : "resume",
-              })
+              take({ action: d.settings.enabled ? "pause" : "resume" })
             }
           >
-            {data.settings.enabled ? <Pause size={15} /> : <Play size={15} />}{" "}
-            {data.settings.enabled ? "Pause automation" : "Resume automation"}
+            {d.settings.enabled ? <Pause size={15} /> : <Play size={15} />}{" "}
+            {d.settings.enabled ? "Pause sending" : "Resume approvals"}
           </button>
         )}
       </div>
       {!app && (
-        <details className="rounded-lg border">
-          <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-3 font-medium">
-            <Settings2 size={16} /> Videos and timing{" "}
-            <ChevronDown className="ml-auto" size={16} />
+        <details className="rounded-xl border px-4">
+          <summary className="cursor-pointer py-3 font-medium">
+            Videos and timing
           </summary>
-          <div className="space-y-4 border-t p-4">
-            <div className="divide-y">
-              {variants.map((v) => (
-                <div
-                  key={v}
-                  className="flex items-center justify-between gap-2 py-2"
-                >
-                  <div className="text-sm font-medium">
-                    {media[v].label}
-                    <span className="block text-xs text-muted-foreground">
-                      {data.templates.find((t) => t.variant === v)?.status ??
-                        "Pending"}
-                    </span>
-                  </div>
-                  <button className={btn} onClick={() => setPreview(v)}>
-                    <Video size={15} />
+          <div className="space-y-3 border-t py-3 text-sm">
+            <p>
+              Monday–Friday · {d.settings.opens?.slice(0, 5)}–
+              {d.settings.closes?.slice(0, 5)} in the firm’s local time.
+              Weekends and local public holidays use the after-hours intro.
+            </p>
+            <p>
+              Call immediately during office hours. If no call is logged after
+              15 minutes, review the main walkthrough. After three unanswered
+              calls, review the name-personalised follow-up. An unanswered
+              WhatsApp makes a separate SMS available four hours later.
+            </p>
+            {variants.map((v) => (
+              <div
+                key={v}
+                className="flex flex-wrap items-center justify-between gap-2 border-t pt-2"
+              >
+                <div>
+                  {videos[v].label}
+                  <small className="block text-muted-foreground">
+                    WhatsApp ·{" "}
+                    {d.templates.find(
+                      (t) =>
+                        t.variant === (isPersonal(v) ? "personal_full" : v),
+                    )?.status ?? "Preparing"}
+                  </small>
+                </div>
+                {!isPersonal(v) && (
+                  <button
+                    className={button}
+                    onClick={() => setDemo(demo === v ? null : v)}
+                  >
                     Preview
                   </button>
-                </div>
-              ))}
-            </div>
-            <p className="text-sm">
-              After hours · scheduled two minutes after applying. The send
-              window closes ten minutes after applying.
-            </p>
-            <p className="text-sm">
-              Weekday business hours ·{" "}
-              {data.settings.opens
-                ? data.settings.opens.slice(0, 5) +
-                  "–" +
-                  data.settings.closes.slice(0, 5) +
-                  " in the firm’s local time"
-                : "Awaiting opening and closing times"}
-            </p>
+                )}
+              </div>
+            ))}
+            {demo && (
+              <video
+                controls
+                playsInline
+                src={portal + videos[demo].path}
+                className="max-h-80 w-full rounded-lg bg-black"
+              />
+            )}
+            {d.reviewer && (
+              <div className="space-y-2 border-t pt-3">
+                <h4 className="font-medium">Name edit pricing</h4>
+                <p>Sync prices the part of the greeting it lip-syncs. Use the edited duration to check the estimated price. Voice editing and transcription are outside this estimate.</p>
+                <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => {
+                  e.preventDefault();
+                  price.mutate(Number(seconds));
+                }}>
+                  <label className="text-sm">Seconds of edited video
+                    <input className={button + " ml-2 w-20"} type="number" min="0.04" max="600" step="any"
+                      required value={seconds} onChange={e => {setSeconds(e.target.value); price.reset();}} />
+                  </label>
+                  <button className={button} disabled={!d.quotesConnected || price.isPending}>
+                    {price.isPending ? "Getting price…" : "Check price"}
+                  </button>
+                </form>
+                <div role="status">{price.error?.message || (price.data &&
+                  `Sync estimate for ${price.data.frames} frames at ${price.data.fps} fps · US$${price.data.usd.toLocaleString("en-US", {minimumFractionDigits: 2, maximumFractionDigits: 6})}${price.data.allowed === false ? " · exceeds the plan limit" : ""}`)}</div>
+                <p>Paid edits are on hold until you approve the cost for that person. You can attach a finished video in their record.</p>
+              </div>
+            )}
             {admin && (
               <form
-                className="flex flex-wrap items-end gap-3"
+                className="flex flex-wrap items-end gap-2"
                 onSubmit={(e) => {
                   e.preventDefault();
-                  mutate.mutate({
+                  const f = new FormData(e.currentTarget);
+                  take({
                     action: "hours",
-                    opens: start || data.settings.opens?.slice(0, 5),
-                    closes: end || data.settings.closes?.slice(0, 5),
+                    opens: String(f.get("opens")),
+                    closes: String(f.get("closes")),
                   });
                 }}
               >
-                <label className="text-sm">
-                  Opens
+                <label>
+                  Opens{" "}
                   <input
+                    className={button}
                     type="time"
+                    name="opens"
+                    defaultValue={d.settings.opens?.slice(0, 5)}
                     required
-                    className="mt-1 block rounded border px-2 py-2"
-                    value={start || data.settings.opens?.slice(0, 5) || ""}
-                    onChange={(e) => setStart(e.target.value)}
                   />
                 </label>
-                <label className="text-sm">
-                  Closes
+                <label>
+                  Closes{" "}
                   <input
+                    className={button}
                     type="time"
+                    name="closes"
+                    defaultValue={d.settings.closes?.slice(0, 5)}
                     required
-                    className="mt-1 block rounded border px-2 py-2"
-                    value={end || data.settings.closes?.slice(0, 5) || ""}
-                    onChange={(e) => setEnd(e.target.value)}
                   />
                 </label>
-                <button className={btn} disabled={mutate.isPending}>
+                <button className={button} disabled={mutation.isPending}>
                   Save hours
                 </button>
               </form>
@@ -251,160 +390,72 @@ export function FirmWhatsApp({
           </div>
         </details>
       )}
-      {app && (
-        <div className="space-y-2 text-sm">
-          <p className="text-muted-foreground">
-            BOLD WhatsApp · +61 495 051 956
-          </p>
-          {data.contact?.callDue && (
-            <p>
-              {data.contact.alerted
-                ? "Setter alerted " + stamp(data.contact.alerted)
-                : "Setter call due " + stamp(data.contact.callDue)}
-            </p>
-          )}
-          {data.contact &&
-            (data.contact.stopped ? (
-              <p>Future videos stopped for this applicant.</p>
-            ) : (
-              !rows.some((r) => ["queued", "held"].includes(r.status)) && (
-                <button
-                  className={btn}
-                  disabled={mutate.isPending}
-                  onClick={() => mutate.mutate({ action: "stop", app })}
-                >
-                  Stop future videos
-                </button>
-              )
-            ))}
-          {data.replyUnavailable && (
-            <p role="status">WhatsApp replies are temporarily unavailable.</p>
-          )}
-          {data.replies.length > 0 && (
-            <div className="rounded-lg border p-3">
-              <h3 className="font-semibold">Replies</h3>
-              {data.replies.map((r) => (
-                <p key={r.id} className="mt-2 whitespace-pre-wrap">
-                  {r.body}
-                  <small className="block text-muted-foreground">
-                    {stamp(r.at)}
-                  </small>
-                </p>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
-      {player()}
       {!app && (
-        <div aria-label="Filter messages" className="flex flex-wrap gap-2">
-          {Object.entries({
-            active: "In progress",
-            attention: "Needs attention",
-            history: "History",
-          }).map(([k, v]) => (
+        <div className="flex flex-wrap gap-2" aria-label="Filter messages">
+          {["Ready", "Waiting", "History"].map((t) => (
             <button
-              key={k}
-              aria-pressed={filter === k}
-              onClick={() => setFilter(k)}
-              className={
-                btn + (filter === k ? " bg-accent text-foreground" : "")
-              }
+              className={tab === t ? primary : button}
+              aria-pressed={tab === t}
+              key={t}
+              onClick={() => setTab(t)}
             >
-              {v} · {rows.filter((r) => group(r.status) === k).length}
+              {t} · {d.rows.filter((r) => group(r.status) === t).length}
             </button>
           ))}
         </div>
       )}
-      {invalid && (
-        <p role="alert" className="text-sm text-destructive">
-          {invalid}
+      {mutation.error && (
+        <p role="alert" className="rounded-lg border p-3 text-sm">
+          {mutation.error.message}
         </p>
       )}
-      {!list.length ? (
-        <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
-          {app
-            ? "No automatic WhatsApp video is queued. New applications enter here when the connected Facebook form records a WhatsApp video request."
-            : "No messages in this view."}
+      {flash && (
+        <p role="status" className="text-sm">
+          {flash}
         </p>
+      )}
+      {rows.length ? (
+        rows.map(card)
       ) : (
-        <ul className="divide-y rounded-lg border">
-          {list.map((r) => {
-            const target = byId.get(r.application_id),
-              variant = r.variant as Variant | null;
-            const label = target
-              ? personName(target) || displayName(target)
-              : r.applicant_name || "Applicant";
-            const actionable = ["queued", "held"].includes(r.status);
-            return (
-              <li key={r.id} className="space-y-2 px-4 py-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  {!app && (
-                    <button
-                      className="text-left font-semibold underline-offset-2 hover:underline"
-                      onClick={() => open?.(r.application_id)}
-                    >
-                      {label}
-                    </button>
-                  )}
-                  <strong className="text-sm">
-                    {states[r.status] ?? r.status}
-                  </strong>
-                </div>
-                <p className="text-sm">
-                  {variant
-                    ? media[variant].label
-                    : r.phase === "booking"
-                      ? "Booking video"
-                      : "Application follow-up"}{" "}
-                  ·{" "}
-                  {r.submitted_at
-                    ? "Submitted " + stamp(r.submitted_at)
-                    : "Due " + stamp(r.due_at)}
-                </p>
-                {r.reason && (
-                  <p className="text-sm text-muted-foreground">{r.reason}</p>
-                )}
-                <div className="flex flex-wrap gap-2">
-                  {variant && (
-                    <button className={btn} onClick={() => setPreview(variant)}>
-                      Preview
-                    </button>
-                  )}
-                  {actionable && (
-                    <>
-                      <button
-                        className={btn}
-                        disabled={mutate.isPending || !data.settings.enabled}
-                        onClick={() =>
-                          mutate.mutate({
-                            action: "now",
-                            id: r.id,
-                            app: r.application_id,
-                          })
-                        }
-                      >
-                        Send now
-                      </button>
-                      <button
-                        className={btn}
-                        disabled={mutate.isPending}
-                        onClick={() =>
-                          mutate.mutate({
-                            action: "stop",
-                            app: r.application_id,
-                          })
-                        }
-                      >
-                        Stop for applicant
-                      </button>
-                    </>
-                  )}
-                </div>
-              </li>
-            );
-          })}
-        </ul>
+        <p className="rounded-xl border p-4 text-sm">
+          {app
+            ? "No video follow-up for this applicant."
+            : tab === "Ready"
+              ? "You’re up to date. New approvals will appear here."
+              : "No messages in this view."}
+        </p>
+      )}
+      {app && d.contact && (
+        <>
+          <p className="text-sm">
+            {d.contact.stopped
+              ? "Follow-up stopped"
+              : d.contact.callDue
+                ? "Call due " + stamp(d.contact.callDue)
+                : "Application received"}
+          </p>
+          {!d.contact.stopped && (
+            <button
+              className={button}
+              disabled={mutation.isPending}
+              onClick={() => stop(app)}
+            >
+              Stop all follow-up for this applicant
+            </button>
+          )}
+          <h3 className="font-semibold">WhatsApp replies</h3>
+          {d.replyUnavailable ? (
+            <p>Reply history unavailable.</p>
+          ) : d.replies.length ? (
+            d.replies.map((r) => (
+              <p key={r.id} className="rounded border p-2 text-sm">
+                {stamp(r.at)} · {r.body}
+              </p>
+            ))
+          ) : (
+            <p className="text-sm">No replies recorded.</p>
+          )}
+        </>
       )}
     </section>
   );

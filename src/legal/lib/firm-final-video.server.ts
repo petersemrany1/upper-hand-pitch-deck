@@ -36,6 +36,7 @@ export type FinalVideo = {
   render_phase: string | null;
   render_input: string | null;
   render_key: string;
+  authorised_render_key?: string | null;
   review_email_at: string | null;
   email_error: string | null;
   last_error: string | null;
@@ -209,13 +210,7 @@ export async function decideFinal(
   wa: boolean,
   sms: boolean,
 ) {
-  if (approve) {
-    if (app === legalEnv["SYNC_TEST_APPLICATION_ID"])
-      throw Error("Private test only. Applicant delivery is paused.");
-    const current = await getFinal(app);
-    if (current?.id !== id || current.render_phase !== "opening_approved")
-      throw Error("Review the spoken name, voice and lip movement in this opening first.");
-  }
+  if (approve) throw Error("Open WhatsApp approvals to approve this exact message and send it now.");
   result(
     await videoDb.rpc("legal_decide_final_video", {
       p_app: app,
@@ -424,15 +419,6 @@ export async function runFinalWorkflow() {
       if (lock) await verifyWalkthrough(r.application_id, r.revision, null);
     }),
   );
-  const rows = result(
-    await videoDb
-      .from("legal_firm_video_queue")
-      .select("*")
-      .in("next_step", ["benefits", "walkthrough"])
-      .is("final_id", null)
-      .limit(10),
-  ) as QueueRow[];
-  for (const r of rows) await startFinal(r.application_id).catch(() => undefined);
   // Expired requests are reconciled rather than replayed. An accepted submission may already have reached the phone.
   result(
     await finals()
@@ -440,25 +426,8 @@ export async function runFinalWorkflow() {
       .eq("state", "sending")
       .lt("updated_at", stale),
   );
-  const due =
-    result(
-      await videoDb
-        .from("legal_firm_video_queue")
-        .select("final_id")
-        .in("next_step", ["benefits", "walkthrough"])
-        .in("final_state", ["approved", "sms_pending"])
-        .order("final_updated_at")
-        .limit(25),
-    ) ?? [];
   const groups = await Promise.all([
-    due.length
-      ? finals()
-          .select("*")
-          .in(
-            "id",
-            due.map((r) => r.final_id),
-          )
-      : Promise.resolve({ data: [], error: null }),
+    Promise.resolve({data:[],error:null}),
     finals()
       .select("*")
       .eq("state", "review")
@@ -492,7 +461,11 @@ export async function runFinalWorkflow() {
       if (i === 0) return sendApproved(f);
       if (i === 1) return reviewEmail(f);
       if (i === 2) return updateReceipt(f);
-      if (i === 3) return advanceRender(f);
+      if (i === 3) {
+        const eligible=result(await videoDb.from("legal_firm_wa_jobs").select("id").eq("application_id",f.application_id).eq("phase","missed").in("status",["queued","held","review"]).maybeSingle());
+        if(eligible) return advanceRender(f);
+        return;
+      }
       const m = result(
         await videoDb
           .from("legal_firm_application_messages")
@@ -536,25 +509,12 @@ export async function finalMedia(token: string, request: Request) {
     });
   }
   if (!/^[a-f0-9-]{36}\.mp4$/i.test(token)) return new Response(null, { status: 404 });
-  const f = result(
-    await finals()
-      .select("media_path")
-      .eq("media_token", token.slice(0, -4))
-      .gt("media_expires_at", new Date().toISOString())
-      .in("state", [
-        "sending",
-        "accepted",
-        "sent",
-        "delivered",
-        "read",
-        "sms_pending",
-        "sms_sending",
-        "sms_sent",
-        "sms_delivered",
-        "unknown",
-      ])
-      .maybeSingle(),
-  );
+  const f=result(await finals().select("id,media_path,state,media_expires_at").eq("media_token",token.slice(0,-4)).maybeSingle());
+  if(!f || !f.media_expires_at || Date.parse(f.media_expires_at)<=Date.now()) return new Response(null,{status:404});
+  if(f.state==="review"){
+    const allowed=result(await videoDb.from("legal_firm_wa_jobs").select("id").eq("final_id",f.id).not("approved_by","is",null).in("status",["sending","accepted","sent","delivered","read","unknown"]).limit(1));
+    if(!allowed?.length) return new Response(null,{status:404});
+  }else if(!["sending","accepted","sent","delivered","read","sms_pending","sms_sending","sms_sent","sms_delivered","unknown"].includes(f.state)) return new Response(null,{status:404});
   if (!f?.media_path) return new Response(null, { status: 404 });
   const signed = result(
     await videoDb.storage.from(VIDEO_BUCKET).createSignedUrl(f.media_path, 120),

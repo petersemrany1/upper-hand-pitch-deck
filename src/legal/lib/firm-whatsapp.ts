@@ -87,6 +87,7 @@ export function callAtOpening(at: Date, state: AuState | null, hours: Hours) {
 
 export function whatsappNextAction(status: string, due: string): string | null {
   switch (status) {
+    case "review": return "Ready for Peter’s approval";
     case "queued":
       return (
         "WhatsApp due " +

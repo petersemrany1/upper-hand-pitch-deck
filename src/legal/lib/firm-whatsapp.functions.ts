@@ -8,14 +8,32 @@ export const getWhatsAppDesk = createServerFn({ method: "POST" })
   .inputValidator((v: z.infer<typeof scope>) => scope.parse(v))
   .handler(async ({ context, data }) => {
     await assertFirmPipelineAccess(context.supabase);
-    return (await import("./firm-whatsapp.server")).waDashboard(data.app);
+    return (await import("./firm-whatsapp.server")).waDashboard(
+      data.app,
+      context.userId,
+    );
+  });
+const estimateInput = z.object({ seconds: z.number().min(1 / 30).max(600) });
+export const estimateNameEdit = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((v: z.infer<typeof estimateInput>) => estimateInput.parse(v))
+  .handler(async ({ context, data }) => {
+    await assertFirmPipelineAccess(context.supabase);
+    return (await import("./firm-name-quote.server")).estimateNameEditForPeter(context.userId, data.seconds);
   });
 const hours = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 const input = z.discriminatedUnion("action", [
   z.object({
-    action: z.literal("now"),
+    action: z.literal("approve"),
+    key: z.string().regex(/^[a-f0-9]{64}$/),
+    permission: z.string().trim().min(1).max(400),
     app: z.string().uuid(),
     id: z.string().uuid(),
+  }),
+  z.object({
+    action: z.literal("state"),
+    app: z.string().uuid(),
+    state: z.enum(["ACT", "NSW", "NT", "QLD", "SA", "TAS", "VIC", "WA"]),
   }),
   z.object({ action: z.literal("stop"), app: z.string().uuid() }),
   z.object({ action: z.literal("pause") }),
@@ -40,6 +58,24 @@ export const changeWhatsAppDesk = createServerFn({ method: "POST" })
         .maybeSingle();
       if (a.error || !a.data) throw Error("Applicant unavailable");
     }
+    if (data.action === "approve") {
+      await (
+        await import("./firm-whatsapp.server")
+      ).approveOutreach(
+        data.app,
+        data.id,
+        data.key,
+        context.userId,
+        data.permission,
+      );
+      return { ok: true };
+    }
+    if (data.action === "state") {
+      await (
+        await import("./firm-whatsapp.server")
+      ).setFirmState(data.app, data.state);
+      return { ok: true };
+    }
     if (data.action === "hours" && data.opens >= data.closes)
       throw Error("Closing time must be after opening time");
     await (
@@ -47,7 +83,6 @@ export const changeWhatsAppDesk = createServerFn({ method: "POST" })
     ).waAction(
       data.action,
       "app" in data ? data.app : undefined,
-      "id" in data ? data.id : undefined,
       "opens" in data ? data.opens : undefined,
       "closes" in data ? data.closes : undefined,
     );
