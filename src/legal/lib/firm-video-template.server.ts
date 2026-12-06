@@ -23,7 +23,7 @@ async function content(path: string, data?: unknown): Promise<Content> {
       ...(data ? { "Content-Type": "application/json" } : {}),
     },
     body: data ? JSON.stringify(data) : undefined,
-    redirect: "error",
+    redirect: "manual",
     signal: AbortSignal.timeout(12000),
   });
   if (!r.ok) throw Error("Twilio template check returned HTTP " + r.status);
@@ -71,14 +71,6 @@ export async function prepareWhatsAppTemplate() {
   );
   if (!s) return;
   try {
-    // Submit only once the public release is serving the generic example to Meta.
-    const preview = await fetch(mediaBase + "sample.mp4", {
-      method: "HEAD",
-      redirect: "error",
-      signal: AbortSignal.timeout(8000),
-    });
-    if (!preview.ok || !preview.headers.get("content-type")?.startsWith("video/mp4"))
-      throw Error("Waiting for the portal video sample.");
     const sid = s.wa_candidate ?? (await findOrCreate());
     if (!sid || !/^HX[0-9a-f]{32}$/i.test(sid))
       throw Error("Twilio did not return a template reference.");
