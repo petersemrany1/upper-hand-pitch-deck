@@ -36,6 +36,8 @@ const draftSchema = z.object({
   shows: z.number().int().positive(),
   feeExCents: z.number().int().positive(),
   split: z.object({ block1Shows: z.number().int().positive() }).nullable(),
+  /** Leave ABN + address blank; the firm types them in when it signs in Annature. */
+  firmFillsDetails: z.boolean().default(false),
 });
 export type ContractDraftInput = z.infer<typeof draftSchema>;
 
@@ -68,8 +70,10 @@ export const sendFirmContractFn = createServerFn({ method: "POST" })
       .from("firms")
       .update({
         firm_name: data.firm.name,
-        abn: data.firm.abn || null,
-        address: data.firm.address || null,
+        // When the firm fills these in at signing, keep whatever the record already has.
+        ...(data.firmFillsDetails
+          ? {}
+          : { abn: data.firm.abn || null, address: data.firm.address || null }),
         email: data.firm.email || null,
         signatory_name: data.firm.signatoryName,
         signatory_email: data.firm.signatoryEmail,

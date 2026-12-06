@@ -187,6 +187,40 @@ export async function resendRecipientEmail(recipientId: string): Promise<void> {
 }
 
 /**
+ * Parties block (page 1) — ABN / ACN and address boxes for the firm to type
+ * into when it signs, used when we don't have them yet (e.g. the company is
+ * still being set up). Same baselines fill.ts draws at: ABN 285, Address 310
+ * from the top, value column x=197. `input` y is the field's TOP edge.
+ */
+export function firmDetailsFields(): AnnatureField[] {
+  const H = 842;
+  return [
+    {
+      id: "firm_abn",
+      type: "input",
+      page: 1,
+      x_coordinate: 197,
+      y_coordinate: H - (285 - 11),
+      width: 200,
+      height: 14,
+      required: true,
+      font_size: 10,
+    },
+    {
+      id: "firm_address",
+      type: "input",
+      page: 1,
+      x_coordinate: 197,
+      y_coordinate: H - (310 - 11),
+      width: 320,
+      height: 14,
+      required: true,
+      font_size: 9,
+    },
+  ];
+}
+
+/**
  * Execution page (page 9) — the Firm's block, right-hand column. 72 DPI,
  * page origin bottom-left. For signature/date the y is the field's bottom
  * edge; for `input` fields Annature measures y to the field's TOP edge

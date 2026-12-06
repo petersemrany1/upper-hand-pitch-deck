@@ -58,6 +58,8 @@ export function SendContractWizard({
     signatoryEmail: firm.signatory_email ?? firm.email ?? "",
     mobile: firm.phone ?? "",
   });
+  // Firm types its own ABN + address into the agreement when it signs (e.g. company not set up yet).
+  const [firmFills, setFirmFills] = useState(false);
   const [showsText, setShowsText] = useState("10");
   const [feeText, setFeeText] = useState("");
   const [packName, setPackName] = useState("");
@@ -114,6 +116,7 @@ export function SendContractWizard({
           shows,
           feeExCents: feeCents,
           split: split ? { block1Shows: b1 } : null,
+          firmFillsDetails: firmFills,
         }
       : null;
 
@@ -214,8 +217,28 @@ export function SendContractWizard({
         {step === 0 && (
           <div className="grid gap-3 sm:grid-cols-2">
             {field("Firm name", "name")}
-            {field("Firm ABN / ACN", "abn")}
-            <div className="sm:col-span-2">{field("Firm address", "address")}</div>
+            {firmFills ? <div /> : field("Firm ABN / ACN", "abn")}
+            <label className="flex items-start gap-2.5 rounded-lg border bg-muted/40 p-3 text-[13px] sm:col-span-2">
+              <input
+                type="checkbox"
+                className="mt-0.5 h-4 w-4 accent-[hsl(var(--primary))]"
+                checked={firmFills}
+                onChange={(e) => {
+                  invalidate();
+                  setFirmFills(e.target.checked);
+                }}
+              />
+              <span>
+                <strong>Let the firm fill in its ABN / ACN and address when signing</strong>
+                <span className="block text-muted-foreground">
+                  For a firm that isn't set up yet. Those two lines are left blank and become
+                  boxes they must fill in on the agreement in Annature.
+                </span>
+              </span>
+            </label>
+            {!firmFills && (
+              <div className="sm:col-span-2">{field("Firm address", "address")}</div>
+            )}
             {field("Firm email", "email", "email")}
             <div />
             {field("Signatory name", "signatoryName")}
@@ -383,6 +406,12 @@ export function SendContractWizard({
                   ),
                 ).join(", ")}
               </p>
+              {firmFills && (
+                <p className="sm:col-span-2">
+                  <span className="text-muted-foreground">ABN / ACN &amp; address:</span> the
+                  firm fills these in when signing
+                </p>
+              )}
               <p>
                 <span className="text-muted-foreground">Pack:</span> {effectivePackName} · {shows}{" "}
                 shows · {formatCents(feeCents)} / show

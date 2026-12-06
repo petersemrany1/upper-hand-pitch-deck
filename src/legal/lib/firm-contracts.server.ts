@@ -8,6 +8,7 @@ import { randomUUID } from "node:crypto";
 
 import { fillContract, type ContractTemplate } from "./contracts/fill";
 import {
+  firmDetailsFields,
   firmExecutionFields,
   createEnvelope,
   voidEnvelope,
@@ -120,6 +121,8 @@ export type ContractDraft = {
   shows: number;
   feeExCents: number;
   split: { block1Shows: number } | null;
+  /** ABN + address left blank on the PDF and typed in by the firm in Annature. */
+  firmFillsDetails?: boolean;
   agreementDate?: Date;
 };
 
@@ -141,8 +144,8 @@ export async function buildContract(draft: ContractDraft): Promise<BuiltContract
     template,
     firm: {
       name: draft.firm.name,
-      abn: draft.firm.abn,
-      address: draft.firm.address,
+      abn: draft.firmFillsDetails ? "" : draft.firm.abn,
+      address: draft.firmFillsDetails ? "" : draft.firm.address,
       email: draft.firm.email,
     },
     agreementDate,
@@ -229,7 +232,10 @@ async function sendFirmContractInner(draft: ContractDraft, createdBy: string): P
         email: draft.firm.signatoryEmail,
         redirectAfterSign: link.url,
       },
-      fields: firmExecutionFields(),
+      fields: [
+        ...(draft.firmFillsDetails ? firmDetailsFields() : []),
+        ...firmExecutionFields(),
+      ],
       metadata: { firm_id: draft.firmId, contract_id: contractId },
     });
   } catch (err) {
@@ -301,8 +307,8 @@ async function sendFirmContractInner(draft: ContractDraft, createdBy: string): P
     created_by: createdBy,
     template: built.template,
     firm_name: draft.firm.name,
-    firm_abn: draft.firm.abn || null,
-    firm_address: draft.firm.address || null,
+    firm_abn: draft.firmFillsDetails ? null : draft.firm.abn || null,
+    firm_address: draft.firmFillsDetails ? null : draft.firm.address || null,
     firm_email: draft.firm.email || null,
     signatory_name: draft.firm.signatoryName,
     signatory_email: draft.firm.signatoryEmail,
