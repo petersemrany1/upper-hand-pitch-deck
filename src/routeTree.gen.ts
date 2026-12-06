@@ -100,6 +100,7 @@ import { Route as DashboardTrainingSalesFrameworkIndexRouteImport } from './rout
 import { Route as ApiPublicContactCardFileRouteImport } from './routes/api.public.contact-card.$file'
 import { Route as ApiPublicCronLeadAutoTextsRouteImport } from './routes/api.public.cron.lead-auto-texts'
 import { Route as ApiPublicCronMetaAdSpendRouteImport } from './routes/api.public.cron.meta-ad-spend'
+import { Route as ApiPublicCronRubyCallsRouteImport } from './routes/api.public.cron.ruby-calls'
 import { Route as ApiPublicFirmOffersHooksRouteImport } from './routes/api.public.firm-offers.hooks'
 import { Route as ApiPublicFirmOffersSmsStatusRouteImport } from './routes/api.public.firm-offers.sms-status'
 import { Route as ApiPublicFirmOffersWorkerRouteImport } from './routes/api.public.firm-offers.worker'
@@ -116,6 +117,8 @@ import { Route as ApiPublicHooksProcessPracticeRecordingsRouteImport } from './r
 import { Route as ApiPublicHooksProspectCallTranscribedRouteImport } from './routes/api.public.hooks.prospect-call-transcribed'
 import { Route as ApiPublicHooksReconcileCallDurationsRouteImport } from './routes/api.public.hooks.reconcile-call-durations'
 import { Route as ApiPublicHooksRefundNotificationsRouteImport } from './routes/api.public.hooks.refund-notifications'
+import { Route as ApiPublicHooksRetellEventsRouteImport } from './routes/api.public.hooks.retell-events'
+import { Route as ApiPublicHooksRetellToolsRouteImport } from './routes/api.public.hooks.retell-tools'
 import { Route as ApiPublicHooksSendRemindersRouteImport } from './routes/api.public.hooks.send-reminders'
 import { Route as ApiPublicHooksSpendStaleCheckRouteImport } from './routes/api.public.hooks.spend-stale-check'
 import { Route as ApiPublicHooksSquareDepositRouteImport } from './routes/api.public.hooks.square-deposit'
@@ -636,6 +639,11 @@ const ApiPublicCronMetaAdSpendRoute =
     path: '/api/public/cron/meta-ad-spend',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPublicCronRubyCallsRoute = ApiPublicCronRubyCallsRouteImport.update({
+  id: '/api/public/cron/ruby-calls',
+  path: '/api/public/cron/ruby-calls',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicFirmOffersHooksRoute =
   ApiPublicFirmOffersHooksRouteImport.update({
     id: '/api/public/firm-offers/hooks',
@@ -729,6 +737,18 @@ const ApiPublicHooksRefundNotificationsRoute =
   ApiPublicHooksRefundNotificationsRouteImport.update({
     id: '/api/public/hooks/refund-notifications',
     path: '/api/public/hooks/refund-notifications',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiPublicHooksRetellEventsRoute =
+  ApiPublicHooksRetellEventsRouteImport.update({
+    id: '/api/public/hooks/retell-events',
+    path: '/api/public/hooks/retell-events',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiPublicHooksRetellToolsRoute =
+  ApiPublicHooksRetellToolsRouteImport.update({
+    id: '/api/public/hooks/retell-tools',
+    path: '/api/public/hooks/retell-tools',
     getParentRoute: () => rootRouteImport,
   } as any)
 const ApiPublicHooksSendRemindersRoute =
@@ -983,6 +1003,7 @@ export interface FileRoutesByFullPath {
   '/api/public/contact-card/$file': typeof ApiPublicContactCardFileRoute
   '/api/public/cron/lead-auto-texts': typeof ApiPublicCronLeadAutoTextsRoute
   '/api/public/cron/meta-ad-spend': typeof ApiPublicCronMetaAdSpendRoute
+  '/api/public/cron/ruby-calls': typeof ApiPublicCronRubyCallsRoute
   '/api/public/firm-offers/hooks': typeof ApiPublicFirmOffersHooksRoute
   '/api/public/firm-offers/sms-status': typeof ApiPublicFirmOffersSmsStatusRoute
   '/api/public/firm-offers/worker': typeof ApiPublicFirmOffersWorkerRoute
@@ -999,6 +1020,8 @@ export interface FileRoutesByFullPath {
   '/api/public/hooks/prospect-call-transcribed': typeof ApiPublicHooksProspectCallTranscribedRoute
   '/api/public/hooks/reconcile-call-durations': typeof ApiPublicHooksReconcileCallDurationsRoute
   '/api/public/hooks/refund-notifications': typeof ApiPublicHooksRefundNotificationsRoute
+  '/api/public/hooks/retell-events': typeof ApiPublicHooksRetellEventsRoute
+  '/api/public/hooks/retell-tools': typeof ApiPublicHooksRetellToolsRoute
   '/api/public/hooks/send-reminders': typeof ApiPublicHooksSendRemindersRoute
   '/api/public/hooks/spend-stale-check': typeof ApiPublicHooksSpendStaleCheckRoute
   '/api/public/hooks/square-deposit': typeof ApiPublicHooksSquareDepositRoute
@@ -1117,6 +1140,7 @@ export interface FileRoutesByTo {
   '/api/public/contact-card/$file': typeof ApiPublicContactCardFileRoute
   '/api/public/cron/lead-auto-texts': typeof ApiPublicCronLeadAutoTextsRoute
   '/api/public/cron/meta-ad-spend': typeof ApiPublicCronMetaAdSpendRoute
+  '/api/public/cron/ruby-calls': typeof ApiPublicCronRubyCallsRoute
   '/api/public/firm-offers/hooks': typeof ApiPublicFirmOffersHooksRoute
   '/api/public/firm-offers/sms-status': typeof ApiPublicFirmOffersSmsStatusRoute
   '/api/public/firm-offers/worker': typeof ApiPublicFirmOffersWorkerRoute
@@ -1133,6 +1157,8 @@ export interface FileRoutesByTo {
   '/api/public/hooks/prospect-call-transcribed': typeof ApiPublicHooksProspectCallTranscribedRoute
   '/api/public/hooks/reconcile-call-durations': typeof ApiPublicHooksReconcileCallDurationsRoute
   '/api/public/hooks/refund-notifications': typeof ApiPublicHooksRefundNotificationsRoute
+  '/api/public/hooks/retell-events': typeof ApiPublicHooksRetellEventsRoute
+  '/api/public/hooks/retell-tools': typeof ApiPublicHooksRetellToolsRoute
   '/api/public/hooks/send-reminders': typeof ApiPublicHooksSendRemindersRoute
   '/api/public/hooks/spend-stale-check': typeof ApiPublicHooksSpendStaleCheckRoute
   '/api/public/hooks/square-deposit': typeof ApiPublicHooksSquareDepositRoute
@@ -1254,6 +1280,7 @@ export interface FileRoutesById {
   '/api/public/contact-card/$file': typeof ApiPublicContactCardFileRoute
   '/api/public/cron/lead-auto-texts': typeof ApiPublicCronLeadAutoTextsRoute
   '/api/public/cron/meta-ad-spend': typeof ApiPublicCronMetaAdSpendRoute
+  '/api/public/cron/ruby-calls': typeof ApiPublicCronRubyCallsRoute
   '/api/public/firm-offers/hooks': typeof ApiPublicFirmOffersHooksRoute
   '/api/public/firm-offers/sms-status': typeof ApiPublicFirmOffersSmsStatusRoute
   '/api/public/firm-offers/worker': typeof ApiPublicFirmOffersWorkerRoute
@@ -1270,6 +1297,8 @@ export interface FileRoutesById {
   '/api/public/hooks/prospect-call-transcribed': typeof ApiPublicHooksProspectCallTranscribedRoute
   '/api/public/hooks/reconcile-call-durations': typeof ApiPublicHooksReconcileCallDurationsRoute
   '/api/public/hooks/refund-notifications': typeof ApiPublicHooksRefundNotificationsRoute
+  '/api/public/hooks/retell-events': typeof ApiPublicHooksRetellEventsRoute
+  '/api/public/hooks/retell-tools': typeof ApiPublicHooksRetellToolsRoute
   '/api/public/hooks/send-reminders': typeof ApiPublicHooksSendRemindersRoute
   '/api/public/hooks/spend-stale-check': typeof ApiPublicHooksSpendStaleCheckRoute
   '/api/public/hooks/square-deposit': typeof ApiPublicHooksSquareDepositRoute
@@ -1391,6 +1420,7 @@ export interface FileRouteTypes {
     | '/api/public/contact-card/$file'
     | '/api/public/cron/lead-auto-texts'
     | '/api/public/cron/meta-ad-spend'
+    | '/api/public/cron/ruby-calls'
     | '/api/public/firm-offers/hooks'
     | '/api/public/firm-offers/sms-status'
     | '/api/public/firm-offers/worker'
@@ -1407,6 +1437,8 @@ export interface FileRouteTypes {
     | '/api/public/hooks/prospect-call-transcribed'
     | '/api/public/hooks/reconcile-call-durations'
     | '/api/public/hooks/refund-notifications'
+    | '/api/public/hooks/retell-events'
+    | '/api/public/hooks/retell-tools'
     | '/api/public/hooks/send-reminders'
     | '/api/public/hooks/spend-stale-check'
     | '/api/public/hooks/square-deposit'
@@ -1525,6 +1557,7 @@ export interface FileRouteTypes {
     | '/api/public/contact-card/$file'
     | '/api/public/cron/lead-auto-texts'
     | '/api/public/cron/meta-ad-spend'
+    | '/api/public/cron/ruby-calls'
     | '/api/public/firm-offers/hooks'
     | '/api/public/firm-offers/sms-status'
     | '/api/public/firm-offers/worker'
@@ -1541,6 +1574,8 @@ export interface FileRouteTypes {
     | '/api/public/hooks/prospect-call-transcribed'
     | '/api/public/hooks/reconcile-call-durations'
     | '/api/public/hooks/refund-notifications'
+    | '/api/public/hooks/retell-events'
+    | '/api/public/hooks/retell-tools'
     | '/api/public/hooks/send-reminders'
     | '/api/public/hooks/spend-stale-check'
     | '/api/public/hooks/square-deposit'
@@ -1661,6 +1696,7 @@ export interface FileRouteTypes {
     | '/api/public/contact-card/$file'
     | '/api/public/cron/lead-auto-texts'
     | '/api/public/cron/meta-ad-spend'
+    | '/api/public/cron/ruby-calls'
     | '/api/public/firm-offers/hooks'
     | '/api/public/firm-offers/sms-status'
     | '/api/public/firm-offers/worker'
@@ -1677,6 +1713,8 @@ export interface FileRouteTypes {
     | '/api/public/hooks/prospect-call-transcribed'
     | '/api/public/hooks/reconcile-call-durations'
     | '/api/public/hooks/refund-notifications'
+    | '/api/public/hooks/retell-events'
+    | '/api/public/hooks/retell-tools'
     | '/api/public/hooks/send-reminders'
     | '/api/public/hooks/spend-stale-check'
     | '/api/public/hooks/square-deposit'
@@ -1755,6 +1793,7 @@ export interface RootRouteChildren {
   ApiPublicContactCardFileRoute: typeof ApiPublicContactCardFileRoute
   ApiPublicCronLeadAutoTextsRoute: typeof ApiPublicCronLeadAutoTextsRoute
   ApiPublicCronMetaAdSpendRoute: typeof ApiPublicCronMetaAdSpendRoute
+  ApiPublicCronRubyCallsRoute: typeof ApiPublicCronRubyCallsRoute
   ApiPublicFirmOffersHooksRoute: typeof ApiPublicFirmOffersHooksRoute
   ApiPublicFirmOffersSmsStatusRoute: typeof ApiPublicFirmOffersSmsStatusRoute
   ApiPublicFirmOffersWorkerRoute: typeof ApiPublicFirmOffersWorkerRoute
@@ -1771,6 +1810,8 @@ export interface RootRouteChildren {
   ApiPublicHooksProspectCallTranscribedRoute: typeof ApiPublicHooksProspectCallTranscribedRoute
   ApiPublicHooksReconcileCallDurationsRoute: typeof ApiPublicHooksReconcileCallDurationsRoute
   ApiPublicHooksRefundNotificationsRoute: typeof ApiPublicHooksRefundNotificationsRoute
+  ApiPublicHooksRetellEventsRoute: typeof ApiPublicHooksRetellEventsRoute
+  ApiPublicHooksRetellToolsRoute: typeof ApiPublicHooksRetellToolsRoute
   ApiPublicHooksSendRemindersRoute: typeof ApiPublicHooksSendRemindersRoute
   ApiPublicHooksSpendStaleCheckRoute: typeof ApiPublicHooksSpendStaleCheckRoute
   ApiPublicHooksSquareDepositRoute: typeof ApiPublicHooksSquareDepositRoute
@@ -2439,6 +2480,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicCronMetaAdSpendRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/cron/ruby-calls': {
+      id: '/api/public/cron/ruby-calls'
+      path: '/api/public/cron/ruby-calls'
+      fullPath: '/api/public/cron/ruby-calls'
+      preLoaderRoute: typeof ApiPublicCronRubyCallsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/firm-offers/hooks': {
       id: '/api/public/firm-offers/hooks'
       path: '/api/public/firm-offers/hooks'
@@ -2549,6 +2597,20 @@ declare module '@tanstack/react-router' {
       path: '/api/public/hooks/refund-notifications'
       fullPath: '/api/public/hooks/refund-notifications'
       preLoaderRoute: typeof ApiPublicHooksRefundNotificationsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/hooks/retell-events': {
+      id: '/api/public/hooks/retell-events'
+      path: '/api/public/hooks/retell-events'
+      fullPath: '/api/public/hooks/retell-events'
+      preLoaderRoute: typeof ApiPublicHooksRetellEventsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/hooks/retell-tools': {
+      id: '/api/public/hooks/retell-tools'
+      path: '/api/public/hooks/retell-tools'
+      fullPath: '/api/public/hooks/retell-tools'
+      preLoaderRoute: typeof ApiPublicHooksRetellToolsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/public/hooks/send-reminders': {
@@ -2903,6 +2965,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPublicContactCardFileRoute: ApiPublicContactCardFileRoute,
   ApiPublicCronLeadAutoTextsRoute: ApiPublicCronLeadAutoTextsRoute,
   ApiPublicCronMetaAdSpendRoute: ApiPublicCronMetaAdSpendRoute,
+  ApiPublicCronRubyCallsRoute: ApiPublicCronRubyCallsRoute,
   ApiPublicFirmOffersHooksRoute: ApiPublicFirmOffersHooksRoute,
   ApiPublicFirmOffersSmsStatusRoute: ApiPublicFirmOffersSmsStatusRoute,
   ApiPublicFirmOffersWorkerRoute: ApiPublicFirmOffersWorkerRoute,
@@ -2925,6 +2988,8 @@ const rootRouteChildren: RootRouteChildren = {
     ApiPublicHooksReconcileCallDurationsRoute,
   ApiPublicHooksRefundNotificationsRoute:
     ApiPublicHooksRefundNotificationsRoute,
+  ApiPublicHooksRetellEventsRoute: ApiPublicHooksRetellEventsRoute,
+  ApiPublicHooksRetellToolsRoute: ApiPublicHooksRetellToolsRoute,
   ApiPublicHooksSendRemindersRoute: ApiPublicHooksSendRemindersRoute,
   ApiPublicHooksSpendStaleCheckRoute: ApiPublicHooksSpendStaleCheckRoute,
   ApiPublicHooksSquareDepositRoute: ApiPublicHooksSquareDepositRoute,

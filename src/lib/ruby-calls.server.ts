@@ -1,0 +1,230 @@
+// Ruby's server side: starting calls (cron), answering Retell tool requests
+// during a call, and recording what happened when a call ends.
+import { verify as verifyRetellSignature } from "retell-sdk";
+import { supabaseAdmin } from "@/integrations/supabase/client.server";
+import { availableRescheduleSlots, rescheduleText, validateReschedule, type RescheduleSnapshot } from "@/lib/booking-reschedule";
+import { deliverRescheduleSms } from "@/utils/reschedule-sms.server";
+import { formatAUPhone, consultationName } from "../../supabase/functions/send-appointment-reminders/reminders";
+import { clinicSmsAddress } from "../../supabase/functions/_shared/patient-sms";
+import { localClock, shiftDate } from "../../supabase/functions/_shared/appointment-confirmation";
+import { RUBY_MAX_ATTEMPTS, nextRubyAttempt, offerableTimes, rubyVariables, spokenDay, spokenTime, type RubyBooking, type RubyCallRow } from "./ruby-calls";
+
+// deno-lint-ignore no-explicit-any
+const db = () => supabaseAdmin as any;
+const RETELL_API = "https://api.retellai.com";
+/** At most this many calls are started per worker run. */
+const CALLS_PER_RUN = 10;
+
+function retellConfig() {
+  const apiKey = process.env.RETELL_API_KEY;
+  const agentId = process.env.RETELL_RUBY_AGENT_ID;
+  const fromNumber = process.env.RETELL_RUBY_FROM_NUMBER;
+  return { apiKey, agentId, fromNumber, ready: Boolean(apiKey && agentId && fromNumber) };
+}
+
+export async function verifyRetellRequest(request: Request): Promise<{ ok: true; body: string } | { ok: false }> {
+  const apiKey = process.env.RETELL_API_KEY;
+  const signature = request.headers.get("x-retell-signature");
+  const body = await request.text();
+  if (!apiKey || !signature) return { ok: false };
+  try { return (await verifyRetellSignature(body, apiKey, signature)) ? { ok: true, body } : { ok: false }; }
+  catch { return { ok: false }; }
+}
+
+type ReminderRow = RubyBooking & {
+  id: string; appointment_id: string; patient_first_name: string | null; patient_phone: string | null; confirmation_revision: string;
+  appointment: { id: string; clinic_id: string; doctor_id: string | null; appointment_date: string; appointment_time: string; outcome: string | null; disqualified_at: string | null;
+    clinic: { clinic_name: string; address: string | null; city: string | null; state: string | null; phone: string | null; team: Array<{ id: string; name: string; is_active: boolean; conducts_consultations: boolean }> } | null } | null;
+};
+
+/** Cron: ring every patient whose next Ruby call is due. Safe to run concurrently. */
+export async function runRubyCalls(now = new Date()) {
+  const config = retellConfig();
+  if (!config.ready) return { skipped: "Ruby is not configured (RETELL_API_KEY, RETELL_RUBY_AGENT_ID, RETELL_RUBY_FROM_NUMBER)" };
+  await settleStaleCalls(now);
+  const { data: settings, error: settingsError } = await db().from("clinic_reminder_settings").select("clinic_id,timezone,mode,ai_calls").eq("ai_calls", true).eq("mode", "confirmation");
+  if (settingsError) throw settingsError;
+  if (!settings?.length) return { started: 0, note: "Ruby is not switched on for any clinic" };
+  const byClinic = new Map<string, { timezone: string }>(settings.map((s: { clinic_id: string; timezone: string }) => [s.clinic_id, s]));
+  const { data: rows, error } = await db().from("appointment_reminders").select(`
+    id, appointment_id, status, booking_date, booking_time, patient_first_name, patient_phone, created_at, schedule_changed_at,
+    confirmation_revision, confirmation_state, confirmation_reason, confirmation_requested_at, confirmation_followup_at, confirmation_email_at,
+    confirmation_ack_at, confirmation_confirmed_at, confirmation_method, confirmation_last_reply, confirmation_last_reply_at, confirmation_call_result, confirmation_last_call_at,
+    appointment:clinic_appointments!appointment_reminders_appointment_id_fkey(
+      id, clinic_id, doctor_id, appointment_date, appointment_time, outcome, disqualified_at,
+      clinic:partner_clinics!clinic_appointments_clinic_id_fkey(clinic_name,address,city,state,phone,team:partner_doctors(id,name,is_active,conducts_consultations))
+    )`).eq("status", "confirmed").neq("confirmation_state", "confirmed")
+    .gte("booking_date", now.toISOString().slice(0, 10)).lte("booking_date", shiftDate(now.toISOString().slice(0, 10), 4));
+  if (error) throw error;
+  const candidates = (rows as ReminderRow[]).filter(r => r.appointment && byClinic.has(r.appointment.clinic_id) && !r.appointment.outcome && !r.appointment.disqualified_at);
+  if (!candidates.length) return { started: 0 };
+  const { data: callRows, error: callError } = await db().from("appointment_ai_calls").select("reminder_id,revision,attempt,status,created_at").in("reminder_id", candidates.map(r => r.id));
+  if (callError) throw callError;
+  const results: Array<Record<string, unknown>> = [];
+  for (const row of candidates) {
+    if (results.filter(r => r.started).length >= CALLS_PER_RUN) break;
+    const clinic = row.appointment!.clinic;
+    const timezone = byClinic.get(row.appointment!.clinic_id)!.timezone;
+    const calls: RubyCallRow[] = (callRows ?? []).filter((c: { reminder_id: string; revision: string }) => c.reminder_id === row.id && c.revision === row.confirmation_revision);
+    if (calls.length >= RUBY_MAX_ATTEMPTS) { await markUnreachedIfFinished(row.id); continue; }
+    const attempt = nextRubyAttempt(row, calls, timezone, clinic?.state ?? null, now);
+    if (!attempt) continue;
+    const to = formatAUPhone(row.patient_phone);
+    if (!to || !clinic) { results.push({ id: row.id, error: "No valid phone number or clinic" }); continue; }
+    const { data: callId, error: claimError } = await db().rpc("claim_ai_confirmation_call", { p_reminder: row.id, p_revision: row.confirmation_revision, p_attempt: attempt, p_to: to, p_from: config.fromNumber });
+    if (claimError) { results.push({ id: row.id, error: claimError.message }); continue; }
+    if (!callId) continue;
+    const variables = rubyVariables({
+      firstName: (row.patient_first_name ?? "").trim().split(/\s+/)[0] || "there",
+      bookingDate: row.booking_date!, bookingTime: row.booking_time!.slice(0, 5), today: localClock(now, timezone).date,
+      clinicName: clinic.clinic_name, clinicAddress: clinicSmsAddress(clinic), clinicPhone: clinic.phone ?? "",
+      consultantName: consultationName(row.appointment as never),
+    });
+    try {
+      const res = await fetch(`${RETELL_API}/v2/create-phone-call`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${config.apiKey}`, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          from_number: config.fromNumber, to_number: to, override_agent_id: config.agentId, idempotency_key: `ruby-${callId}`,
+          metadata: { ruby_call_id: callId, reminder_id: row.id, attempt },
+          retell_llm_dynamic_variables: { ...variables, ruby_call_id: callId },
+        }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok || !body.call_id) throw new Error(body?.message || `Retell HTTP ${res.status}`);
+      await db().from("appointment_ai_calls").update({ retell_call_id: body.call_id, status: "ongoing", updated_at: new Date().toISOString() }).eq("id", callId);
+      results.push({ id: row.id, attempt, started: true });
+    } catch (e) {
+      await db().from("appointment_ai_calls").update({ status: "failed_to_start", error: (e as Error).message.slice(0, 500), ended_at: new Date().toISOString(), updated_at: new Date().toISOString() }).eq("id", callId);
+      results.push({ id: row.id, attempt, error: (e as Error).message });
+    }
+  }
+  return { started: results.filter(r => r.started).length, results };
+}
+
+/** A call whose end event never arrived must not block later attempts forever. */
+async function settleStaleCalls(now: Date) {
+  const cutoff = new Date(now.getTime() - 30 * 60_000).toISOString();
+  await db().from("appointment_ai_calls").update({ status: "ended", error: "No end event from Retell", ended_at: now.toISOString(), updated_at: now.toISOString() })
+    .in("status", ["dialing", "ongoing"]).lt("created_at", cutoff);
+}
+
+async function markUnreachedIfFinished(reminderId: string) {
+  const { data: reminder } = await db().from("appointment_reminders").select("confirmation_revision,confirmation_state,confirmation_reason").eq("id", reminderId).single();
+  if (!reminder || reminder.confirmation_state === "confirmed" || (reminder.confirmation_reason ?? "").startsWith("ai_")) return;
+  const { data: calls } = await db().from("appointment_ai_calls").select("id,status,outcome,created_at").eq("reminder_id", reminderId).eq("revision", reminder.confirmation_revision).order("attempt");
+  if (!calls || calls.length < RUBY_MAX_ATTEMPTS || calls.some((c: { status: string }) => c.status === "dialing" || c.status === "ongoing")) return;
+  if (calls.some((c: { outcome: string | null }) => c.outcome)) return;
+  await db().rpc("ai_flag_appointment", { p_call: calls[calls.length - 1].id, p_outcome: "unreached", p_note: null });
+}
+
+// ---------------------------------------------------------------- tools ----
+
+type ToolRequest = { name: string; args: Record<string, unknown>; call?: { call_id?: string; metadata?: Record<string, unknown>; retell_llm_dynamic_variables?: Record<string, string> } };
+
+async function callRow(req: ToolRequest) {
+  const fromMeta = req.call?.metadata?.ruby_call_id ?? req.call?.retell_llm_dynamic_variables?.ruby_call_id;
+  const query = db().from("appointment_ai_calls").select("id,reminder_id,revision,appointment_id,retell_call_id");
+  const { data } = req.call?.call_id ? await query.eq("retell_call_id", req.call.call_id).maybeSingle() : { data: null };
+  if (data) return data;
+  if (typeof fromMeta !== "string") return null;
+  const { data: byId } = await db().from("appointment_ai_calls").select("id,reminder_id,revision,appointment_id,retell_call_id").eq("id", fromMeta).maybeSingle();
+  // Never trust an id from the call unless Retell's own call id matches (or isn't stored yet).
+  if (byId && byId.retell_call_id && req.call?.call_id && byId.retell_call_id !== req.call.call_id) return null;
+  return byId;
+}
+
+async function snapshot(appointmentId: string): Promise<RescheduleSnapshot> {
+  const { data, error } = await db().rpc("booking_schedule_snapshot", { p_id: appointmentId });
+  if (error || !data) throw new Error("Could not load the booking");
+  return data as RescheduleSnapshot;
+}
+
+/** Answers Ruby's tool calls. Always returns plain words she can act on. */
+export async function handleRubyTool(req: ToolRequest, now = new Date()): Promise<string> {
+  const call = await callRow(req);
+  if (!call?.appointment_id) return "I couldn't find this booking. Tell the patient a team member will call them back, then call flag_for_team if possible and end the call politely.";
+  switch (req.name) {
+    case "confirm_appointment": {
+      const { data, error } = await db().rpc("ai_confirm_appointment", { p_call: call.id });
+      if (error) throw error;
+      return data === "changed" ? "The booking was changed by the team while we were talking. Don't confirm anything; tell them the team will text the latest details." : "Confirmed. The booking is marked as confirmed.";
+    }
+    case "get_available_times": {
+      const snap = await snapshot(call.appointment_id);
+      const today = localClock(now, "Australia/Sydney").date;
+      const from = typeof req.args.from_date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(req.args.from_date) ? req.args.from_date : shiftDate(today, 1);
+      const to = typeof req.args.to_date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(req.args.to_date) ? req.args.to_date : shiftDate(from, 13);
+      const days: Array<{ date: string; times: string[] }> = [];
+      for (let d = from; d <= to && d <= shiftDate(today, 28); d = shiftDate(d, 1)) {
+        const times = availableRescheduleSlots(snap, d, now).map(s => s.time).filter(t => !(d === snap.appointment.appointment_date && t === snap.appointment.appointment_time.slice(0, 5)));
+        days.push({ date: d, times });
+      }
+      const offer = offerableTimes(days, today);
+      if (!offer.length) return "There are no open times in that range. Ask if another week suits, or offer to have the team call them.";
+      return JSON.stringify({ instructions: "Offer two or three of these at most, by day and spoken time. Use the date and time values when booking.", options: offer });
+    }
+    case "reschedule_appointment": {
+      const date = String(req.args.date ?? ""), time = String(req.args.time ?? "").slice(0, 5);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:\d{2}$/.test(time)) return "Use a date (YYYY-MM-DD) and time (HH:MM) from get_available_times.";
+      const snap = await snapshot(call.appointment_id);
+      try { validateReschedule(snap, date, time, now); }
+      catch (e) { return `That time can't be booked: ${(e as Error).message} Check get_available_times again and offer another option.`; }
+      const phone = formatAUPhone(snap.appointment.patient_phone);
+      if (!phone) return "The booking has no valid mobile number. Tell them the team will call to finish moving it, and call flag_for_team.";
+      const { data: eventId, error } = await db().rpc("ai_commit_reschedule", { p_call: call.id, p_request: crypto.randomUUID(), p_date: date, p_time: time, p_sms: rescheduleText(snap, date, time), p_phone: phone });
+      if (error) return `It didn't go through: ${error.message} Offer another time from get_available_times.`;
+      const sms = await deliverRescheduleSms(eventId).catch(() => ({ status: "uncertain" }));
+      const today = localClock(now, "Australia/Sydney").date;
+      return `Done. The consultation is now ${spokenDay(date, today)} at ${spokenTime(time)}. Their $75 deposit carries over. ${sms.status === "accepted" ? "A text with the new time and address is on its way." : "Tell them the team will text the new details shortly."}`;
+    }
+    case "flag_for_team": {
+      const outcome = String(req.args.reason ?? "follow_up");
+      const allowed = ["cancel_request", "wants_person", "wrong_number", "follow_up"];
+      await db().rpc("ai_flag_appointment", { p_call: call.id, p_outcome: allowed.includes(outcome) ? outcome : "follow_up", p_note: String(req.args.note ?? "").slice(0, 480) });
+      return "Noted for the team. Let the patient know someone from the team will be in touch, then wrap up politely.";
+    }
+    default:
+      return "Unknown tool.";
+  }
+}
+
+// --------------------------------------------------------------- events ----
+
+type RetellEvent = { event: string; call: {
+  call_id: string; call_status?: string; metadata?: Record<string, unknown>; disconnection_reason?: string; duration_ms?: number;
+  transcript?: string; recording_url?: string; end_timestamp?: number;
+  call_analysis?: { call_summary?: string; in_voicemail?: boolean; user_sentiment?: string };
+} };
+
+const NOT_ANSWERED = new Set(["dial_no_answer", "dial_busy", "dial_failed", "voicemail_reached", "machine_detected", "invalid_destination", "telephony_provider_permission_denied", "telephony_provider_unavailable", "sip_routing_error", "marked_as_spam", "user_declined", "no_valid_payment", "concurrency_limit_reached", "scam_detected", "error_no_audio_received"]);
+
+/** Did a person actually talk to Ruby? (A few words from the patient, not voicemail.) */
+export function wasAnswered(e: RetellEvent["call"]): boolean {
+  if (e.call_analysis?.in_voicemail) return false;
+  if (e.disconnection_reason && NOT_ANSWERED.has(e.disconnection_reason)) return false;
+  const spoken = (e.transcript ?? "").split("\n").filter(l => /^User:/i.test(l)).join(" ").replace(/^User:/gim, "").trim();
+  return spoken.split(/\s+/).filter(Boolean).length >= 2;
+}
+
+export async function handleRetellEvent(e: RetellEvent) {
+  if (!e?.call?.call_id || !["call_started", "call_ended", "call_analyzed"].includes(e.event)) return;
+  const { data: row } = await db().from("appointment_ai_calls").select("id,reminder_id,revision,outcome,attempt").eq("retell_call_id", e.call.call_id).maybeSingle();
+  if (!row) return;
+  const now = new Date().toISOString();
+  if (e.event === "call_started") { await db().from("appointment_ai_calls").update({ status: "ongoing", updated_at: now }).eq("id", row.id); return; }
+  const answered = wasAnswered(e.call);
+  await db().from("appointment_ai_calls").update({
+    status: "ended", answered, disconnection_reason: e.call.disconnection_reason ?? null, duration_ms: e.call.duration_ms ?? null,
+    transcript: e.call.transcript ?? null, recording_url: e.call.recording_url ?? null,
+    ...(e.call.call_analysis?.call_summary ? { summary: e.call.call_analysis.call_summary } : {}),
+    ended_at: e.call.end_timestamp ? new Date(e.call.end_timestamp).toISOString() : now, updated_at: now,
+  }).eq("id", row.id);
+  if (e.event !== "call_ended") return;
+  // A patient who spoke to Ruby but didn't land anywhere is the team's to follow up — no more robot calls.
+  if (answered && !row.outcome) {
+    await db().rpc("ai_flag_appointment", { p_call: row.id, p_outcome: "follow_up", p_note: "Spoke to Ruby but didn't confirm or move the booking." });
+    return;
+  }
+  if (row.attempt >= RUBY_MAX_ATTEMPTS) await markUnreachedIfFinished(row.reminder_id);
+}

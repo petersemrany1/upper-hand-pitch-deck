@@ -14,6 +14,8 @@ export type ReminderSettings = {
   call_days: number[];
   closed_dates: string[];
   updated_at: string;
+  /** Ruby (AI) calls replace the call-alert email; the YES text moves to two days before. */
+  ai_calls?: boolean;
 };
 export type ConfirmationFields = {
   confirmation_revision: string;
@@ -69,7 +71,13 @@ export function clinicDaysUntil(date: string, now: Date, timezone: string): numb
 export function isCallDay(date: string, settings: ReminderSettings): boolean {
   return settings.call_days.includes(new Date(`${date}T12:00:00Z`).getUTCDay()) && !settings.closed_dates.includes(date);
 }
+/** With Ruby on: two days before, so she can call while a move is still more than 24 hours out. Never a Sunday. */
+export function aiConfirmationDay(bookingDate: string): string {
+  const date = shiftDate(bookingDate, -2);
+  return new Date(`${date}T12:00:00Z`).getUTCDay() === 0 ? shiftDate(date, -1) : date;
+}
 export function confirmationDay(bookingDate: string, settings: ReminderSettings): string {
+  if (settings.ai_calls) return aiConfirmationDay(bookingDate);
   let date = shiftDate(bookingDate, -1);
   for (let i = 0; i < 366; i++, date = shiftDate(date, -1)) {
     if (isCallDay(date, settings)) return date;
@@ -117,7 +125,8 @@ export function nextReminderAction(row: WorkflowBooking, settings: ReminderSetti
     return null;
   }
   const requestDay = confirmationDay(row.booking_date, settings);
-  if (confirmationCallAlertDue(row, settings, now)) return "call_email";
+  // With Ruby on, nobody is emailed: unanswered bookings get her calls instead.
+  if (!settings.ai_calls && confirmationCallAlertDue(row, settings, now)) return "call_email";
   if (row.confirmation_state !== "needs_call" && local.date >= requestDay) {
     // Short-notice bookings are handled in Confirmation calls, not the unanswered-second-text alert.
     if (local.date === requestDay && local.minute >= 9 * 60 && local.minute <= 15 * 60) {
@@ -136,10 +145,19 @@ export function nextReminderAction(row: WorkflowBooking, settings: ReminderSetti
 }
 
 export function confirmationLabel(row: ConfirmationFields): string {
-  if (row.confirmation_state === "confirmed") return row.confirmation_method === "phone" ? "Confirmed by phone" : "Confirmed by SMS";
+  if (row.confirmation_state === "confirmed") {
+    if (row.confirmation_call_result === "ai_rescheduled") return "Moved & confirmed by Ruby";
+    if (row.confirmation_call_result === "ai_confirmed") return "Confirmed by Ruby";
+    return row.confirmation_method === "phone" ? "Confirmed by phone" : "Confirmed by SMS";
+  }
   if (row.confirmation_state === "awaiting_reply") return row.confirmation_followup_at ? "Second request sent · awaiting YES" : "Awaiting YES";
   if (row.confirmation_state === "needs_call") {
     if (row.confirmation_reason === "patient_reply") return "Reply needs attention";
+    if (row.confirmation_reason === "ai_unreached") return "Ruby couldn't reach them";
+    if (row.confirmation_reason === "ai_cancel_request") return "Wants to cancel (told Ruby)";
+    if (row.confirmation_reason === "ai_wants_person") return "Wants to talk to the team";
+    if (row.confirmation_reason === "ai_wrong_number") return "Wrong number (Ruby)";
+    if (row.confirmation_reason === "ai_follow_up") return "Spoke to Ruby · needs follow-up";
     if (row.confirmation_reason === "delivery_failed") return "SMS failed · needs a call";
     if (row.confirmation_reason === "opt_out") return "SMS opted out · needs a call";
     return "Needs a confirmation call";

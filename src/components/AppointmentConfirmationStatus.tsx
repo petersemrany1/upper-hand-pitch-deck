@@ -1,10 +1,17 @@
 import { confirmationLabel, type ConfirmationFields, type DeliveryKind } from "../../supabase/functions/_shared/appointment-confirmation";
-import type { ClinicReminderSettings, ReminderDelivery } from "@/lib/appointment-reminders-api";
+import type { AiCall, ClinicReminderSettings, ReminderDelivery } from "@/lib/appointment-reminders-api";
 import "./appointment-reminders.css";
 
 const DELIVERY_LABELS: Record<DeliveryKind, string> = { "3day": "Three-day reminder", "24h": "Day-before reminder", request: "Confirmation request", followup: "Second confirmation request", call_email: "Call-alert email", ack: "Confirmation acknowledgement" };
-export function AppointmentConfirmationStatus({ row, settings, deliveries, onRecordCall, busy, active }: {
-  row: ConfirmationFields; settings: ClinicReminderSettings; deliveries: ReminderDelivery[];
+const AI_OUTCOMES: Record<string, string> = { confirmed: "confirmed", rescheduled: "moved the booking", cancel_request: "wants to cancel", wants_person: "wants a person", wrong_number: "wrong number", follow_up: "needs follow-up" };
+function aiCallLine(c: AiCall): string {
+  if (c.status === "failed_to_start") return `couldn't start${c.error ? ` (${c.error})` : ""}`;
+  if (c.status !== "ended") return "calling now…";
+  if (c.outcome) return AI_OUTCOMES[c.outcome] ?? c.outcome;
+  return c.answered ? "answered" : "no answer / voicemail";
+}
+export function AppointmentConfirmationStatus({ row, settings, deliveries, aiCalls = [], onRecordCall, busy, active }: {
+  row: ConfirmationFields; settings: ClinicReminderSettings; deliveries: ReminderDelivery[]; aiCalls?: AiCall[];
   onRecordCall: (result: "confirmed" | "no_answer" | "voicemail") => void; busy: boolean; active: boolean;
 }) {
   const stamp = (date: string) => new Date(date).toLocaleString("en-AU", { timeZone: settings.timezone, day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
@@ -25,6 +32,7 @@ export function AppointmentConfirmationStatus({ row, settings, deliveries, onRec
       </div>}
     </> : <span className="appointment-confirmation-badge">{settings.mode === "off" ? "Reminders off" : "Text reminders · no reply required"}</span>}
     {problems.length > 0 && <p className="appointment-confirmation-error">{problems.length} delivery {problems.length === 1 ? "issue" : "issues"} — check history below.</p>}
+    {aiCalls.length > 0 && <details className="appointment-confirmation-history" open={aiCalls.some(c => c.outcome && c.outcome !== "confirmed")}><summary>Ruby calls ({aiCalls.length})</summary><ul>{aiCalls.map(c => <li key={c.id}><strong>Call {c.attempt}</strong> · {aiCallLine(c)} · {stamp(c.created_at)}{c.outcome_note && <span>{c.outcome_note}</span>}{c.summary && <span>{c.summary}</span>}{c.recording_url && <> · <a href={c.recording_url} target="_blank" rel="noreferrer">Recording</a></>}</li>)}</ul></details>}
     {deliveries.length > 0 && <details className="appointment-confirmation-history"><summary>Reminder history</summary><ul>{deliveries.map(d => <li key={d.id}><strong>{DELIVERY_LABELS[d.kind]}</strong> · {d.status === "accepted" ? "sent" : d.status} · {stamp(d.created_at)}{d.error && <span>{d.error}</span>}</li>)}</ul></details>}
   </div>;
 }

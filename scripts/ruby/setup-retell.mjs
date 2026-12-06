@@ -1,0 +1,86 @@
+#!/usr/bin/env node
+// Creates or updates Ruby (the AI confirmation caller) in Retell.
+//   RETELL_API_KEY=... APP_URL=https://<portal domain> node scripts/ruby/setup-retell.mjs
+// Optional: RETELL_RUBY_LLM_ID / RETELL_RUBY_AGENT_ID to update in place,
+// RETELL_VOICE_ID to pick a voice, RUBY_MODEL (default claude-5.5-sonnet).
+// Prints the ids to save as RETELL_RUBY_AGENT_ID in the app's secrets.
+import { readFile } from "node:fs/promises";
+
+const key = process.env.RETELL_API_KEY;
+const appUrl = (process.env.APP_URL || "").replace(/\/$/, "");
+if (!key || !appUrl) { console.error("Set RETELL_API_KEY and APP_URL"); process.exit(1); }
+const api = async (method, path, body) => {
+  const res = await fetch(`https://api.retellai.com${path}`, { method, headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
+  const text = await res.text();
+  if (!res.ok) throw new Error(`${method} ${path} → ${res.status} ${text}`);
+  return text ? JSON.parse(text) : null;
+};
+
+const prompt = await readFile(new URL("./ruby-prompt.md", import.meta.url), "utf8");
+const toolUrl = `${appUrl}/api/public/hooks/retell-tools`;
+const tool = (name, description, parameters, extra = {}) => ({ type: "custom", name, description, url: toolUrl, parameters, timeout_ms: 20000, speak_after_execution: true, ...extra });
+const llmBody = {
+  model: process.env.RUBY_MODEL || "claude-5.5-sonnet",
+  start_speaker: "agent",
+  begin_message: "Hi {{first_name}}, it's Ruby calling in connection with your hair transplant consultation on {{appointment_day}} at {{appointment_time}}. I was just checking to see if you are all good to go?",
+  general_prompt: prompt,
+  general_tools: [
+    { type: "end_call", name: "end_call", description: "Hang up once the conversation is wrapped up and you've said goodbye." },
+    tool("confirm_appointment", "Mark the booking as confirmed. Call this as soon as the patient clearly says they're coming.", { type: "object", properties: {} }),
+    tool("get_available_times", "Look up open consultation times at the patient's clinic. Optionally limit to a date range.", {
+      type: "object",
+      properties: {
+        from_date: { type: "string", description: "First date to search, YYYY-MM-DD. Defaults to tomorrow." },
+        to_date: { type: "string", description: "Last date to search, YYYY-MM-DD. Defaults to two weeks after from_date." },
+      },
+    }, { speak_during_execution: true, execution_message_description: "Say you're just checking the calendar, in a few words." }),
+    tool("reschedule_appointment", "Move the booking to a time the patient agreed to. Only use a date and time returned by get_available_times.", {
+      type: "object",
+      properties: {
+        date: { type: "string", description: "YYYY-MM-DD from get_available_times" },
+        time: { type: "string", description: "HH:MM (24 hour) from get_available_times" },
+      },
+      required: ["date", "time"],
+    }, { speak_during_execution: true, execution_message_description: "Say you're locking that in now, in a few words." }),
+    tool("flag_for_team", "Hand the booking to a human team member (cancel request, wants a person, wrong number, or anything unresolved).", {
+      type: "object",
+      properties: {
+        reason: { type: "string", enum: ["cancel_request", "wants_person", "wrong_number", "follow_up"] },
+        note: { type: "string", description: "One short sentence for the team: what the patient said or needs." },
+      },
+      required: ["reason", "note"],
+    }),
+  ],
+};
+
+let llmId = process.env.RETELL_RUBY_LLM_ID;
+if (llmId) await api("PATCH", `/update-retell-llm/${llmId}`, llmBody);
+else llmId = (await api("POST", "/create-retell-llm", llmBody)).llm_id;
+console.log("LLM:", llmId);
+
+let voiceId = process.env.RETELL_VOICE_ID;
+if (!voiceId) {
+  const voices = await api("GET", "/list-voices");
+  const aussie = voices.filter(v => v.provider === "elevenlabs" && /austral/i.test(v.accent || "") && /female/i.test(v.gender || ""));
+  console.log("Australian female ElevenLabs voices:", aussie.map(v => `${v.voice_id} (${v.voice_name})`).join(", ") || "none found");
+  voiceId = aussie[0]?.voice_id;
+  if (!voiceId) throw new Error("No Australian female voice found; set RETELL_VOICE_ID");
+}
+
+const agentBody = {
+  agent_name: "Ruby – Hair confirmation calls",
+  response_engine: { type: "retell-llm", llm_id: llmId },
+  voice_id: voiceId,
+  language: "en-AU",
+  webhook_url: `${appUrl}/api/public/hooks/retell-events`,
+  webhook_events: ["call_started", "call_ended", "call_analyzed"],
+  max_call_duration_ms: 6 * 60 * 1000,
+  end_call_after_silence_ms: 20000,
+  enable_backchannel: true,
+  voicemail_option: { action: { type: "static_text", text: "Hi, it's Ruby calling about your hair transplant consultation. Just reply YES to our text to confirm you're all set, or give us a call back on this number if you need to change it. Thanks!" } },
+};
+let agentId = process.env.RETELL_RUBY_AGENT_ID;
+if (agentId) await api("PATCH", `/update-agent/${agentId}`, agentBody);
+else agentId = (await api("POST", "/create-agent", agentBody)).agent_id;
+console.log("Agent:", agentId, "voice:", voiceId);
+console.log(`\nSave in the app's secrets: RETELL_RUBY_AGENT_ID=${agentId}`);

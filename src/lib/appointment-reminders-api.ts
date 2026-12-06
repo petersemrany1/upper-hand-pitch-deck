@@ -23,6 +23,21 @@ export async function saveClinicReminderSettings(settings: ClinicReminderSetting
   if (error) throw new Error(error.message);
   return { ...data, clinic_name: settings.clinic_name };
 }
+export type AiCall = { id: string; reminder_id: string; attempt: number; status: string; outcome: string | null; outcome_note: string | null; answered: boolean | null; summary: string | null; recording_url: string | null; duration_ms: number | null; error: string | null; created_at: string };
+export async function loadAiCalls(reminderIds: string[]): Promise<AiCall[]> {
+  const rows: AiCall[] = [];
+  for (let start = 0; start < reminderIds.length; start += 100) {
+    const { data, error } = await db().from("appointment_ai_calls").select("id,reminder_id,attempt,status,outcome,outcome_note,answered,summary,recording_url,duration_ms,error,created_at").in("reminder_id", reminderIds.slice(start, start + 100)).order("created_at", { ascending: false }).limit(1000);
+    if (error) throw new Error("Could not load Ruby calls");
+    rows.push(...data);
+  }
+  return rows;
+}
+export async function setClinicAiCalls(settings: ClinicReminderSettings, enabled: boolean): Promise<ClinicReminderSettings> {
+  const { data, error } = await db().rpc("set_clinic_ai_calls", { p_clinic: settings.clinic_id, p_enabled: enabled });
+  if (error) throw new Error(error.message);
+  return { ...data, clinic_name: settings.clinic_name };
+}
 export async function recordConfirmationCall(reminderId: string, revision: string, result: "confirmed" | "no_answer" | "voicemail") {
   const { error } = await db().rpc("record_appointment_confirmation_call", { p_reminder: reminderId, p_revision: revision, p_result: result });
   if (error) throw new Error(error.message);

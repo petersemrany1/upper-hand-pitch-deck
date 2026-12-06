@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { toast } from "sonner";
 import { CLINIC_TIMEZONES, REMINDER_MODE_LABELS, confirmationAlertRecipients, type ReminderMode } from "../../supabase/functions/_shared/appointment-confirmation";
-import { saveClinicReminderSettings, type ClinicReminderSettings } from "@/lib/appointment-reminders-api";
+import { saveClinicReminderSettings, setClinicAiCalls, type ClinicReminderSettings } from "@/lib/appointment-reminders-api";
 import "./appointment-reminders.css";
 
 export function AppointmentReminderSettings({ settings, onSaved }: { settings: ClinicReminderSettings[]; onSaved: (settings: ClinicReminderSettings) => void }) {
@@ -28,6 +28,12 @@ function ClinicSettings({ settings, onSaved }: { settings: ClinicReminderSetting
     } catch (error) { toast.error(error instanceof Error ? error.message : "Could not save reminder settings"); }
     finally { setBusy(false); }
   }
+  async function toggleRuby(enabled: boolean) {
+    setBusy(true);
+    try { const saved = await setClinicAiCalls(settings, enabled); onSaved(saved); toast.success(`${settings.clinic_name}: Ruby calls ${enabled ? "on" : "off"}`); }
+    catch (error) { toast.error(error instanceof Error ? error.message : "Could not change Ruby calls"); }
+    finally { setBusy(false); }
+  }
   return <div className="appointment-reminder-clinic">
     <div className="appointment-reminder-clinic-main">
       <div><strong>{settings.clinic_name}</strong><p>{settings.timezone.replace("Australia/", "")} local time · saves for everyone</p></div>
@@ -35,7 +41,8 @@ function ClinicSettings({ settings, onSaved }: { settings: ClinicReminderSetting
         {Object.entries(REMINDER_MODE_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
       </select></label>
     </div>
-    <p className="appointment-reminder-description">{settings.mode === "off" ? "Reminders and confirmation follow-up emails are off. Booking and reschedule receipts are separate." : settings.mode === "reminders" ? `Three days before and the day before at ${settings.normal_send_time.slice(0, 5)}. No reply required.` : "9am and 1pm: confirmation texts in clinic time. 4:30pm Sydney: email the call list for people who haven't replied to the second text, allowing at least 30 minutes to respond."}</p>
+    {settings.mode === "confirmation" && <label className="appointment-reminder-ai"><input type="checkbox" checked={Boolean(settings.ai_calls)} disabled={busy} onChange={e => void toggleRuby(e.target.checked)} /> <span><strong>Ruby calls</strong> (AI assistant) ring patients who haven't replied YES</span></label>}
+    <p className="appointment-reminder-description">{settings.mode === "confirmation" && settings.ai_calls ? "Two days before: 9am and 1pm confirmation texts. No YES yet? Ruby calls at 3pm and 5pm, then 10am and 2pm the day before (4 calls max, Sundays and public holidays skipped). She confirms, moves the booking (deposit carries over) or flags it here. No emails." : settings.mode === "off" ? "Reminders and confirmation follow-up emails are off. Booking and reschedule receipts are separate." : settings.mode === "reminders" ? `Three days before and the day before at ${settings.normal_send_time.slice(0, 5)}. No reply required.` : "9am and 1pm: confirmation texts in clinic time. 4:30pm Sydney: email the call list for people who haven't replied to the second text, allowing at least 30 minutes to respond."}</p>
     <details className="appointment-reminder-advanced"><summary>Timezone, email & call days</summary>
       <form onSubmit={e => { e.preventDefault(); void save(); }}>
         <div className="appointment-reminder-form-grid">

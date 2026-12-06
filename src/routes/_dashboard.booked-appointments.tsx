@@ -1,6 +1,6 @@
 import { AppointmentReminderSettings } from "@/components/AppointmentReminderSettings";
 import { AppointmentConfirmationStatus } from "@/components/AppointmentConfirmationStatus";
-import { loadClinicReminderSettings, loadReminderDeliveries, recordConfirmationCall, type ClinicReminderSettings, type ReminderDelivery } from "@/lib/appointment-reminders-api";
+import { loadClinicReminderSettings, loadReminderDeliveries, loadAiCalls, recordConfirmationCall, type AiCall, type ClinicReminderSettings, type ReminderDelivery } from "@/lib/appointment-reminders-api";
 import { clinicDaysUntil, localClock, confirmationDay, shiftDate, type ConfirmationFields } from "../../supabase/functions/_shared/appointment-confirmation";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { periodDates } from "@/lib/reporting-period";
@@ -153,6 +153,7 @@ export function BookedAppointmentsPage() {
   const [clinicSettings, setClinicSettings] = useState<ClinicReminderSettings[]>([]);
   const [settingsError, setSettingsError] = useState("");
   const [deliveries, setDeliveries] = useState<ReminderDelivery[]>([]);
+  const [aiCalls, setAiCalls] = useState<AiCall[]>([]);
   const [selectedClinic, setSelectedClinic] = useState("all");
   const [attention, setAttention] = useState("all");
   const [deliveryError, setDeliveryError] = useState("");
@@ -182,6 +183,8 @@ export function BookedAppointmentsPage() {
     catch (error) { setSettingsError(error instanceof Error ? error.message : "Could not load reminder settings"); }
     try { setDeliveries(await loadReminderDeliveries(rawRows.map(r => r.id))); setDeliveryError(""); }
     catch (error) { setDeliveryError(error instanceof Error ? error.message : "Could not load delivery status"); }
+    // Ruby call history is optional: before its migration is installed this simply stays empty.
+    setAiCalls(await loadAiCalls(rawRows.map(r => r.id)).catch(() => []));
     const {data:history} = await (supabase as unknown as SupabaseClient).from("appointment_reschedules").select("id,appointment_id,sms_status,sms_error,created_at,actor_name,new_date,new_time,email_status,email_error,email_to").order("created_at",{ascending:false});
     const list = rawRows.map((r) => ({...r,
       status:r.appointment?.disqualified_at ? "cancelled" : r.appointment?.outcome === "noshow" ? "no_show" : ["show","proceeded"].includes(r.appointment?.outcome ?? "") ? "showed_up" : r.status,
@@ -284,6 +287,7 @@ export function BookedAppointmentsPage() {
   const confirmationProps = (r: Reminder) => ({
     reminderSettings: settingsFor(r),
     deliveries: deliveries.filter(d => d.reminder_id === r.id && d.revision === r.confirmation_revision),
+    aiCalls: aiCalls.filter(c => c.reminder_id === r.id),
     onRecordCall: (result: "confirmed" | "no_answer" | "voicemail") => void recordCall(r, result),
   });
   useEffect(() => {
@@ -528,11 +532,12 @@ function Section({ title, rows, renderCard }: { title: string; rows: Reminder[];
 }
 
 function Card({
-  r, today, onCall, onCancel, onNoShow, onShowedUp, onEditHandover, onReschedule, onRetrySms, busy, reminderSettings, deliveries, onRecordCall,
+  r, today, onCall, onCancel, onNoShow, onShowedUp, onEditHandover, onReschedule, onRetrySms, busy, reminderSettings, deliveries, aiCalls, onRecordCall,
 }: {
   r: Reminder;
   reminderSettings?: ClinicReminderSettings;
   deliveries: ReminderDelivery[];
+  aiCalls: AiCall[];
   onRecordCall: (result: "confirmed" | "no_answer" | "voicemail") => void;
   today: Date;
   onCall: (r: Reminder) => void;
@@ -638,7 +643,7 @@ function Card({
             />
           </div>}
           {!r.appointment_id && <p style={{ fontSize: 12, color: COLOR.amber }}>Not linked to an appointment — automatic reminders are paused.</p>}
-          {reminderSettings && <AppointmentConfirmationStatus row={r} settings={reminderSettings} deliveries={deliveries} onRecordCall={onRecordCall} busy={busy} active={!isFinalised && diff !== null && diff >= 0} />}
+          {reminderSettings && <AppointmentConfirmationStatus row={r} settings={reminderSettings} deliveries={deliveries} aiCalls={aiCalls} onRecordCall={onRecordCall} busy={busy} active={!isFinalised && diff !== null && diff >= 0} />}
         </div>
 
         {/* Right actions */}

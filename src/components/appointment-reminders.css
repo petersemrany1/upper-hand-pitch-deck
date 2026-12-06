@@ -40,3 +40,4 @@
 @media(max-width:640px){.appointment-reminder-clinic-main{align-items:stretch;flex-direction:column}.appointment-reminder-clinic-main select{width:100%}.appointment-confirmation-actions{flex-direction:column;align-items:stretch}.appointment-reminder-settings{padding:14px}}
 
 @media(max-width:700px){.appointment-card-layout{flex-wrap:wrap}.appointment-card-actions{flex-basis:100%;flex-direction:row!important;align-items:center!important;flex-wrap:wrap}}
+.appointment-reminder-ai{display:flex;gap:8px;align-items:center;font-size:13px;margin:8px 0 2px;cursor:pointer}.appointment-reminder-ai input{width:16px;height:16px}
