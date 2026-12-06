@@ -73,6 +73,9 @@ export async function runRubyCalls(now = new Date()) {
     if (!attempt) continue;
     const to = formatAUPhone(row.patient_phone);
     if (!to || !clinic) { results.push({ id: row.id, error: "No valid phone number or clinic" }); continue; }
+    // Testing guard: while RETELL_RUBY_TEST_ONLY_TO is set, Ruby calls nobody but that number.
+    const testOnly = process.env.RETELL_RUBY_TEST_ONLY_TO?.trim();
+    if (testOnly && to !== formatAUPhone(testOnly)) continue;
     const { data: callId, error: claimError } = await db().rpc("claim_ai_confirmation_call", { p_reminder: row.id, p_revision: row.confirmation_revision, p_attempt: attempt, p_to: to, p_from: config.fromNumber });
     if (claimError) { results.push({ id: row.id, error: claimError.message }); continue; }
     if (!callId) continue;
