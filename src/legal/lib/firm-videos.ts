@@ -96,7 +96,7 @@ export function nextVideoAction(r: QueueRow, now = Date.now()): string {
   };
   if(state && labels[state]) return name + " · " + labels[state];
   if(holdLabels[r.next_step]) return holdLabels[r.next_step];
-  if(state==="review") return name + (r.email_error ? " · review ready; email needs attention" : r.review_email_at ? " · waiting for Peter’s approval" : " · ready for Peter’s review");
+  if(state==="review") return name + (r.email_error ? " · review ready; email needs attention" : r.review_email_at ? " · waiting for Peter’s approval" : " · check opening");
   if(state==="blocked") return name + " · " + (r.final_error || "check setup");
   if(state==="changes") return name + " · changes requested";
   if(state==="rendering") return name + " · creating video";

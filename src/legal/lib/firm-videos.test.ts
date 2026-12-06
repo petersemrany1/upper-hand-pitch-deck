@@ -51,3 +51,38 @@ test("requires the applicant’s name in the greeting, even when the presenter h
   expect(greetsApplicant(words("Hey Bonnie Jean, it’s Peter"), "Bonnie-Jean")).toBe(true);
   expect(greetsApplicant([{text:"Hey",startMs:0},{text:"Peter",startMs:7000}], "Peter")).toBe(false);
 });
+
+import { OpeningMotion } from "./firm-opening-motion";
+
+test("a natural opening passes; a held face, late playback and a skipped greeting cannot pass", () => {
+  const take = (freeze: boolean, start=0, skip=false) => {
+    const motion = new OpeningMotion();
+    for (let frame=start;frame<=120;frame++) {
+      if (skip && frame >= 12 && frame < 28) continue;
+      const channel = ((freeze && frame >= 24 && frame <= 29 ? 24 : frame) % 12) * 12;
+      motion.frame(new Uint8ClampedArray([channel,channel,channel,255]), frame/30);
+    }
+    return motion.passed;
+  };
+  expect(take(false)).toBe(true);
+  expect(take(true)).toBe(false);
+  expect(take(false, 12)).toBe(false);
+  expect(take(false, 0, true)).toBe(false);
+});
+
+test("checks the complete addressee for each applicant", () => {
+  const words = (s:string) => s.split(" ").map((text,i)=>({text,startMs:i*160}));
+  for (const name of ["Sam", "John", "Peter", "Steven", "Siobhán", "Bonnie-Jean"])
+    expect(greetsApplicant(words("Hey " + name + ", it's Peter here from BOLD"),name)).toBe(true);
+  expect(greetsApplicant(words("Hey Peter James, it's Peter"), "Peter")).toBe(false);
+  expect(greetsApplicant(words("Hey Peter"), "Peter")).toBe(false);
+});
+
+import { approvedSourceVoice, readRenderSource } from "./firm-render-source";
+test("reuses a reviewed voice only for the identical source and reads old source rows", () => {
+  const source = "https://assets.sync.so/approved.mp4";
+  expect(readRenderSource(source)).toEqual({url:source,voiceId:null});
+  const rows=[{render_input:"invalid"},{render_input:JSON.stringify({url:source,voiceId:"reviewed"})}];
+  expect(approvedSourceVoice(rows,source)).toBe("reviewed");
+  expect(approvedSourceVoice(rows,source+"-different")).toBeNull();
+});
