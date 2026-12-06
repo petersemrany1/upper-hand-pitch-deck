@@ -97,7 +97,7 @@ export function FirmVideoReview({ id, admin }: { id: string; admin: boolean }) {
     const labels: Record<ReviewAction, string> = {
       delivery: "Walkthrough receipt updated.",
       handled: "Marked already handled.",
-      approve: "Greeting approved. Applicant delivery is paused.",
+      approve: "Greeting approved. Review the finished video on this deal before delivery.",
       redo: "A new take was requested.",
       reuse: "Saved the approved greeting for this applicant.",
     };

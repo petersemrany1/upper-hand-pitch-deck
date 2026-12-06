@@ -50,7 +50,7 @@ export function FirmVideoQueue({
           <Video size={21} /> Applicant videos
         </h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          Review personalised greetings here. Applicant delivery is paused for these greetings.
+          Open the applicant’s deal to watch the finished video, request changes or approve delivery.
         </p>
       </div>
       <div className="flex flex-wrap gap-2">

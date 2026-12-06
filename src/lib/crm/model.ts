@@ -77,6 +77,7 @@ export type CrmRecord = {
   createdAt: string;
   // Next follow-up (hair) or booked meeting start (legal).
   nextAt: string | null;
+  videoNext?: string;
   deal?: import("@/legal/lib/firm-deal").DealFields;
   source: string | null; // ad / campaign for legal applications
 };

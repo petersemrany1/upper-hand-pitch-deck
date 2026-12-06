@@ -126,3 +126,56 @@ export const reviewVoiceCheck = createServerFn({ method: "POST" })
     ).decideVoiceCheck(data.id, data.decision, context.userId);
     return { ok: true };
   });
+export const getFinalVideo = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: z.infer<typeof app>) => app.parse(d))
+  .handler(async ({ context, data }) => {
+    await access(context.supabase as SupabaseClient, data.applicationId);
+    return (await import("./firm-final-video.server")).finalDetails(
+      data.applicationId,
+      context.userId,
+    );
+  });
+export const openFinalUpload = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: z.infer<typeof app>) => app.parse(d))
+  .handler(async ({ context, data }) => {
+    await access(context.supabase as SupabaseClient, data.applicationId);
+    return (await import("./firm-final-video.server")).finalUploadSlot(data.applicationId);
+  });
+const finalUpload = app.extend({ video: id, asset: id });
+export const attachFinalVideo = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: z.infer<typeof finalUpload>) => finalUpload.parse(d))
+  .handler(async ({ context, data }) => {
+    await access(context.supabase as SupabaseClient, data.applicationId);
+    await (
+      await import("./firm-final-video.server")
+    ).finishFinal(data.applicationId, data.video, data.asset);
+    return { ok: true };
+  });
+const decide = app.extend({
+  video: id,
+  approve: z.boolean(),
+  notes: z.string().max(600),
+  wa: z.boolean(),
+  sms: z.boolean(),
+});
+export const decideFinalVideo = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: z.infer<typeof decide>) => decide.parse(d))
+  .handler(async ({ context, data }) => {
+    await access(context.supabase as SupabaseClient, data.applicationId);
+    await (
+      await import("./firm-final-video.server")
+    ).decideFinal(
+      data.applicationId,
+      data.video,
+      context.userId,
+      data.approve,
+      data.notes,
+      data.wa,
+      data.sms,
+    );
+    return { ok: true };
+  });

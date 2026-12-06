@@ -309,6 +309,13 @@
       "when": 1796545173362,
       "tag": "0043_ruby_confirmation_calls",
       "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1796545552797,
+      "tag": "0044_applicant_video_workflow",
+      "breakpoints": true
     }
   ]
 }

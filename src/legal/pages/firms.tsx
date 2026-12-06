@@ -10,7 +10,7 @@ import { toast } from "sonner";
 import { CardSkeleton, FirmCard, StageDot } from "@/legal/components/firms/firm-ui";
 import { FirmVideoQueue } from "@/legal/components/firms/FirmVideoQueue";
 import { listFirmVideoReviews } from "@/legal/lib/firm-videos.functions";
-import { reviewSummary } from "@/legal/lib/firm-videos";
+import { reviewSummary, nextVideoAction } from "@/legal/lib/firm-videos";
 import { FirmDrawer } from "@/legal/components/firms/FirmDrawer";
 import {
   STAGES,
@@ -183,7 +183,11 @@ function FirmsPage() {
     setSelectedId(id);
   };
   const [query, setQuery] = useState("");
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const reviewLink = Route.useSearch();
+  const linkedFirm = typeof reviewLink.firm === "string" ? reviewLink.firm : undefined;
+  const linkedVideo = typeof reviewLink.video === "string" ? reviewLink.video : undefined;
+  const [selectedId, setSelectedId] = useState<string | null>(linkedFirm ?? null);
+  useEffect(() => { if (linkedFirm) setSelectedId(linkedFirm); }, [linkedFirm,linkedVideo]);
   const [mobileStage, setMobileStage] = useState<StageValue>("new");
   const [deadOpen, setDeadOpen] = useState(false);
   const [dragOver, setDragOver] = useState<string | null>(null);
@@ -203,12 +207,13 @@ function FirmsPage() {
   });
 
   const apps = useMemo(() => {
+    const videoByFirm = new Map((videos.data ?? []).map(v => [v.application_id,nextVideoAction(v)]));
     const lastContact = new Map((inbox.data ?? []).map(row => [row.application_id, row]));
     return (applications ?? []).map(app => {
       const item = lastContact.get(app.id);
-      return { ...app, crm_latest_note: summaries?.[app.id]?.latest?.slice(0,320), crm_last_contact_at: item?.last_activity_at, crm_last_contact_preview: item?.preview };
+      return { ...app, crm_video_next: videoByFirm.get(app.id), crm_latest_note: summaries?.[app.id]?.latest?.slice(0,320), crm_last_contact_at: item?.last_activity_at, crm_last_contact_preview: item?.preview };
     });
-  }, [applications, inbox.data, summaries]);
+  }, [applications, inbox.data, summaries, videos.data]);
   const duplicates = useMemo(() => findFirmDuplicates(apps), [apps]);
 
   const filtered = useMemo(() => {
@@ -625,8 +630,9 @@ function FirmsPage() {
       />
       {selected && (
         <FirmDrawer
-          key={selected.id}
-          initialPanel={view === "videos" ? "videos" : view === "inbox" || view === "missed" ? "messages" : "overview"}
+          key={selected.id + (selected.id===linkedFirm ? linkedVideo ?? "" : "")}
+          reviewVersion={selected.id===linkedFirm ? linkedVideo : undefined}
+          initialPanel={selected.id===linkedFirm && linkedVideo ? "overview" : view === "videos" ? "videos" : view === "inbox" || view === "missed" ? "messages" : "overview"}
           app={selected}
           duplicates={duplicates.get(selected.id) ?? []}
           onOpenApplication={selectFirm}

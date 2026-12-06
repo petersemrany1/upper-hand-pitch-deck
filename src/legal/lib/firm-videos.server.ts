@@ -127,7 +127,7 @@ export async function videoDetails(id: string) {
     hasWhatsAppReceipt: log.some((n) => accepted.test(n.body)),
   };
 }
-export async function saveVideoEdit(edit: Edit, actor: string) {
+export async function saveVideoEdit(edit: Edit, actor: string|null) {
   const { error } = await db.rpc("legal_review_firm_video", {
     p_app: edit.applicationId,
     p_rev: edit.revision,
@@ -178,7 +178,7 @@ export async function finishVideoUpload(edit: Edit, actor: string) {
     throw new Error("Upload a playable MP4 up to 50 MB.");
   await saveVideoEdit(edit, actor);
 }
-export async function verifyWalkthrough(id: string, revision: number, actor: string) {
+export async function verifyWalkthrough(id: string, revision: number, actor: string|null) {
   const notes =
     checked(
       await receiptNotes(id).like("body", "Twilio accepted the WhatsApp walkthrough.%").limit(1),

@@ -12,6 +12,7 @@ export const CRM_ZONES: Record<string, string> = {
 export const SYDNEY = "Australia/Sydney";
 export type MeetingState = "scheduled" | "completed" | "cancelled";
 export type DealFields = {
+  crm_video_next?: string;
   crm_latest_note?: string | null;
   crm_last_contact_at?: string | null;
   crm_last_contact_preview?: string | null;

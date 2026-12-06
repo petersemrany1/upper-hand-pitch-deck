@@ -68,8 +68,9 @@ export const Route = createFileRoute("/api/public/hooks/send-reminders")({
             }
             // The morning ad-briefing call was retired on 29 Nov 2026 (Peter): no callbacks.
             const { runFirmBookingFollowUps } = await import("@/legal/lib/firm-booking-follow-up.server");
+            const videos=calendlyFailed ? {held:"Calendar sync unavailable"} : await import("@/legal/lib/firm-final-video.server").then(m=>m.runFinalWorkflow()).catch(()=>({errors:1}));
             return Response.json(
-              { ...(await runFirmBookingFollowUps()), calendly },
+              { ...(await runFirmBookingFollowUps()), calendly, videos },
               { status: calendlyFailed ? 500 : 200 },
             );
           } catch (error) {

@@ -1,0 +1,531 @@
+import { randomUUID } from "node:crypto";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { supabaseAdmin } from "@/integrations/supabase/client.server";
+import { prepareWhatsAppTemplate } from "./firm-video-template.server";
+import { verifyWalkthrough } from "./firm-videos.server";
+import { VIDEO_BUCKET, type QueueRow, type Template } from "./firm-videos";
+import { FIRM_ALERT_TO } from "./firm-lead-alert.server";
+import { sendFirmHandover } from "./email.server";
+import { firmTextBlocked, matchFirmPhone, sendFirmText } from "./firm-conversations.server";
+import { twilioEnv, toAuE164, twilioForm } from "./twilio.server";
+import { requireCompleteVideo } from "./firm-final-video-media";
+import { advanceRender } from "./firm-final-render.server";
+
+export const videoDb = supabaseAdmin as unknown as SupabaseClient;
+export const finals = () => videoDb.from("legal_firm_final_videos");
+const origin = "https://theboldportal.com";
+export type FinalVideo = {
+  id: string;
+  application_id: string;
+  first_name: string;
+  phone_snapshot: string;
+  template: Template;
+  state: string;
+  version: number;
+  media_path: string | null;
+  notes: string;
+  media_token: string;
+  approved_by: string | null;
+  sms_permission: boolean;
+  sms_id: string | null;
+  message_sid: string | null;
+  updated_at: string;
+  render_job: string | null;
+  render_phase: string | null;
+  render_input: string | null;
+  render_key: string;
+  review_email_at: string | null;
+  email_error: string | null;
+  last_error: string | null;
+};
+export function result<T>(r: { data: T; error: { message: string } | null }): T {
+  if (r.error) throw Error(r.error.message);
+  return r.data;
+}
+const active = (id: string) =>
+  finals().select("*").eq("application_id", id).neq("state", "replaced").maybeSingle();
+export async function getFinal(id: string) {
+  return result(await active(id)) as FinalVideo | null;
+}
+export async function videoSettings() {
+  return result(
+    await videoDb.from("legal_firm_video_settings").select("*").eq("singleton", true).single(),
+  )!;
+}
+export async function finalDetails(id: string, actor: string) {
+  const [f, settings] = await Promise.all([getFinal(id), videoSettings()]);
+  const signed = f?.media_path
+    ? result(await videoDb.storage.from(VIDEO_BUCKET).createSignedUrl(f.media_path, 900))
+    : null;
+  return {
+    final: f
+      ? {
+          id: f.id,
+          version: f.version,
+          state: f.state,
+          notes: f.notes,
+          emailAt: f.review_email_at,
+          emailError: f.email_error,
+          error: f.last_error,
+          url: signed?.signedUrl ?? null,
+        }
+      : null,
+    reviewer: actor === settings.reviewer,
+  };
+}
+export async function startFinal(app: string) {
+  return result(await videoDb.rpc("legal_start_final_video", { p_app: app })) as string;
+}
+export async function finalUploadSlot(app: string) {
+  const id = await startFinal(app);
+  const f = await getFinal(app);
+  if (!f || f.id !== id || !["preparing", "changes", "blocked", "rendering"].includes(f.state))
+    throw Error("This version is already in review or delivery.");
+  const asset = randomUUID(),
+    path = "finished/" + app + "/" + id + "/" + asset + ".mp4";
+  const slot = result(await videoDb.storage.from(VIDEO_BUCKET).createSignedUploadUrl(path));
+  if (!slot) throw Error("Cannot open upload.");
+  return { id, asset, path, token: slot.token };
+}
+export async function reviewEmail(f: FinalVideo) {
+  const before = new Date(Date.now() - 15 * 60000).toISOString();
+  const claim = result(
+    await finals()
+      .update({ email_attempt_at: new Date().toISOString() })
+      .eq("id", f.id)
+      .eq("state", "review")
+      .is("review_email_at", null)
+      .or("email_attempt_at.is.null,email_attempt_at.lt." + before)
+      .select("id")
+      .maybeSingle(),
+  );
+  if (!claim) return;
+  const link = origin + "/crm?biz=legal&firm=" + f.application_id + "&video=" + f.id;
+  const name = f.first_name.replace(/[\r\n]/g, " ");
+  const note = await sendFirmHandover({
+    from: "Bold Alerts <alerts@bold-patients.com>",
+    to: [FIRM_ALERT_TO],
+    subject: "Review " + name + "’s BOLD video · version " + f.version,
+    text:
+      "Hi Peter,\n\n" +
+      name +
+      "’s " +
+      (f.template === "benefits-v1" ? "benefits selfie" : "walkthrough selfie") +
+      " is ready. Watch the finished video and choose Approve for delivery or Request changes on their record.\n\n" +
+      link +
+      "\n\nOpening this link does not send a message.\nBOLD",
+    idempotencyKey: "firm-final-review/" + f.id,
+  });
+  result(
+    await finals()
+      .update(
+        note.ok
+          ? { review_email_at: new Date().toISOString(), email_error: null }
+          : { email_error: note.error ?? "Email needs attention" },
+      )
+      .eq("id", f.id),
+  );
+}
+export async function finishFinal(app: string, id: string, asset: string) {
+  const f = await getFinal(app);
+  if (!f || f.id !== id) throw Error("The applicant’s version changed. Refresh the record.");
+  const path = "finished/" + app + "/" + id + "/" + asset + ".mp4";
+  if (f.state === "review" && f.media_path === path) {
+    await reviewEmail(f);
+    return;
+  }
+  if (!["preparing", "changes", "blocked", "rendering"].includes(f.state))
+    throw Error("The finished video has already been reviewed.");
+  const file = result(await videoDb.storage.from(VIDEO_BUCKET).info(path));
+  if (!file || Number(file.size ?? file.metadata?.size) > 16_000_000)
+    throw Error("Use a WhatsApp-ready MP4 under 16 MB.");
+  const data = result(await videoDb.storage.from(VIDEO_BUCKET).download(path));
+  if (!data) throw Error("Video upload is incomplete.");
+  requireCompleteVideo(new Uint8Array(await data.arrayBuffer()));
+  const saved = result(
+    await finals()
+      .update({
+        media_path: path,
+        state: "review",
+        last_error: null,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", id)
+      .in("state", ["preparing", "changes", "rendering", "blocked"])
+      .select("*")
+      .maybeSingle(),
+  ) as FinalVideo | null;
+  if (!saved) throw Error("Another version was attached. Refresh the record.");
+  await reviewEmail(saved);
+}
+export async function decideFinal(
+  app: string,
+  id: string,
+  actor: string,
+  approve: boolean,
+  notes: string,
+  wa: boolean,
+  sms: boolean,
+) {
+  result(
+    await videoDb.rpc("legal_decide_final_video", {
+      p_app: app,
+      p_video: id,
+      p_actor: actor,
+      p_approve: approve,
+      p_notes: notes,
+      p_wa: wa,
+      p_sms: sms,
+    }),
+  );
+}
+async function writeState(f: FinalVideo, from: string, fields: Record<string, unknown>) {
+  return result(
+    await finals()
+      .update({ ...fields, updated_at: new Date().toISOString() })
+      .eq("id", f.id)
+      .eq("state", from)
+      .select("id")
+      .maybeSingle(),
+  );
+}
+function transportError(f: FinalVideo, from: string, reason: string) {
+  return writeState(f, from, { state: "failed", last_error: reason });
+}
+export const WA_FROM = "whatsapp:+61495051956";
+async function sendApproved(f: FinalVideo) {
+  const sms = f.state === "sms_pending";
+  const phone = toAuE164(f.phone_snapshot);
+  if (
+    !phone?.startsWith("+614") ||
+    (await matchFirmPhone(phone)) !== f.application_id ||
+    (await firmTextBlocked(phone))
+  ) {
+    await transportError(
+      f,
+      f.state,
+      "Check the applicant’s mobile, duplicate records and communication preferences.",
+    );
+    return;
+  }
+  let template: string | null = null;
+  if (!sms) {
+    template = (await videoSettings()).wa_template;
+    if (!template) {
+      if (!f.last_error)
+        await writeState(f, "approved", {
+          last_error: "Waiting for the approved personalised WhatsApp template.",
+        });
+      return;
+    }
+  }
+  const claimed = result(
+    await videoDb.rpc("legal_claim_final_video_send", { p_id: f.id, p_sms: sms }),
+  );
+  if (!claimed) return;
+  const token = f.media_token + ".mp4";
+  const current = await getFinal(f.application_id);
+  if (!current || current.id !== f.id) return;
+  if (sms) {
+    try {
+      const out = await sendFirmText({
+        applicationId: f.application_id,
+        id: current.sms_id!,
+        userId: f.approved_by!,
+        body:
+          "Hi " +
+          f.first_name +
+          ", Peter from BOLD here. Here’s the video for you: " +
+          origin +
+          "/api/public/firm-video/" +
+          token,
+      });
+      const status = String(out.status);
+      await writeState(f, "sms_sending", {
+        state: ["failed", "rejected", "undelivered"].includes(status)
+          ? "failed"
+          : status === "unknown"
+            ? "unknown"
+            : status === "delivered"
+              ? "sms_delivered"
+              : status === "sent"
+                ? "sms_sent"
+                : "sms_sending",
+        last_error: status === "rejected" ? "SMS was blocked by the CRM." : null,
+      });
+    } catch {
+      await writeState(f, "sms_sending", {
+        state: "unknown",
+        last_error: "Check the SMS inbox before retrying.",
+      });
+    }
+    return;
+  }
+  try {
+    const rsp = await twilioForm(
+      "/Messages.json",
+      {
+        From: WA_FROM,
+        To: "whatsapp:" + phone,
+        ContentSid: template!,
+        ContentVariables: JSON.stringify({ "1": f.first_name, "2": token }),
+      },
+      true,
+    );
+    if (rsp.ok && typeof rsp.json.sid === "string" && /^(SM|MM)[a-f0-9]{32}$/i.test(rsp.json.sid)) {
+      await writeState(f, "sending", {
+        state: "accepted",
+        message_sid: rsp.json.sid,
+        last_error: null,
+        next_check_at: new Date().toISOString(),
+      });
+    } else if (Number(rsp.json.code) === 63003 && f.sms_permission) {
+      await writeState(f, "sending", { state: "sms_pending", last_error: null });
+    } else {
+      await writeState(f, "sending", {
+        state: rsp.status >= 500 || rsp.ok ? "unknown" : "failed",
+        last_error:
+          "Twilio response " + (rsp.json.code ?? rsp.status) + " · check the message log.",
+      });
+    }
+  } catch {
+    await writeState(f, "sending", {
+      state: "unknown",
+      last_error: "Twilio submission unconfirmed. Check the provider before retrying.",
+    });
+  }
+}
+async function updateReceipt(f: FinalVideo) {
+  const { accountSid, authToken } = twilioEnv();
+  const response = await fetch(
+    "https://api.twilio.com/2010-04-01/Accounts/" +
+      encodeURIComponent(accountSid) +
+      "/Messages/" +
+      encodeURIComponent(f.message_sid!) +
+      ".json",
+    {
+      headers: {
+        Authorization: "Basic " + Buffer.from(accountSid + ":" + authToken).toString("base64"),
+      },
+      redirect: "manual",
+      signal: AbortSignal.timeout(10000),
+    },
+  );
+  if (!response.ok) return;
+  const m = (await response.json()) as {
+    sid: string;
+    to: string;
+    from: string;
+    status: string;
+    error_code: number | null;
+  };
+  if (
+    m.sid !== f.message_sid ||
+    m.from !== WA_FROM ||
+    m.to !== "whatsapp:" + toAuE164(f.phone_snapshot)
+  )
+    return;
+  const failure = ["undelivered", "failed"].includes(m.status);
+  const state = failure
+    ? m.error_code === 63003 && f.sms_permission
+      ? "sms_pending"
+      : "failed"
+    : ["read", "delivered", "sent"].includes(m.status)
+      ? m.status
+      : f.state;
+  await writeState(f, f.state, {
+    state,
+    last_error: failure ? "Twilio delivery code " + m.error_code : null,
+    next_check_at: new Date(
+      Date.now() + (state === "delivered" ? 6 * 3600000 : 5 * 60000),
+    ).toISOString(),
+  });
+}
+export async function runFinalWorkflow() {
+  const now = new Date().toISOString(),
+    stale = new Date(Date.now() - 15 * 60000).toISOString();
+  await prepareWhatsAppTemplate();
+  const receipts =
+    result(
+      await videoDb
+        .from("legal_firm_video_intake")
+        .select("application_id,revision")
+        .eq("walkthrough_status", "unknown")
+        .is("completed_at", null)
+        .or("receipt_check_at.is.null,receipt_check_at.lte." + now)
+        .order("receipt_check_at", { nullsFirst: true })
+        .limit(5),
+    ) ?? [];
+  await Promise.allSettled(
+    receipts.map(async (r) => {
+      const lock = result(
+        await videoDb
+          .from("legal_firm_video_intake")
+          .update({ receipt_check_at: new Date(Date.now() + 30 * 60000).toISOString() })
+          .eq("application_id", r.application_id)
+          .eq("revision", r.revision)
+          .or("receipt_check_at.is.null,receipt_check_at.lte." + now)
+          .select("application_id")
+          .maybeSingle(),
+      );
+      if (lock) await verifyWalkthrough(r.application_id, r.revision, null);
+    }),
+  );
+  const rows = result(
+    await videoDb
+      .from("legal_firm_video_queue")
+      .select("*")
+      .in("next_step", ["benefits", "walkthrough"])
+      .is("final_id", null)
+      .limit(10),
+  ) as QueueRow[];
+  for (const r of rows) await startFinal(r.application_id).catch(() => undefined);
+  // Expired requests are reconciled rather than replayed. An accepted submission may already have reached the phone.
+  result(
+    await finals()
+      .update({ state: "unknown", last_error: "Submission unconfirmed. Check provider history." })
+      .eq("state", "sending")
+      .lt("updated_at", stale),
+  );
+  const due =
+    result(
+      await videoDb
+        .from("legal_firm_video_queue")
+        .select("final_id")
+        .in("next_step", ["benefits", "walkthrough"])
+        .in("final_state", ["approved", "sms_pending"])
+        .order("final_updated_at")
+        .limit(25),
+    ) ?? [];
+  const groups = await Promise.all([
+    due.length
+      ? finals()
+          .select("*")
+          .in(
+            "id",
+            due.map((r) => r.final_id),
+          )
+      : Promise.resolve({ data: [], error: null }),
+    finals()
+      .select("*")
+      .eq("state", "review")
+      .is("review_email_at", null)
+      .or("email_attempt_at.is.null,email_attempt_at.lt." + stale)
+      .limit(10),
+    finals()
+      .select("*")
+      .in("state", ["accepted", "sent", "delivered"])
+      .lte("next_check_at", now)
+      .order("next_check_at")
+      .limit(20),
+    finals()
+      .select("*")
+      .in("state", ["preparing", "rendering"])
+      .or("next_check_at.is.null,next_check_at.lte." + now)
+      .order("created_at")
+      .limit(3),
+    finals()
+      .select("*")
+      .in("state", ["sms_sending", "sms_sent"])
+      .lt("updated_at", stale)
+      .order("updated_at")
+      .limit(15),
+  ]);
+  for (const g of groups) if (g.error) throw Error(g.error.message);
+  const work = groups.flatMap((g, i) =>
+    (g.data ?? []).map(async (row) => {
+      const f = row as FinalVideo;
+      if (i === 0) return sendApproved(f);
+      if (i === 1) return reviewEmail(f);
+      if (i === 2) return updateReceipt(f);
+      if (i === 3) return advanceRender(f);
+      const m = result(
+        await videoDb
+          .from("legal_firm_application_messages")
+          .select("status")
+          .eq("id", f.sms_id)
+          .eq("application_id", f.application_id)
+          .maybeSingle(),
+      );
+      if (m && ["sent", "delivered", "failed", "undelivered"].includes(m.status))
+        await writeState(f, f.state, {
+          state:
+            m.status === "delivered"
+              ? "sms_delivered"
+              : m.status === "sent"
+                ? "sms_sent"
+                : "failed",
+          last_error: ["failed", "undelivered"].includes(m.status) ? m.status : null,
+        });
+      else if (!m || m.status === "unknown")
+        await writeState(f, "sms_sending", {
+          state: "unknown",
+          last_error: "Check the SMS inbox before retrying.",
+        });
+    }),
+  );
+  const completed = await Promise.allSettled(work);
+  return {
+    processed: work.length,
+    errors: completed.filter((x) => x.status === "rejected").length,
+  };
+}
+export async function finalMedia(token: string, request: Request) {
+  if (token === "sample.mp4") {
+    const r = await fetch(origin + "/firm-video-template-sample.mp4", {
+      method: request.method,
+      redirect: "manual",
+    });
+    if (!r.ok || !r.headers.get("content-type")?.startsWith("video/mp4"))
+      return new Response(null, { status: 404 });
+    return new Response(r.body, {
+      headers: {
+        "Content-Type": "video/mp4",
+        ...(r.headers.has("content-length")
+          ? { "Content-Length": r.headers.get("content-length")! }
+          : {}),
+        "Cache-Control": "public, max-age=3600",
+      },
+    });
+  }
+  if (!/^[a-f0-9-]{36}\.mp4$/i.test(token)) return new Response(null, { status: 404 });
+  const f = result(
+    await finals()
+      .select("media_path")
+      .eq("media_token", token.slice(0, -4))
+      .gt("media_expires_at", new Date().toISOString())
+      .in("state", [
+        "sending",
+        "accepted",
+        "sent",
+        "delivered",
+        "read",
+        "sms_pending",
+        "sms_sending",
+        "sms_sent",
+        "sms_delivered",
+        "unknown",
+      ])
+      .maybeSingle(),
+  );
+  if (!f?.media_path) return new Response(null, { status: 404 });
+  const signed = result(
+    await videoDb.storage.from(VIDEO_BUCKET).createSignedUrl(f.media_path, 120),
+  );
+  if (!signed) return new Response(null, { status: 404 });
+  const range = request.headers.get("range");
+  const response = await fetch(signed.signedUrl, {
+    method: request.method,
+    redirect: "manual",
+    headers: range ? { Range: range } : {},
+  });
+  const headers = new Headers({
+    "Content-Type": "video/mp4",
+    "Cache-Control": "private, max-age=60",
+    "Referrer-Policy": "no-referrer",
+    "Accept-Ranges": "bytes",
+  });
+  for (const h of ["Content-Length", "Content-Range"])
+    if (response.headers.has(h)) headers.set(h, response.headers.get(h)!);
+  return new Response(response.body, { status: response.status, headers });
+}
