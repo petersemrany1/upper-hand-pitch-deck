@@ -118,6 +118,7 @@ export type Database = {
           answered: boolean | null
           appointment_id: string | null
           attempt: number
+          callback_at: string | null
           created_at: string
           disconnection_reason: string | null
           duration_ms: number | null
@@ -142,6 +143,7 @@ export type Database = {
           answered?: boolean | null
           appointment_id?: string | null
           attempt: number
+          callback_at?: string | null
           created_at?: string
           disconnection_reason?: string | null
           duration_ms?: number | null
@@ -165,6 +167,7 @@ export type Database = {
           answered?: boolean | null
           appointment_id?: string | null
           attempt?: number
+          callback_at?: string | null
           created_at?: string
           disconnection_reason?: string | null
           duration_ms?: number | null
@@ -10558,6 +10561,10 @@ export type Database = {
       ai_confirm_appointment: { Args: { p_call: string }; Returns: string }
       ai_flag_appointment: {
         Args: { p_call: string; p_note: string; p_outcome: string }
+        Returns: undefined
+      }
+      ai_schedule_callback: {
+        Args: { p_at: string; p_call: string; p_note: string }
         Returns: undefined
       }
       apply_lead_auto_text_reply_intent: {

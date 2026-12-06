@@ -316,6 +316,13 @@
       "when": 1796545552797,
       "tag": "0044_applicant_video_workflow",
       "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1796547181106,
+      "tag": "0045_ruby_callbacks",
+      "breakpoints": true
     }
   ]
 }
