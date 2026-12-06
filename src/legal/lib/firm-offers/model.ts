@@ -6,18 +6,42 @@ const showCountSchema = z.number().int().min(1).max(MAX_SHOW_COUNT);
 
 export const businessDetailsSchema = z
   .object({
-    legalName: z.string().trim().min(2, "Enter the firm legal name").max(180),
-    registration: z
+    legalName: z.string().trim().max(180),
+    registration: z.string().trim().max(20),
+    address: z.string().trim().max(240),
+    billingEmail: z
       .string()
       .trim()
-      .refine(
-        (v) => /^(\d{9}|\d{11})$/.test(v.replace(/\s/g, "")),
-        "Enter a 9-digit ACN or 11-digit ABN",
-      ),
-    address: z.string().trim().min(8, "Enter the registered business address").max(240),
-    billingEmail: z.string().trim().email("Enter a valid billing email").max(180),
+      .email("Enter a valid billing email")
+      .max(180),
+    /**
+     * The firm isn't set up yet: legal name, ABN/ACN and address are left blank
+     * on the PDF and the firm types them into Annature boxes when it signs.
+     */
+    firmCompletes: z.boolean().optional(),
   })
-  .strict();
+  .strict()
+  .superRefine((d, ctx) => {
+    if (d.firmCompletes) return;
+    if (d.legalName.length < 2)
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["legalName"],
+        message: "Enter the firm legal name",
+      });
+    if (!/^(\d{9}|\d{11})$/.test(d.registration.replace(/\s/g, "")))
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["registration"],
+        message: "Enter a 9-digit ACN or 11-digit ABN",
+      });
+    if (d.address.length < 8)
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["address"],
+        message: "Enter the registered business address",
+      });
+  });
 export type BusinessDetails = z.infer<typeof businessDetailsSchema>;
 
 export const offerDraftSchema = z
@@ -60,7 +84,8 @@ export const offerDraftSchema = z
     // The older automated-invoice workflow still uses fixed ten-show packs.
     if (
       d.workflow !== "call_signing" &&
-      ((d.showCount ?? 10) !== 10 || (d.arrangement === "split" && (d.firstBlockShows ?? 5) !== 5))
+      ((d.showCount ?? 10) !== 10 ||
+        (d.arrangement === "split" && (d.firstBlockShows ?? 5) !== 5))
     )
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
@@ -169,7 +194,8 @@ export type Offer = {
 export const TEMPLATE_VERSION = "bold-combined-2026-10-21-v5";
 
 export function preparedFirmDetails(draft: OfferDraft): FirmDetails {
-  const business = businessDetailsSchema.parse(draft.businessDetails);
+  const { firmCompletes: _firmCompletes, ...business } =
+    businessDetailsSchema.parse(draft.businessDetails);
   return {
     ...business,
     tradingName: draft.firmName,
@@ -187,13 +213,25 @@ export function pricing(
   showCount = 10,
   firstBlockShows = Math.ceil(showCount / 2),
 ) {
-  if (!Number.isSafeInteger(priceCents) || priceCents < 100 || priceCents > 10000000)
+  if (
+    !Number.isSafeInteger(priceCents) ||
+    priceCents < 100 ||
+    priceCents > 10000000
+  )
     throw new Error("Invalid price");
-  if (!Number.isSafeInteger(showCount) || showCount < 1 || showCount > MAX_SHOW_COUNT)
-    throw new Error(`Enter a whole number of shows between 1 and ${MAX_SHOW_COUNT}`);
+  if (
+    !Number.isSafeInteger(showCount) ||
+    showCount < 1 ||
+    showCount > MAX_SHOW_COUNT
+  )
+    throw new Error(
+      `Enter a whole number of shows between 1 and ${MAX_SHOW_COUNT}`,
+    );
   if (
     arrangement === "split" &&
-    (!Number.isSafeInteger(firstBlockShows) || firstBlockShows < 1 || firstBlockShows >= showCount)
+    (!Number.isSafeInteger(firstBlockShows) ||
+      firstBlockShows < 1 ||
+      firstBlockShows >= showCount)
   )
     throw new Error("Split payments need at least one show in each block");
   const blockShows = arrangement === "split" ? firstBlockShows : showCount;
@@ -235,9 +273,11 @@ export function parsePrice(value: string): number {
   return cents;
 }
 export function nextStep(o: Offer) {
-  if (["withdrawn", "declined", "revision_requested"].includes(o.proposal)) return "On hold";
+  if (["withdrawn", "declined", "revision_requested"].includes(o.proposal))
+    return "On hold";
   if (!o.details) return "Confirm firm details";
-  if (o.signature === "awaiting_peter") return "Awaiting Peter’s countersignature";
+  if (o.signature === "awaiting_peter")
+    return "Awaiting Peter’s countersignature";
   if (o.signature !== "executed") return "Sign agreement";
   if (o.payments[0]?.status === "processing") return "Payment processing";
   if (o.payments[0]?.status !== "paid") return "Payment";
@@ -263,7 +303,9 @@ export function reminderAction(o: Offer): "sign" | "pay" | null {
     return null;
   if (o.signature === "awaiting_peter") return null;
   if (o.signature !== "executed") return "sign";
-  return ["awaiting_payment", "partially_paid", "failed"].includes(o.payments[0]?.status ?? "")
+  return ["awaiting_payment", "partially_paid", "failed"].includes(
+    o.payments[0]?.status ?? "",
+  )
     ? "pay"
     : null;
 }
@@ -283,7 +325,8 @@ export function reminderSlot(
   timezone = "Australia/Sydney",
 ): number | null {
   const elapsed = Math.round(
-    (Date.parse(localDay(now, timezone)) - Date.parse(localDay(new Date(sentAt), timezone))) /
+    (Date.parse(localDay(now, timezone)) -
+      Date.parse(localDay(new Date(sentAt), timezone))) /
       86400000,
   );
   const hour = Number(
@@ -318,9 +361,12 @@ export function paymentState(
   )
     throw new Error("Invoice identity or amount mismatch");
   if (invoice.version < (expected.version ?? -1)) return expected.status;
-  if (["reversed", "disputed"].includes(expected.status)) return expected.status; // admin reconciliation required
-  if (["REFUNDED", "PARTIALLY_REFUNDED"].includes(invoice.status)) return "reversed";
-  if (invoice.status === "PAID" && invoice.amount === expected.amountCents) return "paid";
+  if (["reversed", "disputed"].includes(expected.status))
+    return expected.status; // admin reconciliation required
+  if (["REFUNDED", "PARTIALLY_REFUNDED"].includes(invoice.status))
+    return "reversed";
+  if (invoice.status === "PAID" && invoice.amount === expected.amountCents)
+    return "paid";
   if (invoice.status === "PAYMENT_PENDING") return "processing";
   if (invoice.status === "PARTIALLY_PAID") return "partially_paid";
   if (["FAILED", "CANCELED"].includes(invoice.status)) return "failed";
@@ -364,13 +410,20 @@ export function nextReminderAt(
   for (let i = 0; i <= 8 * 24; i++) {
     const at = new Date(now.getTime() + i * 3600000);
     const slot = reminderSlot(o.sentAt, at, o.timezone);
-    if (slot !== null && !completedSteps.includes(slot)) return at.toISOString();
+    if (slot !== null && !completedSteps.includes(slot))
+      return at.toISOString();
   }
   return null;
 }
-export function blockDueLabel(p: PaymentRequest, now = new Date(), timezone = "Australia/Sydney") {
+export function blockDueLabel(
+  p: PaymentRequest,
+  now = new Date(),
+  timezone = "Australia/Sydney",
+) {
   if (p.status === "paid") return "Paid";
   if (["reversed", "disputed", "processing"].includes(p.status))
     return p.status.replaceAll("_", " ");
-  return p.dueDate < localDay(now, timezone) ? "Overdue" : "Awaiting next-block payment";
+  return p.dueDate < localDay(now, timezone)
+    ? "Overdue"
+    : "Awaiting next-block payment";
 }
