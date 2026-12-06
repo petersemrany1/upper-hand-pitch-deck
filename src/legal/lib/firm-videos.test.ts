@@ -34,9 +34,20 @@ test("only offers the correct greeting for review, with holds taking priority", 
 test("approval does not imply a send and keeps pending calls visible", () => {
   expect(reviewSummary({ ...row, clip_state: "approved" })).toEqual({
     group: "waiting",
-    label: "Approved · sending paused",
+    label: "Greeting approved · full video still needed",
   });
   expect(reviewSummary({ ...row, clip_state: "approved", next_step: "await_calls" }).label).toBe(
     "Approved · waiting for calls",
   );
+});
+
+import { greetsApplicant } from "./firm-final-video-media";
+
+test("requires the applicant’s name in the greeting, even when the presenter has the same name", () => {
+  const words = (line: string) => line.split(" ").map((text, i) => ({text, startMs: 200 * i}));
+  expect(greetsApplicant(words("Hey Peter, it’s Peter here"), "Peter")).toBe(true);
+  expect(greetsApplicant(words("Hey John, it’s Peter here"), "Peter")).toBe(false);
+  expect(greetsApplicant(words("It’s Peter here from BOLD"), "Peter")).toBe(false);
+  expect(greetsApplicant(words("Hey Bonnie Jean, it’s Peter"), "Bonnie-Jean")).toBe(true);
+  expect(greetsApplicant([{text:"Hey",startMs:0},{text:"Peter",startMs:7000}], "Peter")).toBe(false);
 });

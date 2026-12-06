@@ -143,7 +143,7 @@ export const openFinalUpload = createServerFn({ method: "POST" })
     await access(context.supabase as SupabaseClient, data.applicationId);
     return (await import("./firm-final-video.server")).finalUploadSlot(data.applicationId);
   });
-const finalUpload = app.extend({ video: id, asset: id });
+const finalUpload = app.extend({ video: id, asset: id, heardName: z.string().trim().min(1).max(120) });
 export const attachFinalVideo = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: z.infer<typeof finalUpload>) => finalUpload.parse(d))
@@ -151,7 +151,7 @@ export const attachFinalVideo = createServerFn({ method: "POST" })
     await access(context.supabase as SupabaseClient, data.applicationId);
     await (
       await import("./firm-final-video.server")
-    ).finishFinal(data.applicationId, data.video, data.asset);
+    ).finishFinal(data.applicationId, data.video, data.asset, data.heardName);
     return { ok: true };
   });
 const decide = app.extend({

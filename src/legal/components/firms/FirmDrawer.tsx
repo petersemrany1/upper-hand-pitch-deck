@@ -31,6 +31,7 @@ import {
 } from "@/legal/lib/firm-calling.functions";
 import { usePhoneViewport } from "@/hooks/use-phone-viewport";
 import { FirmContactEditor } from "./FirmContactEditor";
+import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { FirmFinalVideo } from "./FirmFinalVideo";
 import { FirmDealOverview } from "./FirmDealOverview";
 import {
@@ -179,6 +180,19 @@ export function FirmDrawer({
     document.addEventListener("keydown", escape);
     return () => document.removeEventListener("keydown", escape);
   }, [onClose]);
+  const [reviewOpen, setReviewOpen] = useState(Boolean(reviewVersion));
+  if (reviewOpen && reviewVersion) {
+    return (
+      <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
+        <DialogContent className="max-h-[96dvh] w-[min(100%,52rem)] max-w-none overflow-y-auto p-4 sm:p-6">
+          <DialogTitle className="pr-10 text-2xl">Video for {personName(app) || displayName(app)}</DialogTitle>
+          <DialogDescription>Listen for the applicant’s name in the opening.</DialogDescription>
+          <FirmFinalVideo id={app.id} expectedName={app.first_name ?? ""} next={app.crm_video_next ?? ""} linked={reviewVersion} />
+          <button className="justify-self-start py-2 text-sm underline" onClick={() => setReviewOpen(false)}>View applicant’s deal</button>
+        </DialogContent>
+      </Dialog>
+    );
+  }
   const stageControl = (
     <label className="crm-stage-select">
       <StageDot stage={app.stage} />
@@ -398,7 +412,7 @@ export function FirmDrawer({
             )}
           </div>
           <div className="crm-notes-panel" hidden={panel !== "overview"}>
-            {app.crm_video_next && <FirmFinalVideo id={app.id} next={app.crm_video_next} linked={reviewVersion} onHistory={()=>setPanel("videos")}/>}
+            {app.crm_video_next && <FirmFinalVideo id={app.id} expectedName={app.first_name ?? ""} next={app.crm_video_next} onHistory={()=>setPanel("videos")}/>}
             <FirmDealOverview
               stageControl={stageControl}
               app={app}
