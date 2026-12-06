@@ -2,12 +2,14 @@ import { useEffect, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { supabase } from "@/integrations/supabase/client";
+import { observeOpening } from "@/legal/lib/firm-opening-motion";
 import { VIDEO_BUCKET } from "@/legal/lib/firm-videos";
 import {
   getFinalVideo,
   openFinalUpload,
   attachFinalVideo,
   decideFinalVideo,
+  confirmFinalOpening,
 } from "@/legal/lib/firm-videos.functions";
 const btn =
   "min-h-10 rounded-md border px-3 py-2 text-sm font-medium disabled:opacity-50";
@@ -28,6 +30,7 @@ export function FirmFinalVideo({
     start = useServerFn(openFinalUpload),
     attach = useServerFn(attachFinalVideo),
     decide = useServerFn(decideFinalVideo),
+    confirmOpening = useServerFn(confirmFinalOpening),
     qc = useQueryClient();
   const info = useQuery({
     queryKey: ["firm-final", id],
@@ -40,6 +43,17 @@ export function FirmFinalVideo({
     [wa, setWa] = useState(false),
     [sms, setSms] = useState(false),
     [latest, useLatest] = useState(false);
+  const [quality, setQuality] = useState<{
+    id: string;
+    passed: boolean;
+  } | null>(null);
+  const [openingName, setOpeningName] = useState("");
+  useEffect(() => {
+    setOpeningName("");
+    setQuality(null);
+    setWa(false);
+    setSms(false);
+  }, [id, f?.id]);
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState("");
   const [previewPlayed, setPreviewPlayed] = useState(false);
@@ -155,7 +169,16 @@ export function FirmFinalVideo({
             // Polling renews the signed URL. Keep the active media source so a
             // background refresh cannot jump a playing or paused clip to zero.
             src={played?.id === f.id ? played.url : f.url}
-            onPlay={(event) => play({ id: f.id, url: event.currentTarget.currentSrc })}
+            onPlay={(event) =>
+              play({ id: f.id, url: event.currentTarget.currentSrc })
+            }
+            onPlayCapture={(e) => {
+              if (f.state !== "review" || f.openingApproved) return;
+              observeOpening(e.currentTarget, (passed) =>
+                setQuality({ id: f.id, passed }),
+              );
+            }}
+            crossOrigin="anonymous"
             onError={() => {
               if (f.url && played?.id === f.id && played.url !== f.url)
                 play({ id: f.id, url: f.url });
@@ -166,30 +189,80 @@ export function FirmFinalVideo({
       )}
       {!stale && f?.state === "review" && info.data?.reviewer && (
         <div className="space-y-3">
-          <label className="flex items-start gap-2 text-sm">
-            <input
-              type="checkbox"
-              checked={wa}
-              onChange={(e) => setWa(e.target.checked)}
-            />
-            This applicant agreed to this WhatsApp follow-up.
-          </label>
-          <label className="flex items-start gap-2 text-sm">
-            <input
-              type="checkbox"
-              checked={sms}
-              onChange={(e) => setSms(e.target.checked)}
-            />
-            If their mobile is unavailable on WhatsApp, they agreed to one SMS
-            with the video link.
-          </label>
-          <button
-            className={btn + " bg-primary text-primary-foreground"}
-            disabled={write.isPending || played?.id !== f.id || !wa}
-            onClick={() => submit(true)}
-          >
-            Approve for delivery
-          </button>
+          {!f.openingApproved ? (
+            <div className="space-y-2 rounded-md border p-3">
+              <p className="font-semibold">Check the opening</p>
+              <p className="text-sm">
+                Play the first four seconds with sound. Listen for the name in
+                your voice and check that your mouth moves naturally.
+              </p>
+              {quality?.id === f.id && !quality.passed && (
+                <p role="status">
+                  The opening could not be verified. Replay from the start or
+                  request a new take.
+                </p>
+              )}
+              <label className="block text-sm">
+                Name you heard
+                <input
+                  className="mt-1 block w-full rounded border p-2"
+                  value={openingName}
+                  onChange={(e) => setOpeningName(e.target.value)}
+                />
+              </label>
+              <button
+                className={btn}
+                disabled={
+                  write.isPending ||
+                  quality?.id !== f.id ||
+                  !quality.passed ||
+                  !openingName.trim() ||
+                  openingName.trim().toLowerCase() !==
+                    expectedName.trim().toLowerCase()
+                }
+                onClick={() =>
+                  write.mutate(async () => {
+                    await confirmOpening({
+                      data: {
+                        applicationId: id,
+                        video: f.id,
+                        heardName: openingName,
+                      },
+                    });
+                  })
+                }
+              >
+                Voice and lips match · approve opening
+              </button>
+            </div>
+          ) : (
+            <>
+              <label className="flex items-start gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={wa}
+                  onChange={(e) => setWa(e.target.checked)}
+                />
+                This applicant agreed to this WhatsApp follow-up.
+              </label>
+              <label className="flex items-start gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={sms}
+                  onChange={(e) => setSms(e.target.checked)}
+                />
+                If their mobile is unavailable on WhatsApp, they agreed to one
+                SMS with the video link.
+              </label>
+              <button
+                className={btn + " bg-primary text-primary-foreground"}
+                disabled={write.isPending || played?.id !== f.id || !wa}
+                onClick={() => submit(true)}
+              >
+                Approve for delivery
+              </button>
+            </>
+          )}
           <details>
             <summary className="cursor-pointer text-sm font-medium">
               Request changes
@@ -225,8 +298,8 @@ export function FirmFinalVideo({
               Attach a finished video
             </summary>
             <p className="my-2 text-xs">
-              Play the opening and enter the name you hear before emailing
-              Peter.
+              Play the opening and enter the name you hear to save a private
+              draft.
             </p>
             <input
               type="file"
@@ -273,7 +346,7 @@ export function FirmFinalVideo({
                   disabled={!canAttach || write.isPending}
                   onClick={() => write.mutate(() => upload(file))}
                 >
-                  Send for review
+                  Save private draft
                 </button>
               </div>
             )}

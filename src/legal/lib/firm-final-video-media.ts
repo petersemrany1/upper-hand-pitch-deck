@@ -51,11 +51,17 @@ export function greetsApplicant(
   )
     return false;
   let spoken = "";
-  for (const word of words.slice(1)) {
-    if (word.startMs > 2500) break;
+  for (let index = 1; index < words.length; index++) {
+    const word = words[index];
+    if (!Number.isFinite(word.startMs) || word.startMs < 0 || word.startMs > 2500) break;
     spoken += letters(word.text);
-    if (spoken === name) return true;
     if (!name.startsWith(spoken)) break;
+    if (spoken === name) {
+      // Templates continue with Peter introducing himself. A matching prefix of
+      // another person's name and a second given name are not sufficient.
+      const next = words.slice(index + 1).map(w => letters(w.text)).find(Boolean);
+      return next === "its" || next === "it" || next === "this" || next === "im" || next === "i";
+    }
   }
   return false;
 }

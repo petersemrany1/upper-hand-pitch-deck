@@ -1,3 +1,4 @@
+import { legalEnv } from "@/legal/runtime/env";
 import sampleVideo from "@/assets/firm-video-template-sample.mp4?inline";
 import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -69,6 +70,7 @@ export async function finalDetails(id: string, actor: string) {
           emailError: f.email_error,
           error: f.last_error,
           url: signed?.signedUrl ?? null,
+          openingApproved: f.render_phase === "opening_approved",
         }
       : null,
     reviewer: actor === settings.reviewer,
@@ -89,12 +91,15 @@ export async function finalUploadSlot(app: string) {
   return { id, asset, path, token: slot.token };
 }
 export async function reviewEmail(f: FinalVideo) {
+  if (f.render_phase !== "opening_approved" || !f.media_path) return;
   const before = new Date(Date.now() - 15 * 60000).toISOString();
   const claim = result(
     await finals()
       .update({ email_attempt_at: new Date().toISOString() })
       .eq("id", f.id)
       .eq("state", "review")
+      .eq("render_phase", "opening_approved")
+      .eq("media_path", f.media_path)
       .is("review_email_at", null)
       .or("email_attempt_at.is.null,email_attempt_at.lt." + before)
       .select("id")
@@ -151,6 +156,8 @@ export async function finishFinal(app: string, id: string, asset: string, heardN
       .update({
         media_path: path,
         state: "review",
+        render_phase: "opening_review",
+        render_input: asset === f.render_key ? f.render_input : null,
         last_error: null,
         updated_at: new Date().toISOString(),
       })
@@ -160,7 +167,21 @@ export async function finishFinal(app: string, id: string, asset: string, heardN
       .maybeSingle(),
   ) as FinalVideo | null;
   if (!saved) throw Error("Another version was attached. Refresh the record.");
-  await reviewEmail(saved);
+}
+export async function approveFinalOpening(app: string, id: string, actor: string, heardName: string) {
+  const [f, settings] = await Promise.all([getFinal(app), videoSettings()]);
+  if (actor !== settings.reviewer) throw Error("Only Peter can approve this opening.");
+  if (!f || f.id !== id || f.state !== "review" || !f.media_path)
+    throw Error("This take has changed. Open the current video.");
+  if (heardName.trim().normalize("NFC").toLowerCase() !== f.first_name.trim().normalize("NFC").toLowerCase())
+    throw Error("The spoken name must match this applicant.");
+  // Each version has one immutable asset. A replacement starts a fresh version.
+  const row = result(await finals()
+    .update({ render_phase: "opening_approved", updated_at: new Date().toISOString() })
+    .eq("id", id).eq("application_id", app).eq("media_path", f.media_path)
+    .eq("state", "review").select("*").maybeSingle()) as FinalVideo | null;
+  if (!row) throw Error("This take has changed. Open the current video.");
+  await reviewEmail(row);
 }
 export async function decideFinal(
   app: string,
@@ -171,6 +192,13 @@ export async function decideFinal(
   wa: boolean,
   sms: boolean,
 ) {
+  if (approve) {
+    if (app === legalEnv["SYNC_TEST_APPLICATION_ID"])
+      throw Error("Private test only. Applicant delivery is paused.");
+    const current = await getFinal(app);
+    if (current?.id !== id || current.render_phase !== "opening_approved")
+      throw Error("Review the spoken name, voice and lip movement in this opening first.");
+  }
   result(
     await videoDb.rpc("legal_decide_final_video", {
       p_app: app,
@@ -198,6 +226,10 @@ function transportError(f: FinalVideo, from: string, reason: string) {
 }
 export const WA_FROM = "whatsapp:+61495051956";
 async function sendApproved(f: FinalVideo) {
+  if (f.application_id === legalEnv["SYNC_TEST_APPLICATION_ID"]) {
+    await transportError(f, f.state, "Private test only. Applicant delivery is paused.");
+    return;
+  }
   const sms = f.state === "sms_pending";
   const phone = toAuE164(f.phone_snapshot);
   if (
@@ -413,6 +445,7 @@ export async function runFinalWorkflow() {
     finals()
       .select("*")
       .eq("state", "review")
+      .eq("render_phase", "opening_approved")
       .is("review_email_at", null)
       .or("email_attempt_at.is.null,email_attempt_at.lt." + stale)
       .limit(10),
