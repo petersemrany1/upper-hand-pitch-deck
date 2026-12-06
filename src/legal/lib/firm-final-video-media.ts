@@ -16,7 +16,10 @@ export function requireCompleteVideo(bytes: Uint8Array) {
           const scale = i + (v === 1 ? 28 : 20);
           if ((v === 0 || v === 1) && scale + (v === 1 ? 12 : 8) <= i + sub) {
             const t = view.getUint32(scale),
-              ticks = v === 1 ? Number(view.getBigUint64(scale + 4)) : view.getUint32(scale + 4);
+              ticks =
+                v === 1
+                  ? Number(view.getBigUint64(scale + 4))
+                  : view.getUint32(scale + 4);
             if (t > 0 && ticks / t >= 20 && ticks / t <= 3600) return;
           }
         }
@@ -28,4 +31,31 @@ export function requireCompleteVideo(bytes: Uint8Array) {
   throw Error(
     "Upload the finished applicant video with the full body. Short voice checks and openings belong in greeting review.",
   );
+}
+
+/** Check the addressee in the opening salutation, before the presenter introduces himself. */
+export function greetsApplicant(
+  words: { text: string; startMs: number }[],
+  expected: string,
+) {
+  const letters = (text: string) =>
+    text
+      .normalize("NFC")
+      .toLowerCase()
+      .replace(/[^\p{L}\p{M}]/gu, "");
+  const name = letters(expected);
+  if (
+    !name ||
+    !words.length ||
+    !["hi", "hey", "hello"].includes(letters(words[0].text))
+  )
+    return false;
+  let spoken = "";
+  for (const word of words.slice(1)) {
+    if (word.startMs > 2500) break;
+    spoken += letters(word.text);
+    if (spoken === name) return true;
+    if (!name.startsWith(spoken)) break;
+  }
+  return false;
 }

@@ -31,7 +31,11 @@ export function findFirmDuplicates(
 ): Map<string, FirmDuplicateMatch[]> {
   const emails = new Map<string, FirmApplication[]>();
   const phones = new Map<string, FirmApplication[]>();
-  const keys = applications.map((application) => {
+  // Historical verification fixtures share the owner’s mobile. Keep their audit records
+  // accessible without presenting them as other applications from the same law firm.
+  const fixtures = new Set(["test — make four-minute verification", "test — bold sms verification"]);
+  const keys = applications.filter((app) => !(app.stage === "dead" &&
+    fixtures.has(app.firm_name?.trim().toLowerCase() ?? ""))).map((application) => {
     const email = emailKey(application.email);
     const phone = phoneKey(application.phone);
     for (const [index, key] of [

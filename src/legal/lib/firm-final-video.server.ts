@@ -106,13 +106,14 @@ export async function reviewEmail(f: FinalVideo) {
   const note = await sendFirmHandover({
     from: "Bold Alerts <alerts@bold-patients.com>",
     to: [FIRM_ALERT_TO],
-    subject: "Review " + name + "’s BOLD video · version " + f.version,
+    subject: "Watch " + name + "’s video · BOLD review",
     text:
       "Hi Peter,\n\n" +
       name +
       "’s " +
       (f.template === "benefits-v1" ? "benefits selfie" : "walkthrough selfie") +
-      " is ready. Watch the finished video and choose Approve for delivery or Request changes on their record.\n\n" +
+      " (version " + f.version + ") is ready for your review. Listen for “" + name +
+      "” in the opening. If the greeting sounds right, you can approve delivery. Otherwise choose Request changes.\n\nWatch the video:\n" +
       link +
       "\n\nOpening this link does not send a message.\nBOLD",
     idempotencyKey: "firm-final-review/" + f.id,
@@ -127,9 +128,11 @@ export async function reviewEmail(f: FinalVideo) {
       .eq("id", f.id),
   );
 }
-export async function finishFinal(app: string, id: string, asset: string) {
+export async function finishFinal(app: string, id: string, asset: string, heardName: string) {
   const f = await getFinal(app);
   if (!f || f.id !== id) throw Error("The applicant’s version changed. Refresh the record.");
+  if (!heardName.trim() || heardName.trim().normalize("NFC").toLowerCase() !== f.first_name.trim().normalize("NFC").toLowerCase())
+    throw Error("The spoken name must match the applicant before this video can go to review.");
   const path = "finished/" + app + "/" + id + "/" + asset + ".mp4";
   if (f.state === "review" && f.media_path === path) {
     await reviewEmail(f);

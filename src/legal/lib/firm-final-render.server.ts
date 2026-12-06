@@ -1,3 +1,4 @@
+import { greetsApplicant } from "./firm-final-video-media";
 import { legalEnv } from "@/legal/runtime/env";
 import { VIDEO_BUCKET } from "./firm-videos";
 import {
@@ -19,7 +20,12 @@ type Job = {
   speakerCount?: number;
   outputUrl?: string;
 };
-async function sync(path: string, key: string, body?: unknown, id?: string): Promise<Job> {
+async function sync(
+  path: string,
+  key: string,
+  body?: unknown,
+  id?: string,
+): Promise<Job> {
   const r = await fetch("https://api.sync.so/v2/" + path, {
     method: body ? "POST" : "GET",
     headers: {
@@ -37,8 +43,10 @@ async function sync(path: string, key: string, body?: unknown, id?: string): Pro
 export async function advanceRender(f: FinalVideo) {
   const s = await videoSettings(),
     key = legalEnv["SYNC_API_KEY"],
-    source = f.template === "benefits-v1" ? s.benefits_source : s.walkthrough_source;
-  const next = (minutes: number) => new Date(Date.now() + minutes * 60000).toISOString();
+    source =
+      f.template === "benefits-v1" ? s.benefits_source : s.walkthrough_source;
+  const next = (minutes: number) =>
+    new Date(Date.now() + minutes * 60000).toISOString();
   const claim = result(
     await finals()
       .update({ next_check_at: next(3) })
@@ -76,7 +84,8 @@ export async function advanceRender(f: FinalVideo) {
     !q ||
     !["walkthrough", "benefits", "await_calls"].includes(q.next_step) ||
     q.first_name?.trim() !== f.first_name ||
-    q.walkthrough_status !== (f.template === "benefits-v1" ? "received" : "not_received")
+    q.walkthrough_status !==
+      (f.template === "benefits-v1" ? "received" : "not_received")
   )
     return;
   try {
@@ -91,16 +100,21 @@ export async function advanceRender(f: FinalVideo) {
       );
     } else {
       const route =
-        phase === "transcription"
+        phase === "transcription" || phase === "verify_greeting"
           ? "transcriptions"
           : phase === "dialogue"
             ? "dialogue-edits"
             : "generate";
       job = await sync(route + "/" + encodeURIComponent(f.render_job), key);
       if (
-        ["FAILED", "REJECTED", "CANCELED", "CANCELLED", "COMPLETED_PARTIAL", "NO_OP"].includes(
-          job.status,
-        )
+        [
+          "FAILED",
+          "REJECTED",
+          "CANCELED",
+          "CANCELLED",
+          "COMPLETED_PARTIAL",
+          "NO_OP",
+        ].includes(job.status)
       )
         throw Error("Sync could not finish this take (" + job.status + ").");
       if (job.status === "COMPLETED") {
@@ -108,7 +122,8 @@ export async function advanceRender(f: FinalVideo) {
           const t = job.transcript,
             words = t?.segments.flatMap((s) => s.words) || [],
             old = f.template === "benefits-v1" ? "john" : "justin";
-          const clean = (s: string) => s.toLowerCase().replace(/[^\p{L}]/gu, "");
+          const clean = (s: string) =>
+            s.toLowerCase().replace(/[^\p{L}]/gu, "");
           if (
             !t ||
             (job.speakerCount ?? t.speakerCount) !== 1 ||
@@ -117,7 +132,9 @@ export async function advanceRender(f: FinalVideo) {
             clean(words[1].text) !== old ||
             words[1].startMs > 2200
           )
-            throw Error("Check the opening and original name in the source video.");
+            throw Error(
+              "Check the opening and original name in the source video.",
+            );
           job = await sync(
             "dialogue-edits",
             key,
@@ -129,7 +146,9 @@ export async function advanceRender(f: FinalVideo) {
                 {
                   kind: "change",
                   wordId: words[1].id,
-                  replacement: f.first_name + (words[1].text.match(/[,!.?]+$/u)?.[0] ?? ""),
+                  replacement:
+                    f.first_name +
+                    (words[1].text.match(/[,!.?]+$/u)?.[0] ?? ""),
                 },
               ],
             },
@@ -148,6 +167,15 @@ export async function advanceRender(f: FinalVideo) {
             f.render_key + "/generation",
           );
           phase = "generation";
+        } else if (phase === "verify_greeting") {
+          const words =
+            job.transcript?.segments.flatMap((segment) => segment.words) ?? [];
+          if (!greetsApplicant(words, f.first_name))
+            throw Error(
+              "The finished video did not confirm the applicant’s name in the opening greeting. Review the take before sending it to Peter.",
+            );
+          await finishFinal(f.application_id, f.id, f.render_key, f.first_name);
+          return;
         } else {
           if (!job.outputUrl || new URL(job.outputUrl).protocol !== "https:")
             throw Error("Sync did not return a finished MP4.");
@@ -155,7 +183,8 @@ export async function advanceRender(f: FinalVideo) {
             signal: AbortSignal.timeout(40000),
             redirect: "manual",
           });
-          if (!out.ok || !out.body) throw Error("The completed render could not be retrieved.");
+          if (!out.ok || !out.body)
+            throw Error("The completed render could not be retrieved.");
           const reader = out.body.getReader(),
             chunks: Uint8Array<ArrayBuffer>[] = [];
           let size = 0;
@@ -165,11 +194,20 @@ export async function advanceRender(f: FinalVideo) {
             size += value.length;
             if (size > 16_000_000) {
               await reader.cancel();
-              throw Error("Attach a compressed copy of the finished render (under 16 MB).");
+              throw Error(
+                "Attach a compressed copy of the finished render (under 16 MB).",
+              );
             }
             chunks.push(new Uint8Array(value));
           }
-          const path = "finished/" + f.application_id + "/" + f.id + "/" + f.render_key + ".mp4";
+          const path =
+            "finished/" +
+            f.application_id +
+            "/" +
+            f.id +
+            "/" +
+            f.render_key +
+            ".mp4";
           const up = await videoDb.storage
             .from(VIDEO_BUCKET)
             .upload(path, new Blob(chunks, { type: "video/mp4" }), {
@@ -178,8 +216,20 @@ export async function advanceRender(f: FinalVideo) {
             });
           if (up.error && !/exist|duplicate/i.test(up.error.message))
             throw Error("The finished render could not be stored.");
-          await finishFinal(f.application_id, f.id, f.render_key);
-          return;
+          const signed = result(
+            await videoDb.storage
+              .from(VIDEO_BUCKET)
+              .createSignedUrl(path, 3600),
+          );
+          if (!signed?.signedUrl)
+            throw Error("Cannot verify the finished greeting.");
+          job = await sync(
+            "transcriptions",
+            key,
+            { sourceVideoUrl: signed.signedUrl, endMs: 5000 },
+            f.render_key + "/verify-greeting",
+          );
+          phase = "verify_greeting";
         }
       }
     }
@@ -194,7 +244,8 @@ export async function advanceRender(f: FinalVideo) {
   } catch (e) {
     await update({
       state: "blocked",
-      last_error: e instanceof Error ? e.message : "The render needs attention.",
+      last_error:
+        e instanceof Error ? e.message : "The render needs attention.",
     });
   }
 }
