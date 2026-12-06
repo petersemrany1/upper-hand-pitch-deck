@@ -200,7 +200,8 @@ export async function verifyWalkthrough(id: string, revision: number, actor: str
         Authorization: "Basic " + Buffer.from(accountSid + ":" + authToken).toString("base64"),
       },
       signal: AbortSignal.timeout(12000),
-      redirect: "error",
+      // A redirect is a failed lookup. Never forward the account header.
+      redirect: "manual",
     },
   );
   if (!res.ok) throw new Error("Twilio could not confirm this receipt. Try again later.");
