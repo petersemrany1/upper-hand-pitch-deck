@@ -35,7 +35,7 @@ export function FirmFinalVideo({
     refetchInterval: 30000,
   });
   const f = info.data?.final;
-  const [played, play] = useState(""),
+  const [played, play] = useState<{ id: string; url: string } | null>(null),
     [notes, setNotes] = useState(""),
     [wa, setWa] = useState(false),
     [sms, setSms] = useState(false),
@@ -152,8 +152,14 @@ export function FirmFinalVideo({
             playsInline
             preload="metadata"
             aria-label="Finished applicant video"
-            src={f.url}
-            onPlay={() => play(f.id)}
+            // Polling renews the signed URL. Keep the active media source so a
+            // background refresh cannot jump a playing or paused clip to zero.
+            src={played?.id === f.id ? played.url : f.url}
+            onPlay={(event) => play({ id: f.id, url: event.currentTarget.currentSrc })}
+            onError={() => {
+              if (f.url && played?.id === f.id && played.url !== f.url)
+                play({ id: f.id, url: f.url });
+            }}
             className="mx-auto block h-[min(60dvh,40rem)] w-full rounded-lg bg-neutral-950 object-contain"
           />
         </>
@@ -179,7 +185,7 @@ export function FirmFinalVideo({
           </label>
           <button
             className={btn + " bg-primary text-primary-foreground"}
-            disabled={write.isPending || played !== f.id || !wa}
+            disabled={write.isPending || played?.id !== f.id || !wa}
             onClick={() => submit(true)}
           >
             Approve for delivery
