@@ -3,12 +3,16 @@ import { FirmPipelineReadOnly } from "@/legal/components/firms/FirmPipelineReadO
 import { CrmPipelineContext } from "@/legal/components/firms/CrmPipelineContext";
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useNavigate as usePortalNavigate } from "@tanstack/react-router";
 import { Link } from "@/legal/runtime/router";
 import { ArrowLeft, ChevronRight, Search } from "lucide-react";
 import { toast } from "sonner";
 
 import { CardSkeleton, FirmCard, StageDot } from "@/legal/components/firms/firm-ui";
+import { FirmWhatsApp } from "@/legal/components/firms/FirmWhatsApp";
 import { FirmVideoQueue } from "@/legal/components/firms/FirmVideoQueue";
+import { getWhatsAppDesk } from "@/legal/lib/firm-whatsapp.functions";
+import { whatsappNextAction } from "@/legal/lib/firm-whatsapp";
 import { listFirmVideoReviews } from "@/legal/lib/firm-videos.functions";
 import { reviewSummary, nextVideoAction } from "@/legal/lib/firm-videos";
 import { FirmDrawer } from "@/legal/components/firms/FirmDrawer";
@@ -86,11 +90,17 @@ function FirmsPage() {
     refetchInterval: 20_000,
   });
   const getInbox = useServerFn(getFirmConversationInbox);
-  const [view, setView] = useState<"pipeline" | "inbox" | "missed" | "meetings" | "videos">(() => {
-    if (typeof window === "undefined") return "pipeline";
-    const params = new URLSearchParams(window.location.search);
-    return params.has("google") ? "meetings" : params.get("tab") === "videos" ? "videos" : "pipeline";
-  });
+  const routes = Route.useSearch();
+  const navigate = usePortalNavigate();
+  type FirmView = "pipeline" | "inbox" | "missed" | "meetings" | "videos";
+  const view: FirmView = routes.google || routes.tab === "meetings" ? "meetings"
+    : routes.tab === "videos" || routes.tab === "whatsapp" ? "videos"
+    : routes.tab === "inbox" || routes.tab === "missed" ? routes.tab : "pipeline";
+  const setView = (next: FirmView) => {
+    void navigate({search:(s: Record<string,unknown>)=>({...s,google:undefined,tab:next==="pipeline"?undefined:next==="videos"?"whatsapp":next})} as never);
+  };
+  const getWhatsApp = useServerFn(getWhatsAppDesk);
+  const whatsApp = useQuery({queryKey:["firm-whatsapp","all"],queryFn:()=>getWhatsApp({data:{}}),refetchInterval:15000});
   const getVideos = useServerFn(listFirmVideoReviews);
   const videos = useQuery({ queryKey: ["firm-video-queue", user.id], queryFn: () => getVideos(), refetchInterval: 60000 });
   const videoCount = videos.data?.filter(row => reviewSummary(row).group === "attention").length;
@@ -208,12 +218,16 @@ function FirmsPage() {
 
   const apps = useMemo(() => {
     const videoByFirm = new Map((videos.data ?? []).map(v => [v.application_id,nextVideoAction(v)]));
+    for(const job of [...(whatsApp.data?.rows ?? [])].reverse()) {
+      const next=whatsappNextAction(job.status,job.due_at);
+      if(next)videoByFirm.set(job.application_id,next);
+    }
     const lastContact = new Map((inbox.data ?? []).map(row => [row.application_id, row]));
     return (applications ?? []).map(app => {
       const item = lastContact.get(app.id);
       return { ...app, crm_video_next: videoByFirm.get(app.id), crm_latest_note: summaries?.[app.id]?.latest?.slice(0,320), crm_last_contact_at: item?.last_activity_at, crm_last_contact_preview: item?.preview };
     });
-  }, [applications, inbox.data, summaries, videos.data]);
+  }, [applications, inbox.data, summaries, videos.data, whatsApp.data]);
   const duplicates = useMemo(() => findFirmDuplicates(apps), [apps]);
 
   const filtered = useMemo(() => {
@@ -322,7 +336,7 @@ function FirmsPage() {
             <span className="rounded bg-muted px-1.5 py-0.5 text-[11px] font-medium tabular-nums text-muted-foreground">
               {apps.length}
             </span>
-            <label className="relative ml-auto w-40 sm:w-72">
+            {(!Pipeline || view === "inbox" || view === "missed") && <label className="relative ml-auto w-40 sm:w-72">
               <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
               <span className="sr-only">Search applications</span>
               <input
@@ -331,24 +345,8 @@ function FirmsPage() {
                 placeholder="Search"
                 className="w-full rounded-md border border-border bg-card py-1.5 pr-2 pl-8 text-[13px] outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring"
               />
-            </label>
+            </label>}
           </div>
-        )}
-        {callbackSettings.data?.allowed && (
-          <FirmCallbackSetting
-            enabled={callbackSettings.data.enabled}
-            saving={callbackMutation.isPending}
-            receiver={receiver}
-            onChange={(enabled) => {
-              if (enabled) receiver.startReceiving();
-              callbackMutation.mutate(enabled);
-            }}
-          />
-        )}
-        {callbackSettings.error && (
-          <p role="status" className="px-6 pb-3 text-xs text-muted-foreground">
-            {callbackSettings.error.message}
-          </p>
         )}
         <nav className="flex flex-wrap gap-2 px-4 py-2 sm:px-6" aria-label="Firm views">
           <button
@@ -356,6 +354,7 @@ function FirmsPage() {
               "rounded-md px-3 py-2 text-sm",
               view === "pipeline" && "bg-accent font-semibold",
             )}
+            aria-current={view === "pipeline" ? "page" : undefined}
             onClick={() => setView("pipeline")}
           >
             Pipeline
@@ -365,9 +364,10 @@ function FirmsPage() {
               "rounded-md px-3 py-2 text-sm",
               view === "inbox" && "bg-accent font-semibold",
             )}
+            aria-current={view === "inbox" ? "page" : undefined}
             onClick={() => setView("inbox")}
           >
-            {Pipeline ? "Firm inbox" : "Inbox"}{" "}
+            Inbox{" "}
             {unreadCount > 0 && (
               <span className="ml-1 rounded-full bg-primary px-2 py-0.5 text-primary-foreground">
                 {unreadCount}
@@ -379,6 +379,7 @@ function FirmsPage() {
               "rounded-md px-3 py-2 text-sm",
               view === "missed" && "bg-accent font-semibold",
             )}
+            aria-current={view === "missed" ? "page" : undefined}
             onClick={() => setView("missed")}
           >
             Missed calls
@@ -388,18 +389,37 @@ function FirmsPage() {
               "rounded-md px-3 py-2 text-sm",
               view === "meetings" && "bg-accent font-semibold",
             )}
+            aria-current={view === "meetings" ? "page" : undefined}
             onClick={() => setView("meetings")}
           >
             Meetings
           </button>
-          <button type="button" aria-pressed={view === "videos"} className={cn("rounded-md px-3 py-2 text-sm",view === "videos" && "bg-accent font-semibold")} onClick={() => setView("videos")}>
-            Videos{videoCount ? <span className="ml-1 rounded-full bg-primary px-2 py-0.5 text-primary-foreground">{videoCount}</span> : null}
+          <button type="button" aria-current={view === "videos" ? "page" : undefined} className={cn("rounded-md px-3 py-2 text-sm",view === "videos" && "bg-accent font-semibold")} onClick={() => setView("videos")}>
+            WhatsApp
           </button>
+          {callbackSettings.data?.allowed && <details className="crm-callback-options"><summary aria-label="Incoming call settings">Calls</summary>
+        {callbackSettings.data?.allowed && (
+          <div className="crm-callback-popover"><FirmCallbackSetting
+            enabled={callbackSettings.data.enabled}
+            saving={callbackMutation.isPending}
+            receiver={receiver}
+            onChange={(enabled) => {
+              if (enabled) receiver.startReceiving();
+              callbackMutation.mutate(enabled);
+            }}
+          /></div>
+        )}
+        {callbackSettings.error && (
+          <p role="status" className="px-6 pb-3 text-xs text-muted-foreground">
+            {callbackSettings.error.message}
+          </p>
+        )}
+          </details>}
         </nav>
       </header>
 
       {view === "videos" ? (
-        <FirmVideoQueue admin={role.isAdmin} apps={filtered} rows={videos.data ?? []} loading={isLoading || videos.isLoading} error={!!error || videos.isError} retry={() => {void videos.refetch();void queryClient.invalidateQueries({queryKey:["firm-applications"]});}} open={selectFirm}/>
+        <><FirmWhatsApp admin={role.isAdmin} apps={apps} open={selectFirm}/><details className="mx-auto w-full max-w-4xl rounded-md border"><summary className="cursor-pointer p-4 font-semibold">Personalised video reviews{videoCount ? " · "+videoCount+" to check" : ""}</summary><FirmVideoQueue admin={role.isAdmin} apps={filtered} rows={videos.data ?? []} loading={isLoading || videos.isLoading} error={!!error || videos.isError} retry={() => {void videos.refetch();void queryClient.invalidateQueries({queryKey:["firm-applications"]});}} open={selectFirm}/></details></>
       ) : view === "meetings" ? (
         <FirmMeetingsView onOpenFirm={selectFirm} />
       ) : view === "missed" ? (

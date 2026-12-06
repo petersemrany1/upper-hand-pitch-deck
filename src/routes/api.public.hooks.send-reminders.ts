@@ -53,6 +53,9 @@ export const Route = createFileRoute("/api/public/hooks/send-reminders")({
                 await import("@/legal/lib/firm-booking-follow-up.server");
               return Response.json(await checkFirmBookingConnections());
             }
+            // Check each applicant directly rather than waiting for the bulk calendar scan.
+            const whatsapp = import("@/legal/lib/firm-whatsapp.server")
+              .then(m => m.processFirmWa()).catch(() => ({errors: 1}));
             // Keep booking state current even after SMS jobs finish or are disabled.
             let calendly: unknown;
             let calendlyFailed = false;
@@ -70,7 +73,7 @@ export const Route = createFileRoute("/api/public/hooks/send-reminders")({
             const { runFirmBookingFollowUps } = await import("@/legal/lib/firm-booking-follow-up.server");
             const videos=calendlyFailed ? {held:"Calendar sync unavailable"} : await import("@/legal/lib/firm-final-video.server").then(m=>m.runFinalWorkflow()).catch(()=>({errors:1}));
             return Response.json(
-              { ...(await runFirmBookingFollowUps()), calendly, videos },
+              { ...(await runFirmBookingFollowUps()), calendly, videos, whatsapp: await whatsapp },
               { status: calendlyFailed ? 500 : 200 },
             );
           } catch (error) {

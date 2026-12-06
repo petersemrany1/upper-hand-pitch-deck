@@ -12,7 +12,7 @@ type Content = {
   contents?: Content[];
   meta?: { next_page_url?: string | null };
 };
-async function content(path: string, data?: unknown): Promise<Content> {
+export async function content(path: string, data?: unknown): Promise<Content> {
   const { accountSid, authToken } = twilioEnv();
   const url = new URL(path, "https://content.twilio.com");
   if (url.origin !== "https://content.twilio.com") throw Error("Invalid Content API URL.");

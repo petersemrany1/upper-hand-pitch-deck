@@ -5,6 +5,7 @@ import { getFirmMeetingSummary } from "@/legal/lib/firm-meetings.functions";
 import { useAuth } from "@/hooks/useAuth";
 import { useCompactCrm } from "@/hooks/use-compact-crm";
 import "@/components/business/crm-mobile.css";
+import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuCheckboxItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 import { NotificationBell } from "@/components/NotificationBell";
 import { CrmCallAlerts } from "@/components/business/CrmCallAlerts";
@@ -12,11 +13,11 @@ import { ClinicMetaLeads } from "@/components/ClinicMetaLeads";
 import { dealMeeting, dealTime, meetingLabel, type DealFields } from "@/legal/lib/firm-deal";
 import { CrmPipelineContext, type FirmPipelineProps } from "@/legal/components/firms/CrmPipelineContext";
 import { useLegalMayOpen } from "@/legal/runtime/legal-menu";
-import { ExternalLink, KanbanSquare, LayoutList, Loader2, Mail, MapPin, Phone, Search, X } from "lucide-react";
+import { ChevronDown, ChevronRight, ExternalLink, KanbanSquare, LayoutList, Loader2, Mail, MapPin, Phone, Search, X } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { legalAppLink, legalDb } from "@/lib/legal/client";
-import { BusinessChip, BusinessSwitch } from "@/components/business/BusinessSwitch";
+import { BusinessChip } from "@/components/business/BusinessSwitch";
 import { LegalConnectCard, useLegalSession } from "@/components/business/LegalConnect";
 import { BUSINESS_COLOR, rememberView, rememberedView, type Business, type BusinessView } from "@/lib/business";
 import {
@@ -34,11 +35,11 @@ import {
 
 export const Route = createFileRoute("/_dashboard/crm")({
   head: () => ({ meta: [{ title: "CRM" }], links: [{ rel: "manifest", href: "/crm.webmanifest" }, { rel: "apple-touch-icon", href: "/crm-icon-192.png" }] }),
-  validateSearch: (s: Record<string, unknown>): { biz?: BusinessView; tab?: "meta-leads" | "videos"; firm?: string; video?: string } => ({
+  validateSearch: (s: Record<string, unknown>): { biz?: BusinessView; tab?: "meta-leads" | "videos" | "whatsapp" | "inbox" | "missed" | "meetings"; firm?: string; video?: string } => ({
     biz: s.tab === "firms" ? "legal" : s.biz === "hair" || s.biz === "legal" || s.biz === "both" ? s.biz : undefined,
     firm: typeof s.firm === "string" && /^[0-9a-f-]{36}$/i.test(s.firm) ? s.firm : undefined,
     video: typeof s.video === "string" && /^[0-9a-f-]{36}$/i.test(s.video) ? s.video : undefined,
-    tab: s.tab === "meta-leads" || s.tab === "videos" ? s.tab : undefined,
+    tab: s.tab === "meta-leads" || s.tab === "videos" || s.tab === "whatsapp" || s.tab === "inbox" || s.tab === "missed" || s.tab === "meetings" ? s.tab : undefined,
   }),
   component: CrmPage,
 });
@@ -202,30 +203,32 @@ function CrmPage() {
   const view = !hairOk ? "legal" : firmsOk === false ? "hair" : search.biz ?? rememberedView(true) ?? "both";
   const metaLeads = role === "admin" && search.tab === "meta-leads";
   return (
-    <div className={compact ? "crm-phone" : "flex h-full min-h-0 flex-col"}>
+    <div className={compact ? "crm-shell crm-phone" : "crm-shell flex h-full min-h-0 flex-col"}>
       <header className="crm-page-header flex shrink-0 flex-wrap items-center gap-3 px-4 pt-4 md:px-6">
         <SidebarTrigger className="crm-menu md:hidden" aria-label="Open navigation" />
         <KanbanSquare className="hidden h-6 w-6 md:block" style={{ color: "#f4522d" }} />
         <h1 className="text-2xl font-extrabold" style={{ color: "#111" }}>CRM</h1>
-        <button type="button" aria-expanded={showAlerts} onClick={() => setShowAlerts(value => !value)} className="ml-auto rounded-md border px-3 py-1.5 text-sm">Call alerts</button>
-        {role === "admin" && (
-          <button
-            type="button"
-            className="rounded-md border px-3 py-1.5 text-sm"
-            onClick={() => navigate({ search: (s) => ({ ...s, tab: metaLeads ? undefined : "meta-leads" }), replace: true })}
-          >
-            <span className="md:hidden">{metaLeads ? "Pipeline" : "Meta leads"}</span>
-            <span className="hidden md:inline">{metaLeads ? "Back to pipeline" : "Clinic Meta Leads"}</span>
-          </button>
-        )}
+        {!metaLeads && hairOk && firmsOk && <div className="crm-business-picker">
+          <label className="sr-only" htmlFor="crm-business">Business pipeline</label>
+          <select id="crm-business" value={view} onChange={e=>{
+            const biz=e.target.value as BusinessView;
+            rememberView(biz);
+            void navigate({search:{biz},replace:false});
+          }}>
+            <option value="hair">Hair Transplants</option><option value="legal">Law firms</option><option value="both">Both businesses</option>
+          </select>
+        </div>}
+        <DropdownMenu><DropdownMenuTrigger className="crm-tools-button">Tools <ChevronDown size={14}/></DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem onSelect={()=>setShowAlerts(!showAlerts)}>{showAlerts?"Hide call alerts":"Call alerts"}</DropdownMenuItem>
+            {role==="admin" && <DropdownMenuItem onSelect={()=>void navigate({search:s=>({...s,tab:metaLeads?undefined:"meta-leads"})})}>{metaLeads?"Back to pipeline":"Clinic Meta leads"}</DropdownMenuItem>}
+          </DropdownMenuContent>
+        </DropdownMenu>
         <NotificationBell />
       </header>
       {showAlerts && <CrmCallAlerts />}
       {!metaLeads ? (
         <>
-          <div className="px-4 pt-3 md:px-6">
-            {hairOk && firmsOk && <BusinessSwitch value={view} allowBoth onChange={(biz) => { rememberView(biz); navigate({ search: (s) => ({ ...s, biz, tab: s.tab === "videos" ? undefined : s.tab }), replace: true }); }} />}
-          </div>
           {view !== "hair" && firmsOk === undefined ? (
             <div className="p-6 text-sm">Loading pipeline…</div>
           ) : view !== "hair" && firmsOk ? (
@@ -268,7 +271,20 @@ function PipelineView({ firms, hairOnly = false }: { firms?: FirmPipelineProps; 
   const compact = useCompactCrm();
   const [stageFilter, setStageFilter] = useState({ business: view, key: "" });
   const [q, setQ] = useState("");
-  const [layout, setLayout] = useState<"board" | "list">("board");
+  const [layouts,setLayouts]=useState<Partial<Record<"phone"|"desktop","board"|"list">>>({});
+  useEffect(()=>{
+    try { const stored=JSON.parse(localStorage.getItem("bold.crm.layouts") || "{}");
+      if(stored && typeof stored==="object")setLayouts(stored);
+    } catch { /* Storage is optional. */ }
+  },[]);
+  const device=compact?"phone":"desktop";
+  const preferred=layouts[device];
+  const layout=preferred==="list" || preferred==="board"?preferred:compact?"list":"board";
+  const setLayout=(value:"board"|"list")=>{
+    const next={...layouts,[device]:value};
+    setLayouts(next);
+    try {localStorage.setItem("bold.crm.layouts",JSON.stringify(next));}catch { /* Storage is optional. */ }
+  };
   const [showLost, setShowLost] = useState(false);
   const [openId, setOpenId] = useState<{ business: Business; id: string } | null>(null);
   const [dragId, setDragId] = useState<string | null>(null);
@@ -360,32 +376,27 @@ function PipelineView({ firms, hairOnly = false }: { firms?: FirmPipelineProps; 
             style={{ border: "1px solid #e6e6e3", background: "#fff" }}
           />
         </div>
-        <div className="inline-flex rounded-md p-0.5" style={{ border: "1px solid #e6e6e3", background: "#fff" }}>
-          {(["board", "list"] as const).map((l) => (
-            <button
-              key={l}
-              type="button"
-              onClick={() => setLayout(l)}
-              aria-pressed={layout === l}
-              aria-label={l === "board" ? "Board view" : "List view"}
-              className="rounded px-2 py-1"
-              style={{ background: layout === l ? "#f1f1ef" : "transparent" }}
-            >
-              {l === "board" ? <KanbanSquare className="h-4 w-4" /> : <LayoutList className="h-4 w-4" />}
-            </button>
-          ))}
-        </div>
-        <label className="inline-flex items-center gap-1.5 text-xs" style={{ color: "#6b6b68" }}>
-          <input type="checkbox" checked={showLost} onChange={(e) => setShowLost(e.target.checked)} /> Show lost
-        </label>
+        <DropdownMenu><DropdownMenuTrigger className="crm-view-options" aria-label="Pipeline view options">
+          {layout==="board"?<KanbanSquare size={16}/>:<LayoutList size={16}/>}<span>{layout==="board"?"Board":"List"}</span><ChevronDown size={14}/>
+        </DropdownMenuTrigger><DropdownMenuContent align="end">
+          <DropdownMenuCheckboxItem checked={layout==="board"} onSelect={()=>setLayout("board")}>Board view</DropdownMenuCheckboxItem>
+          <DropdownMenuCheckboxItem checked={layout==="list"} onSelect={()=>setLayout("list")}>List view</DropdownMenuCheckboxItem>
+          <DropdownMenuSeparator/>
+          <DropdownMenuCheckboxItem checked={showLost} onCheckedChange={v=>setShowLost(v===true)}>Include lost records</DropdownMenuCheckboxItem>
+        </DropdownMenuContent></DropdownMenu>
+          {(compact || layout==="list") && (
+            <label className="crm-stage-filter crm-desk-stage">
+              <span className="sr-only">Stage</span>
+              <select aria-label="Pipeline stage filter" value={selectedStage}
+                onChange={(e) => setStageFilter({ business: view, key: e.target.value })}>
+                <option value="">All stages</option>
+                {columns.map(col => <option key={col.key} value={col.key}>{col.label} ({col.rows.length})</option>)}
+              </select>
+            </label>
+          )}
       </header>
 
-      {compact ? (
-        <details className="crm-totals">
-          <summary>Pipeline totals</summary>
-          {summary}
-        </details>
-      ) : summary}
+      <details className="crm-totals"><summary>Pipeline totals</summary>{summary}</details>
 
       {(hair.error || legalRows.error) && (
         <div className="mx-4 mb-2 rounded-md px-3 py-2 text-xs md:mx-6" style={{ background: "#fdf0f0", color: "#b83232" }}>
@@ -400,16 +411,6 @@ function PipelineView({ firms, hairOnly = false }: { firms?: FirmPipelineProps; 
         </div>
       ) : layout === "board" ? (
         <div className="crm-board min-h-0 flex-1 overflow-x-auto px-4 pb-4 md:px-6">
-          {compact && (
-            <label className="crm-stage-filter">
-              Stage
-              <select aria-label="Pipeline stage filter" value={selectedStage}
-                onChange={(e) => setStageFilter({ business: view, key: e.target.value })}>
-                <option value="">All stages</option>
-                {columns.map(col => <option key={col.key} value={col.key}>{col.label} ({col.rows.length})</option>)}
-              </select>
-            </label>
-          )}
           <div className="crm-columns flex h-full min-h-[420px] gap-3">
             {visibleColumns.map((col) => (
               <div
@@ -454,7 +455,7 @@ function PipelineView({ firms, hairOnly = false }: { firms?: FirmPipelineProps; 
           </div>
         </div>
       ) : (
-        <ListView compact={compact} rows={all.filter((r) => showLost || phaseOf(r) !== "lost")} onOpen={openRecord} />
+        <ListView compact={compact} rows={all.filter(r=>(showLost || phaseOf(r)!=="lost") && (!selectedStage || (single?r.stage:phaseOf(r))===selectedStage))} onOpen={openRecord} />
       )}
 
       {open && <RecordDrawer r={open} onClose={() => setOpenId(null)} onMove={move} />}
@@ -547,7 +548,7 @@ function DealCardDetails({ r }: {r: CrmRecord}) {
   const note = d.crm_pin_preview ?? d.crm_latest_note;
   const meeting=google && (google.next || google.last) ? null : dealMeeting({...d,calendly_start_at:r.nextAt});
   return <div className="mt-2 space-y-1 border-t border-neutral-100 pt-2 text-[11px] leading-snug text-neutral-600">
-    <div>{d.crm_owner_name || "Unassigned"}</div>
+    {d.crm_owner_name && <div>Owner · {d.crm_owner_name}</div>}
     {meeting && <div className={meetingLabel(meeting)==="Next meeting" ? "font-semibold text-indigo-800" : ""}>{meetingLabel(meeting)} · {dealTime(meeting.at,meeting.zone)}</div>}
     {d.crm_task_title && d.crm_task_due && <div className={Date.parse(d.crm_task_due)<Date.now() ? "font-medium text-amber-800" : ""}>{Date.parse(d.crm_task_due)<Date.now()?"Overdue":"Next task"} · {d.crm_task_title} · {dealTime(d.crm_task_due)}{d.crm_task_owner && " · "+d.crm_task_owner}</div>}
     {note && <div className="line-clamp-2 text-neutral-700" title={note}>{d.crm_pin_id ? "Pinned" : "Latest note"} · {note}</div>}
@@ -581,10 +582,10 @@ function RecordCard({
     >
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
-          <div className="truncate text-[13px] font-medium" style={{ color: "#111" }}>{r.name}</div>
-          {r.person && <div className="truncate text-[11px]" style={{ color: "#6b6b68" }}>{r.person}</div>}
+          <div className="truncate text-sm font-semibold" style={{ color: "#111" }}>{r.name}</div>
+          {r.person && r.person.trim().toLowerCase()!==r.name.trim().toLowerCase() && <div className="truncate text-[11px]" style={{ color: "#6b6b68" }}>{r.person}</div>}
         </div>
-        <BusinessChip business={r.business} />
+        {showStage && <BusinessChip business={r.business} />}
       </div>
       <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px]" style={{ color: "#8a8a86" }}>
         {showStage && <span style={{ color: "#3f3f3c" }}>{stageDef(r.business, r.stage).label}</span>}
@@ -601,7 +602,9 @@ function RecordCard({
 
 function ListView({ rows, onOpen, compact }: { compact: boolean; rows: CrmRecord[]; onOpen: (r: CrmRecord) => void }) {
   const showDeal = rows.some(r=>r.deal);
-  const sorted = [...rows].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 1000);
+  const [limit,setLimit]=useState(100);
+  const sorted = [...rows].sort((a,b)=>b.createdAt.localeCompare(a.createdAt)).slice(0,limit);
+  const more=rows.length>limit && <button className="crm-load-more" onClick={()=>setLimit(n=>n+100)}>Show more records ({rows.length-limit} remaining)</button>;
   if (compact) return (
     <div className="crm-list px-4 pb-4">
       {sorted.length === 0 && <p className="py-3 text-sm">No matching records.</p>}
@@ -609,13 +612,13 @@ function ListView({ rows, onOpen, compact }: { compact: boolean; rows: CrmRecord
         <button className="crm-list-row" key={`${r.business}:${r.id}`} onClick={() => onOpen(r)}>
           <span className="min-w-0">
             <strong className="block">{r.name}</strong>
-            {r.person && <span className="block text-xs text-neutral-600">{r.person}</span>}
+            {r.person && r.person.trim().toLowerCase()!==r.name.trim().toLowerCase() && <span className="block text-xs text-neutral-600">{r.person}</span>}
             {r.videoNext && <span className="block text-xs text-blue-900">Video · {r.videoNext}</span>}
             <span className="block text-xs text-neutral-700">{stageDef(r.business, r.stage).label}</span>
           </span>
-          <span className="text-right"><BusinessChip business={r.business} /><small className="block text-neutral-500">{fmtDay(r.createdAt)}</small></span>
+          <span className="text-right"><BusinessChip business={r.business} /><small className="block text-neutral-500">{fmtDay(r.createdAt)}</small></span><ChevronRight size={16} aria-hidden className="shrink-0 text-neutral-400"/>
         </button>
-      ))}
+      ))}{more}
     </div>
   );
   return (
@@ -637,8 +640,8 @@ function ListView({ rows, onOpen, compact }: { compact: boolean; rows: CrmRecord
             <tr key={`${r.business}:${r.id}`} onClick={() => onOpen(r)} className="cursor-pointer hover:bg-neutral-50" style={{ borderTop: "1px solid #f3f3f1" }}>
               <td className="px-3 py-2"><BusinessChip business={r.business} /></td>
               <td className="px-3 py-2">
-                <div className="font-medium" style={{ color: "#111" }}>{r.name}</div>
-                {r.person && <div className="text-xs" style={{ color: "#6b6b68" }}>{r.person}</div>}
+                <button type="button" className="font-semibold text-left hover:underline" onClick={e=>{e.stopPropagation();onOpen(r);}}>{r.name}</button>
+                {r.person && r.person.trim().toLowerCase()!==r.name.trim().toLowerCase() && <div className="text-xs" style={{ color: "#6b6b68" }}>{r.person}</div>}
                 {r.videoNext && <div className="text-xs text-blue-900">Video · {r.videoNext}</div>}
               </td>
               <td className="px-3 py-2" style={{ color: "#3f3f3c" }}>{stageDef(r.business, r.stage).label}</td>
@@ -649,7 +652,7 @@ function ListView({ rows, onOpen, compact }: { compact: boolean; rows: CrmRecord
             </tr>
           ))}
         </tbody>
-      </table>
+      </table>{sorted.length===0 && <p className="p-4 text-sm">No matching records.</p>}{more}
     </div>
   );
 }
@@ -739,7 +742,7 @@ function RecordDrawer({ r, onClose, onMove }: { r: CrmRecord; onClose: () => voi
           <div className="min-w-0 flex-1">
             <BusinessChip business={r.business} />
             <h2 className="mt-1.5 truncate text-lg font-bold" style={{ color: "#111" }}>{r.name}</h2>
-            {r.person && <div className="text-sm" style={{ color: "#6b6b68" }}>{r.person}</div>}
+            {r.person && r.person.trim().toLowerCase()!==r.name.trim().toLowerCase() && <div className="text-sm" style={{ color: "#6b6b68" }}>{r.person}</div>}
           </div>
           <button type="button" onClick={onClose} aria-label="Close" className="rounded p-1 hover:bg-neutral-100">
             <X className="h-4 w-4" />
@@ -790,7 +793,7 @@ function RecordDrawer({ r, onClose, onMove }: { r: CrmRecord; onClose: () => voi
               className="inline-flex items-center gap-1.5 rounded-md px-3 py-2 text-sm font-medium text-white"
               style={{ background: c.fg }}
             >
-              Open full record — call, log, email <ExternalLink className="h-3.5 w-3.5" />
+              Open clinic workspace <ExternalLink className="h-3.5 w-3.5" />
             </Link>
           ) : legalAppLink("/firms").external ? (
             <a
