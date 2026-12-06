@@ -7,7 +7,7 @@ import { deliverRescheduleSms } from "@/utils/reschedule-sms.server";
 import { formatAUPhone, consultationName } from "../../supabase/functions/send-appointment-reminders/reminders";
 import { clinicSmsAddress } from "../../supabase/functions/_shared/patient-sms";
 import { localClock, shiftDate } from "../../supabase/functions/_shared/appointment-confirmation";
-import { RUBY_MAX_ATTEMPTS, nextRubyAttempt, offerableTimes, rubyVariables, spokenDay, spokenTime, type RubyBooking, type RubyCallRow } from "./ruby-calls";
+import { RUBY_MAX_ATTEMPTS, nextRubyAttempt, offerableTimes, rubyMayCallNow, rubyVariables, spokenDay, spokenTime, zonedTime, type RubyBooking, type RubyCallRow } from "./ruby-calls";
 
 // deno-lint-ignore no-explicit-any
 const db = () => supabaseAdmin as any;
@@ -58,7 +58,7 @@ export async function runRubyCalls(now = new Date()) {
   if (error) throw error;
   const candidates = (rows as ReminderRow[]).filter(r => r.appointment && byClinic.has(r.appointment.clinic_id) && !r.appointment.outcome && !r.appointment.disqualified_at);
   if (!candidates.length) return { started: 0 };
-  const { data: callRows, error: callError } = await db().from("appointment_ai_calls").select("reminder_id,revision,attempt,status,created_at").in("reminder_id", candidates.map(r => r.id));
+  const { data: callRows, error: callError } = await db().from("appointment_ai_calls").select("reminder_id,revision,attempt,status,created_at,callback_at").in("reminder_id", candidates.map(r => r.id));
   if (callError) throw callError;
   const results: Array<Record<string, unknown>> = [];
   for (const row of candidates) {
@@ -66,7 +66,9 @@ export async function runRubyCalls(now = new Date()) {
     const clinic = row.appointment!.clinic;
     const timezone = byClinic.get(row.appointment!.clinic_id)!.timezone;
     const calls: RubyCallRow[] = (callRows ?? []).filter((c: { reminder_id: string; revision: string }) => c.reminder_id === row.id && c.revision === row.confirmation_revision);
-    if (calls.length >= RUBY_MAX_ATTEMPTS) { await markUnreachedIfFinished(row.id); continue; }
+    const latest = [...calls].sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at)).at(-1);
+    const pendingCallback = Boolean(latest?.callback_at);
+    if (calls.length >= RUBY_MAX_ATTEMPTS && !pendingCallback) { await markUnreachedIfFinished(row.id); continue; }
     const attempt = nextRubyAttempt(row, calls, timezone, clinic?.state ?? null, now);
     if (!attempt) continue;
     const to = formatAUPhone(row.patient_phone);
@@ -112,9 +114,12 @@ async function settleStaleCalls(now: Date) {
 async function markUnreachedIfFinished(reminderId: string) {
   const { data: reminder } = await db().from("appointment_reminders").select("confirmation_revision,confirmation_state,confirmation_reason").eq("id", reminderId).single();
   if (!reminder || reminder.confirmation_state === "confirmed" || (reminder.confirmation_reason ?? "").startsWith("ai_")) return;
-  const { data: calls } = await db().from("appointment_ai_calls").select("id,status,outcome,created_at").eq("reminder_id", reminderId).eq("revision", reminder.confirmation_revision).order("attempt");
+  const { data: calls } = await db().from("appointment_ai_calls").select("id,status,outcome,created_at,callback_at").eq("reminder_id", reminderId).eq("revision", reminder.confirmation_revision).order("attempt");
+  // A callback the patient asked for is still to come.
+  if (calls?.length && calls[calls.length - 1].callback_at) return;
   if (!calls || calls.length < RUBY_MAX_ATTEMPTS || calls.some((c: { status: string }) => c.status === "dialing" || c.status === "ongoing")) return;
-  if (calls.some((c: { outcome: string | null }) => c.outcome)) return;
+  // A callback request alone isn't an answer; anything else Ruby recorded is.
+  if (calls.some((c: { outcome: string | null }) => c.outcome && c.outcome !== "callback")) return;
   await db().rpc("ai_flag_appointment", { p_call: calls[calls.length - 1].id, p_outcome: "unreached", p_note: null });
 }
 
@@ -156,7 +161,8 @@ export async function handleRubyTool(req: ToolRequest, now = new Date()): Promis
       const from = typeof req.args.from_date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(req.args.from_date) ? req.args.from_date : shiftDate(today, 1);
       const to = typeof req.args.to_date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(req.args.to_date) ? req.args.to_date : shiftDate(from, 13);
       const days: Array<{ date: string; times: string[] }> = [];
-      for (let d = from; d <= to && d <= shiftDate(today, 28); d = shiftDate(d, 1)) {
+      // Any open time the clinic calendar has (Peter, 2026-12-06), within a sane lookup window.
+      for (let d = from; d <= to && d <= shiftDate(today, 120); d = shiftDate(d, 1)) {
         const times = availableRescheduleSlots(snap, d, now).map(s => s.time).filter(t => !(d === snap.appointment.appointment_date && t === snap.appointment.appointment_time.slice(0, 5)));
         days.push({ date: d, times });
       }
@@ -177,6 +183,21 @@ export async function handleRubyTool(req: ToolRequest, now = new Date()): Promis
       const sms = await deliverRescheduleSms(eventId).catch(() => ({ status: "uncertain" }));
       const today = localClock(now, "Australia/Sydney").date;
       return `Done. The consultation is now ${spokenDay(date, today)} at ${spokenTime(time)}. Their $75 deposit carries over. ${sms.status === "accepted" ? "A text with the new time and address is on its way." : "Tell them the team will text the new details shortly."}`;
+    }
+    case "schedule_callback": {
+      const date = String(req.args.date ?? ""), time = String(req.args.time ?? "").slice(0, 5);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:\d{2}$/.test(time)) return "Use a date (YYYY-MM-DD) and time (HH:MM, 24 hour) for the callback.";
+      const { data: booking } = await db().from("clinic_appointments").select("appointment_date,clinic_id,clinic:partner_clinics!clinic_appointments_clinic_id_fkey(state)").eq("id", call.appointment_id).single();
+      const { data: settings } = await db().from("clinic_reminder_settings").select("timezone").eq("clinic_id", booking?.clinic_id).maybeSingle();
+      const timezone = settings?.timezone ?? "Australia/Sydney";
+      const [h, m] = time.split(":").map(Number);
+      if (!booking || date >= booking.appointment_date) return "Callbacks have to be before the day of the consultation. Ask for an earlier time, or just do the quick check now.";
+      if (!rubyMayCallNow(date, h * 60 + m, booking.clinic?.state ?? null)) return "That time is outside calling hours (weekdays 9am to 7:45pm, Saturday 9am to 4:45pm, never Sunday or public holidays). Suggest a time inside those hours.";
+      const at = zonedTime(date, time, timezone);
+      if (at.getTime() < now.getTime() + 10 * 60_000) return "That's too soon. Ask for a time at least 10 minutes from now, or just do the quick check now.";
+      await db().rpc("ai_schedule_callback", { p_call: call.id, p_at: at.toISOString(), p_note: String(req.args.note ?? "").slice(0, 480) });
+      const today = localClock(now, timezone).date;
+      return `Booked. You'll call them back ${spokenDay(date, today)} at ${spokenTime(time)}. Tell them that, then say goodbye.`;
     }
     case "flag_for_team": {
       const outcome = String(req.args.reason ?? "follow_up");

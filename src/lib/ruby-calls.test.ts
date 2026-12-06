@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { nextRubyAttempt, rubySlots, rubyMayCallNow, spokenTime, spokenDay, spreadTimes, type RubyBooking } from "./ruby-calls";
+import { nextRubyAttempt, rubySlots, rubyMayCallNow, spokenTime, spokenDay, spreadTimes, consultantTitle, zonedTime, type RubyBooking } from "./ruby-calls";
 import { nextReminderAction, type ReminderSettings } from "../../supabase/functions/_shared/appointment-confirmation";
 import { wasAnswered } from "./ruby-calls.server";
 
@@ -74,4 +74,22 @@ test("answered means a person spoke, not voicemail", () => {
   expect(wasAnswered({ call_id: "x", transcript: "Agent: Hi\nUser: yeah all good" })).toBe(true);
   expect(wasAnswered({ call_id: "x", transcript: "Agent: Hi\nUser: hello", disconnection_reason: "voicemail_reached" })).toBe(false);
   expect(wasAnswered({ call_id: "x", transcript: "Agent: Hi", disconnection_reason: "user_hangup" })).toBe(false);
+});
+
+test("a requested callback overrides the slots and the gap, and allows calls past four", () => {
+  const cb = [{ attempt: 1, status: "ended", created_at: at("2026-12-08T15:00").toISOString(), callback_at: at("2026-12-08T15:40").toISOString() }];
+  expect(nextRubyAttempt(booking(), cb, TZ, "NSW", at("2026-12-08T15:30"))).toBeNull();
+  expect(nextRubyAttempt(booking(), cb, TZ, "NSW", at("2026-12-08T15:40"))).toBe(2);
+  const four = [1, 2, 3].map(attempt => ({ attempt, status: "ended", created_at: at("2026-12-08T15:00").toISOString() }))
+    .concat([{ attempt: 4, status: "ended", created_at: at("2026-12-09T14:00").toISOString(), callback_at: at("2026-12-09T17:00").toISOString() } as never]);
+  expect(nextRubyAttempt(booking(), four, TZ, "NSW", at("2026-12-09T17:01"))).toBe(5);
+});
+test("doctor only when the consultant is one", () => {
+  expect(consultantTitle("Dr Sam Lee")).toBe("the doctor");
+  expect(consultantTitle("Debra Best — Hair Regrowth Specialist")).toBe("the specialist");
+  expect(consultantTitle("Sam Lee — Hair Transplant Surgeon")).toBe("the doctor");
+});
+test("clinic local time to UTC", () => {
+  expect(zonedTime("2026-12-08", "17:00", "Australia/Sydney").toISOString()).toBe("2026-12-08T06:00:00.000Z");
+  expect(zonedTime("2026-12-08", "17:00", "Australia/Perth").toISOString()).toBe("2026-12-08T09:00:00.000Z");
 });

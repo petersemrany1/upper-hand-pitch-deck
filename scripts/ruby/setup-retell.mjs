@@ -21,11 +21,11 @@ const toolUrl = `${appUrl}/api/public/hooks/retell-tools`;
 const tool = (name, description, parameters, extra = {}) => ({ type: "custom", name, description, url: toolUrl, parameters, timeout_ms: 20000, speak_after_execution: true, ...extra });
 const llmBody = {
   model: process.env.RUBY_MODEL || "claude-5.5-sonnet",
-  start_speaker: "agent",
-  begin_message: "Hi {{first_name}}, it's Ruby calling in connection with your hair transplant consultation on {{appointment_day}} at {{appointment_time}}. I was just checking to see if you are all good to go?",
+  // The patient says hello first; Ruby's opening lines are in the prompt.
+  start_speaker: "user",
   general_prompt: prompt,
   general_tools: [
-    { type: "end_call", name: "end_call", description: "Hang up once the conversation is wrapped up and you've said goodbye." },
+    { type: "end_call", name: "end_call", description: "Hang up. Only after you have already said your full goodbye line out loud (e.g. \"Okay, thanks for taking my call. Have a good one. Bye!\")." },
     tool("confirm_appointment", "Mark the booking as confirmed. Call this as soon as the patient clearly says they're coming.", { type: "object", properties: {} }),
     tool("get_available_times", "Look up open consultation times at the patient's clinic. Optionally limit to a date range.", {
       type: "object",
@@ -42,6 +42,15 @@ const llmBody = {
       },
       required: ["date", "time"],
     }, { speak_during_execution: true, execution_message_description: "Say you're locking that in now, in a few words." }),
+    tool("schedule_callback", "Book a call back at the time the patient asked for (they're busy now). Times are the clinic's local time.", {
+      type: "object",
+      properties: {
+        date: { type: "string", description: "YYYY-MM-DD (work it out from today's date)" },
+        time: { type: "string", description: "HH:MM, 24 hour, e.g. 17:00 for 5pm" },
+        note: { type: "string", description: "Optional short note, e.g. 'at work until 5'" },
+      },
+      required: ["date", "time"],
+    }),
     tool("flag_for_team", "Hand the booking to a human team member (cancel request, wants a person, wrong number, or anything unresolved).", {
       type: "object",
       properties: {
@@ -77,7 +86,8 @@ const agentBody = {
   max_call_duration_ms: 6 * 60 * 1000,
   end_call_after_silence_ms: 20000,
   enable_backchannel: true,
-  voicemail_option: { action: { type: "static_text", text: "Hi, it's Ruby calling about your hair transplant consultation. Just reply YES to our text to confirm you're all set, or give us a call back on this number if you need to change it. Thanks!" } },
+  // Peter (2026-12-06): no voicemail message; just try again at the next call time.
+  voicemail_option: { action: { type: "hangup" } },
 };
 let agentId = process.env.RETELL_RUBY_AGENT_ID;
 if (agentId) await api("PATCH", `/update-agent/${agentId}`, agentBody);

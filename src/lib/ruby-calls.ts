@@ -4,12 +4,14 @@ import { isPublicHoliday } from "@/data/au-public-holidays";
 import { aiConfirmationDay, localClock, shiftDate, minutes, type ConfirmationFields } from "../../supabase/functions/_shared/appointment-confirmation";
 
 export const RUBY_MAX_ATTEMPTS = 4;
+/** A patient-requested callback can add calls beyond the usual four, up to this many in total. */
+export const RUBY_MAX_WITH_CALLBACKS = 6;
 /** Minimum gap between two calls to the same patient. */
 export const RUBY_GAP_MINUTES = 90;
 /** A fresh booking (or one just moved) is left alone this long. */
 export const RUBY_SETTLE_MINUTES = 120;
 
-export type RubyCallRow = { attempt: number; status: string; created_at: string };
+export type RubyCallRow = { attempt: number; status: string; created_at: string; callback_at?: string | null };
 export type RubyBooking = ConfirmationFields & {
   booking_date: string | null; booking_time: string | null; status: string;
   schedule_changed_at: string | null; created_at?: string;
@@ -57,6 +59,12 @@ export function nextRubyAttempt(row: RubyBooking, calls: RubyCallRow[], timezone
   const changed = row.schedule_changed_at || row.created_at;
   if (changed && now.getTime() - Date.parse(changed) < RUBY_SETTLE_MINUTES * 60_000) return null;
   if (calls.some(c => c.status === "dialing" || c.status === "ongoing")) return null;
+  const latest = [...calls].sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at)).at(-1);
+  // "Call me at 5": that time wins over the usual slots and gap.
+  if (latest?.callback_at) {
+    if (now.getTime() < Date.parse(latest.callback_at) || calls.length >= RUBY_MAX_WITH_CALLBACKS) return null;
+    return calls.length + 1;
+  }
   const last = calls.reduce((t, c) => Math.max(t, Date.parse(c.created_at)), 0);
   if (last && now.getTime() - last < RUBY_GAP_MINUTES * 60_000) return null;
   const attempt = calls.length + 1;
@@ -90,6 +98,20 @@ export function spokenFullDate(date: string): string {
   return `${WEEKDAYS[d.getUTCDay()]} the ${ORDINAL(d.getUTCDate())} of ${MONTHS[d.getUTCMonth()]}`;
 }
 
+/** "the doctor" only when the booked consultant really is one; otherwise "the specialist". */
+export function consultantTitle(name: string): string {
+  return /^\s*(dr\.?|doctor)\s/i.test(name) || /\b(dr\.?|doctor|surgeon)\b/i.test(name.split(/[—–-]/).slice(1).join(" ")) ? "the doctor" : "the specialist";
+}
+
+/** A wall-clock time in a time zone ("2026-12-08", "17:00", "Australia/Perth") as a UTC Date. */
+export function zonedTime(date: string, time: string, timeZone: string): Date {
+  const guess = new Date(`${date}T${time}:00Z`);
+  const parts = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(guess);
+  const get = (t: string) => parts.find(p => p.type === t)!.value;
+  const asLocal = Date.parse(`${get("year")}-${get("month")}-${get("day")}T${get("hour")}:${get("minute")}:00Z`);
+  return new Date(guess.getTime() - (asLocal - guess.getTime()));
+}
+
 export type RubyCallDetails = {
   firstName: string; bookingDate: string; bookingTime: string; today: string;
   clinicName: string; clinicAddress: string; clinicPhone: string; consultantName: string;
@@ -108,6 +130,7 @@ export function rubyVariables(d: RubyCallDetails): Record<string, string> {
     clinic_address: d.clinicAddress,
     clinic_phone: d.clinicPhone,
     consultant_name: d.consultantName,
+    consultant_title: consultantTitle(d.consultantName),
   };
 }
 
