@@ -59,7 +59,7 @@ export function FirmOfferPanel({ app, onClose }: { app: FirmApplication; onClose
         data: {
           offerId: o.id,
           action: a,
-          ...(a === "signing_link"
+          ...(a === "signing_link" || a === "email_signing"
             ? {
                 digest: o.documentDigest ?? (preview?.offerId === o.id ? preview.digest : ""),
               }
@@ -84,6 +84,10 @@ export function FirmOfferPanel({ app, onClose }: { app: FirmApplication; onClose
         });
         setNotice("Signing link ready. Copy it below and share it with your client.");
       }
+      if ("emailedTo" in r && typeof r.emailedTo === "string")
+        setNotice(
+          `Annature has emailed the agreement to ${r.emailedTo}. It will keep sending reminders until it is signed.`,
+        );
       if ("url" in r && typeof r.url === "string") setCountersign(r.url);
       if (a === "withdraw") {
         setLink(undefined);
@@ -110,6 +114,18 @@ export function FirmOfferPanel({ app, onClose }: { app: FirmApplication; onClose
     workflow: "call_signing",
   };
   const latest = query.data?.offers[0];
+  // The review tick and signing link need the saved PDF loaded in this sitting.
+  // Load it automatically so reopening a proposal never leaves step 3 stuck.
+  const autoPreviewed = useRef<string>("");
+  useEffect(() => {
+    if (!latest || busy || preview?.offerId === latest.id) return;
+    if (latest.signature !== "not_started" || !["draft", "sent"].includes(latest.proposal)) return;
+    if (latest.paused || latest.draft.workflow !== "call_signing") return;
+    if (autoPreviewed.current === latest.id) return;
+    autoPreviewed.current = latest.id;
+    void run(latest, "preview");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [latest?.id, latest?.signature, latest?.proposal, latest?.paused, busy, preview?.offerId]);
   if (latest && latest.draft.workflow !== "call_signing" && latest.proposal !== "draft")
     return <LegacyFirmOfferPanel app={app} onClose={onClose} />;
   return (

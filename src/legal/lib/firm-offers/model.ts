@@ -179,6 +179,8 @@ export type Offer = {
   envelopeId?: string;
   firmRecipientId?: string;
   peterRecipientId?: string;
+  /** When Annature was told to email the signer (and keep sending its reminders). */
+  annatureEmailedAt?: string;
   signedPath?: string;
   certificatePath?: string;
   payments: PaymentRequest[];

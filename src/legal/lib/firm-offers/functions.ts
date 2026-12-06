@@ -67,6 +67,7 @@ export const offerActionFn = createServerFn({ method: "POST" })
           action: z.enum([
             "preview",
             "signing_link",
+            "email_signing",
             "signed",
             "certificate",
             "send",

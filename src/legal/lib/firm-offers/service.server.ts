@@ -265,6 +265,34 @@ export async function prepareCallSigning(o: Offer, reviewedDigest: string) {
   const result = await beginSigning(o, reviewedDigest);
   return { link: result.url, expiresAt: result.expiresAt };
 }
+/**
+ * Hand delivery to Annature: un-mute the firm signer so Annature emails them the
+ * agreement with its signing button, then keeps sending its automatic reminders
+ * until they sign. Creates the signing envelope first if there isn't one yet.
+ */
+export async function emailSigning(o: Offer, reviewedDigest: string) {
+  if (o.signature === "not_started") {
+    await prepareCallSigning(o, reviewedDigest);
+    o = await loadOffer(o.id);
+  }
+  if (o.proposal !== "sent" || o.paused) throw new Error("This agreement is on hold");
+  if (o.signature !== "pending") throw new Error("The firm has already signed");
+  if (!o.firmRecipientId || !o.details)
+    throw new Error("Signing session is preparing; try again in a moment");
+  const id = encodeURIComponent(o.firmRecipientId);
+  await annatureCall(`/v1/recipients/${id}`, "PUT", {
+    name: o.details.signatoryName,
+    email: o.details.signatoryEmail,
+    muted: false,
+  });
+  await annatureCall(`/v1/recipients/${id}/resend-email`, "POST", {});
+  const offer = await saveOffer(
+    { ...o, annatureEmailedAt: new Date().toISOString() },
+    "Annature emailed the agreement",
+    `Sent to ${o.details.signatoryEmail}. Annature keeps sending reminders until it is signed.`,
+  );
+  return { offer, emailedTo: o.details.signatoryEmail };
+}
 export async function requestInvoice(o: Offer, block: 1 | 2, dueDate?: string) {
   if (o.signature !== "executed") throw new Error("Both signatures must be complete");
   if (o.payments.some((p) => p.block === block && p.invoiceId)) return o;
@@ -314,6 +342,7 @@ export async function adminAction(
   digest?: string,
 ) {
   if (action === "signing_link") return prepareCallSigning(o, digest ?? "");
+  if (action === "email_signing") return emailSigning(o, digest ?? "");
   if (action === "signed" || action === "certificate") return downloadDocument(o, action);
   if (action === "send") {
     if (o.draft.workflow === "call_signing")

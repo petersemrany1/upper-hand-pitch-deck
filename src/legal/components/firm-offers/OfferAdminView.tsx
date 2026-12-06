@@ -5,6 +5,7 @@ import {
   ArrowRight,
   Check,
   Copy,
+  Mail,
   Download,
   FileText,
   RefreshCw,
@@ -135,11 +136,15 @@ export function OfferAdminView({
   const signingHelp = blockers.length
     ? "Annature setup is incomplete. The connection requirements below must be completed before a real signing link can be created."
     : !hasCurrentPdf
-      ? "Open your saved PDF in step 2 first. If you changed any details, generate the PDF again."
+      ? dirty
+        ? "You changed some details. Generate the PDF again in step 1 first."
+        : busy
+          ? "Loading your saved PDF…"
+          : "Open your saved PDF in step 2 first."
       : !reviewed
-        ? "Tick the review confirmation above to create your signing link."
-        : "Ready to create your client’s signing link.";
-  function requestSigningLink() {
+        ? "Tick the review confirmation above, then create the link or email it."
+        : "Ready. Create a link to share on the call, or have Annature email it with reminders.";
+  function requestSigningLink(action: "signing_link" | "email_signing" = "signing_link") {
     if (!latest || busy) return;
     setSigningAttempted(true);
     if (blockers.length) {
@@ -148,7 +153,8 @@ export function OfferAdminView({
     }
     if (latest.signature === "not_started") {
       if (!hasCurrentPdf) {
-        setStep(2);
+        if (dirty) setStep(1);
+        else onAction(latest, "preview");
         return;
       }
       if (!reviewed) {
@@ -156,7 +162,7 @@ export function OfferAdminView({
         return;
       }
     }
-    onAction(latest, "signing_link");
+    onAction(latest, action);
   }
   const status = !latest
     ? "Ready to prepare"
@@ -660,7 +666,9 @@ export function OfferAdminView({
                     </label>
                     {!hasCurrentPdf && (
                       <p className="muted">
-                        Open the saved PDF in step 2 before creating the link.
+                        {busy
+                          ? "Loading your saved PDF…"
+                          : "Open the saved PDF in step 2 before creating the link."}
                       </p>
                     )}
                     <div className="actions">
@@ -672,10 +680,18 @@ export function OfferAdminView({
                         className="primary"
                         disabled={busy}
                         aria-describedby="signing-help"
-                        onClick={requestSigningLink}
+                        onClick={() => requestSigningLink()}
                       >
-                        {busy ? "Preparing link…" : "Create signing link"}
+                        {busy ? "Working…" : "Create signing link"}
                         <ArrowRight size={16} />
+                      </button>
+                      <button
+                        disabled={busy}
+                        aria-describedby="signing-help"
+                        onClick={() => requestSigningLink("email_signing")}
+                      >
+                        <Mail size={16} />
+                        Email it to {latest.draft.email}
                       </button>
                     </div>
                     <p
@@ -686,8 +702,10 @@ export function OfferAdminView({
                       {signingHelp}
                     </p>
                     <p className="muted" style={{ marginTop: 12 }}>
-                      This locks the reviewed document and creates its Annature
-                      envelope. You choose where to share the link.
+                      Either option locks the reviewed document and creates its
+                      Annature envelope. “Email it” has Annature send the PDF
+                      with a signing button, then keep sending reminders until
+                      it’s signed.
                     </p>
                   </>
                 )}
@@ -698,13 +716,31 @@ export function OfferAdminView({
                       disabled={
                         busy || latest.proposal !== "sent" || latest.paused
                       }
-                      onClick={requestSigningLink}
+                      onClick={() => requestSigningLink()}
                     >
                       {signingLink
                         ? "Get a fresh signing link"
                         : "Get signing link"}
                     </button>
+                    <button
+                      disabled={
+                        busy || latest.proposal !== "sent" || latest.paused
+                      }
+                      onClick={() => requestSigningLink("email_signing")}
+                    >
+                      <Mail size={16} />
+                      {latest.annatureEmailedAt
+                        ? "Email it again"
+                        : `Email it to ${latest.draft.email}`}
+                    </button>
                   </div>
+                )}
+                {latest.signature === "pending" && latest.annatureEmailedAt && (
+                  <p className="muted">
+                    Annature emailed {latest.draft.email} on{" "}
+                    {new Date(latest.annatureEmailedAt).toLocaleString("en-AU")}{" "}
+                    and sends reminders until it’s signed.
+                  </p>
                 )}
                 {signingLink && (
                   <div className="link-box">
@@ -849,7 +885,8 @@ export function OfferAdminView({
                   One proposal. One signing link.
                   <br />
                   <span className="muted">
-                    Payments and reminders are not sent from this process.
+                    Choose “Email it” and Annature sends reminders until it’s
+                    signed. Payments are arranged separately.
                   </span>
                 </p>
               </div>
