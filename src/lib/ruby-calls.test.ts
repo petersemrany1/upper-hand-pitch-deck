@@ -109,3 +109,13 @@ test("call variables: NONE for an odd name, parking falls back to out the front"
 test("offered times carry the full date so Ruby can repeat it back", () => {
   expect(offerableTimes([{ date: "2026-12-15", times: ["14:30"] }], "2026-12-08")[0].full_date).toBe("Tuesday the 15th of December");
 });
+
+test("switched on late: missed earlier-day slots are skipped, not stacked into one day", () => {
+  // Tuesday 8 Dec booking: its Saturday slots passed before Ruby was on. Monday gets only 10am and 2pm.
+  const tue = booking({ booking_date: "2026-12-08", confirmation_state: "not_requested", confirmation_requested_at: null, confirmation_followup_at: null });
+  expect(nextRubyAttempt(tue, [], TZ, "NSW", at("2026-12-07T09:05"))).toBeNull();
+  expect(nextRubyAttempt(tue, [], TZ, "NSW", at("2026-12-07T10:00"))).toBe(1);
+  const one = [{ attempt: 1, status: "ended", created_at: at("2026-12-07T10:00").toISOString() }];
+  expect(nextRubyAttempt(tue, one, TZ, "NSW", at("2026-12-07T12:00"))).toBeNull();
+  expect(nextRubyAttempt(tue, one, TZ, "NSW", at("2026-12-07T14:00"))).toBe(2);
+});

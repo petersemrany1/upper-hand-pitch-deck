@@ -72,10 +72,14 @@ export function nextRubyAttempt(row: RubyBooking, calls: RubyCallRow[], timezone
   const last = calls.reduce((t, c) => Math.max(t, Date.parse(c.created_at)), 0);
   if (last && now.getTime() - last < RUBY_GAP_MINUTES * 60_000) return null;
   const attempt = calls.length + 1;
-  const slot = rubySlots(row.booking_date, state)[attempt - 1];
+  // Slots on earlier days that were missed (Ruby just switched on, worker down)
+  // are dropped, never made up: no stacking several calls into one day.
+  if (calls.length >= RUBY_MAX_ATTEMPTS) return null;
+  const today = rubySlots(row.booking_date, state).filter(s => s.date === local.date);
+  const callsToday = calls.filter(c => localClock(new Date(c.created_at), timezone).date === local.date).length;
+  const slot = today[callsToday];
   if (!slot) return null;
-  const due = local.date > slot.date || (local.date === slot.date && local.minute >= slot.minute);
-  return due ? attempt : null;
+  return local.date === slot.date && local.minute >= slot.minute ? attempt : null;
 }
 
 /** "10 am", "2:30 pm" — how a person says it. */
