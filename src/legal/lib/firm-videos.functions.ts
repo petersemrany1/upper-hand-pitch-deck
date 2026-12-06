@@ -136,6 +136,13 @@ export const getFinalVideo = createServerFn({ method: "POST" })
       context.userId,
     );
   });
+export const checkPrivateSyncOpening = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: z.infer<typeof app>) => app.parse(d))
+  .handler(async ({ context, data }) => {
+    await access(context.supabase as SupabaseClient, data.applicationId);
+    return (await import("./firm-final-video.server")).privateSyncOpening(data.applicationId, context.userId);
+  });
 export const openFinalUpload = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: z.infer<typeof app>) => app.parse(d))

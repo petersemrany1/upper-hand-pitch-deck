@@ -74,7 +74,24 @@ export async function finalDetails(id: string, actor: string) {
         }
       : null,
     reviewer: actor === settings.reviewer,
+    privateTest: id === legalEnv["SYNC_TEST_APPLICATION_ID"] && actor === settings.reviewer,
   };
+}
+// Check an existing Studio result under the scoped key. This path cannot create a billable job.
+export async function privateSyncOpening(app: string, actor: string) {
+  const settings = await videoSettings();
+  if (app !== legalEnv["SYNC_TEST_APPLICATION_ID"] || actor !== settings.reviewer)
+    throw Error("Private video test unavailable.");
+  const id = legalEnv["SYNC_TEST_GENERATION_ID"], key = legalEnv["SYNC_TEST_API_KEY"];
+  if (!key || !id) throw Error("The private test connection is incomplete.");
+  const response = await fetch("https://api.sync.so/v2/generate/" + encodeURIComponent(id), {
+    headers: { "x-api-key": key }, redirect: "manual", signal: AbortSignal.timeout(15000),
+  });
+  if (!response.ok) throw Error("Sync could not open this private render (HTTP " + response.status + ").");
+  const job = await response.json() as {id?: string; status?: string; outputUrl?: string};
+  if (job.id !== id || job.status !== "COMPLETED" || !job.outputUrl || new URL(job.outputUrl).protocol !== "https:")
+    throw Error("Sync has not returned a completed video for this private test.");
+  return { url: job.outputUrl };
 }
 export async function startFinal(app: string) {
   return result(await videoDb.rpc("legal_start_final_video", { p_app: app })) as string;
