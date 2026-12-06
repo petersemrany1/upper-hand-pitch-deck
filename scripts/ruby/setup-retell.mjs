@@ -23,6 +23,7 @@ const llmBody = {
   model: process.env.RUBY_MODEL || "claude-5.5-sonnet",
   // The patient says hello first; Ruby's opening lines are in the prompt.
   start_speaker: "user",
+  begin_message: null,
   general_prompt: prompt,
   general_tools: [
     { type: "end_call", name: "end_call", description: "Hang up. Only after you have already said your full goodbye line out loud (e.g. \"Okay, thanks for taking my call. Have a good one. Bye!\")." },
