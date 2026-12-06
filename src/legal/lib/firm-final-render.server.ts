@@ -103,9 +103,10 @@ async function hostedVideo(blob: Blob, key: string) {
 }
 export async function advanceRender(f: FinalVideo) {
   const s = await videoSettings(),
+    // A private Studio test has already been generated. Only read that result.
     key =
       f.application_id === legalEnv["SYNC_TEST_APPLICATION_ID"]
-        ? legalEnv["SYNC_TEST_API_KEY"] || legalEnv["SYNC_API_KEY"]
+        ? undefined
         : legalEnv["SYNC_API_KEY"],
     configured =
       f.template === "benefits-v1" ? s.benefits_source : s.walkthrough_source;
@@ -135,9 +136,12 @@ export async function advanceRender(f: FinalVideo) {
     );
   if (!key || !source) {
     await update({
-      last_error: !key
-        ? "Connect Sync to create this video automatically. A finished MP4 can be attached here."
-        : "Connect the source for this video, or attach a finished MP4.",
+      last_error:
+        f.application_id === legalEnv["SYNC_TEST_APPLICATION_ID"]
+          ? "Private test only. Open the existing Sync result on this record."
+          : !key
+            ? "Connect Sync to create this video automatically. A finished MP4 can be attached here."
+            : "Connect the source for this video, or attach a finished MP4.",
       next_check_at: next(15),
     });
     return;

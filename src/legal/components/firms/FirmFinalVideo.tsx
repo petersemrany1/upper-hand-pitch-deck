@@ -10,6 +10,7 @@ import {
   attachFinalVideo,
   decideFinalVideo,
   confirmFinalOpening,
+  checkPrivateSyncOpening,
 } from "@/legal/lib/firm-videos.functions";
 const btn =
   "min-h-10 rounded-md border px-3 py-2 text-sm font-medium disabled:opacity-50";
@@ -31,11 +32,18 @@ export function FirmFinalVideo({
     attach = useServerFn(attachFinalVideo),
     decide = useServerFn(decideFinalVideo),
     confirmOpening = useServerFn(confirmFinalOpening),
+    checkPrivate = useServerFn(checkPrivateSyncOpening),
     qc = useQueryClient();
   const info = useQuery({
     queryKey: ["firm-final", id],
     queryFn: () => load({ data: { applicationId: id } }),
     refetchInterval: 30000,
+  });
+  const privateOpening = useQuery({
+    queryKey: ["private-sync-opening", id],
+    queryFn: () => checkPrivate({ data: { applicationId: id } }),
+    enabled: false,
+    retry: false,
   });
   const f = info.data?.final;
   const [played, play] = useState<{ id: string; url: string } | null>(null),
@@ -138,6 +146,38 @@ export function FirmFinalVideo({
         <p role="status" className="text-sm">
           {f.error}
         </p>
+      )}
+      {info.data?.privateTest && !stale && (
+        <div className="space-y-2 rounded-md border p-3">
+          <p className="text-sm font-medium">
+            Private test · applicant delivery paused
+          </p>
+          <button
+            className={btn}
+            disabled={privateOpening.isFetching}
+            onClick={() => void privateOpening.refetch()}
+          >
+            {privateOpening.isFetching
+              ? "Opening…"
+              : "Open private Sync sample"}
+          </button>
+          {privateOpening.isError && (
+            <p role="alert" className="text-sm">
+              {privateOpening.error.message}
+            </p>
+          )}
+          {privateOpening.data && (
+            <video
+              key={privateOpening.data.url}
+              aria-label="Private Sync opening"
+              className="mx-auto block h-[min(60dvh,40rem)] w-full rounded-lg bg-neutral-950 object-contain"
+              src={privateOpening.data.url}
+              controls
+              playsInline
+              preload="metadata"
+            />
+          )}
+        </div>
       )}
       {f?.notes && (
         <p className="text-sm">
@@ -256,7 +296,12 @@ export function FirmFinalVideo({
               </label>
               <button
                 className={btn + " bg-primary text-primary-foreground"}
-                disabled={write.isPending || played?.id !== f.id || !wa}
+                disabled={
+                  write.isPending ||
+                  info.data?.privateTest ||
+                  played?.id !== f.id ||
+                  !wa
+                }
                 onClick={() => submit(true)}
               >
                 Approve for delivery
