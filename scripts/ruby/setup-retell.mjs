@@ -104,7 +104,7 @@ const agentBody = {
   interruption_sensitivity: 0.4,
   denoising_mode: "noise-and-background-speech-cancellation",
   // Phones that screen unknown callers get a clear who-and-why.
-  call_screening_option: { agent_identity: "Ruby, calling on behalf of the hair transplant clinic", call_purpose: "about your upcoming hair transplant consultation" },
+  call_screening_option: { agent_identity: "Ruby, an AI assistant calling on behalf of the hair transplant clinic", call_purpose: "about your upcoming hair transplant consultation" },
   // Peter (2026-12-06): no voicemail message; just try again at the next call time.
   voicemail_option: { action: { type: "hangup" } },
 };
