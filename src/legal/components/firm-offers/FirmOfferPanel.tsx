@@ -44,7 +44,7 @@ export function FirmOfferPanel({ app, onClose }: { app: FirmApplication; onClose
     () => () => {
       if (preview) URL.revokeObjectURL(preview.url);
     },
-    [preview],
+    [preview?.url],
   );
   useEffect(
     () => () => {
@@ -55,7 +55,7 @@ export function FirmOfferPanel({ app, onClose }: { app: FirmApplication; onClose
   const run = async (o: Offer, a: string) => {
     setBusy(true);
     setError("");
-    setNotice("");
+    if (a !== "preview") setNotice("");
     try {
       const r = await action({
         data: {
@@ -200,7 +200,10 @@ export function FirmOfferPanel({ app, onClose }: { app: FirmApplication; onClose
             setError("");
             setNotice("");
             try {
-              await saveSigners({ data: { offerId, changes } });
+              const saved = await saveSigners({ data: { offerId, changes } });
+              setPreview(current => current?.offerId === offerId && current.digest === saved.digest
+                ? { ...current, offerId: saved.offerId }
+                : current);
               setLink(undefined);
               await query.refetch({throwOnError:true});
               setNotice("Signer changes saved to the private draft.");
