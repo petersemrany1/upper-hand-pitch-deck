@@ -323,7 +323,9 @@ export async function annatureCall<T>(path: string, method = "GET", body?: unkno
     }
     throw new Error(`Annature ${method} ${path.split("?")[0]} failed (${r.status})${reason ? `: ${reason}` : ""}`);
   }
-  return r.json();
+  // Some calls (e.g. void) answer with an empty body.
+  const text = await r.text();
+  return (text ? JSON.parse(text) : {}) as T;
 }
 export async function createSigningEnvelope(
   o: Offer,
