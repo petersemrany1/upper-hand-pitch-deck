@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { FirmVideoReview } from "./FirmVideoReview";
 import { FirmOfferPanel } from "../firm-offers/FirmOfferPanel";
+import { FirmProposalStatus } from "../firm-offers/FirmProposalStatus";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import {
@@ -339,13 +340,7 @@ export function FirmDrawer({
             />
           )}
           {canManageOffers && (
-            <button
-              type="button"
-              className="text-sm font-semibold text-primary"
-              onClick={() => setOfferOpen(true)}
-            >
-              Prepare proposal →
-            </button>
+            <FirmProposalStatus applicationId={app.id} onOpen={() => setOfferOpen(true)} />
           )}
         </div>
         <div

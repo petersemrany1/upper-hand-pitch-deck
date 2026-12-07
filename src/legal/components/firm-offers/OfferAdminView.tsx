@@ -23,6 +23,7 @@ import {
 } from "@/legal/lib/firm-offers/model";
 import "./offer.css";
 import { ProposalPdfViewer } from "./ProposalPdfViewer";
+import { ProposalProgress, proposalProgress } from "./ProposalProgress";
 
 type Props = {
   initial: OfferDraft;
@@ -168,15 +169,7 @@ export function OfferAdminView({
     ? "Ready to prepare"
     : latest.proposal === "draft"
       ? "PDF ready"
-      : latest.proposal !== "sent"
-        ? "On hold"
-        : latest.signature === "executed"
-          ? "Signed by both parties"
-          : latest.signature === "awaiting_peter"
-            ? "Client signed · your turn"
-            : latest.signature === "pending"
-              ? "Waiting for client signature"
-              : "Ready for signing";
+      : proposalProgress(latest).headline;
   const input = (
     key: "firmName" | "contactName" | "email",
     label: string,
@@ -742,6 +735,19 @@ export function OfferAdminView({
                     and sends reminders until it’s signed.
                   </p>
                 )}
+                {latest.signature === "pending" && latest.firmDelivery && (
+                  <p
+                    className={
+                      latest.firmDelivery.status === "failed" ? "notice error" : "muted"
+                    }
+                  >
+                    {latest.firmDelivery.status === "failed"
+                      ? `Annature could not deliver the email to ${latest.draft.email} (it bounced). Check the address, then withdraw and prepare a new revision.`
+                      : latest.firmDelivery.status === "sent"
+                        ? `Delivery: Annature reports the email as sent${latest.firmDelivery.sentAt ? ` (${new Date(latest.firmDelivery.sentAt).toLocaleString("en-AU")})` : ""}, no bounce. Checked ${new Date(latest.firmDelivery.checkedAt).toLocaleString("en-AU")}.`
+                        : `Delivery: Annature status “${latest.firmDelivery.status}”. Checked ${new Date(latest.firmDelivery.checkedAt).toLocaleString("en-AU")}.`}
+                  </p>
+                )}
                 {signingLink && (
                   <div className="link-box">
                     <label>
@@ -843,6 +849,12 @@ export function OfferAdminView({
             )}
           </main>
           <aside className="studio-aside">
+            {latest && latest.proposal !== "draft" && (
+              <section className="card">
+                <p className="eyebrow">Progress</p>
+                <ProposalProgress offer={latest} />
+              </section>
+            )}
             <section className="card">
               <p className="eyebrow">Proposal summary · AUD</p>
               <h2>{draft.firmName || "Your firm"}</h2>

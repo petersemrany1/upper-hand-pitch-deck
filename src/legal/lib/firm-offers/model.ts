@@ -181,6 +181,8 @@ export type Offer = {
   peterRecipientId?: string;
   /** When Annature was told to email the signer (and keep sending its reminders). */
   annatureEmailedAt?: string;
+  /** Annature's last-known delivery state for the firm signer (sent / failed / completed …). */
+  firmDelivery?: { status: string; sentAt?: string | null; checkedAt: string };
   signedPath?: string;
   certificatePath?: string;
   payments: PaymentRequest[];
