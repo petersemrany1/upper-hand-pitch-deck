@@ -742,6 +742,19 @@ export function OfferAdminView({
                     and sends reminders until it’s signed.
                   </p>
                 )}
+                {latest.signature === "pending" && latest.firmDelivery && (
+                  <p
+                    className={
+                      latest.firmDelivery.status === "failed" ? "notice error" : "muted"
+                    }
+                  >
+                    {latest.firmDelivery.status === "failed"
+                      ? `Annature could not deliver the email to ${latest.draft.email} (it bounced). Check the address, then withdraw and prepare a new revision.`
+                      : latest.firmDelivery.status === "sent"
+                        ? `Delivery: Annature reports the email as sent${latest.firmDelivery.sentAt ? ` (${new Date(latest.firmDelivery.sentAt).toLocaleString("en-AU")})` : ""}, no bounce. Checked ${new Date(latest.firmDelivery.checkedAt).toLocaleString("en-AU")}.`
+                        : `Delivery: Annature status “${latest.firmDelivery.status}”. Checked ${new Date(latest.firmDelivery.checkedAt).toLocaleString("en-AU")}.`}
+                  </p>
+                )}
                 {signingLink && (
                   <div className="link-box">
                     <label>

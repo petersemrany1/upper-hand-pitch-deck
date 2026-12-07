@@ -45,6 +45,27 @@ export async function reconcileOffer(id: string) {
       `/v1/envelopes/${encodeURIComponent(o.envelopeId)}`,
     );
     const signature = verifiedSignatureState(o, envelope, await boldAnnatureAccountId());
+    // Record whether Annature's email reached the firm (sent) or bounced (failed).
+    const firm = envelope.recipients.find((r) => r.id === o.firmRecipientId);
+    if (firm && firm.status !== o.firmDelivery?.status) {
+      const label =
+        firm.status === "failed"
+          ? "Annature could not deliver the email (bounced)"
+          : firm.status === "sent" && firm.muted === false
+            ? "Annature email delivered to the firm"
+            : `Annature recipient status: ${firm.status}`;
+      o = await saveOffer(
+        {
+          ...o,
+          firmDelivery: {
+            status: firm.status,
+            sentAt: firm.sent ?? null,
+            checkedAt: new Date().toISOString(),
+          },
+        },
+        label,
+      );
+    }
     if (signature === "executed") {
       if (!envelope.master || !envelope.certificate)
         throw new Error("Awaiting executed agreement and certificate");
@@ -247,13 +268,13 @@ async function notify(o: Offer, step: string, channel: "email" | "sms" | "intern
             !allowEmails.includes(email.toLowerCase())
           )
             throw new Error("Sandbox email not allowlisted");
-          if (!legalEnv["BOLD_OFFER_FROM_EMAIL"])
+          if (!legalEnv["BOLD_OFFER_FROM_EMAIL"] && !internal)
             throw new Error("Missing BOLD_OFFER_FROM_EMAIL");
           const r = await sendEmail({
             to: [email],
             subject: content.subject,
             text: content.text,
-            from: legalEnv["BOLD_OFFER_FROM_EMAIL"],
+            ...(legalEnv["BOLD_OFFER_FROM_EMAIL"] ? { from: legalEnv["BOLD_OFFER_FROM_EMAIL"] } : {}),
             replyTo: o.company.email,
             redactErrors: true,
           });
@@ -290,6 +311,9 @@ export async function runWorker(now = new Date()) {
       if (!messagingEnabled && row.snapshot?.draft?.workflow !== "call_signing") continue;
       const o = await reconcileOffer(row.id);
       if (!messagingEnabled || o.draft.workflow === "call_signing") {
+        // Proposals: still tell Peter as soon as the firm has signed.
+        if (o.draft.workflow === "call_signing" && o.signature === "awaiting_peter")
+          await notify(o, "countersign", "internal", now);
         processed++;
         continue;
       }

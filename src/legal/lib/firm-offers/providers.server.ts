@@ -289,7 +289,14 @@ export type Envelope = {
   status: string;
   account_id: string;
   metadata: Record<string, string>;
-  recipients: { id: string; email: string; status: string; order: number }[];
+  recipients: {
+    id: string;
+    email: string;
+    status: string;
+    order: number;
+    sent?: string | null;
+    muted?: boolean;
+  }[];
   master?: string;
   certificate?: string;
 };
