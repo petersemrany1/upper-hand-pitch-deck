@@ -27,6 +27,7 @@ import {
 import {
   db,
   loadOffer,
+  listOffers,
   saveOffer,
   tokenFor,
   workspaceLink,
@@ -36,8 +37,18 @@ import {
   privateUpload,
   privateDownload,
 } from "./store.server";
+async function signingDocument(o: Offer) {
+  if (!o.uploadedAgreement) return generateDocument(o);
+  const { digest, fields, pages } = o.uploadedAgreement;
+  const path = `${o.id}/${digest}.pdf`;
+  if (o.documentPath !== path || o.documentDigest !== digest) throw new Error("The saved agreement has changed. Reopen its PDF.");
+  const bytes = Buffer.from(await privateDownload(path), "base64");
+  const { createHash } = await import("node:crypto");
+  if (createHash("sha256").update(bytes).digest("hex") !== digest) throw new Error("The saved PDF could not be verified.");
+  return { bytes, fields, digest, pages };
+}
 export async function preview(o: Offer) {
-  const d = await generateDocument(o);
+  const d = await signingDocument(o);
   return { pdf: Buffer.from(d.bytes).toString("base64"), digest: d.digest };
 }
 export async function approveSend(o: Offer) {
@@ -73,7 +84,7 @@ export async function approveSend(o: Offer) {
       throw new Error("Allowlist the test mobile and test countersigner email before sending");
   }
   await new SquareFirmAdapter().verifyLocation();
-  const built = await generateDocument(o);
+  const built = await signingDocument(o);
   await privateUpload(`${o.id}/${built.digest}.pdf`, built.bytes);
   const now = initialInvitationAt(new Date(), o.timezone);
   const next = await saveOffer(
@@ -121,7 +132,7 @@ export async function beginSigning(o: Offer, reviewedDigest: string, opts: Signi
     throw new Error("Review the current populated document before signing");
   if (o.envelopeId) return signingLink(o, "firm");
   assertSigningReady(o);
-  const built = await generateDocument(o);
+  const built = await signingDocument(o);
   if (built.digest !== reviewedDigest) throw new Error("Document changed; review again");
   const key = `annature:${o.id}:${built.digest}`;
   if (!(await claimOperation(o, key, "envelope"))) {
@@ -252,7 +263,7 @@ export async function prepareCallSigning(
     )
   )
     throw new Error("Save the firm details again before signing");
-  const built = await generateDocument(o);
+  const built = await signingDocument(o);
   if (built.digest !== reviewedDigest)
     throw new Error("Preview the current PDF before creating its signing link");
   // An existing envelope already contains the approved, frozen document. A new
@@ -274,7 +285,9 @@ export async function prepareCallSigning(
       throw new Error("Allowlist the test signer and countersigner emails before creating a link");
   }
   if (o.proposal === "draft") {
-    await privateUpload(`${o.id}/${built.digest}.pdf`, built.bytes);
+    if ((await listOffers(o.draft.applicationId))[0]?.id !== o.id)
+      throw new Error("A newer proposal revision exists. Open it and review the PDF before sending.");
+    if (!o.uploadedAgreement) await privateUpload(`${o.id}/${built.digest}.pdf`, built.bytes);
     o = await saveOffer(
       {
         ...o,
@@ -318,6 +331,7 @@ export async function emailSigning(o: Offer, reviewedDigest: string) {
   return { offer, emailedTo: o.details.signatoryEmail };
 }
 export async function requestInvoice(o: Offer, block: 1 | 2, dueDate?: string) {
+  if (o.uploadedAgreement) throw new Error("Payment terms are recorded in the uploaded agreement.");
   if (o.signature !== "executed") throw new Error("Both signatures must be complete");
   if (o.payments.some((p) => p.block === block && p.invoiceId)) return o;
   if (block === 2 && (o.draft.arrangement !== "split" || !dueDate))

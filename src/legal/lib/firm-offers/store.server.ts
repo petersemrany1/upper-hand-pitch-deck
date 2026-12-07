@@ -1,7 +1,7 @@
 // Ported from the Legal app (family-law-floater/src/lib/firm-offers/store.server.ts). Re-run the port script to refresh.
 import { legalEnv } from "@/legal/runtime/env";
 import { digestToken, privateToken, assertRecipientAccess } from "./security.server";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { supabaseAdmin } from "@/legal/integrations/supabase/client.server";
 import {
@@ -58,8 +58,9 @@ export async function listOffers(applicationId: string): Promise<Offer[]> {
   if (error) throw new Error(error.message);
   return (data ?? []).map((r) => r.snapshot as Offer);
 }
-export async function createDraft(raw: OfferDraft) {
+export async function createDraft(raw: OfferDraft, upload?: import("./uploaded-agreement").AgreementUpload) {
   const draft = offerDraftSchema.parse(raw);
+  if (!!upload !== (draft.documentSource === "uploaded")) throw new Error("Choose the revised PDF before saving.");
   const { data: app, error } = await db
     .from("firm_applications")
     .select("id")
@@ -67,6 +68,10 @@ export async function createDraft(raw: OfferDraft) {
     .single();
   if (error || !app) throw new Error("Application not found");
   const existing = await listOffers(draft.applicationId);
+  const requestKey = upload ? createHash("sha256").update(upload.base64)
+    .update(JSON.stringify([draft, upload.name, upload.placements])).digest("hex") : undefined;
+  if (requestKey && existing[0]?.proposal === "draft" && existing[0].uploadedAgreement?.requestKey === requestKey)
+    return existing[0];
   if (
     existing.some(
       (o) =>
@@ -94,7 +99,7 @@ export async function createDraft(raw: OfferDraft) {
     company,
     ...(draft.workflow === "call_signing" ? { details: preparedFirmDetails(draft) } : {}),
     templateVersion: TEMPLATE_VERSION,
-    templateDigest: templateDigest(draft.arrangement),
+    templateDigest: draft.arrangement ? templateDigest(draft.arrangement) : "",
     proposal: "draft",
     signature: "not_started",
     payments: [],
@@ -106,11 +111,28 @@ export async function createDraft(raw: OfferDraft) {
     activity: [{ at: new Date().toISOString(), kind: "Draft saved" }],
   };
   // Validate all PDF text fits before persisting a new revision.
-  await generateDocument(o);
+  if (upload) {
+    if (draft.workflow !== "call_signing") throw new Error("Open the proposal workspace to upload an agreement.");
+    const { prepareUploadedAgreement } = await import("./uploaded-agreement.server");
+    const built = await prepareUploadedAgreement(upload, !!draft.collectFirmDetails);
+    o.templateDigest = built.digest;
+    o.documentPath = `${o.id}/${built.digest}.pdf`;
+    o.documentDigest = built.digest;
+    o.uploadedAgreement = { requestKey: requestKey!, name: upload.name, digest: built.digest, pages: built.pages, fields: built.fields, placements: upload.placements, addedSigningPage: upload.placements === null };
+    await privateUpload(o.documentPath, built.bytes);
+  } else {
+    await generateDocument(o);
+  }
   const result = await db
     .from("firm_offers")
     .insert({ id: o.id, application_id: draft.applicationId, revision: o.revision, snapshot: o });
-  if (result.error) throw new Error(result.error.message);
+  if (result.error) {
+    if (requestKey && result.error.code === "23505") {
+      const [latest] = await listOffers(draft.applicationId);
+      if (latest?.proposal === "draft" && latest.uploadedAgreement?.requestKey === requestKey) return latest;
+    }
+    throw new Error(result.error.message);
+  }
   return o;
 }
 export async function recipientOffer(token: string) {
@@ -135,6 +157,8 @@ export async function recipientOffer(token: string) {
   return data.snapshot as Offer;
 }
 export function publicOffer(o: Offer) {
+  if (o.draft.priceCents === null || o.draft.arrangement === null)
+    throw new Error("Use the signing invitation for this uploaded agreement.");
   // Deliberate DTO: no internal activity, provider IDs, paths, configuration or review notes.
   return {
     id: o.id,

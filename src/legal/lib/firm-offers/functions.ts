@@ -3,6 +3,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/legal/integrations/supabase/auth-middleware";
 import { offerDraftSchema, type OfferDraft } from "./model";
+import { agreementUploadSchema, type AgreementUpload } from "./uploaded-agreement";
 type Context = { supabase: { rpc: (name: string) => Promise<{ data: unknown }> }; userId: string };
 async function admin(ctx: unknown) {
   const c = ctx as Context;
@@ -55,6 +56,15 @@ export const saveOfferDraftFn = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     await admin(context);
     const offer = await (await import("./store.server")).createDraft(data);
+    return { offer, ...(await (await import("./service.server")).preview(offer)) };
+  });
+export const uploadOfferDraftFn = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((data: { draft: OfferDraft; upload: AgreementUpload }) =>
+    z.object({ draft: offerDraftSchema, upload: agreementUploadSchema }).parse(data))
+  .handler(async ({ data, context }) => {
+    await admin(context);
+    const offer = await (await import("./store.server")).createDraft(data.draft, data.upload);
     return { offer, ...(await (await import("./service.server")).preview(offer)) };
   });
 export const offerActionFn = createServerFn({ method: "POST" })

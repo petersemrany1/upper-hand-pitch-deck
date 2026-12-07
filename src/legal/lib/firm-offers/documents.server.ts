@@ -25,6 +25,7 @@ export function templateDigest(
     .digest("hex");
 }
 export async function generateDocument(o: Offer) {
+  if (o.draft.arrangement === null) throw new Error("Use the uploaded agreement for this revision.");
   const t = templates[o.draft.arrangement];
   if (
     o.templateDigest !== templateDigest(o.draft.arrangement, o.templateVersion)

@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import type { FirmApplication } from "@/legal/lib/firm-applications";
-import { offerWorkspaceFn, saveOfferDraftFn, offerActionFn } from "@/legal/lib/firm-offers/functions";
+import { offerWorkspaceFn, saveOfferDraftFn, uploadOfferDraftFn, offerActionFn } from "@/legal/lib/firm-offers/functions";
 import type { Offer, OfferDraft } from "@/legal/lib/firm-offers/model";
 import { pdfBlobUrl } from "./pdf-url";
 import { ProposalPdfViewer } from "./ProposalPdfViewer";
@@ -12,6 +12,7 @@ import { OfferAdminView } from "./OfferAdminView";
 export function FirmOfferPanel({ app, onClose }: { app: FirmApplication; onClose: () => void }) {
   const get = useServerFn(offerWorkspaceFn),
     save = useServerFn(saveOfferDraftFn),
+    uploadPdf = useServerFn(uploadOfferDraftFn),
     action = useServerFn(offerActionFn);
   const query = useQuery({
     queryKey: ["firm-offers", app.id],
@@ -61,7 +62,7 @@ export function FirmOfferPanel({ app, onClose }: { app: FirmApplication; onClose
           action: a,
           ...(a === "signing_link" || a === "email_signing"
             ? {
-                digest: o.documentDigest ?? (preview?.offerId === o.id ? preview.digest : ""),
+                digest: preview?.offerId === o.id ? preview.digest : (o.documentDigest ?? ""),
               }
             : {}),
         },
@@ -193,16 +194,16 @@ export function FirmOfferPanel({ app, onClose }: { app: FirmApplication; onClose
           linkExpiresAt={link?.expiresAt}
           onClose={onClose}
           onAction={(o, a) => void run(o, a)}
-          onSave={async (d) => {
+          onSave={async (d, upload) => {
             setBusy(true);
             setError("");
             setNotice("");
             try {
-              const r = await save({ data: d });
+              const r = upload ? await uploadPdf({ data: { draft: d, upload } }) : await save({ data: d });
               setPreview({ url: pdfBlobUrl(r.pdf), offerId: r.offer.id, digest: r.digest });
               setLink(undefined);
               await query.refetch();
-              setNotice("PDF generated and saved. Ready for your meeting.");
+              setNotice(upload ? "Revised agreement saved. Review it before sending." : "PDF generated and saved. Ready for your meeting.");
             } finally {
               setBusy(false);
             }

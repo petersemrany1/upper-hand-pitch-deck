@@ -1,10 +1,13 @@
 // Ported from the Legal app (family-law-floater/src/components/firm-offers/ProposalPdfViewer.tsx). Re-run the port script to refresh.
 import { useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Maximize2, Minimize2 } from "lucide-react";
+import { agreementFields, type Placement } from "@/legal/lib/firm-offers/uploaded-agreement";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 /** Render locally so browsers without a built-in PDF plugin can still present the proposal. */
-export function ProposalPdfViewer({ url }: { url: string }) {
+export function ProposalPdfViewer({ url, placements = [], onPlace }: {
+  url: string; placements?: Placement[]; onPlace?: (page: number, x: number, y: number) => void;
+}) {
   const [document, setDocument] = useState<PDFDocumentProxy>();
   const [page, setPage] = useState(1),
     [width, setWidth] = useState(600);
@@ -91,7 +94,7 @@ export function ProposalPdfViewer({ url }: { url: string }) {
     >
       <div className="pdf-toolbar">
         <div className="pdf-pages">
-          <button
+          <button type="button"
             aria-label="Previous PDF page"
             disabled={!document || page === 1}
             onClick={() => setPage(page - 1)}
@@ -113,7 +116,7 @@ export function ProposalPdfViewer({ url }: { url: string }) {
             </select>
           </label>
           <span>of {document?.numPages ?? "…"}</span>
-          <button
+          <button type="button"
             aria-label="Next PDF page"
             disabled={!document || page === document.numPages}
             onClick={() => setPage(page + 1)}
@@ -121,7 +124,7 @@ export function ProposalPdfViewer({ url }: { url: string }) {
             <ChevronRight size={18} />
           </button>
         </div>
-        <button onClick={() => setExpanded(!expanded)}>
+        <button type="button" onClick={() => setExpanded(!expanded)}>
           {expanded ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
           {expanded ? "Exit presentation" : "Present PDF"}
         </button>
@@ -138,11 +141,26 @@ export function ProposalPdfViewer({ url }: { url: string }) {
               Loading PDF…
             </p>
           )}
+          <div className="agreement-page-surface">
           <canvas
             ref={canvas}
             role="img"
             aria-label={`Proposal PDF, page ${page} of ${document?.numPages ?? "loading"}`}
           />
+          {!loading && !error && onPlace && (
+            <button className="agreement-placement-target" type="button" aria-label={`Place selected field on page ${page}`}
+              onClick={e => {
+                const r = e.currentTarget.getBoundingClientRect();
+                onPlace(page, e.detail ? (e.clientX - r.left) / r.width : 0.2, e.detail ? (e.clientY - r.top) / r.height : 0.5);
+              }} />
+          )}
+          {!loading && placements.filter(p => p.page === page).map(p => {
+            const [label,party,,w,h] = agreementFields[p.field];
+            return <span key={p.field} className={`agreement-field ${party}`} style={{
+              top: `${p.y*100}%`, left: `${p.x*100}%`, width: `${w*100}%`, height: `${h*100}%`,
+            }}>{label}</span>;
+          })}
+          </div>
         </div>
       </div>
     </div>

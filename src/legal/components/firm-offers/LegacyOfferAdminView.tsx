@@ -39,7 +39,7 @@ export function LegacyOfferAdminView({
   onClose?: () => void;
 }) {
   const [draft, setDraft] = useState(initial),
-    [price, setPrice] = useState((initial.priceCents / 100).toFixed(2)),
+    [price, setPrice] = useState(((initial.priceCents ?? 0) / 100).toFixed(2)),
     [formError, setFormError] = useState("");
   const latest = offers[0];
   const completedSteps = delivery

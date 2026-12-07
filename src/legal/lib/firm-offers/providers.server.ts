@@ -372,7 +372,7 @@ export async function createSigningEnvelope(
     shared: false,
     documents: [
       {
-        name: "Proposal and Agreement.pdf",
+        name: o.uploadedAgreement?.name ?? "Proposal and Agreement.pdf",
         base: Buffer.from(pdf).toString("base64"),
         type: "application/pdf",
       },

@@ -1,3 +1,4 @@
+import type { SigningField } from "./documents.server";
 // Ported from the Legal app (family-law-floater/src/lib/firm-offers/model.ts). Re-run the port script to refresh.
 import { z } from "zod";
 
@@ -65,13 +66,20 @@ export const offerDraftSchema = z
         }
       }, "Use a valid IANA timezone")
       .optional(),
-    arrangement: z.enum(["upfront", "split"]),
-    priceCents: z.number().int().min(100).max(10000000),
+    documentSource: z.literal("uploaded").optional(),
+    collectFirmDetails: z.boolean().optional(),
+    arrangement: z.enum(["upfront", "split"]).nullable(),
+    priceCents: z.number().int().min(100).max(10000000).nullable(),
     showCount: showCountSchema.optional(),
     firstBlockShows: showCountSchema.optional(),
   })
   .strict()
   .superRefine((d, ctx) => {
+    if (d.documentSource === "uploaded") {
+      if (d.workflow !== "call_signing" || d.priceCents !== null || d.arrangement !== null)
+        ctx.addIssue({ code: "custom", message: "Use the terms in the uploaded agreement." });
+      return;
+    }
     try {
       pricing(d.priceCents, d.arrangement, d.showCount, d.firstBlockShows);
     } catch (error) {
@@ -176,6 +184,7 @@ export type Offer = {
   details?: FirmDetails;
   documentDigest?: string;
   documentPath?: string;
+  uploadedAgreement?: { requestKey: string; name: string; digest: string; pages: number; fields: SigningField[]; placements: import("./uploaded-agreement").Placement[] | null; addedSigningPage: boolean };
   envelopeId?: string;
   firmRecipientId?: string;
   peterRecipientId?: string;
@@ -198,6 +207,10 @@ export type Offer = {
 export const TEMPLATE_VERSION = "bold-combined-2026-10-21-v5";
 
 export function preparedFirmDetails(draft: OfferDraft): FirmDetails {
+  if (draft.documentSource === "uploaded") {
+    return { tradingName: draft.firmName, legalName: "", registration: "", address: "", billingEmail: "",
+      signatoryName: draft.contactName, signatoryEmail: draft.email, position: "" };
+  }
   const { firmCompletes: _firmCompletes, ...business } =
     businessDetailsSchema.parse(draft.businessDetails);
   return {
@@ -212,13 +225,13 @@ export function automaticPayments(o: Offer) {
   return o.draft.workflow !== "call_signing";
 }
 export function pricing(
-  priceCents: number,
-  arrangement: "upfront" | "split",
+  priceCents: number | null,
+  arrangement: "upfront" | "split" | null,
   showCount = 10,
   firstBlockShows = Math.ceil(showCount / 2),
 ) {
   if (
-    !Number.isSafeInteger(priceCents) ||
+    priceCents === null || arrangement === null || !Number.isSafeInteger(priceCents) ||
     priceCents < 100 ||
     priceCents > 10000000
   )

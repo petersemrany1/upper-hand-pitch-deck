@@ -22,6 +22,8 @@ import {
   type Offer,
 } from "@/legal/lib/firm-offers/model";
 import "./offer.css";
+import { UploadAgreementForm } from "./UploadAgreementForm";
+import type { AgreementUpload } from "@/legal/lib/firm-offers/uploaded-agreement";
 import { ProposalPdfViewer } from "./ProposalPdfViewer";
 import { ProposalProgress, proposalProgress } from "./ProposalProgress";
 
@@ -31,7 +33,7 @@ type Props = {
   blockers: string[];
   busy: boolean;
   error?: string;
-  onSave: (d: OfferDraft) => Promise<void> | void;
+  onSave: (d: OfferDraft, upload?: AgreementUpload) => Promise<void> | void;
   onAction: (o: Offer, action: string) => void;
   onClose?: () => void;
   pdf?: string | undefined;
@@ -63,6 +65,8 @@ export function OfferAdminView({
   notice,
 }: Props) {
   const latest = offers[0];
+  const [uploadOpen, setUploadOpen] = useState(false);
+  const uploaded = latest?.uploadedAgreement;
   const locked =
     !!latest &&
     latest.signature !== "not_started" &&
@@ -78,7 +82,7 @@ export function OfferAdminView({
       billingEmail: initial.email,
     },
   });
-  const [price, setPrice] = useState((initial.priceCents / 100).toFixed(2));
+  const [price, setPrice] = useState(((initial.priceCents ?? 0) / 100).toFixed(2));
   const [showCount, setShowCount] = useState(String(initial.showCount ?? 10));
   const [firstBlockShows, setFirstBlockShows] = useState(
     String(initial.firstBlockShows ?? Math.ceil((initial.showCount ?? 10) / 2)),
@@ -110,7 +114,7 @@ export function OfferAdminView({
     /* validated on submit */
   }
   const dirty =
-    price !== (initial.priceCents / 100).toFixed(2) ||
+    price !== ((initial.priceCents ?? 0) / 100).toFixed(2) ||
     Number(showCount) !== (initial.showCount ?? 10) ||
     (draft.arrangement === "split" &&
       Number(firstBlockShows) !==
@@ -227,7 +231,7 @@ export function OfferAdminView({
           {onClose && (
             <button
               disabled={busy}
-              onClick={() => (dirty ? setConfirmClose(true) : onClose())}
+              onClick={() => (dirty || uploadOpen ? setConfirmClose(true) : onClose())}
             >
               Close
             </button>
@@ -250,8 +254,8 @@ export function OfferAdminView({
               <button
                 key={label}
                 aria-current={step === i + 1 ? "step" : undefined}
-                disabled={busy || (i > 0 && (!latest || dirty))}
-                onClick={() => setStep(i + 1)}
+                disabled={busy || uploadOpen || (i > 0 && (!latest || dirty))}
+                onClick={() => { setStep(i + 1); }}
               >
                 <b>{i + 1}</b>
                 <span>{label}</span>
@@ -284,7 +288,19 @@ export function OfferAdminView({
         )}
         <div className="layout">
           <main>
-            {step === 1 && (
+            {!uploadOpen && !locked && (
+              <div className="actions" style={{marginBottom:12}}>
+                <button type="button" disabled={busy} onClick={() => { setStep(1); setUploadOpen(true); }}>
+                  Upload revised agreement
+                </button>
+              </div>
+            )}
+            {uploadOpen && <UploadAgreementForm initial={initial} busy={busy} onSave={onSave}
+              onCancel={() => { setUploadOpen(false); setStep(latest ? 2 : 1); }} />}
+            {step === 1 && !uploadOpen && uploaded && <section className="card"><h2>{uploaded.name}</h2>
+              <p>{initial.contactName} · {initial.email}</p>
+              <button type="button" onClick={()=>setStep(2)}>Review saved agreement</button></section>}
+            {step === 1 && !uploadOpen && !uploaded && (
               <form className="card" onSubmit={generate}>
                 <div className="section-heading">
                   <span className="step-number">1</span>
@@ -535,7 +551,7 @@ export function OfferAdminView({
                 <div className="section-heading">
                   <span className="step-number">2</span>
                   <div>
-                    <h2>Your meeting document</h2>
+                    <h2>{uploaded ? "Review your revised agreement" : "Your meeting document"}</h2>
                     <p className="muted">
                       Review the details and price, then present or download
                       this PDF.
@@ -562,7 +578,7 @@ export function OfferAdminView({
                       <a
                         className="button"
                         href={pdf}
-                        download={`${draft.firmName} - Family Law Marketing Proposal.pdf`}
+                        download={uploaded?.name ?? `${draft.firmName} - Family Law Marketing Proposal.pdf`}
                       >
                         <Download size={16} />
                         Download PDF
@@ -571,7 +587,7 @@ export function OfferAdminView({
                   )}
                 </div>
                 {hasCurrentPdf ? (
-                  <ProposalPdfViewer url={pdf!} />
+                  <ProposalPdfViewer url={pdf!} placements={uploaded?.placements ?? []} />
                 ) : (
                   <div className="document-empty">
                     <FileText size={40} />
@@ -855,7 +871,11 @@ export function OfferAdminView({
                 <ProposalProgress offer={latest} />
               </section>
             )}
-            <section className="card">
+            {(uploaded || uploadOpen) ? <section className="card">
+              <p className="eyebrow">Revised agreement</p><h2>{draft.firmName}</h2>
+              <p>{uploadOpen ? "Review the final PDF before sending it for signature." : uploaded?.name}</p>
+              {uploaded && !uploadOpen && <p>{uploaded.addedSigningPage ? "Signing fields are on the final page." : "Signing fields are on the selected pages."}</p>}
+            </section> : <section className="card">
               <p className="eyebrow">Proposal summary · AUD</p>
               <h2>{draft.firmName || "Your firm"}</h2>
               <div className="amount">
@@ -902,7 +922,7 @@ export function OfferAdminView({
                   </span>
                 </p>
               </div>
-            </section>
+            </section>}
             <p className="muted aside-help">
               Before the meeting: prepare and download.
               <br />
