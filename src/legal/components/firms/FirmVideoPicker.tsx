@@ -10,6 +10,33 @@ import { changeWhatsAppDesk } from "@/legal/lib/firm-whatsapp.functions";
 const row =
   "flex w-full flex-col items-start gap-0.5 rounded-lg border bg-background px-3 py-2 text-left text-sm hover:border-primary hover:bg-primary/5";
 
+/** Still frame of the video (first seconds) so you can tell which one it is. */
+function Thumb({ src }: { src: string }) {
+  return (
+    <video
+      aria-hidden="true"
+      muted
+      playsInline
+      preload="metadata"
+      src={src + "#t=3"}
+      className="h-[54px] w-[96px] shrink-0 rounded-md bg-black object-cover"
+    />
+  );
+}
+
+/** Full player shown under a picked video. */
+function Player({ src }: { src: string }) {
+  return (
+    <video
+      controls
+      playsInline
+      preload="metadata"
+      src={src}
+      className="max-h-72 w-full rounded-lg bg-black"
+    />
+  );
+}
+
 /** "Pick a video" for the text box: puts the message + link in the draft to review and send. */
 export function SmsVideoPicker({
   firstName,
@@ -21,6 +48,7 @@ export function SmsVideoPicker({
   onPick: (text: string) => void;
 }) {
   const [open, setOpen] = useState(false);
+  const [watching, setWatching] = useState<string | null>(null);
   return (
     <div className="w-full">
       <button
@@ -35,19 +63,41 @@ export function SmsVideoPicker({
       {open && (
         <div className="mt-2 grid gap-1.5" role="list" aria-label="Videos to send">
           {FIRM_VIDEOS.map((v) => (
-            <button
-              key={v.id}
-              type="button"
-              role="listitem"
-              className={row}
-              onClick={() => {
-                onPick(firmVideoText(firstName, v));
-                setOpen(false);
-              }}
-            >
-              <span className="font-semibold">{v.label}</span>
-              <span className="text-xs text-muted-foreground">{v.blurb}</span>
-            </button>
+            <div key={v.id} role="listitem" className="rounded-lg border bg-background p-2">
+              <div className="flex items-center gap-3">
+                <Thumb src={v.preview} />
+                <div className="min-w-0 flex-1 text-sm">
+                  <div className="font-semibold">{v.label}</div>
+                  <div className="text-xs text-muted-foreground">{v.blurb}</div>
+                </div>
+                <div className="flex shrink-0 flex-col gap-1 sm:flex-row">
+                  <button
+                    type="button"
+                    className="rounded-md border px-2.5 py-1.5 text-xs font-medium"
+                    aria-expanded={watching === v.id}
+                    onClick={() => setWatching(watching === v.id ? null : v.id)}
+                  >
+                    {watching === v.id ? "Hide" : "Preview"}
+                  </button>
+                  <button
+                    type="button"
+                    className="rounded-md bg-primary px-2.5 py-1.5 text-xs font-semibold text-primary-foreground"
+                    onClick={() => {
+                      onPick(firmVideoText(firstName, v));
+                      setOpen(false);
+                      setWatching(null);
+                    }}
+                  >
+                    Use this
+                  </button>
+                </div>
+              </div>
+              {watching === v.id && (
+                <div className="mt-2">
+                  <Player src={v.preview} />
+                </div>
+              )}
+            </div>
           ))}
           <p className="text-xs text-muted-foreground">
             The message and link go into the text box. Check it, then press Send text.
@@ -95,16 +145,21 @@ export function WhatsAppVideoSender({
           <button
             key={v.variant}
             type="button"
-            className={row + (picked === v.variant ? " border-primary bg-primary/5" : "")}
+            className={
+              row.replace("flex-col items-start", "flex-row items-center gap-3") +
+              (picked === v.variant ? " border-primary bg-primary/5" : "")
+            }
             aria-pressed={picked === v.variant}
             onClick={() => setPicked(v.variant)}
           >
+            <Thumb src={v.preview} />
             <span className="font-semibold">{v.label}</span>
           </button>
         ))}
       </div>
       {picked && (
         <div className="space-y-2">
+          <Player src={WHATSAPP_VIDEOS.find((v) => v.variant === picked)!.preview} />
           <p className="whitespace-pre-line break-words rounded-lg bg-muted p-3 text-sm">
             {previewBody(picked, name, portal + videos[picked].path, false)}
           </p>
