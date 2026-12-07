@@ -3788,6 +3788,7 @@ function BookingStep({ lead, discoveryNotes, onBooked, onDepositPaid, onBookedSa
   const [mustDoPrice, setMustDoPrice] = useState(false);
   const [mustDoFunding, setMustDoFunding] = useState(false);
   const [mustDoExpectations, setMustDoExpectations] = useState(false);
+  const [mustDoPartner, setMustDoPartner] = useState(false);
   const [confirmingDeposit, setConfirmingDeposit] = useState(false);
   const [confirmationSent, setConfirmationSent] = useState(false);
   const [loadingConfirmation, setLoadingConfirmation] = useState(false);
@@ -5019,6 +5020,7 @@ function BookingStep({ lead, discoveryNotes, onBooked, onDepositPaid, onBookedSa
               { label: "Quoted them an accurate price range", checked: mustDoPrice, set: setMustDoPrice },
               { label: "Discussed how they plan to fund it", checked: mustDoFunding, set: setMustDoFunding },
               { label: "Set realistic expectations about results", checked: mustDoExpectations, set: setMustDoExpectations, muted: " — if Norwood 6/7" },
+              { label: "Asked them to bring their partner along", checked: mustDoPartner, set: setMustDoPartner },
             ].map((item) => (
               <label key={item.label} className="flex items-start gap-3 cursor-pointer">
                 <div
@@ -5641,6 +5643,7 @@ function BookingStep({ lead, discoveryNotes, onBooked, onDepositPaid, onBookedSa
             { label: "Quoted them an accurate price range", checked: mustDoPrice, set: setMustDoPrice },
             { label: "Discussed how they plan to fund it", checked: mustDoFunding, set: setMustDoFunding, muted: " — Super: there's a $1,200 application fee on top — \"would you prefer a payment plan?\"" },
             { label: "Set realistic expectations about results", checked: mustDoExpectations, set: setMustDoExpectations, muted: " — if Norwood 6/7" },
+            { label: "Asked them to bring their partner along", checked: mustDoPartner, set: setMustDoPartner },
           ].map((item) => (
             <label key={item.label} className="flex items-start gap-3 cursor-pointer">
               <div
