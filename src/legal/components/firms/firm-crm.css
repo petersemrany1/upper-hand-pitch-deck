@@ -930,6 +930,50 @@
   background: #eef0ff;
   border-color: #dfe2ff;
 }
+/* WhatsApp messages sit in the same thread, in WhatsApp green. */
+.firm-message.whatsapp {
+  background: #ecfdf3;
+  border-color: #b7ebc9;
+}
+.firm-message.outbound.whatsapp {
+  background: #dcf8c6;
+  border-color: #b9e8a0;
+}
+.firm-channel-tag {
+  font-weight: 700;
+  color: #128c4a;
+}
+.firm-channel-switch {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 0 4px;
+  font-size: 12px;
+}
+.firm-channel-switch > span {
+  color: var(--crm-muted);
+}
+.firm-text-composer .firm-channel-switch button {
+  border: 1px solid var(--crm-line);
+  border-radius: 999px;
+  padding: 4px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--crm-ink);
+  background: white;
+}
+.firm-text-composer .firm-channel-switch button[aria-checked="true"] {
+  background: var(--crm-accent);
+  border-color: var(--crm-accent);
+  color: white;
+}
+.firm-text-composer .firm-channel-switch button.wa[aria-checked="true"] {
+  background: #1faa59;
+  border-color: #1faa59;
+}
+.firm-text-actions button.wa {
+  background: #1faa59;
+}
 .firm-message > p {
   white-space: pre-wrap;
   overflow-wrap: anywhere;

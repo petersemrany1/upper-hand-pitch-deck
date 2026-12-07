@@ -9,6 +9,7 @@ import { toast } from "sonner";
 import { useFirmTextDraft } from "@/legal/hooks/use-firm-text-draft";
 import { FirmCallRecording } from "./FirmCallRecording";
 import { SmsVideoPicker } from "./FirmVideoPicker";
+import { firmWhatsAppReplyOpen, isFirmWhatsApp } from "@/legal/lib/firm-conversations";
 import {
   callbackText,
   firmEventWasRead,
@@ -85,6 +86,14 @@ export function FirmConversation({
     userId ? `firm-text-draft:v1:${userId}:${app.id}` : null,
   );
   const sendLock = useRef(false);
+  const whatsAppOpen = firmWhatsAppReplyOpen(messages);
+  const lastInbound = [...messages]
+    .filter((m) => m.direction === "inbound")
+    .sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
+  const [channelChoice, setChannel] = useState<"sms" | "whatsapp" | null>(null);
+  const channel: "sms" | "whatsapp" = whatsAppOpen
+    ? (channelChoice ?? (lastInbound && isFirmWhatsApp(lastInbound) ? "whatsapp" : "sms"))
+    : "sms";
   const feedRef = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
   const [readCheck, setReadCheck] = useState(0);
@@ -227,10 +236,12 @@ export function FirmConversation({
     const request = attempt ?? { id: crypto.randomUUID(), body: draft.trim() };
     setAttempt(request);
     try {
-      const result = await mutation.mutateAsync({ data: { applicationId: app.id, ...request } });
+      const result = await mutation.mutateAsync({
+        data: { applicationId: app.id, ...request, channel },
+      });
       setAttempt(null);
       if (result.status === "rejected") {
-        toast.error(result.rejectionReason || "Could not prepare this text.");
+        toast.error(result.rejectionReason || "Could not prepare this message.");
         refresh();
         return;
       }
@@ -309,9 +320,13 @@ export function FirmConversation({
         )}
         {events.map(({ id, date, message, call }) =>
           message ? (
-            <article key={id} className={`firm-message ${message.direction}`}>
+            <article
+              key={id}
+              className={`firm-message ${message.direction}${isFirmWhatsApp(message) ? " whatsapp" : ""}`}
+            >
               <p>{message.body}</p>
               <div className="firm-event-meta">
+                {isFirmWhatsApp(message) && <span className="firm-channel-tag">WhatsApp</span>}
                 <span>{formatDateTime(date)}</span>
                 <span>
                   {message.direction === "inbound"
@@ -411,7 +426,9 @@ export function FirmConversation({
           </p>
         )}
         <div className="flex items-center justify-between gap-2">
-          <label htmlFor={`firm-sms-${app.id}`}>Text {app.first_name || "this firm"}</label>
+          <label htmlFor={`firm-sms-${app.id}`}>
+            {channel === "whatsapp" ? "WhatsApp" : "Text"} {app.first_name || "this firm"}
+          </label>
           <button
             type="button"
             disabled={!query.data?.sender || !!attempt || !!draft}
@@ -420,6 +437,28 @@ export function FirmConversation({
             Use callback introduction
           </button>
         </div>
+        {whatsAppOpen && (
+          <div className="firm-channel-switch" role="radiogroup" aria-label="Reply by">
+            <span>Reply by</span>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={channel === "sms"}
+              onClick={() => setChannel("sms")}
+            >
+              Text
+            </button>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={channel === "whatsapp"}
+              className="wa"
+              onClick={() => setChannel("whatsapp")}
+            >
+              WhatsApp
+            </button>
+          </div>
+        )}
         <SmsVideoPicker
           firstName={app.first_name}
           disabled={mutation.isPending || !!attempt}
@@ -444,6 +483,7 @@ export function FirmConversation({
           </span>
           <button
             type="button"
+            className={channel === "whatsapp" ? "wa" : undefined}
             disabled={
               mutation.isPending ||
               (!draft.trim() && !attempt) ||
@@ -455,7 +495,13 @@ export function FirmConversation({
             onClick={() => void submit()}
           >
             <Send size={14} />
-            {mutation.isPending ? "Sending…" : attempt ? "Check send" : "Send text"}
+            {mutation.isPending
+              ? "Sending…"
+              : attempt
+                ? "Check send"
+                : channel === "whatsapp"
+                  ? "Send WhatsApp"
+                  : "Send text"}
           </button>
         </div>
         {!attempt && draft && (

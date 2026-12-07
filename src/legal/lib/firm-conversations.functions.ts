@@ -20,6 +20,14 @@ export const getFirmConversation = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     await assertFirmPipelineAccess(context.supabase);
     const db = context.supabase as SupabaseClient;
+    if (!data.before) {
+      try {
+        const { syncWhatsAppForApplication } = await import("./firm-whatsapp-inbox.server");
+        await syncWhatsAppForApplication(data.applicationId);
+      } catch (error) {
+        console.error("[firm-whatsapp] reply sync skipped", error);
+      }
+    }
     let query = db
       .from("firm_application_messages")
       .select("*")
@@ -110,12 +118,14 @@ export const getMissedFirmCalls = createServerFn({ method: "POST" })
   });
 export const sendFirmMessage = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((data: { applicationId: string; id: string; body: string }) =>
+  .inputValidator(
+    (data: { applicationId: string; id: string; body: string; channel?: "sms" | "whatsapp" }) =>
     z
       .object({
         applicationId: z.string().uuid(),
         id: z.string().uuid(),
         body: z.string().trim().min(1).max(1600),
+        channel: z.enum(["sms", "whatsapp"]).optional(),
       })
       .parse(data),
   )

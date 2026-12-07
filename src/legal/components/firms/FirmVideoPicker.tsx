@@ -90,7 +90,8 @@ export function SmsVideoPicker({
                   </button>
                   <button
                     type="button"
-                    className="rounded-md bg-primary px-2.5 py-1.5 text-xs font-semibold text-primary-foreground"
+                    className="rounded-md bg-primary px-2.5 py-1.5 text-xs font-semibold"
+                    style={{ color: "#fff" }}
                     onClick={() => {
                       onPick(firmVideoText(firstName, v));
                       setOpen(false);

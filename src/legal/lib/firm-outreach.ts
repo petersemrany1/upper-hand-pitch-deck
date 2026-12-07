@@ -18,10 +18,10 @@ export const videos = {
     link: false,
   },
   booked: {
-    label: "Booked · main walkthrough link",
+    label: "Booked · main walkthrough",
     text: "Hi {{1}}, Peter here from BOLD. Thanks for setting an appointment with us for vetted family law clients. In the meantime, I’ve recorded this for you so you can watch and understand everything before we meet. Look forward to meeting with you.",
     path: mainPath,
-    link: true,
+    link: false,
   },
   personal_full: {
     label: "Three unanswered calls · personalised walkthrough",
@@ -42,9 +42,7 @@ export const isPersonal = (key: OutreachVariant) =>
 export function templateBody(key: OutreachVariant) {
   const video = videos[key];
   return (
-    video.text +
-    (video.link ? " " + portal + video.path : "") +
-    " Reply STOP to opt out."
+    video.text + (video.link ? " " + portal + video.path : "")
   );
 }
 export function previewBody(
@@ -55,8 +53,6 @@ export function previewBody(
 ) {
   const video = videos[key];
   return (
-    video.text.replace("{{1}}", () => name) +
-    (sms || video.link ? " " + url : "") +
-    " Reply STOP to opt out."
+    video.text.replace("{{1}}", () => name) + (sms || video.link ? " " + url : "")
   );
 }

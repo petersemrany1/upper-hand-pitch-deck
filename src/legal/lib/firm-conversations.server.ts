@@ -147,7 +147,10 @@ export async function sendFirmText(input: {
   id: string;
   body: string;
   userId: string;
+  /** WhatsApp: a free reply inside the 24 hours after the firm's last WhatsApp message. */
+  channel?: "sms" | "whatsapp";
 }) {
+  const whatsapp = input.channel === "whatsapp";
   const { data: existing, error: readError } = await db
     .from("firm_application_messages")
     .select("*")
@@ -175,12 +178,41 @@ export async function sendFirmText(input: {
     phone = toAuE164(app.phone);
     if (!phone?.startsWith("+614"))
       throw new Error("Add a valid Australian mobile number to send a text.");
-    if ((await matchFirmPhone(phone)) !== input.applicationId)
+    if ((await matchFirmPhone(phone)) !== input.applicationId) {
+      const { data: others } = await db
+        .from("firm_applications")
+        .select("firm_name,first_name")
+        .like("phone", `%${phone.slice(-9)}`)
+        .neq("id", input.applicationId)
+        .limit(3);
+      const names = (others ?? [])
+        .map((o: { firm_name: string | null; first_name: string | null }) =>
+          o.firm_name || o.first_name || "another card",
+        )
+        .join(", ");
       throw new Error(
-        "Multiple firm applications share this number. Resolve the duplicate before texting.",
+        `Another card has this same mobile${names ? ` (${names})` : ""}. Remove the number from the card you don't need, then send again.`,
       );
+    }
     if (await firmTextBlocked(phone)) throw new Error("This number has opted out of texts.");
-    from = await verifyFirmSender();
+    if (whatsapp) {
+      const { WA_FROM } = await import("./firm-final-video.server");
+      const since = new Date(Date.now() - 24 * 3600_000).toISOString();
+      const { data: recent, error: recentError } = await db
+        .from("firm_application_messages")
+        .select("id")
+        .eq("application_id", input.applicationId)
+        .eq("direction", "inbound")
+        .eq("local_number", WA_FROM)
+        .gte("created_at", since)
+        .limit(1);
+      if (recentError) throw new Error(recentError.message);
+      if (!recent?.length)
+        throw new Error(
+          "WhatsApp only allows a free reply within 24 hours of their last WhatsApp message. Send a video from the WhatsApp tab, or send a text instead.",
+        );
+      from = WA_FROM;
+    } else from = await verifyFirmSender();
   } catch (error) {
     return {
       status: "rejected",
@@ -223,11 +255,16 @@ export async function sendFirmText(input: {
   try {
     const result = await twilioForm(
       "/Messages.json",
-      { To: phone!, From: from, Body: input.body, StatusCallback: callback.href },
+      {
+        To: whatsapp ? "whatsapp:" + phone! : phone!,
+        From: from,
+        Body: input.body,
+        StatusCallback: callback.href,
+      },
       true,
     );
     const sid = typeof result.json["sid"] === "string" ? result.json["sid"] : "";
-    if (result.ok && /^SM[0-9a-f]{32}$/i.test(sid)) {
+    if (result.ok && /^(SM|MM)[0-9a-f]{32}$/i.test(sid)) {
       const { error: statusError } = await db.rpc("update_firm_sms_status", {
         p_id: input.id,
         p_sid: sid,

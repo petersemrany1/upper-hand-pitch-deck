@@ -70,11 +70,14 @@ async function prepareVariant(key: OutreachVariant) {
   if (!lock) return;
   const asset = videos[key];
   const url = portal + asset.path;
-  const name = "bold_firm_" + key + "_peter_v3";
+  // v4: no "Reply STOP" line, and the booked message carries the video itself.
+  const name = "bold_firm_" + key + "_peter_v4";
   const kind = asset.link ? "twilio/text" : "twilio/media";
   const body = templateBody(key);
   try {
-    let sid: string | undefined = lock.sid;
+    let sid: string | undefined = lock.sid ?? undefined;
+    // An older template version is replaced (and re-approved) automatically.
+    if (sid && (await content("/v1/Content/" + sid)).friendly_name !== name) sid = undefined;
     if (!sid) {
       let page: string | null = "/v1/Content?PageSize=100";
       while (page) {
@@ -935,6 +938,7 @@ export async function processFirmWa(id?: string) {
     checks.push(
       ...receipts.map(receipt),
       refreshPrivateTestReceipt(),
+      syncFirmWhatsAppReplies(),
       ...Object.keys(videos)
         .filter((v) => v !== "personal_short")
         .map((v) => prepareVariant(v as OutreachVariant)),
@@ -1060,6 +1064,54 @@ export async function setFirmState(app: string, state: string) {
   );
 }
 /** Peter picks a walkthrough on the firm card and sends it on WhatsApp straight away. */
+/**
+ * Copy WhatsApp replies into the firm's Messages & calls thread (marked by
+ * local_number = the WhatsApp sender), so they sit beside texts, show as unread
+ * in the Inbox and can be answered. Twilio is the source; re-runs are no-ops.
+ */
+export async function syncFirmWhatsAppReplies(phone?: string) {
+  const params = new URLSearchParams({ To: WA_FROM, PageSize: phone ? "20" : "50" });
+  if (phone) params.set("From", "whatsapp:" + phone);
+  const body = await providerGet(".json?" + params);
+  if (!Array.isArray(body.messages)) throw Error("WhatsApp reply history unavailable");
+  let added = 0;
+  for (const m of body.messages as {
+    sid: string;
+    from: string;
+    to: string;
+    body: string | null;
+    num_media?: string;
+    date_created: string;
+  }[]) {
+    if (m.to !== WA_FROM || !m.from?.startsWith("whatsapp:")) continue;
+    const from = toAuE164(m.from.slice("whatsapp:".length));
+    if (!from) continue;
+    const app = await matchFirmPhone(from);
+    if (!app) continue;
+    const text =
+      m.body?.trim() || (Number(m.num_media) > 0 ? "Sent a photo, video or file on WhatsApp" : "");
+    if (!text) continue;
+    const { data, error } = await db
+      .from("legal_firm_application_messages")
+      .upsert(
+        {
+          application_id: app,
+          direction: "inbound",
+          phone: from,
+          local_number: WA_FROM,
+          body: text,
+          status: "received",
+          twilio_sid: m.sid,
+          created_at: new Date(m.date_created).toISOString(),
+        },
+        { onConflict: "twilio_sid", ignoreDuplicates: true },
+      )
+      .select("id");
+    if (error) throw Error(error.message);
+    added += data?.length ?? 0;
+  }
+  return { added };
+}
 export async function sendWhatsAppVideoNow(
   app: string,
   variant: "business" | "after_hours" | "booked",
@@ -1092,6 +1144,7 @@ export async function sendWhatsAppVideoNow(
       application_id: app,
       direction: "outbound",
       phone,
+      local_number: WA_FROM,
       body:
         `WhatsApp video · ${videos[variant].label}\n` +
         previewBody(variant, name, portal + videos[variant].path, false),

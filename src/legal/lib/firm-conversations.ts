@@ -11,6 +11,18 @@ export type FirmMessage = {
   reviewed_at: string | null;
   created_at: string;
 };
+/** WhatsApp messages share the thread with texts; the WhatsApp sender is kept in local_number. */
+export const FIRM_WHATSAPP_FROM = "whatsapp:+61495051956";
+export function isFirmWhatsApp(m: Pick<FirmMessage, "local_number" | "body">) {
+  return m.local_number === FIRM_WHATSAPP_FROM || m.body.startsWith("WhatsApp video ·");
+}
+/** WhatsApp lets us reply freely for 24 hours after the firm's last WhatsApp message. */
+export function firmWhatsAppReplyOpen(messages: FirmMessage[], now = Date.now()) {
+  const last = messages
+    .filter((m) => m.direction === "inbound" && m.local_number === FIRM_WHATSAPP_FROM)
+    .reduce((at, m) => Math.max(at, Date.parse(m.created_at)), 0);
+  return last > 0 && now - last < 24 * 3600_000;
+}
 export type FirmConversationOverview = {
   application_id: string;
   last_activity_at: string;
