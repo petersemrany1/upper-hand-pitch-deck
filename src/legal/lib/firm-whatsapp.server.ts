@@ -65,6 +65,7 @@ function templateVersion(key: OutreachVariant) {
 async function currentTemplate(variant: OutreachVariant) {
   const key = variant === "personal_short" ? "personal_full" : variant;
   const row = result(await templates().select("sid,status,template_version").eq("variant",key).single());
+  if (!row) return {sid:null,status:"Template unavailable"};
   if (videos[key].link && row.template_version !== templateVersion(key))
     return {sid:null,status:"Preparing walkthrough link"};
   return row;
