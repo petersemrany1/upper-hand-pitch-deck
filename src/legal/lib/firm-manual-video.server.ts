@@ -4,6 +4,7 @@ import { videoDb, videoSettings, result } from "./firm-final-video.server";
 import { sync, hostedVideo } from "./firm-final-render.server";
 import {
   manualMasters,
+  greetingSegment,
   sourceGreeting,
   type Master,
   type ManualTake,
@@ -25,12 +26,15 @@ type Ticket = {
   sentence?: string;
   issued: number;
   price?: number;
+  segment?: { audio: string; videoSeconds: number; audioSeconds: number };
 };
 type Reply = {
   connected?: boolean;
   connectionError?: string;
   reviewer?: boolean;
   source?: string;
+  watchUrl?: string;
+  savedClip?: string;
   take?: ManualTake;
   saved?: { id: string; url: string; date: string | null }[];
   slot?: { path: string; token: string };
@@ -46,6 +50,7 @@ function pack(t: Ticket, key: string, extra: Partial<ManualTake> = {}): Reply {
     take: {
       stage: t.stage,
       name: t.name,
+      pronunciation: t.pronunciation,
       master: t.master,
       sentence: t.sentence,
       ticket: value + "." + sign(value, key),
@@ -147,6 +152,20 @@ export async function manualVideo(
     };
   }
   if (!reviewer) throw Error("Only Peter can prepare a personalised video.");
+  if (data.action === "message") {
+    const file = result(
+      await bucket().info("manual/" + data.app + "/" + data.clip + ".mp4"),
+    );
+    if (!file) throw Error("Save and review this firm's video first.");
+    const { watchLink } = await import("./firm-watch.server");
+    return {
+      watchUrl: await watchLink(
+        data.app,
+        "/api/public/firm-video/manual-" + data.clip + ".mp4",
+        "Personalised video",
+      ),
+    };
+  }
   if (data.action === "upload" || data.action === "save") {
     const path = "manual-incoming/" + data.app + "/" + data.clip + ".mp4";
     if (data.action === "upload") {
@@ -203,14 +222,44 @@ export async function manualVideo(
     );
   }
   const t = unpack(data.ticket, key, data.app, actor);
+  if (data.action === "save-render") {
+    if (t.stage !== "finished")
+      throw Error("Finish and review the video first.");
+    const path = "manual/" + data.app + "/" + t.attempt + ".mp4";
+    if (!(await bucket().info(path)).data) {
+      const job = await sync("generate/" + encodeURIComponent(t.job), key);
+      if (job.status !== "COMPLETED" || !available(job.outputUrl))
+        throw Error("The render is not ready.");
+      const response = await fetch(job.outputUrl, {
+        signal: AbortSignal.timeout(60000),
+      });
+      if (!response.ok || !response.body)
+        throw Error("Could not retrieve the finished video. Try again.");
+      if (Number(response.headers.get("content-length")) > 50 * 1024 * 1024)
+        throw Error(
+          "This MP4 exceeds the 50 MB firm-card limit. Open the MP4 to download it.",
+        );
+      const upload = await bucket().upload(path, response.body, {
+        contentType: "video/mp4",
+        upsert: false,
+        duplex: "half",
+      });
+      if (upload.error && !(await bucket().info(path)).data)
+        throw Error(
+          "Could not save the finished MP4. You can retry or download it.",
+        );
+    }
+    return { savedClip: t.attempt };
+  }
   // A finished or pending render can be reopened. Quotes can only be accepted during
   // their short lifetime, well inside the provider's idempotency retention window.
   if (data.action === "generate") {
     if (
       t.stage !== "preview" ||
+      !t.segment ||
       t.price !== data.price ||
       Date.now() - t.issued > 30 * 60_000 ||
-      Date.now() - t.created > 60 * 60_000
+      Date.now() - t.created > 23 * 60 * 60_000
     )
       throw Error("Refresh the audio preview and approve the current price.");
     const job = await sync(
@@ -218,8 +267,22 @@ export async function manualVideo(
       key,
       {
         model: "sync-3",
-        input: [{ type: "video", url: t.source }],
-        dialogueEdit: { id: t.job },
+        input: [
+          { type: "video", url: t.source },
+          { type: "audio", url: t.segment.audio, refId: "greeting" },
+        ],
+        segments: [
+          {
+            startTime: 0,
+            endTime: t.segment.videoSeconds,
+            audioInput: {
+              refId: "greeting",
+              startTime: 0,
+              endTime: t.segment.audioSeconds,
+            },
+          },
+        ],
+        options: { sync_mode: "remap" },
       },
       t.job + ".manual-generation",
     );
@@ -274,32 +337,55 @@ export async function manualVideo(
       throw Error(
         "Sync couldn’t prepare a usable lip-sync preview for this name.",
       );
-    const seconds = Math.ceil((edit.previewDurationMs / 1000) * 30) / 30;
-    // A word's duration is not the billable section. Quote the entire preview
-    // to cover Sync's documented fallback to rendering the full length.
-    const quote = await sync<{ estimatedGenerationCost: number }>(
-      "generations/estimate",
-      key,
-      { model: "sync-3", duration: seconds, fps: 30 },
-    );
+    const {
+      videoSeconds,
+      audioSeconds,
+      quotedSeconds: seconds,
+    } = greetingSegment(edit.resultSlots, edit.previewDurationMs);
+    const quote = await sync<{
+      estimatedGenerationCost: number;
+      durationCheck?: { allowed?: boolean };
+    }>("generations/estimate", key, {
+      model: "sync-3",
+      duration: seconds,
+      fps: 30,
+    });
     if (
+      quote.durationCheck?.allowed === false ||
       !Number.isFinite(quote.estimatedGenerationCost) ||
       quote.estimatedGenerationCost < 0
     )
       throw Error(
         "Sync couldn’t price this render. Check the estimate in Studio.",
       );
+    const roundedPrice =
+      Math.ceil(quote.estimatedGenerationCost * 100 - 1e-9) / 100;
+    const endWord = edit.resultTranscript?.segments
+      .flatMap((s) => s.words)
+      .find(
+        (w, i) =>
+          i >= 2 &&
+          /[.!?][”"’]?$/.test(w.text) &&
+          (w.endMs ?? 0) > audioSeconds * 1000,
+      );
     return pack(
       {
         ...t,
         stage: "preview",
-        price: quote.estimatedGenerationCost,
+        price: roundedPrice,
+        segment: { audio: edit.previewAudioUrl, videoSeconds, audioSeconds },
         issued: Date.now(),
       },
       key,
       {
         audio: edit.previewAudioUrl,
-        fullPrice: quote.estimatedGenerationCost,
+        greetingPrice: roundedPrice,
+        previewExpires: t.created + 23 * 60 * 60_000,
+        openingEnd: endWord?.endMs ? (endWord.endMs + 120) / 1000 : undefined,
+        quoteExpires: Math.min(
+          Date.now() + 30 * 60_000,
+          t.created + 23 * 60 * 60_000,
+        ),
         seconds,
       },
     );

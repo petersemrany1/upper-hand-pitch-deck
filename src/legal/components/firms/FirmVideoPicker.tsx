@@ -133,7 +133,11 @@ export function SmsVideoPicker({
   );
 }
 
+export type PersonalMessageVideo = { id: string; preview: string; watchUrl: string };
+
 type VideoRecipient = {
+  personalVideo?: PersonalMessageVideo;
+  onClosePersonal?: () => void;
   applicationId: string;
   firstName: string | null | undefined;
   phone: string | null | undefined;
@@ -141,11 +145,11 @@ type VideoRecipient = {
 type VideoVariant = (typeof WHATSAPP_VIDEOS)[number]["variant"];
 
 export function WhatsAppVideoSender(props: VideoRecipient) {
-  return <WhatsAppVideoEditor key={props.applicationId} {...props} />;
+  return <WhatsAppVideoEditor key={props.applicationId + (props.personalVideo?.id || "")} {...props} />;
 }
 
-function WhatsAppVideoEditor({ applicationId, firstName, phone }: VideoRecipient) {
-  const [picked, setPicked] = useState<VideoVariant | null>(null);
+function WhatsAppVideoEditor({ applicationId, firstName, phone, personalVideo, onClosePersonal }: VideoRecipient) {
+  const [picked, setPicked] = useState<VideoVariant | null>(personalVideo ? "business" : null);
   const [drafts, setDrafts] = useState<Partial<Record<VideoVariant, string>>>({});
   const attempt = useRef<{ id: string; body: string } | null>(null);
   const change = useServerFn(changeWhatsAppDesk);
@@ -165,11 +169,11 @@ function WhatsAppVideoEditor({ applicationId, firstName, phone }: VideoRecipient
     enabled: !!picked,
   });
   const name = firstName?.trim() || "there";
-  const original = picked ? videos[picked].text.replace("{{1}}", () => name) : "";
+  const original = personalVideo ? `Hi ${name.split(/\s+/)[0]}, Peter here from BOLD. I made this video for you.` : picked ? videos[picked].text.replace("{{1}}", () => name) : "";
   const draft = (picked && drafts[picked]) ?? original;
   const edited = draft.trim() !== original;
   const approval = setup.data?.templates.find((t) => t.variant === picked)?.status;
-  const useTemplate = !edited && approval === "approved";
+  const useTemplate = !personalVideo && !edited && approval === "approved";
   const mobile = normalizeSmsPhone(phone);
   const replyOpen = firmWhatsAppReplyOpen(
     (thread.data?.messages ?? []).filter((message) => message.phone === mobile),
@@ -178,10 +182,10 @@ function WhatsAppVideoEditor({ applicationId, firstName, phone }: VideoRecipient
   const needsLink = !!picked && (videos[picked].link || !useTemplate);
   const personal = useQuery({
     queryKey: ["firm-walkthrough-preview", applicationId, picked],
-    enabled: needsLink,
+    enabled: needsLink && !personalVideo,
     queryFn: () => loadLink({ data: { app: applicationId, path: videos[picked!].path } }),
   });
-  const url = needsLink ? personal.data?.url : undefined;
+  const url = personalVideo?.watchUrl ?? (needsLink ? personal.data?.url : undefined);
   const body = url ? draft.trim() + "\n\n" + url : draft.trim();
   const permitted = setup.data?.reviewer && setup.data.settings.enabled &&
     !setup.data.contact?.stopped && thread.data?.optedOut === false;
@@ -213,18 +217,19 @@ function WhatsAppVideoEditor({ applicationId, firstName, phone }: VideoRecipient
       toast.success(`WhatsApp message submitted for ${name}.`);
       clearDraft();
       setPicked(null);
+      onClosePersonal?.();
     },
     onError: (e: Error) => toast.error(e.message),
   });
   const button = "inline-flex min-h-11 items-center justify-center rounded-lg border px-3 text-sm font-semibold disabled:opacity-50";
   const primary = button + " bg-primary text-primary-foreground";
   return (
-    <section className="m-4 space-y-3 rounded-xl border bg-background p-4" aria-label="Send a video on WhatsApp">
+    <section className="space-y-3" aria-label="Send a video on WhatsApp">
       <div>
-        <h3 className="flex items-center gap-2 font-semibold"><Video size={18} /> Send a video on WhatsApp</h3>
-        <p className="text-sm text-muted-foreground">To {phone || "no mobile added"}. Pick a video and edit your message below.</p>
+        <h3 className="flex items-center gap-2 font-semibold"><Video size={18} /> {personalVideo ? "WhatsApp draft" : "Choose a recorded video"}</h3>
+        <p className="text-sm text-muted-foreground">To {name} · {phone || "No mobile added"}</p>
       </div>
-      <div className="grid gap-1.5">
+      {!personalVideo && <div className="grid gap-1.5">
         {WHATSAPP_VIDEOS.map((v) => (
           <button key={v.variant} type="button" disabled={send.isPending} aria-pressed={picked === v.variant}
             className={row.replace("flex-col items-start", "flex-row items-center gap-3") + (picked === v.variant ? " border-primary bg-primary/5" : "")}
@@ -232,26 +237,26 @@ function WhatsAppVideoEditor({ applicationId, firstName, phone }: VideoRecipient
             <Thumb src={v.preview} /><span className="font-semibold">{v.label}</span>
           </button>
         ))}
-      </div>
+      </div>}
       {picked && (
         <div className="space-y-3">
-          <Player src={videos[picked].path} />
+          <Player src={personalVideo?.preview || videos[picked].path} />
           <label className="block text-sm font-semibold">
             WhatsApp message
             <textarea rows={5} value={draft} disabled={send.isPending}
               onChange={(e) => setDrafts({ ...drafts, [picked]: e.target.value })}
               className="mt-1 block w-full resize-y rounded-lg border bg-background p-3 text-base font-normal leading-relaxed focus-visible:outline-primary" />
           </label>
-          {needsLink && <p className="break-all text-xs text-muted-foreground">{url ? "Video link included: " + url :
+          {needsLink && <p className="break-all text-xs text-muted-foreground">{url ? (personalVideo ? "Your personalised video link is included." : "Video link included: " + url) :
             personal.isError ? "Couldn’t prepare the video link." : "Preparing video link…"}</p>}
           {edited && <button type="button" className="min-h-10 text-sm font-medium text-primary" disabled={send.isPending} onClick={clearDraft}>Restore original wording</button>}
           {setup.isError || thread.isError ? <p role="alert">Couldn’t check WhatsApp sending status.</p> :
             !setup.data || !thread.data ? <p role="status">Checking WhatsApp…</p> :
             !permitted ? <p role="status">{thread.data.optedOut ? "This contact has opted out." :
               setup.data.contact?.stopped || !setup.data.settings.enabled ? "WhatsApp sending is paused." : "Peter’s approval is required to send."}</p> :
-            manual && <p className="text-sm" role="status">{edited ?
+            manual && <p className="text-sm" role="status">{personalVideo ? "You can review and send this draft in WhatsApp." : edited ?
               "The portal can send custom wording within 24 hours of their WhatsApp reply." :
-              "This video’s WhatsApp template is awaiting approval or unavailable."} Open the draft in WhatsApp, check the sending account, then press Send there.</p>}
+              "This video’s WhatsApp template is awaiting approval or unavailable."}{!personalVideo && " Open the draft in WhatsApp, check the sending account, then press Send there."}</p>}
           {!useTemplate && body.length > 1600 && <p role="alert">Shorten the message to 1,600 characters including the link.</p>}
           <div className="flex flex-wrap gap-2">
             {manual && ready ? (
@@ -264,7 +269,7 @@ function WhatsAppVideoEditor({ applicationId, firstName, phone }: VideoRecipient
                 {send.isPending ? "Sending…" : `Send on WhatsApp to ${name}`}
               </button>
             )}
-            <button type="button" className={button} disabled={send.isPending} onClick={() => { clearDraft(); setPicked(null); }}>Cancel</button>
+            <button type="button" className={button} disabled={send.isPending} onClick={() => { clearDraft(); setPicked(null); onClosePersonal?.(); }}>Cancel</button>
           </div>
         </div>
       )}
@@ -277,10 +282,12 @@ export function SendVideoChooser({
   firstName,
   onText,
   onWhatsApp,
+  onPersonal,
 }: {
   firstName: string | null | undefined;
   onText: () => void;
   onWhatsApp: () => void;
+  onPersonal: () => void;
 }) {
   const btn =
     "inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold";
@@ -290,10 +297,13 @@ export function SendVideoChooser({
         <Video size={18} /> Send {firstName?.trim() || "them"} a video
       </h3>
       <p className="mb-3 text-sm text-muted-foreground">
-        Pick a video, watch the preview, check the message, then send it yourself.
+        Add their name to the greeting or choose a video you already have.
       </p>
       <div className="flex flex-wrap gap-2">
-        <button type="button" className={btn + " bg-primary text-primary-foreground"} onClick={onText}>
+        <button type="button" className={btn + " basis-full bg-primary text-primary-foreground"} onClick={onPersonal}>
+          <Video size={16} /> Personalised video
+        </button>
+        <button type="button" className={btn + " border"} onClick={onText}>
           By text
         </button>
         <button type="button" className={btn + " bg-[#25D366] text-white"} onClick={onWhatsApp}>

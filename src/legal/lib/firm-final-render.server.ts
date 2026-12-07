@@ -13,7 +13,7 @@ import {
 } from "./firm-final-video.server";
 type Transcript = {
   speakerCount?: number;
-  segments: { words: { id: string; text: string; startMs: number }[] }[];
+  segments: { words: { id: string; text: string; startMs: number; endMs?: number }[] }[];
 };
 type Job = {
   id: string;
@@ -25,6 +25,7 @@ type Job = {
   sectionExpansionEnabled?: boolean;
   previewAudioUrl?: string;
   previewDurationMs?: number;
+  resultSlots?: import("./firm-manual-video").EditSlot[];
   voiceId?: string;
   sourceVideoUrl?: string;
   resultTranscript?: Transcript;

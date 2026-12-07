@@ -8,6 +8,8 @@ const ticket = z.string().min(20).max(16000);
 const action = z.discriminatedUnion("action", [
   base.extend({ action: z.literal("info") }),
   base.extend({ action: z.literal("source"), master }),
+  base.extend({ action: z.literal("save-render"), ticket }),
+  base.extend({ action: z.literal("message"), clip: z.string().uuid() }),
   base.extend({ action: z.literal("upload"), clip: z.string().uuid() }),
   base.extend({ action: z.literal("save"), clip: z.string().uuid() }),
   base.extend({

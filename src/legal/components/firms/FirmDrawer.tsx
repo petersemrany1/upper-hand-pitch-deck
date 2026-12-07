@@ -5,7 +5,7 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { FirmVideoReview } from "./FirmVideoReview";
 import { FirmOfferPanel } from "../firm-offers/FirmOfferPanel";
 import { FirmProposalStatus } from "../firm-offers/FirmProposalStatus";
-import { SendVideoChooser, WhatsAppVideoSender } from "./FirmVideoPicker";
+import { SendVideoChooser } from "./FirmVideoPicker";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import {
@@ -107,6 +107,7 @@ export function FirmDrawer({
   const [panel, setPanel] = useState<"guide" | "overview" | "messages" | "videos">(
     initialPanel,
   );
+  const [videoMode, setVideoMode] = useState<"personal" | "library">("personal");
   const conversation = useFirmConversationHistory(app.id);
   const [noteDirty, setNoteDirty] = useState(false);
   const [contactEditors, setContactEditors] = useState<Record<string, boolean>>(
@@ -382,12 +383,12 @@ export function FirmDrawer({
           >
             <BookOpen size={15} /> Call guide
           </button>
-          <button type="button" role="tab" aria-selected={panel === "videos"} onClick={() => setPanel("videos")}>
+          <button type="button" role="tab" aria-selected={panel === "videos"} onClick={() => { setVideoMode("personal"); setPanel("videos"); }}>
             <Video size={15} /> WhatsApp
           </button>
         </div>
         <div className="crm-workspace">
-          {panel === "videos" && <div className="crm-notes-panel"><FirmPersonalVideo key={app.id} app={app.id} contact={app.first_name || ""}/><WhatsAppVideoSender applicationId={app.id} firstName={app.first_name} phone={app.phone}/><FirmWhatsApp app={app.id}/><details className="m-4 rounded-lg border"><summary className="cursor-pointer p-3 font-semibold">Automatic follow-up and video history</summary><FirmFinalVideo id={app.id} expectedName={app.first_name ?? ""} next={app.crm_video_next ?? ""}/><FirmVideoReview id={app.id} admin={canManageOffers}/></details></div>}
+          {panel === "videos" && <div className="crm-notes-panel"><FirmPersonalVideo key={app.id} app={app.id} contact={app.first_name || ""} phone={app.phone} mode={videoMode} onMode={setVideoMode}/><FirmWhatsApp app={app.id}/><details className="m-4 rounded-lg border"><summary className="cursor-pointer p-3 font-semibold">Automatic follow-up and video history</summary><FirmFinalVideo id={app.id} expectedName={app.first_name ?? ""} next={app.crm_video_next ?? ""}/><FirmVideoReview id={app.id} admin={canManageOffers}/></details></div>}
           <div className="crm-guide-panel" hidden={panel !== "guide"}>
             {workspace.isLoading ||
             (!workspace.isFetchedAfterMount && !workspace.error) ? (
@@ -425,7 +426,8 @@ export function FirmDrawer({
                   setPanel("messages");
                   setTextVideoSignal((n) => n + 1);
                 }}
-                onWhatsApp={() => setPanel("videos")}
+                onWhatsApp={() => {setVideoMode("library"); setPanel("videos");}}
+                onPersonal={() => {setVideoMode("personal"); setPanel("videos");}}
               />
             </div>
             {panel === "overview" && <FirmWalkthroughActivity key={app.id} app={app.id}/>}

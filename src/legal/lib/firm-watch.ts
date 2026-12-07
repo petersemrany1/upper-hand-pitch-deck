@@ -9,7 +9,7 @@ export function watchAsset(path: string) {
   return watchAssets.find((video) => video.preview === path);
 }
 export const isPrivateMedia = (path: string) =>
-  /^\/api\/public\/firm-video\/[0-9a-f-]{36}\.mp4$/i.test(path);
+  /^\/api\/public\/firm-video\/(?:manual-)?[0-9a-f-]{36}\.mp4$/i.test(path);
 export type WatchActivity = {
   token: string;
   label: string;

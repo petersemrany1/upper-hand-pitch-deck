@@ -511,16 +511,27 @@ export async function finalMedia(token: string, request: Request) {
       },
     });
   }
-  if (!/^[a-f0-9-]{36}\.mp4$/i.test(token)) return new Response(null, { status: 404 });
-  const f=result(await finals().select("id,media_path,state,media_expires_at").eq("media_token",token.slice(0,-4)).maybeSingle());
-  if(!f || !f.media_expires_at || Date.parse(f.media_expires_at)<=Date.now()) return new Response(null,{status:404});
-  if(f.state==="review"){
-    const allowed=result(await videoDb.from("legal_firm_wa_jobs").select("id").eq("final_id",f.id).not("approved_by","is",null).in("status",["sending","accepted","sent","delivered","read","unknown"]).limit(1));
-    if(!allowed?.length) return new Response(null,{status:404});
-  }else if(!["sending","accepted","sent","delivered","read","sms_pending","sms_sending","sms_sent","sms_delivered","unknown"].includes(f.state)) return new Response(null,{status:404});
-  if (!f?.media_path) return new Response(null, { status: 404 });
+  let path: string;
+  const manual = /^manual-([a-f0-9-]{36}\.mp4)$/i.exec(token);
+  if (manual) {
+    // Only an explicit "Use in WhatsApp" on a reviewed file creates this row.
+    const link = result(await videoDb.from("legal_firm_watch_links").select("application_id")
+      .eq("media_path", "/api/public/firm-video/" + token).maybeSingle());
+    if (!link) return new Response(null, {status: 404});
+    path = "manual/" + link.application_id + "/" + manual[1];
+  } else {
+    if (!/^[a-f0-9-]{36}\.mp4$/i.test(token)) return new Response(null, { status: 404 });
+    const f=result(await finals().select("id,media_path,state,media_expires_at").eq("media_token",token.slice(0,-4)).maybeSingle());
+    if(!f || !f.media_expires_at || Date.parse(f.media_expires_at)<=Date.now()) return new Response(null,{status:404});
+    if(f.state==="review"){
+      const allowed=result(await videoDb.from("legal_firm_wa_jobs").select("id").eq("final_id",f.id).not("approved_by","is",null).in("status",["sending","accepted","sent","delivered","read","unknown"]).limit(1));
+      if(!allowed?.length) return new Response(null,{status:404});
+    }else if(!["sending","accepted","sent","delivered","read","sms_pending","sms_sending","sms_sent","sms_delivered","unknown"].includes(f.state)) return new Response(null,{status:404});
+    if (!f?.media_path) return new Response(null, { status: 404 });
+    path = f.media_path;
+  }
   const signed = result(
-    await videoDb.storage.from(VIDEO_BUCKET).createSignedUrl(f.media_path, 120),
+    await videoDb.storage.from(VIDEO_BUCKET).createSignedUrl(path, 120),
   );
   if (!signed) return new Response(null, { status: 404 });
   const range = request.headers.get("range");

@@ -1,7 +1,16 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { Video } from "lucide-react";
+import {
+  ChevronDown,
+  Film,
+  LoaderCircle,
+  MessageCircle,
+  Pause,
+  Play,
+  Settings2,
+  Video,
+} from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import {
   manualFirmVideo,
@@ -12,6 +21,10 @@ import {
   type ManualTake,
   type Master,
 } from "@/legal/lib/firm-manual-video";
+import {
+  WhatsAppVideoSender,
+  type PersonalMessageVideo,
+} from "./FirmVideoPicker";
 import { VIDEO_BUCKET } from "@/legal/lib/firm-videos";
 
 const button =
@@ -19,33 +32,160 @@ const button =
 const primary = button + " bg-primary text-primary-foreground";
 const input = "mt-1 block w-full rounded-lg border bg-background p-2 text-base";
 
+type Mode = "personal" | "library";
 export function FirmPersonalVideo({
   app,
   contact,
+  phone,
+  mode,
+  onMode,
 }: {
   app: string;
   contact: string;
+  phone: string | null | undefined;
+  mode: Mode;
+  onMode: (mode: Mode) => void;
 }) {
-  const [open, setOpen] = useState(false);
+  const [message, setMessage] = useState<PersonalMessageVideo | null>(null);
+  const editorId = useId();
   return (
-    <section className="m-4 rounded-xl border bg-background p-4">
-      <button
-        type="button"
-        className="flex min-h-11 w-full items-center gap-2 text-left font-semibold text-primary"
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
+    <section
+      className="m-3 space-y-4 rounded-xl border bg-background p-4 sm:m-4 sm:p-5"
+      aria-label="Firm video"
+    >
+      <div
+        className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1"
+        aria-label="Video type"
       >
-        <Video size={18} />
-        Create a personalised video
-      </button>
-      {open && <Editor key={app} app={app} contact={contact} />}
+        {(["personal", "library"] as const).map((v) => (
+          <button
+            type="button"
+            key={v}
+            aria-pressed={mode === v}
+            aria-controls={editorId}
+            onClick={() => onMode(v)}
+            className={
+              "flex min-h-11 items-center justify-center gap-2 rounded-md px-2 text-sm font-semibold " +
+              (mode === v
+                ? "bg-background text-primary shadow-sm"
+                : "text-muted-foreground")
+            }
+          >
+            {v === "personal" ? <Video size={16} /> : <Film size={16} />}
+            {v === "personal" ? "Personalised video" : "Video library"}
+          </button>
+        ))}
+      </div>
+      <div id={editorId}>
+        <div hidden={mode !== "personal" || !!message}>
+          <Editor app={app} contact={contact} onMessage={setMessage} />
+        </div>
+        {mode === "personal" && message && (
+          <WhatsAppVideoSender
+            applicationId={app}
+            firstName={contact}
+            phone={phone}
+            personalVideo={message}
+            onClosePersonal={() => setMessage(null)}
+          />
+        )}
+        {mode === "library" && (
+          <WhatsAppVideoSender
+            applicationId={app}
+            firstName={contact}
+            phone={phone}
+          />
+        )}
+      </div>
     </section>
   );
 }
 
-function Editor({ app, contact }: { app: string; contact: string }) {
+function GreetingPlayer({
+  src,
+  name,
+  end,
+  onHeard,
+}: {
+  src: string;
+  name: string;
+  end?: number;
+  onHeard: () => void;
+}) {
+  const audio = useRef<HTMLAudioElement>(null);
+  const [playing, setPlaying] = useState(false);
+  const [failed, setFailed] = useState(false);
+  function toggle() {
+    const el = audio.current;
+    if (!el) return;
+    if (!el.paused) {
+      el.pause();
+      return;
+    }
+    el.currentTime = 0;
+    setFailed(false);
+    void el.play().catch(() => setFailed(true));
+  }
+  return (
+    <div>
+      <audio
+        ref={audio}
+        src={src}
+        preload="metadata"
+        onPlay={() => setPlaying(true)}
+        onPause={() => setPlaying(false)}
+        onEnded={() => setPlaying(false)}
+        onError={() => setFailed(true)}
+        onTimeUpdate={(e) => {
+          const el = e.currentTarget;
+          if (el.currentTime >= 2) onHeard();
+          if (end && el.currentTime >= end && !el.paused) el.pause();
+        }}
+      />
+      <button
+        type="button"
+        onClick={toggle}
+        className="flex w-full items-center gap-3 rounded-xl border bg-muted/40 p-3 text-left hover:border-primary"
+      >
+        <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground">
+          {playing ? <Pause size={17} /> : <Play size={17} />}
+        </span>
+        <span className="min-w-0">
+          <span className="block font-semibold">
+            {playing ? "Pause greeting" : "Play greeting"}
+          </span>
+          <span className="block break-words text-sm text-muted-foreground">
+            Hear “{name}” in your voice
+          </span>
+        </span>
+      </button>
+      {failed && (
+        <p role="alert" className="mt-2 text-sm">
+          Couldn’t play the greeting.{" "}
+          <a href={src} target="_blank" rel="noreferrer" className="underline">
+            Open audio
+          </a>{" "}
+          or reload the preview.
+        </p>
+      )}
+    </div>
+  );
+}
+
+function Editor({
+  app,
+  contact,
+  onMessage,
+}: {
+  app: string;
+  contact: string;
+  onMessage: (video: PersonalMessageVideo) => void;
+}) {
   const call = useServerFn(manualFirmVideo);
   const labelId = useId();
+  const [options, setOptions] = useState(false);
+  const [tools, setTools] = useState(false);
+  const [sourceOpen, setSourceOpen] = useState(false);
   const storageKey = "firm-personal-video:v1:" + app;
   const [master, setMaster] = useState<Master>("walkthrough");
   const [name, setName] = useState(contact.trim().split(/\s+/)[0] || "");
@@ -59,13 +199,14 @@ function Editor({ app, contact }: { app: string; contact: string }) {
   });
   const source = useQuery({
     queryKey: ["firm-personal-source", app, master],
-    enabled: !!info.data?.reviewer,
+    enabled: !!info.data?.reviewer && sourceOpen,
     queryFn: () => call({ data: { action: "source", app, master } }),
     staleTime: 4 * 60_000,
     refetchInterval: 5 * 60_000,
   });
   function keep(next: ManualTake | null) {
     setTake(next);
+    if (next?.pronunciation) setPronunciation(next.pronunciation);
     try {
       if (next)
         localStorage.setItem(
@@ -74,6 +215,7 @@ function Editor({ app, contact }: { app: string; contact: string }) {
             stage: next.stage,
             ticket: next.ticket,
             name: next.name,
+            pronunciation: next.pronunciation,
             master: next.master,
           }),
         );
@@ -94,6 +236,7 @@ function Editor({ app, contact }: { app: string; contact: string }) {
       ) {
         setTake(saved);
         setName(saved.name);
+        setPronunciation(saved.pronunciation || "");
         setMaster(saved.master);
       }
     } catch {
@@ -146,43 +289,62 @@ function Editor({ app, contact }: { app: string; contact: string }) {
     return () => URL.revokeObjectURL(u);
   }, [local]);
   const [savedId, setSavedId] = useState("");
+  async function enterMessage(id: string, preview: string) {
+    const { watchUrl } = await call({
+      data: { action: "message", app, clip: id.replace(/\.mp4$/, "") },
+    });
+    if (!watchUrl)
+      throw Error("Could not prepare the message. Your video is saved.");
+    onMessage({ id, preview, watchUrl });
+  }
+  const useSaved = useMutation({
+    mutationFn: ({ id, url }: { id: string; url: string }) =>
+      enterMessage(id, url),
+    onError: (e) => setError(e.message),
+  });
   const save = useMutation({
     retry: false,
-    mutationFn: async () => {
+    mutationFn: async (forMessage: boolean) => {
       if (!verified)
         throw Error("Play the opening and confirm the name first.");
-      const file =
-        local ||
-        (take?.url &&
-          (await fetch(take.url).then((r) => {
-            if (!r.ok)
-              throw Error(
-                "Download the finished MP4 from Sync and choose it here.",
-              );
-            return r.blob();
-          })));
-      if (!file || !file.size || file.size > 50 * 1024 * 1024)
-        throw Error("Choose a finished MP4 up to 50 MB.");
-      const id = clip || crypto.randomUUID();
-      setClip(id);
-      const { slot } = await call({
-        data: { action: "upload", app, clip: id },
-      });
-      if (!slot) throw Error("Couldn’t prepare the upload.");
-      const up = await supabase.storage
-        .from(VIDEO_BUCKET)
-        .uploadToSignedUrl(slot.path, slot.token, file, {
-          contentType: "video/mp4",
+      let id: string;
+      if (!local && take?.stage === "finished") {
+        const result = await call({
+          data: { action: "save-render", app, ticket: take.ticket },
         });
-      if (up.error && !/already exists|duplicate/i.test(up.error.message))
-        throw Error(up.error.message);
-      await call({ data: { action: "save", app, clip: id } });
+        if (!result.savedClip)
+          throw Error("Could not save the finished video.");
+        id = result.savedClip;
+      } else {
+        if (!local?.size || local.size > 50 * 1024 * 1024)
+          throw Error("Choose a finished MP4 up to 50 MB.");
+        id = clip || crypto.randomUUID();
+        setClip(id);
+        const { slot } = await call({
+          data: { action: "upload", app, clip: id },
+        });
+        if (!slot) throw Error("Could not prepare the upload.");
+        const up = await supabase.storage
+          .from(VIDEO_BUCKET)
+          .uploadToSignedUrl(slot.path, slot.token, local, {
+            contentType: "video/mp4",
+          });
+        if (up.error && !/already exists|duplicate/i.test(up.error.message))
+          throw Error(up.error.message);
+        await call({ data: { action: "save", app, clip: id } });
+      }
       setSavedId(id);
       setLocal(null);
       setVerified(false);
       setClip("");
       keep(null);
-      await info.refetch();
+      const refreshed = await info.refetch();
+      if (forMessage) {
+        const saved = refreshed.data?.saved?.find((v) => v.id === id + ".mp4");
+        if (!saved)
+          throw Error("Video saved. Refresh this card to prepare the message.");
+        await enterMessage(id, saved.url);
+      }
     },
     onError: (e) => setError(e.message),
   });
@@ -193,7 +355,16 @@ function Editor({ app, contact }: { app: string; contact: string }) {
     setClip("");
     setError("");
     setSavedId("");
+    setLocal(null);
   }
+  const [clock, setClock] = useState(Date.now);
+  useEffect(() => {
+    if (!take?.quoteExpires) return;
+    const until = take.quoteExpires - Date.now();
+    if (until <= 0) return;
+    const timer = window.setTimeout(() => setClock(Date.now()), until + 20);
+    return () => window.clearTimeout(timer);
+  }, [take?.quoteExpires]);
   if (info.isPending) return <p role="status">Loading video options…</p>;
   if (info.isError)
     return (
@@ -204,272 +375,426 @@ function Editor({ app, contact }: { app: string; contact: string }) {
   if (!info.data.reviewer)
     return <p>Only Peter can create personalised videos.</p>;
   const recording = manualMasters[master];
-  const busy = act.isPending || save.isPending;
+  const busy = act.isPending || save.isPending || useSaved.isPending;
+  const hasMedia = !!(localUrl || take?.url);
+  const showSetup = !take && !hasMedia;
+  const saved = info.data.saved || [];
+  const firstName = name.trim() || "this contact";
+  const expired =
+    !!take?.quoteExpires && take.quoteExpires <= Math.max(clock, Date.now());
+  function start() {
+    setError("");
+    setHeard(false);
+    setSavedId("");
+    setOptions(false);
+    act.mutate({
+      action: "start",
+      app,
+      name: name.trim(),
+      master,
+      pronunciation: pronunciation.trim(),
+      attempt: crypto.randomUUID(),
+    });
+  }
+  function changeGreeting() {
+    reset();
+    setOptions(true);
+  }
   return (
-    <div className="mt-3 space-y-3">
-      <fieldset className="grid gap-3 sm:grid-cols-2" disabled={busy || !!take}>
-        <label className="text-sm">
-          Original video
-          <select
-            className={input}
-            value={master}
-            onChange={(e) => setMaster(e.target.value as Master)}
-          >
-            {Object.entries(manualMasters).map(([k, v]) => (
-              <option key={k} value={k}>
-                {v.label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="text-sm">
-          First name to say
-          <input
-            className={input}
-            maxLength={80}
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-          />
-        </label>
-        {info.data.connected && (
-          <label className="text-sm sm:col-span-2">
-            Pronunciation (optional)
+    <div className="space-y-4">
+      <div>
+        <h3 className="break-words text-lg font-semibold">
+          {hasMedia
+            ? "Review your finished video"
+            : take?.stage === "rendering"
+              ? "Making your video"
+              : take?.stage === "preview"
+                ? "Review the greeting"
+                : "Make a video for " + firstName}
+        </h3>
+        {showSetup && (
+          <p className="text-sm text-muted-foreground">
+            Use your recording and say their first name.
+          </p>
+        )}
+      </div>
+
+      {showSetup && (
+        <>
+          <label className="block text-sm font-medium">
+            First name
             <input
               className={input}
-              maxLength={100}
-              value={pronunciation}
-              onChange={(e) => setPronunciation(e.target.value)}
+              maxLength={80}
+              value={name}
+              disabled={busy}
+              onChange={(e) => setName(e.target.value)}
+              autoComplete="off"
             />
           </label>
-        )}
-      </fieldset>
-      {info.data.connected && !take && (
-        <button
-          type="button"
-          className={primary}
-          disabled={busy || !name.trim()}
-          onClick={() => {
-            setError("");
-            setSavedId("");
-            setHeard(false);
-            act.mutate({
-              action: "start",
-              app,
-              name: name.trim(),
-              master,
-              pronunciation: pronunciation.trim(),
-              attempt: crypto.randomUUID(),
-            });
-          }}
-        >
-          {act.isPending ? "Preparing…" : "Preview my voice saying the name"}
-        </button>
+          <button
+            type="button"
+            aria-expanded={options}
+            onClick={() => setOptions(!options)}
+            className="flex min-h-10 w-full items-center gap-2 text-left text-sm text-muted-foreground"
+          >
+            <Settings2 size={16} />
+            <span className="flex-1">
+              {recording.label} · Recording &amp; pronunciation
+            </span>
+            <ChevronDown size={15} />
+          </button>
+          {options && (
+            <fieldset
+              className="grid gap-3 rounded-lg border bg-muted/30 p-3 sm:grid-cols-2"
+              disabled={busy}
+            >
+              <label className="text-sm">
+                Recording
+                <select
+                  className={input}
+                  value={master}
+                  onChange={(e) => setMaster(e.target.value as Master)}
+                >
+                  {Object.entries(manualMasters).map(([k, v]) => (
+                    <option key={k} value={k}>
+                      {v.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="text-sm">
+                Pronunciation (optional)
+                <input
+                  className={input}
+                  value={pronunciation}
+                  maxLength={100}
+                  placeholder="e.g. shivawn"
+                  onChange={(e) => setPronunciation(e.target.value)}
+                />
+              </label>
+            </fieldset>
+          )}
+          {info.data.connected && (
+            <button
+              type="button"
+              className={primary + " w-full gap-2"}
+              disabled={busy || !name.trim()}
+              onClick={start}
+            >
+              {act.isPending ? (
+                <>
+                  <LoaderCircle className="animate-spin" size={16} /> Preparing
+                  greeting…
+                </>
+              ) : (
+                <>
+                  <Play size={16} /> Preview greeting
+                </>
+              )}
+            </button>
+          )}
+        </>
       )}
       {!info.data.connected && (
-        <p className="text-sm">
-          {info.data.connectionError ||
-            "The portal needs a Sync API key to generate here."}{" "}
-          You can make this video in Sync Studio now.
+        <p role="status" className="text-sm">
+          {info.data.connectionError || "The video service is disconnected."}{" "}
+          Open video tools below to use Studio.
         </p>
       )}
-      {take && (
-        <div className="space-y-2 rounded-lg border p-3">
-          {waiting && !error && (
-            <p role="status">
-              {take.stage === "rendering"
-                ? "Sync is making your video…"
-                : "Preparing your preview…"}
-            </p>
-          )}
-          {take.sentence && (
-            <p className="text-sm">
-              Original greeting in Sync: {take.sentence}
-            </p>
-          )}
-          {take.stage === "preview" && take.audio && (
-            <>
-              <p className="font-medium">
-                Listen for “{take.name}” in your voice
-              </p>
-              <audio
-                controls
-                src={take.audio}
-                className="w-full"
-                onTimeUpdate={(e) => {
-                  if (e.currentTarget.currentTime >= 2) setHeard(true);
-                }}
-              />
-              <p className="text-sm">
-                Sync estimates US${take.fullPrice?.toFixed(4)} if it bills the
-                full {take.seconds?.toFixed(1)} seconds. An edit billed for just
-                the greeting can cost less.
-              </p>
+      {waiting && !error && (
+        <div
+          role="status"
+          className="flex items-center gap-3 rounded-xl bg-muted/50 p-4 text-sm"
+        >
+          <LoaderCircle
+            className="shrink-0 animate-spin text-primary"
+            size={20}
+          />
+          {take?.stage === "rendering"
+            ? "Your video is rendering. You can return to this card."
+            : take?.stage === "transcribing"
+              ? "Finding the name in your original recording…"
+              : "Preparing the greeting in your voice…"}
+        </div>
+      )}
+
+      {take?.stage === "preview" && take.audio && (
+        <>
+          <GreetingPlayer
+            key={take.audio}
+            src={take.audio}
+            name={take.name}
+            end={take.openingEnd}
+            onHeard={() => setHeard(true)}
+          />
+          <button
+            type="button"
+            className="min-h-10 text-sm font-medium text-primary"
+            disabled={busy}
+            onClick={changeGreeting}
+          >
+            Change name or pronunciation
+          </button>
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
+            <div>
+              <div className="text-sm text-muted-foreground">
+                Greeting edit estimate
+              </div>
+              <strong className="text-lg tabular-nums">
+                {take.greetingPrice == null
+                  ? "Unavailable"
+                  : "US$" + take.greetingPrice.toFixed(2)}
+              </strong>
+            </div>
+            {expired &&
+            take.previewExpires &&
+            take.previewExpires <= Date.now() ? (
+              <button type="button" className={button} onClick={changeGreeting}>
+                Make a fresh preview
+              </button>
+            ) : expired ? (
               <button
                 type="button"
-                className={primary}
-                disabled={busy || !heard || take.fullPrice == null}
+                className={button}
+                onClick={() => {
+                  setError("");
+                  act.mutate({ action: "poll", app, ticket: take.ticket });
+                }}
+              >
+                Refresh estimate
+              </button>
+            ) : (
+              <button
+                type="button"
+                className={primary + " gap-2"}
+                disabled={
+                  !info.data.connected ||
+                  busy ||
+                  !heard ||
+                  take.greetingPrice == null
+                }
                 onClick={() => {
                   setError("");
                   act.mutate({
                     action: "generate",
                     app,
                     ticket: take.ticket,
-                    price: take.fullPrice!,
+                    price: take.greetingPrice!,
                   });
                 }}
               >
-                Approve price &amp; generate video
+                <Video size={16} />
+                {act.isPending ? "Starting…" : "Approve & make video"}
               </button>
-            </>
+            )}
+          </div>
+          {!heard && !expired && (
+            <p className="text-xs text-muted-foreground">
+              Play the greeting to unlock approval.
+            </p>
           )}
-          {take.stage === "finished" && take.url && (
-            <a
-              className={button}
-              href={take.url}
-              target="_blank"
-              rel="noreferrer"
-            >
-              Open finished MP4
-            </a>
-          )}
-          {error && waiting && (
-            <button
-              className={button}
-              disabled={busy}
-              onClick={() => setError("")}
-            >
-              Check again
-            </button>
-          )}
-          {take.stage !== "rendering" && (
-            <button
-              type="button"
-              className={button}
-              disabled={busy}
-              onClick={reset}
-            >
-              Start another preview
-            </button>
-          )}
-        </div>
+        </>
       )}
-      <details
-        open={!info.data.connected || undefined}
-        className="rounded-lg border p-3"
-      >
-        <summary className="cursor-pointer font-medium">
-          Make it in Sync Studio
-        </summary>
-        <p className="my-2 text-sm">
-          Download the original and open Edit Dialogue in Studio. Upload it,
-          replace “{recording.oldName}” with “{name.trim() || "the first name"}
-          ”, then preview the audio and check the price before generating.
-        </p>
-        <div className="flex flex-wrap gap-2">
-          {source.data?.source ? (
-            <a
-              className={button}
-              href={source.data.source}
-              target="_blank"
-              rel="noreferrer"
-            >
-              Download original MP4
-            </a>
-          ) : (
-            <button
-              className={button}
-              disabled={source.isFetching}
-              onClick={() => void source.refetch()}
-            >
-              {source.isError
-                ? "Retry original download"
-                : "Preparing original…"}
-            </button>
-          )}
-          <a
-            className={button}
-            href="https://sync.so/"
-            target="_blank"
-            rel="noreferrer"
-          >
-            Open Sync Studio
-          </a>
-        </div>
-      </details>
-      <div className="space-y-2">
-        <label htmlFor={labelId} className="block text-sm font-medium">
-          Save a finished video on this firm’s card
-        </label>
-        <input
-          id={labelId}
-          type="file"
-          accept="video/mp4,.mp4"
-          disabled={busy}
-          className="w-full text-sm"
-          onChange={(e) => {
-            setLocal(e.target.files?.[0] ?? null);
-            setVerified(false);
-            setSavedId("");
-            setClip("");
-            setError("");
-          }}
-        />
-        {(localUrl || take?.url) && (
-          <>
-            <video
-              controls
-              playsInline
-              src={localUrl || take?.url}
-              className="max-h-96 w-full rounded-lg bg-black"
-            />
-            <label className="flex items-center gap-2 text-sm">
-              <input
-                type="checkbox"
-                checked={verified}
-                onChange={(e) => setVerified(e.target.checked)}
-              />
-              I checked the opening and heard the right name for this firm.
-            </label>
-            <button
-              type="button"
-              className={primary}
-              disabled={!verified || busy}
-              onClick={() => {
-                setError("");
-                save.mutate();
-              }}
-            >
-              {save.isPending ? "Saving…" : "Save private video"}
-            </button>
-          </>
-        )}
-      </div>
-      {savedId && (
-        <p role="status">Personalised video saved on this firm’s card.</p>
-      )}
-      {info.data.saved?.map((v) => (
-        <details key={v.id} className="rounded-lg border p-2">
-          <summary className="cursor-pointer text-sm">
-            Saved video{" "}
-            {v.date && "· " + new Date(v.date).toLocaleString("en-AU")}
-          </summary>
-          <video
-            controls
-            playsInline
-            preload="none"
-            className="my-2 max-h-96 w-full rounded-lg bg-black"
-            src={v.url}
-          />
-          <a href={v.url} target="_blank" rel="noreferrer" className={button}>
-            Open MP4
-          </a>
-        </details>
-      ))}
+
       {error && (
-        <p role="alert" className="text-sm">
+        <p role="alert" className="rounded-lg border p-3 text-sm">
           {error}
         </p>
       )}
+      {waiting && error && (
+        <div className="flex gap-2">
+          <button
+            className={button}
+            disabled={busy}
+            onClick={() => setError("")}
+          >
+            Check again
+          </button>
+          {take?.stage !== "rendering" && (
+            <button className={button} onClick={changeGreeting}>
+              Edit greeting
+            </button>
+          )}
+        </div>
+      )}
+      {hasMedia && (
+        <>
+          <video
+            controls
+            playsInline
+            src={localUrl || take?.url}
+            className="max-h-80 w-full rounded-lg bg-black"
+          />
+          <label className="flex min-h-11 items-center gap-3 text-sm">
+            <input
+              type="checkbox"
+              checked={verified}
+              onChange={(e) => setVerified(e.target.checked)}
+            />{" "}
+            I’ve checked the name and lip movement.
+          </label>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              disabled={!verified || busy}
+              className={primary + " gap-2"}
+              onClick={() => {
+                setError("");
+                save.mutate(true);
+              }}
+            >
+              <MessageCircle size={16} />
+              {save.isPending ? "Saving…" : "Prepare WhatsApp message"}
+            </button>
+            <button
+              type="button"
+              disabled={!verified || busy}
+              className={button}
+              onClick={() => {
+                setError("");
+                save.mutate(false);
+              }}
+            >
+              Save for later
+            </button>
+            {take?.url && (
+              <a
+                className={button}
+                href={take.url}
+                target="_blank"
+                rel="noreferrer"
+              >
+                Open MP4
+              </a>
+            )}
+          </div>
+        </>
+      )}
+
+      {savedId && (
+        <p role="status" className="text-sm">
+          Video saved to this firm.
+        </p>
+      )}
+      {saved.length > 0 && (
+        <details
+          className="rounded-lg border p-3"
+          open={savedId ? true : undefined}
+        >
+          <summary className="cursor-pointer font-medium">
+            Saved videos ({saved.length})
+          </summary>
+          {saved.map((v) => (
+            <div key={v.id} className="mt-3 space-y-2 border-t pt-3">
+              {v.date && (
+                <p className="text-sm">
+                  {new Date(v.date).toLocaleString("en-AU")}
+                </p>
+              )}
+              <video
+                src={v.url}
+                controls
+                playsInline
+                preload="none"
+                className="max-h-72 w-full rounded-lg bg-black"
+              />
+              <div className="flex flex-wrap gap-2">
+                <button
+                  className={primary}
+                  disabled={busy}
+                  onClick={() => {
+                    setError("");
+                    useSaved.mutate(v);
+                  }}
+                >
+                  Prepare WhatsApp message
+                </button>
+                <a
+                  className={button}
+                  href={v.url}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Open MP4
+                </a>
+              </div>
+            </div>
+          ))}
+        </details>
+      )}
+      <details
+        open={tools || !info.data.connected}
+        onToggle={(e) => setTools(e.currentTarget.open)}
+        className="border-t pt-2 text-sm text-muted-foreground"
+      >
+        <summary className="cursor-pointer py-2">Video tools</summary>
+        <div className="space-y-3 pb-2 text-foreground">
+          {take?.sentence && <p>Original transcript · {take.sentence}</p>}
+          {take && take.stage !== "rendering" && (
+            <button
+              type="button"
+              disabled={busy}
+              className={button}
+              onClick={changeGreeting}
+            >
+              Start a new greeting
+            </button>
+          )}
+          {!take && (
+            <label htmlFor={labelId} className="block">
+              Use a finished MP4
+              <input
+                id={labelId}
+                type="file"
+                accept="video/mp4,.mp4"
+                disabled={busy}
+                className="mt-1 block w-full"
+                onChange={(e) => {
+                  setLocal(e.target.files?.[0] ?? null);
+                  setVerified(false);
+                  setSavedId("");
+                  setClip("");
+                  setError("");
+                }}
+              />
+            </label>
+          )}
+          <details onToggle={(e) => setSourceOpen(e.currentTarget.open)}>
+            <summary className="cursor-pointer py-2">
+              Original recording and Sync Studio
+            </summary>
+            <div className="mt-2 flex flex-wrap gap-2">
+              {source.data?.source ? (
+                <a
+                  className={button}
+                  href={source.data.source}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Download original MP4
+                </a>
+              ) : (
+                <button
+                  className={button}
+                  disabled={source.isFetching}
+                  onClick={() => void source.refetch()}
+                >
+                  {source.isError ? "Retry download" : "Loading original…"}
+                </button>
+              )}
+              <a
+                className={button}
+                href="https://sync.so/"
+                target="_blank"
+                rel="noreferrer"
+              >
+                Open Sync Studio
+              </a>
+            </div>
+          </details>
+        </div>
+      </details>
     </div>
   );
 }
