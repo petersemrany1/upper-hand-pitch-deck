@@ -1059,6 +1059,53 @@ export async function setFirmState(app: string, state: string) {
       .in("status", editable),
   );
 }
+/** Peter picks a walkthrough on the firm card and sends it on WhatsApp straight away. */
+export async function sendWhatsAppVideoNow(
+  app: string,
+  variant: "business" | "after_hours" | "booked",
+  actor: string,
+) {
+  if ((await videoSettings()).reviewer !== actor)
+    throw Error("Only Peter can send WhatsApp videos.");
+  const tpl = result(
+    await templates().select("sid,status").eq("variant", variant).maybeSingle(),
+  ) as { sid: string | null; status: string | null } | null;
+  if (!tpl?.sid || tpl.status !== "approved")
+    throw Error(
+      `WhatsApp hasn’t approved the “${videos[variant].label}” message yet (${tpl?.status ?? "not set up"}). Send it by text instead.`,
+    );
+  const a = result(
+    await db
+      .from("legal_firm_applications")
+      .select("first_name,phone")
+      .eq("id", app)
+      .single(),
+  ) as { first_name: string | null; phone: string | null };
+  const phone = toAuE164(a.phone);
+  if (!phone) throw Error("This firm has no mobile number.");
+  if (await firmTextBlocked(phone)) throw Error("This contact has opted out of messages.");
+  const name = a.first_name?.trim() || "there";
+  const out = await submitWhatsAppTemplate(phone, name, tpl.sid);
+  const sid = out.ok && /^(SM|MM)[0-9a-f]{32}$/i.test(String(out.json.sid)) ? String(out.json.sid) : null;
+  result(
+    await db.from("legal_firm_application_messages").insert({
+      application_id: app,
+      direction: "outbound",
+      phone,
+      body:
+        `WhatsApp video · ${videos[variant].label}\n` +
+        previewBody(variant, name, portal + videos[variant].path, false),
+      status: sid ? "sent" : "failed",
+      twilio_sid: sid,
+      created_by: actor,
+    }),
+  );
+  if (!sid)
+    throw Error(
+      out.status >= 500 ? "WhatsApp didn’t confirm the send. Check before sending again." : "WhatsApp declined this message.",
+    );
+  return { sent: true };
+}
 export async function waAction(
   action: string,
   app?: string,

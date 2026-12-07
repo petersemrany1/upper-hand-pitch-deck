@@ -3,6 +3,7 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { FirmVideoReview } from "./FirmVideoReview";
 import { FirmOfferPanel } from "../firm-offers/FirmOfferPanel";
 import { FirmProposalStatus } from "../firm-offers/FirmProposalStatus";
+import { WhatsAppVideoSender } from "./FirmVideoPicker";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import {
@@ -340,7 +341,13 @@ export function FirmDrawer({
             />
           )}
           {canManageOffers && (
-            <FirmProposalStatus applicationId={app.id} onOpen={() => setOfferOpen(true)} />
+            <button
+              type="button"
+              className="text-sm font-semibold text-primary"
+              onClick={() => setOfferOpen(true)}
+            >
+              Proposal →
+            </button>
           )}
         </div>
         <div
@@ -377,7 +384,7 @@ export function FirmDrawer({
           </button>
         </div>
         <div className="crm-workspace">
-          {panel === "videos" && <div className="crm-notes-panel"><FirmWhatsApp app={app.id}/><details className="m-4 rounded-lg border"><summary className="cursor-pointer p-3 font-semibold">Personalised video</summary><FirmFinalVideo id={app.id} expectedName={app.first_name ?? ""} next={app.crm_video_next ?? ""}/><FirmVideoReview id={app.id} admin={canManageOffers}/></details></div>}
+          {panel === "videos" && <div className="crm-notes-panel"><WhatsAppVideoSender applicationId={app.id} firstName={app.first_name} phone={app.phone}/><FirmWhatsApp app={app.id}/><details className="m-4 rounded-lg border"><summary className="cursor-pointer p-3 font-semibold">Personalised video</summary><FirmFinalVideo id={app.id} expectedName={app.first_name ?? ""} next={app.crm_video_next ?? ""}/><FirmVideoReview id={app.id} admin={canManageOffers}/></details></div>}
           <div className="crm-guide-panel" hidden={panel !== "guide"}>
             {workspace.isLoading ||
             (!workspace.isFetchedAfterMount && !workspace.error) ? (
@@ -408,6 +415,11 @@ export function FirmDrawer({
             )}
           </div>
           <div className="crm-notes-panel" hidden={panel !== "overview"}>
+            {canManageOffers && (
+              <div className="px-4 pt-4">
+                <FirmProposalStatus applicationId={app.id} onOpen={() => setOfferOpen(true)} />
+              </div>
+            )}
             {app.crm_video_next && <button className="crm-video-shortcut" onClick={()=>setPanel("videos")}><Video size={16}/> WhatsApp and video history <span aria-hidden>→</span></button>}
             <FirmDealOverview
               stageControl={stageControl}

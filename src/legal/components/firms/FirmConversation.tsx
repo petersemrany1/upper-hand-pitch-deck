@@ -8,6 +8,7 @@ import { MessageSquare, PhoneIncoming, PhoneOutgoing, Send, CheckCheck } from "l
 import { toast } from "sonner";
 import { useFirmTextDraft } from "@/legal/hooks/use-firm-text-draft";
 import { FirmCallRecording } from "./FirmCallRecording";
+import { SmsVideoPicker } from "./FirmVideoPicker";
 import {
   callbackText,
   firmEventWasRead,
@@ -417,6 +418,11 @@ export function FirmConversation({
             Use callback introduction
           </button>
         </div>
+        <SmsVideoPicker
+          firstName={app.first_name}
+          disabled={mutation.isPending || !!attempt}
+          onPick={(text) => setDraft(draft.trim() ? `${draft.trim()}\n\n${text}` : text)}
+        />
         <textarea
           id={`firm-sms-${app.id}`}
           rows={4}

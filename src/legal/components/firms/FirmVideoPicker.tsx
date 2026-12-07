@@ -1,0 +1,136 @@
+import { useState } from "react";
+import { useMutation } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import { Video } from "lucide-react";
+import { toast } from "sonner";
+import { FIRM_VIDEOS, WHATSAPP_VIDEOS, firmVideoText } from "@/legal/lib/firm-video-library";
+import { videos, previewBody, portal } from "@/legal/lib/firm-outreach";
+import { changeWhatsAppDesk } from "@/legal/lib/firm-whatsapp.functions";
+
+const row =
+  "flex w-full flex-col items-start gap-0.5 rounded-lg border bg-background px-3 py-2 text-left text-sm hover:border-primary hover:bg-primary/5";
+
+/** "Pick a video" for the text box: puts the message + link in the draft to review and send. */
+export function SmsVideoPicker({
+  firstName,
+  disabled,
+  onPick,
+}: {
+  firstName: string | null | undefined;
+  disabled?: boolean;
+  onPick: (text: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="w-full">
+      <button
+        type="button"
+        disabled={disabled}
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+        className="inline-flex items-center gap-1.5 font-semibold text-primary disabled:opacity-50"
+      >
+        <Video size={15} /> Pick a video
+      </button>
+      {open && (
+        <div className="mt-2 grid gap-1.5" role="list" aria-label="Videos to send">
+          {FIRM_VIDEOS.map((v) => (
+            <button
+              key={v.id}
+              type="button"
+              role="listitem"
+              className={row}
+              onClick={() => {
+                onPick(firmVideoText(firstName, v));
+                setOpen(false);
+              }}
+            >
+              <span className="font-semibold">{v.label}</span>
+              <span className="text-xs text-muted-foreground">{v.blurb}</span>
+            </button>
+          ))}
+          <p className="text-xs text-muted-foreground">
+            The message and link go into the text box. Check it, then press Send text.
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Pick a walkthrough and send it on WhatsApp now (uses the approved WhatsApp templates). */
+export function WhatsAppVideoSender({
+  applicationId,
+  firstName,
+  phone,
+}: {
+  applicationId: string;
+  firstName: string | null | undefined;
+  phone: string | null | undefined;
+}) {
+  const change = useServerFn(changeWhatsAppDesk);
+  const [picked, setPicked] = useState<(typeof WHATSAPP_VIDEOS)[number]["variant"] | null>(null);
+  const send = useMutation({
+    mutationFn: (variant: (typeof WHATSAPP_VIDEOS)[number]["variant"]) =>
+      change({ data: { action: "send-video", app: applicationId, variant } }),
+    onSuccess: () => {
+      toast.success(`WhatsApp video sent to ${firstName || "the firm"}`);
+      setPicked(null);
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+  const name = firstName?.trim() || "there";
+  return (
+    <section className="m-4 space-y-3 rounded-xl border bg-background p-4" aria-label="Send a video on WhatsApp">
+      <div>
+        <h3 className="flex items-center gap-2 font-semibold">
+          <Video size={18} /> Send a video on WhatsApp
+        </h3>
+        <p className="text-sm text-muted-foreground">
+          To {phone || "no mobile added"}. Pick one, check the message, then send.
+        </p>
+      </div>
+      <div className="grid gap-1.5">
+        {WHATSAPP_VIDEOS.map((v) => (
+          <button
+            key={v.variant}
+            type="button"
+            className={row + (picked === v.variant ? " border-primary bg-primary/5" : "")}
+            aria-pressed={picked === v.variant}
+            onClick={() => setPicked(v.variant)}
+          >
+            <span className="font-semibold">{v.label}</span>
+          </button>
+        ))}
+      </div>
+      {picked && (
+        <div className="space-y-2">
+          <p className="whitespace-pre-line break-words rounded-lg bg-muted p-3 text-sm">
+            {previewBody(picked, name, portal + videos[picked].path, false)}
+          </p>
+          <p className="text-xs text-muted-foreground">
+            WhatsApp only allows its approved wording for a first message, so the text can’t be edited.
+            Only send to firms who are happy to hear from us on WhatsApp.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              disabled={send.isPending || !phone}
+              onClick={() => send.mutate(picked)}
+              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-50"
+            >
+              {send.isPending ? "Sending…" : `Send on WhatsApp to ${name}`}
+            </button>
+            <button
+              type="button"
+              className="inline-flex min-h-11 items-center rounded-lg border px-3 text-sm"
+              onClick={() => setPicked(null)}
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}

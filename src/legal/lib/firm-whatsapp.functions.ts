@@ -37,6 +37,11 @@ const input = z.discriminatedUnion("action", [
     state: z.enum(["ACT", "NSW", "NT", "QLD", "SA", "TAS", "VIC", "WA"]),
   }),
   z.object({ action: z.literal("stop"), app: z.string().uuid() }),
+  z.object({
+    action: z.literal("send-video"),
+    app: z.string().uuid(),
+    variant: z.enum(["business", "after_hours", "booked"]),
+  }),
   z.object({ action: z.literal("pause") }),
   z.object({ action: z.literal("resume") }),
   z.object({ action: z.literal("hours"), opens: hours, closes: hours }),
@@ -74,6 +79,13 @@ export const changeWhatsAppDesk = createServerFn({ method: "POST" })
         data.permission,
       );
       return { ok: true };
+    }
+    if (data.action === "send-video") {
+      return (await import("./firm-whatsapp.server")).sendWhatsAppVideoNow(
+        data.app,
+        data.variant,
+        context.userId,
+      );
     }
     if (data.action === "state") {
       await (
