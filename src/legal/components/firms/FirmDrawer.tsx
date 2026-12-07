@@ -427,7 +427,7 @@ export function FirmDrawer({
                 onWhatsApp={() => setPanel("videos")}
               />
             </div>
-            {panel === "overview" && <FirmWalkthroughActivity app={app.id}/>}
+            {panel === "overview" && <FirmWalkthroughActivity key={app.id} app={app.id}/>}
             {canManageOffers && (
               <div className="px-4 pt-4">
                 <FirmProposalStatus applicationId={app.id} onOpen={() => setOfferOpen(true)} />

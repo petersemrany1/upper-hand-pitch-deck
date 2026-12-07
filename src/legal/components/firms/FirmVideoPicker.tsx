@@ -7,7 +7,7 @@ import { Video } from "lucide-react";
 import { toast } from "sonner";
 import { FIRM_VIDEOS, WHATSAPP_VIDEOS, firmVideoText } from "@/legal/lib/firm-video-library";
 import { videos, previewBody, portal } from "@/legal/lib/firm-outreach";
-import { changeWhatsAppDesk } from "@/legal/lib/firm-whatsapp.functions";
+import { changeWhatsAppDesk, getWhatsAppDesk } from "@/legal/lib/firm-whatsapp.functions";
 
 const row =
   "flex w-full flex-col items-start gap-0.5 rounded-lg border bg-background px-3 py-2 text-left text-sm hover:border-primary hover:bg-primary/5";
@@ -143,6 +143,9 @@ export function WhatsAppVideoSender({
   const change = useServerFn(changeWhatsAppDesk);
   const [picked, setPicked] = useState<(typeof WHATSAPP_VIDEOS)[number]["variant"] | null>(null);
   const loadLink=useServerFn(firmWatchInfo);
+  const getDesk=useServerFn(getWhatsAppDesk);
+  const setup=useQuery({queryKey:["firm-whatsapp",applicationId],queryFn:()=>getDesk({data:{app:applicationId}}),enabled:!!picked,refetchInterval:15000});
+  const approval=setup.data?.templates.find(t=>t.variant===picked)?.status;
   const needsLink=!!picked && videos[picked].link;
   const personal=useQuery({queryKey:["firm-walkthrough-preview",applicationId,picked],enabled:needsLink,
     queryFn:()=>loadLink({data:{app:applicationId,path:videos[picked!].path}})});
@@ -189,14 +192,12 @@ export function WhatsAppVideoSender({
           <p className="whitespace-pre-line break-words rounded-lg bg-muted p-3 text-sm">
             {previewBody(picked, name, needsLink ? (personal.data?.url ?? (personal.isError ? "Personal link unavailable" : "Preparing personal link…")) : portal + videos[picked].path, false)}
           </p>
-          <p className="text-xs text-muted-foreground">
-            WhatsApp only allows its approved wording for a first message, so the text can’t be edited.
-            Only send to firms who are happy to hear from us on WhatsApp.
-          </p>
+          {approval !== "approved" && <p className="text-sm" role="status">{!approval ? "Checking WhatsApp approval…" :
+            "WhatsApp template status: " + approval + ". You can send the walkthrough by text."}</p>}
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
-              disabled={send.isPending || !phone || (needsLink && !personal.data?.url)}
+              disabled={send.isPending || !phone || approval !== "approved" || (needsLink && !personal.data?.url)}
               onClick={() => send.mutate(picked)}
               className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-50"
             >

@@ -1,3 +1,5 @@
+import { useState } from "react";
+import { watchBase } from "@/legal/lib/firm-watch";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { Copy, Play } from "lucide-react";
@@ -18,6 +20,7 @@ const stamp = (iso: string) =>
   });
 export function FirmWalkthroughActivity({ app }: { app: string }) {
   const load = useServerFn(firmWatchInfo);
+  const [manualLink, setManualLink] = useState("");
   const activity = useQuery({
     queryKey: ["firm-watch", app],
     queryFn: () => load({ data: { app } }),
@@ -25,12 +28,22 @@ export function FirmWalkthroughActivity({ app }: { app: string }) {
   });
   const copy = useMutation({
     mutationFn: async () => {
-      const { url } = await load({ data: { app, path: mainPath } });
+      const stored = activity.data?.rows.find(
+        (row) => row.media_path === mainPath,
+      );
+      const url = stored
+        ? watchBase + stored.token
+        : (await load({ data: { app, path: mainPath } })).url;
       if (!url) throw new Error("Could not prepare the link.");
-      await navigator.clipboard.writeText(url);
+      try {
+        await navigator.clipboard.writeText(url);
+        setManualLink("");
+        toast.success("Personal walkthrough link copied");
+      } catch {
+        setManualLink(url);
+      }
     },
     onSuccess: () => {
-      toast.success("Personal walkthrough link copied");
       void activity.refetch();
     },
     onError: (e: Error) => toast.error(e.message),
@@ -55,6 +68,17 @@ export function FirmWalkthroughActivity({ app }: { app: string }) {
           Copy walkthrough link
         </button>
       </div>
+      {manualLink && (
+        <label className="block text-sm">
+          Select and copy the personal link
+          <input
+            className="mt-1 w-full rounded-md border px-2 py-2"
+            readOnly
+            value={manualLink}
+            onFocus={(e) => e.target.select()}
+          />
+        </label>
+      )}
       {activity.isPending ? (
         <p className="text-sm">Loading activity…</p>
       ) : activity.isError ? (
