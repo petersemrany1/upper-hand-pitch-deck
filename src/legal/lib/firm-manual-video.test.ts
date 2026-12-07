@@ -1,5 +1,5 @@
 import { expect, mock, test } from "bun:test";
-import { greetingSegment } from "./firm-manual-video";
+import { greetingSegment, inspectOpening } from "./firm-manual-video";
 const slot = {
   sourceStartMs: 250,
   sourceDurationMs: 400,
@@ -31,6 +31,33 @@ const actor = "peter";
 let submitted: Record<string, any> | undefined;
 let seconds = 0;
 const calls: string[] = [];
+let previewSpoken = "Pippa";
+let videoSpoken = "Pippa";
+const spoken = (name: string) => [
+  { id: "0", text: "Hey,", startMs: 0 },
+  { id: "1", text: name + ".", startMs: 250 },
+  { id: "2", text: "It’s", startMs: 1500 },
+  { id: "3", text: "Peter.", startMs: 1700 },
+];
+test("a later mention or an original name cannot confirm a greeting", () => {
+  const original = "Hey Justin it's Peter";
+  expect(
+    inspectOpening(
+      [...spoken("Justin"), ...spoken("Sefike")],
+      original,
+      "Sefike",
+      "Justin",
+      "justin",
+    ).originalHeard,
+  ).toBe(true);
+  expect(
+    inspectOpening(spoken("Şefike"), original, "Sefike", "Justin", "").matches,
+  ).toBe(true);
+  expect(
+    inspectOpening(spoken("Sefike Anne"), original, "Sefike", "Justin", "")
+      .matches,
+  ).toBe(false);
+});
 const storage = {
   download: async () => ({ data: new Blob(["video"]) }),
   info: async (path: string) => ({
@@ -52,7 +79,45 @@ mock.module("./firm-final-render.server", () => ({
   hostedVideo: async () => "https://example.com/original.mp4",
   sync: async (path: string, _key: string, body: Record<string, any>) => {
     calls.push(path);
-    if (path === "transcriptions") return { id: "transcript" };
+    if (path === "transcriptions") {
+      if (
+        body.sourceAudioUrl === "https://example.com/preview.wav" &&
+        body.endMs === 5000
+      )
+        return { id: "voice-check" };
+      if (
+        body.sourceVideoUrl === "https://example.com/finished.mp4" &&
+        body.endMs === 5000
+      )
+        return { id: "output-check" };
+      if (
+        body.sourceVideoUrl === "https://example.com/original.mp4" &&
+        !body.endMs
+      )
+        return { id: "transcript" };
+      throw Error("Wrong media supplied for transcription.");
+    }
+    if (
+      path === "transcriptions/voice-check" ||
+      path === "transcriptions/output-check"
+    )
+      return {
+        status: "COMPLETED",
+        transcript: {
+          segments: [
+            {
+              words: spoken(
+                path.endsWith("voice-check") ? previewSpoken : videoSpoken,
+              ),
+            },
+          ],
+        },
+      };
+    if (path === "generate/paid-render")
+      return {
+        status: "COMPLETED",
+        outputUrl: "https://example.com/finished.mp4",
+      };
     if (path === "transcriptions/transcript")
       return {
         status: "COMPLETED",
@@ -61,10 +126,7 @@ mock.module("./firm-final-render.server", () => ({
         transcript: {
           segments: [
             {
-              words: [
-                { id: "0", text: "Hey,", startMs: 0 },
-                { id: "1", text: "Justin.", startMs: 250 },
-              ],
+              words: spoken("Justin"),
             },
           ],
         },
@@ -108,11 +170,21 @@ test("only explicit approval submits the exact signed greeting segment and previ
     app,
     ticket: start.take!.ticket,
   });
-  const preview = await manualVideo(actor, {
+  const checking = await manualVideo(actor, {
     action: "poll",
     app,
     ticket: previewing.take!.ticket,
   });
+  expect(checking.take?.stage).toBe("checking-preview");
+  const poll = (ticket: string) =>
+    manualVideo(actor, { action: "poll", app, ticket });
+  previewSpoken = "Justin";
+  const wrong = await poll(checking.take!.ticket);
+  expect(wrong.take?.stage).toBe("blocked");
+  expect(wrong.take?.heardWords).toContain("Justin");
+  expect(wrong.take?.greetingPrice).toBeUndefined();
+  previewSpoken = "Pippa";
+  const preview = await poll(checking.take!.ticket);
   expect(seconds).toBe(34 / 30);
   expect(preview.take?.greetingPrice).toBe(0.19);
   expect(calls).not.toContain("generate");
@@ -128,7 +200,8 @@ test("only explicit approval submits the exact signed greeting segment and previ
   ).rejects.toThrow();
   await expect(manualVideo("other", data)).rejects.toThrow();
   expect(calls).not.toContain("generate");
-  await manualVideo(actor, data);
+  const rendering = await manualVideo(actor, data);
+  expect(submitted?.outputAudio).toEqual({ refId: "greeting" });
   expect(submitted?.input).toEqual([
     { type: "video", url: "https://example.com/original.mp4" },
     {
@@ -144,6 +217,29 @@ test("only explicit approval submits the exact signed greeting segment and previ
       audioInput: { refId: "greeting", startTime: 0, endTime: 1.11 },
     },
   ]);
+  const checkOutput = await poll(rendering.take!.ticket);
+  expect(checkOutput.take?.stage).toBe("checking-video");
+  expect(checkOutput.take?.url).toBeUndefined();
+  videoSpoken = "Justin";
+  const wrongVideo = await poll(checkOutput.take!.ticket);
+  expect(wrongVideo.take?.stage).toBe("blocked");
+  expect(wrongVideo.take?.url).toBeUndefined();
+  expect((await poll(wrongVideo.take!.ticket)).take?.stage).toBe("blocked");
+  await expect(
+    manualVideo(actor, {
+      action: "save-render",
+      app,
+      ticket: wrongVideo.take!.ticket,
+    }),
+  ).rejects.toThrow();
+  videoSpoken = "Another";
+  expect((await poll(checkOutput.take!.ticket)).take?.stage).toBe("blocked");
+  videoSpoken = "Pippa";
+  const good = await poll(checkOutput.take!.ticket);
+  expect(good.take?.url).toBe("https://example.com/finished.mp4");
+  expect(good.take?.heardWords).toContain("Pippa");
+  expect((await poll(good.take!.ticket)).take?.stage).toBe("finished");
+  expect(calls.filter((call) => call === "generate")).toHaveLength(1);
   expect(submitted?.dialogueEdit).toBeUndefined();
 });
 test("a WhatsApp draft can only use a reviewed file from its own card", async () => {

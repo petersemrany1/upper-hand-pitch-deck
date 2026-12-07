@@ -33,6 +33,7 @@ const action = z.discriminatedUnion("action", [
     action: z.literal("generate"),
     ticket,
     price: z.number().nonnegative(),
+    confirmedName: z.string().max(80).optional(),
   }),
 ]);
 export type ManualAction = z.infer<typeof action>;

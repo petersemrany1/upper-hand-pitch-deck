@@ -78,7 +78,12 @@ export function FirmPersonalVideo({
       </div>
       <div id={editorId}>
         <div hidden={mode !== "personal" || !!message}>
-          <Editor app={app} contact={contact} onMessage={setMessage} />
+          <Editor
+            app={app}
+            contact={contact}
+            visible={mode === "personal" && !message}
+            onMessage={setMessage}
+          />
         </div>
         {mode === "personal" && message && (
           <WhatsAppVideoSender
@@ -115,6 +120,11 @@ function GreetingPlayer({
   const audio = useRef<HTMLAudioElement>(null);
   const [playing, setPlaying] = useState(false);
   const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    const el = audio.current;
+    return () => el?.pause();
+  }, [src]);
+
   function toggle() {
     const el = audio.current;
     if (!el) return;
@@ -124,7 +134,10 @@ function GreetingPlayer({
     }
     el.currentTime = 0;
     setFailed(false);
-    void el.play().catch(() => setFailed(true));
+    void el.play().catch((error: unknown) => {
+      if (error instanceof DOMException && error.name === "AbortError") return;
+      if (audio.current === el) setFailed(true);
+    });
   }
   return (
     <div>
@@ -139,7 +152,7 @@ function GreetingPlayer({
         onTimeUpdate={(e) => {
           const el = e.currentTarget;
           if (el.currentTime >= 2) onHeard();
-          if (end && el.currentTime >= end && !el.paused) el.pause();
+          if (el.currentTime >= (end || 8) && !el.paused) el.pause();
         }}
       />
       <button
@@ -175,14 +188,38 @@ function GreetingPlayer({
 function Editor({
   app,
   contact,
+  visible,
   onMessage,
 }: {
   app: string;
   contact: string;
+  visible: boolean;
   onMessage: (video: PersonalMessageVideo) => void;
 }) {
   const call = useServerFn(manualFirmVideo);
   const labelId = useId();
+  const editor = useRef<HTMLDivElement>(null);
+  function pausePlayback() {
+    editor.current
+      ?.querySelectorAll<HTMLMediaElement>("audio, video")
+      .forEach((player) => player.pause());
+  }
+  useEffect(() => {
+    if (!visible) pausePlayback();
+  }, [visible]);
+  useEffect(() => {
+    const container = editor.current;
+    const hide = () => {
+      if (document.hidden) pausePlayback();
+    };
+    document.addEventListener("visibilitychange", hide);
+    return () => {
+      document.removeEventListener("visibilitychange", hide);
+      container
+        ?.querySelectorAll<HTMLMediaElement>("audio, video")
+        .forEach((player) => player.pause());
+    };
+  }, [visible]);
   const [options, setOptions] = useState(false);
   const [tools, setTools] = useState(false);
   const [sourceOpen, setSourceOpen] = useState(false);
@@ -192,6 +229,7 @@ function Editor({
   const [pronunciation, setPronunciation] = useState("");
   const [take, setTake] = useState<ManualTake | null>(null);
   const [heard, setHeard] = useState(false);
+  const [nameConfirmed, setNameConfirmed] = useState(false);
   const [error, setError] = useState("");
   const info = useQuery({
     queryKey: ["firm-personal-video", app],
@@ -213,6 +251,8 @@ function Editor({
           storageKey,
           JSON.stringify({
             stage: next.stage,
+            notice: next.notice,
+            heardWords: next.heardWords,
             ticket: next.ticket,
             name: next.name,
             pronunciation: next.pronunciation,
@@ -245,7 +285,7 @@ function Editor({
   }, [storageKey]);
   const waiting =
     !!take &&
-    (!["preview", "finished"].includes(take.stage) ||
+    (!["preview", "finished", "blocked"].includes(take.stage) ||
       (take.stage === "preview" && !take.audio) ||
       (take.stage === "finished" && !take.url));
   useEffect(() => {
@@ -351,6 +391,7 @@ function Editor({
   function reset() {
     keep(null);
     setHeard(false);
+    setNameConfirmed(false);
     setVerified(false);
     setClip("");
     setError("");
@@ -376,7 +417,8 @@ function Editor({
     return <p>Only Peter can create personalised videos.</p>;
   const recording = manualMasters[master];
   const busy = act.isPending || save.isPending || useSaved.isPending;
-  const hasMedia = !!(localUrl || take?.url);
+  const startingRender = act.isPending && act.variables?.action === "generate";
+  const hasMedia = !!(localUrl || (take?.stage === "finished" && take.url));
   const showSetup = !take && !hasMedia;
   const saved = info.data.saved || [];
   const firstName = name.trim() || "this contact";
@@ -385,6 +427,7 @@ function Editor({
   function start() {
     setError("");
     setHeard(false);
+    setNameConfirmed(false);
     setSavedId("");
     setOptions(false);
     act.mutate({
@@ -401,16 +444,20 @@ function Editor({
     setOptions(true);
   }
   return (
-    <div className="space-y-4">
+    <div ref={editor} className="space-y-4">
       <div>
         <h3 className="break-words text-lg font-semibold">
           {hasMedia
             ? "Review your finished video"
-            : take?.stage === "rendering"
+            : startingRender || take?.stage === "rendering"
               ? "Making your video"
-              : take?.stage === "preview"
-                ? "Review the greeting"
-                : "Make a video for " + firstName}
+              : take?.stage === "blocked"
+                ? "This greeting needs another take"
+                : take?.stage === "checking-video"
+                  ? "Checking your finished video"
+                  : take?.stage === "preview"
+                    ? "Review the greeting"
+                    : "Make a video for " + firstName}
         </h3>
         {showSetup && (
           <p className="text-sm text-muted-foreground">
@@ -502,7 +549,7 @@ function Editor({
           Open video tools below to use Studio.
         </p>
       )}
-      {waiting && !error && (
+      {(waiting || startingRender) && !error && (
         <div
           role="status"
           className="flex items-center gap-3 rounded-xl bg-muted/50 p-4 text-sm"
@@ -511,15 +558,34 @@ function Editor({
             className="shrink-0 animate-spin text-primary"
             size={20}
           />
-          {take?.stage === "rendering"
-            ? "Your video is rendering. You can return to this card."
-            : take?.stage === "transcribing"
-              ? "Finding the name in your original recording…"
-              : "Preparing the greeting in your voice…"}
+          {startingRender
+            ? "Starting your video…"
+            : take?.stage === "rendering"
+              ? "Your video is rendering. You can return to this card."
+              : take?.stage === "checking-video"
+                ? "Listening for " + take.name + " in the finished video…"
+                : take?.stage === "checking-preview"
+                  ? "Checking the name in the audio preview…"
+                  : take?.stage === "transcribing"
+                    ? "Finding the name in your original recording…"
+                    : "Preparing the greeting in your voice…"}
         </div>
       )}
 
-      {take?.stage === "preview" && take.audio && (
+      {take?.stage === "blocked" && (
+        <div className="space-y-3 rounded-lg border p-3">
+          <p role="alert">{take.notice}</p>
+          {take.heardWords && (
+            <p className="text-sm text-muted-foreground">
+              Opening heard: “{take.heardWords}”
+            </p>
+          )}
+          <button type="button" className={primary} onClick={changeGreeting}>
+            Redo greeting for {take.name}
+          </button>
+        </div>
+      )}
+      {!startingRender && take?.stage === "preview" && take.audio && (
         <>
           <GreetingPlayer
             key={take.audio}
@@ -528,6 +594,25 @@ function Editor({
             end={take.openingEnd}
             onHeard={() => setHeard(true)}
           />
+          {take.heardWords && (
+            <p className="text-sm text-muted-foreground">
+              Opening heard: “{take.heardWords}”
+            </p>
+          )}
+          {take.notice && (
+            <div className="space-y-2 text-sm">
+              <p>{take.notice}</p>
+              <label className="flex min-h-10 items-center gap-2">
+                <input
+                  type="checkbox"
+                  disabled={!heard}
+                  checked={nameConfirmed}
+                  onChange={(e) => setNameConfirmed(e.target.checked)}
+                />
+                I hear “{take.name}” in the preview.
+              </label>
+            </div>
+          )}
           <button
             type="button"
             className="min-h-10 text-sm font-medium text-primary"
@@ -572,15 +657,18 @@ function Editor({
                   !info.data.connected ||
                   busy ||
                   !heard ||
+                  (!!take.notice && !nameConfirmed) ||
                   take.greetingPrice == null
                 }
                 onClick={() => {
+                  pausePlayback();
                   setError("");
                   act.mutate({
                     action: "generate",
                     app,
                     ticket: take.ticket,
                     price: take.greetingPrice!,
+                    confirmedName: take.name,
                   });
                 }}
               >
@@ -626,6 +714,11 @@ function Editor({
             src={localUrl || take?.url}
             className="max-h-80 w-full rounded-lg bg-black"
           />
+          {take?.heardWords && (
+            <p className="text-sm text-muted-foreground">
+              Finished opening: “{take.heardWords}”
+            </p>
+          )}
           <label className="flex min-h-11 items-center gap-3 text-sm">
             <input
               type="checkbox"
@@ -667,6 +760,11 @@ function Editor({
               >
                 Open MP4
               </a>
+            )}
+            {take && (
+              <button type="button" className={button} onClick={changeGreeting}>
+                Wrong name? Redo greeting
+              </button>
             )}
           </div>
         </>

@@ -33,7 +33,17 @@ export function sourceGreeting(words: Word[], oldName: string) {
   };
 }
 export type ManualTake = {
-  stage: "transcribing" | "previewing" | "preview" | "rendering" | "finished";
+  stage:
+    | "transcribing"
+    | "previewing"
+    | "checking-preview"
+    | "preview"
+    | "rendering"
+    | "checking-video"
+    | "blocked"
+    | "finished";
+  heardWords?: string;
+  notice?: string;
   ticket: string;
   name: string;
   master: Master;
@@ -47,6 +57,60 @@ export type ManualTake = {
   seconds?: number;
   url?: string;
 };
+
+// Anchor the name to the next words in this recording. A later mention of the
+// recipient cannot qualify a greeting addressed to someone else.
+export function inspectOpening(
+  words: { text: string; startMs: number }[],
+  original: string,
+  name: string,
+  oldName: string,
+  pronunciation: string,
+) {
+  const clean = (s: string) =>
+    s
+      .normalize("NFKD")
+      .toLowerCase()
+      .replace(/[^\p{L}]/gu, "");
+  const opening = words
+    .filter(
+      (w) => Number.isFinite(w.startMs) && w.startMs >= 0 && w.startMs < 5000,
+    )
+    .slice(0, 18);
+  const tokens = opening.map((w) => clean(w.text));
+  const salutation = ["hey", "hi", "hello"].includes(tokens[0]);
+  const originalName = clean(oldName);
+  const requested = clean(name);
+  const heardWords = opening
+    .slice(0, 10)
+    .map((w) => w.text)
+    .join(" ");
+  const sourceTail = original.split(/\s+/).slice(2).map(clean).filter(Boolean);
+  const boundary = tokens.findIndex(
+    (token, i) =>
+      i >= 2 &&
+      i <= 5 &&
+      !!sourceTail[0] &&
+      (token === sourceTail[0] ||
+        tokens.slice(i, i + 2).join("") === sourceTail[0] ||
+        token === sourceTail.slice(0, 2).join("")),
+  );
+  const heardName =
+    salutation && boundary > 1 && opening[1].startMs < 2500
+      ? tokens.slice(1, boundary).join("")
+      : "";
+  const originalHeard =
+    requested !== originalName &&
+    (heardName === originalName ||
+      (salutation && tokens[1] === originalName) ||
+      (!salutation && tokens[0] === originalName));
+  const matches =
+    !!heardName &&
+    !originalHeard &&
+    (heardName === requested ||
+      (!!pronunciation && heardName === clean(pronunciation)));
+  return { heardName, heardWords, originalHeard, matches };
+}
 
 export type EditSlot = {
   sourceStartMs: number;

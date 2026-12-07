@@ -5,6 +5,7 @@ import { sync, hostedVideo } from "./firm-final-render.server";
 import {
   manualMasters,
   greetingSegment,
+  inspectOpening,
   sourceGreeting,
   type Master,
   type ManualTake,
@@ -26,6 +27,12 @@ type Ticket = {
   sentence?: string;
   issued: number;
   price?: number;
+  checkId?: string;
+  previewName?: string;
+  heardWords?: string;
+  notice?: string;
+  checkedJob?: string;
+  output?: string;
   segment?: { audio: string; videoSeconds: number; audioSeconds: number };
 };
 type Reply = {
@@ -53,6 +60,8 @@ function pack(t: Ticket, key: string, extra: Partial<ManualTake> = {}): Reply {
       pronunciation: t.pronunciation,
       master: t.master,
       sentence: t.sentence,
+      heardWords: t.heardWords,
+      notice: t.notice,
       ticket: value + "." + sign(value, key),
       ...extra,
     },
@@ -89,6 +98,28 @@ function jobOk(status: string) {
         status +
         "). Start a new preview or open Sync Studio.",
     );
+}
+async function checkVideoOpening(url: string, key: string) {
+  // Generation result links may be download endpoints, while transcription
+  // accepts Sync-hosted assets. Register the actual output if needed.
+  try {
+    const check = await sync("transcriptions", key, {
+      sourceVideoUrl: url,
+      endMs: 5000,
+    });
+    return { check, output: url };
+  } catch (e) {
+    if (!(e instanceof Error) || !/HTTP (400|422)\b/.test(e.message)) throw e;
+  }
+  const response = await fetch(url, { signal: AbortSignal.timeout(60000) });
+  if (!response.ok)
+    throw Error("Couldn’t read the finished video. Check again.");
+  const output = await hostedVideo(await response.blob(), key);
+  const check = await sync("transcriptions", key, {
+    sourceVideoUrl: output,
+    endMs: 5000,
+  });
+  return { check, output };
 }
 let connection:
   | { fingerprint: string; until: number; error?: string }
@@ -223,14 +254,15 @@ export async function manualVideo(
   }
   const t = unpack(data.ticket, key, data.app, actor);
   if (data.action === "save-render") {
-    if (t.stage !== "finished")
+    if (
+      t.stage !== "finished" ||
+      t.checkedJob !== t.job ||
+      !available(t.output)
+    )
       throw Error("Finish and review the video first.");
     const path = "manual/" + data.app + "/" + t.attempt + ".mp4";
     if (!(await bucket().info(path)).data) {
-      const job = await sync("generate/" + encodeURIComponent(t.job), key);
-      if (job.status !== "COMPLETED" || !available(job.outputUrl))
-        throw Error("The render is not ready.");
-      const response = await fetch(job.outputUrl, {
+      const response = await fetch(t.output, {
         signal: AbortSignal.timeout(60000),
       });
       if (!response.ok || !response.body)
@@ -256,6 +288,8 @@ export async function manualVideo(
   if (data.action === "generate") {
     if (
       t.stage !== "preview" ||
+      !t.previewName ||
+      (t.notice && data.confirmedName !== t.name) ||
       !t.segment ||
       t.price !== data.price ||
       Date.now() - t.issued > 30 * 60_000 ||
@@ -271,6 +305,7 @@ export async function manualVideo(
           { type: "video", url: t.source },
           { type: "audio", url: t.segment.audio, refId: "greeting" },
         ],
+        outputAudio: { refId: "greeting" },
         segments: [
           {
             startTime: 0,
@@ -288,7 +323,16 @@ export async function manualVideo(
     );
     if (!job.id)
       throw Error("Sync didn’t confirm the render. Retry this same preview.");
-    return pack({ ...t, stage: "rendering", job: job.id }, key);
+    return pack(
+      {
+        ...t,
+        stage: "rendering",
+        job: job.id,
+        heardWords: undefined,
+        notice: undefined,
+      },
+      key,
+    );
   }
   if (t.stage === "transcribing") {
     const job = await sync("transcriptions/" + encodeURIComponent(t.job), key);
@@ -324,6 +368,58 @@ export async function manualVideo(
     if (!edit.id) throw Error("Sync didn’t return an audio preview.");
     return pack({ ...t, job: edit.id, stage: "previewing", sentence }, key);
   }
+  if (t.stage === "blocked") return pack(t, key);
+  if (t.stage === "checking-preview" || t.stage === "checking-video") {
+    const isPreview = t.stage === "checking-preview";
+    if (!t.checkId) throw Error("The greeting check is unavailable.");
+    const check = await sync(
+      "transcriptions/" + encodeURIComponent(t.checkId),
+      key,
+    );
+    jobOk(check.status);
+    if (check.status !== "COMPLETED") return pack(t, key);
+    const read = inspectOpening(
+      check.transcript?.segments.flatMap((s) => s.words) ?? [],
+      t.sentence || "",
+      t.name,
+      manualMasters[t.master].oldName,
+      t.pronunciation,
+    );
+    t.checkId = undefined;
+    t.heardWords = read.heardWords;
+    const matchesApprovedPreview =
+      !!t.previewName && read.heardName === t.previewName;
+    if (
+      read.originalHeard ||
+      !read.heardName ||
+      (!isPreview && !read.matches && !matchesApprovedPreview)
+    ) {
+      const notice = read.originalHeard
+        ? "The " +
+          (isPreview ? "preview" : "finished video") +
+          " still says “" +
+          manualMasters[t.master].oldName +
+          "”."
+        : "The spoken greeting in the " +
+          (isPreview ? "preview" : "finished video") +
+          " couldn’t be confirmed for " +
+          t.name +
+          ".";
+      return pack({ ...t, stage: "blocked", notice }, key);
+    }
+    if (!isPreview) {
+      return pack(
+        { ...t, stage: "finished", checkedJob: t.job, notice: undefined },
+        key,
+        { url: t.output },
+      );
+    }
+    t.stage = "preview";
+    t.previewName = read.heardName;
+    t.notice = read.matches
+      ? undefined
+      : "Speech recognition heard a different spelling. Listen and confirm the name before approving.";
+  }
   if (t.stage === "previewing" || t.stage === "preview") {
     const edit = await sync("dialogue-edits/" + encodeURIComponent(t.job), key);
     jobOk(edit.status);
@@ -342,6 +438,14 @@ export async function manualVideo(
       audioSeconds,
       quotedSeconds: seconds,
     } = greetingSegment(edit.resultSlots, edit.previewDurationMs);
+    if (!t.previewName) {
+      const check = await sync("transcriptions", key, {
+        sourceAudioUrl: edit.previewAudioUrl,
+        endMs: 5000,
+      });
+      if (!check.id) throw Error("Couldn’t start the preview’s name check.");
+      return pack({ ...t, stage: "checking-preview", checkId: check.id }, key);
+    }
     const quote = await sync<{
       estimatedGenerationCost: number;
       durationCheck?: { allowed?: boolean };
@@ -381,7 +485,7 @@ export async function manualVideo(
         audio: edit.previewAudioUrl,
         greetingPrice: roundedPrice,
         previewExpires: t.created + 23 * 60 * 60_000,
-        openingEnd: endWord?.endMs ? (endWord.endMs + 120) / 1000 : undefined,
+        openingEnd: endWord?.endMs ? (endWord.endMs + 120) / 1000 : 8,
         quoteExpires: Math.min(
           Date.now() + 30 * 60_000,
           t.created + 23 * 60 * 60_000,
@@ -390,10 +494,24 @@ export async function manualVideo(
       },
     );
   }
+  if (t.stage === "finished" && t.checkedJob === t.job && available(t.output))
+    return pack(t, key, { url: t.output });
   const job = await sync("generate/" + encodeURIComponent(t.job), key);
   jobOk(job.status);
   if (job.status !== "COMPLETED") return pack(t, key);
   if (!available(job.outputUrl))
     throw Error("Sync has not returned the finished video.");
-  return pack({ ...t, stage: "finished" }, key, { url: job.outputUrl });
+  const { check, output } = await checkVideoOpening(job.outputUrl, key);
+  if (!check.id) throw Error("Couldn’t start the finished video’s name check.");
+  return pack(
+    {
+      ...t,
+      stage: "checking-video",
+      checkId: check.id,
+      output,
+      heardWords: undefined,
+      notice: undefined,
+    },
+    key,
+  );
 }
