@@ -23,6 +23,7 @@ import {
 } from "@/legal/lib/firm-offers/model";
 import "./offer.css";
 import { ProposalPdfViewer } from "./ProposalPdfViewer";
+import { ProposalProgress, proposalProgress } from "./ProposalProgress";
 
 type Props = {
   initial: OfferDraft;
@@ -168,15 +169,7 @@ export function OfferAdminView({
     ? "Ready to prepare"
     : latest.proposal === "draft"
       ? "PDF ready"
-      : latest.proposal !== "sent"
-        ? "On hold"
-        : latest.signature === "executed"
-          ? "Signed by both parties"
-          : latest.signature === "awaiting_peter"
-            ? "Client signed · your turn"
-            : latest.signature === "pending"
-              ? "Waiting for client signature"
-              : "Ready for signing";
+      : proposalProgress(latest).headline;
   const input = (
     key: "firmName" | "contactName" | "email",
     label: string,
@@ -856,6 +849,12 @@ export function OfferAdminView({
             )}
           </main>
           <aside className="studio-aside">
+            {latest && latest.proposal !== "draft" && (
+              <section className="card">
+                <p className="eyebrow">Progress</p>
+                <ProposalProgress offer={latest} />
+              </section>
+            )}
             <section className="card">
               <p className="eyebrow">Proposal summary · AUD</p>
               <h2>{draft.firmName || "Your firm"}</h2>
