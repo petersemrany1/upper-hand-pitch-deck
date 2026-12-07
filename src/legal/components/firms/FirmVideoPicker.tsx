@@ -6,7 +6,10 @@ import { useServerFn } from "@tanstack/react-start";
 import { Video } from "lucide-react";
 import { toast } from "sonner";
 import { FIRM_VIDEOS, WHATSAPP_VIDEOS, firmVideoText } from "@/legal/lib/firm-video-library";
-import { videos, previewBody, portal } from "@/legal/lib/firm-outreach";
+import { videos } from "@/legal/lib/firm-outreach";
+import { firmWhatsAppReplyOpen } from "@/legal/lib/firm-conversations";
+import { getFirmConversation, sendFirmMessage } from "@/legal/lib/firm-conversations.functions";
+import { normalizeSmsPhone } from "@/utils/sms-phone";
 import { changeWhatsAppDesk, getWhatsAppDesk } from "@/legal/lib/firm-whatsapp.functions";
 
 const row =
@@ -130,86 +133,138 @@ export function SmsVideoPicker({
   );
 }
 
-/** Pick a walkthrough and send it on WhatsApp now (uses the approved WhatsApp templates). */
-export function WhatsAppVideoSender({
-  applicationId,
-  firstName,
-  phone,
-}: {
+type VideoRecipient = {
   applicationId: string;
   firstName: string | null | undefined;
   phone: string | null | undefined;
-}) {
+};
+type VideoVariant = (typeof WHATSAPP_VIDEOS)[number]["variant"];
+
+export function WhatsAppVideoSender(props: VideoRecipient) {
+  return <WhatsAppVideoEditor key={props.applicationId} {...props} />;
+}
+
+function WhatsAppVideoEditor({ applicationId, firstName, phone }: VideoRecipient) {
+  const [picked, setPicked] = useState<VideoVariant | null>(null);
+  const [drafts, setDrafts] = useState<Partial<Record<VideoVariant, string>>>({});
+  const attempt = useRef<{ id: string; body: string } | null>(null);
   const change = useServerFn(changeWhatsAppDesk);
-  const [picked, setPicked] = useState<(typeof WHATSAPP_VIDEOS)[number]["variant"] | null>(null);
-  const loadLink=useServerFn(firmWatchInfo);
-  const getDesk=useServerFn(getWhatsAppDesk);
-  const setup=useQuery({queryKey:["firm-whatsapp",applicationId],queryFn:()=>getDesk({data:{app:applicationId}}),enabled:!!picked,refetchInterval:15000});
-  const approval=setup.data?.templates.find(t=>t.variant===picked)?.status;
-  const needsLink=!!picked && videos[picked].link;
-  const personal=useQuery({queryKey:["firm-walkthrough-preview",applicationId,picked],enabled:needsLink,
-    queryFn:()=>loadLink({data:{app:applicationId,path:videos[picked!].path}})});
+  const reply = useServerFn(sendFirmMessage);
+  const loadLink = useServerFn(firmWatchInfo);
+  const getDesk = useServerFn(getWhatsAppDesk);
+  const getThread = useServerFn(getFirmConversation);
+  const setup = useQuery({
+    queryKey: ["firm-whatsapp", applicationId],
+    queryFn: () => getDesk({ data: { app: applicationId } }),
+    enabled: !!picked,
+    refetchInterval: 15000,
+  });
+  const thread = useQuery({
+    queryKey: ["firm-conversation", applicationId],
+    queryFn: () => getThread({ data: { applicationId } }),
+    enabled: !!picked,
+  });
+  const name = firstName?.trim() || "there";
+  const original = picked ? videos[picked].text.replace("{{1}}", () => name) : "";
+  const draft = (picked && drafts[picked]) ?? original;
+  const edited = draft.trim() !== original;
+  const approval = setup.data?.templates.find((t) => t.variant === picked)?.status;
+  const useTemplate = !edited && approval === "approved";
+  const mobile = normalizeSmsPhone(phone);
+  const replyOpen = firmWhatsAppReplyOpen(
+    (thread.data?.messages ?? []).filter((message) => message.phone === mobile),
+  );
+  const manual = !useTemplate && !replyOpen;
+  const needsLink = !!picked && (videos[picked].link || !useTemplate);
+  const personal = useQuery({
+    queryKey: ["firm-walkthrough-preview", applicationId, picked],
+    enabled: needsLink,
+    queryFn: () => loadLink({ data: { app: applicationId, path: videos[picked!].path } }),
+  });
+  const url = needsLink ? personal.data?.url : undefined;
+  const body = url ? draft.trim() + "\n\n" + url : draft.trim();
+  const permitted = setup.data?.reviewer && setup.data.settings.enabled &&
+    !setup.data.contact?.stopped && thread.data?.optedOut === false;
+  const ready = !setup.isError && !thread.isError && permitted && mobile && draft.trim() && (!needsLink || url) &&
+    (useTemplate || body.length <= 1600);
+  function clearDraft() {
+    if (picked) setDrafts((previous) => {
+      const next = { ...previous };
+      delete next[picked];
+      return next;
+    });
+    attempt.current = null;
+  }
   const send = useMutation({
-    mutationFn: (variant: (typeof WHATSAPP_VIDEOS)[number]["variant"]) =>
-      change({ data: { action: "send-video", app: applicationId, variant } }),
+    retry: false,
+    mutationFn: async () => {
+      if (!ready || !picked || manual) throw new Error("Check this message before sending.");
+      if (useTemplate) {
+        await change({ data: { action: "send-video", app: applicationId, variant: picked } });
+        return;
+      }
+      if (attempt.current?.body !== body) attempt.current = { id: crypto.randomUUID(), body };
+      const result = await reply({ data: { applicationId, ...attempt.current, channel: "whatsapp" } });
+      if (result.status === "rejected") throw new Error(result.rejectionReason || "WhatsApp could not send this message.");
+      if (["failed", "undelivered", "unknown", "sending"].includes(result.status))
+        throw new Error("Check Messages & calls for the delivery status before trying again.");
+    },
     onSuccess: () => {
-      toast.success(`WhatsApp video sent to ${firstName || "the firm"}`);
+      toast.success(`WhatsApp message submitted for ${name}.`);
+      clearDraft();
       setPicked(null);
     },
     onError: (e: Error) => toast.error(e.message),
   });
-  const name = firstName?.trim() || "there";
+  const button = "inline-flex min-h-11 items-center justify-center rounded-lg border px-3 text-sm font-semibold disabled:opacity-50";
+  const primary = button + " bg-primary text-primary-foreground";
   return (
     <section className="m-4 space-y-3 rounded-xl border bg-background p-4" aria-label="Send a video on WhatsApp">
       <div>
-        <h3 className="flex items-center gap-2 font-semibold">
-          <Video size={18} /> Send a video on WhatsApp
-        </h3>
-        <p className="text-sm text-muted-foreground">
-          To {phone || "no mobile added"}. Pick one, check the message, then send.
-        </p>
+        <h3 className="flex items-center gap-2 font-semibold"><Video size={18} /> Send a video on WhatsApp</h3>
+        <p className="text-sm text-muted-foreground">To {phone || "no mobile added"}. Pick a video and edit your message below.</p>
       </div>
       <div className="grid gap-1.5">
         {WHATSAPP_VIDEOS.map((v) => (
-          <button
-            key={v.variant}
-            type="button"
-            className={
-              row.replace("flex-col items-start", "flex-row items-center gap-3") +
-              (picked === v.variant ? " border-primary bg-primary/5" : "")
-            }
-            aria-pressed={picked === v.variant}
-            onClick={() => setPicked(v.variant)}
-          >
-            <Thumb src={v.preview} />
-            <span className="font-semibold">{v.label}</span>
+          <button key={v.variant} type="button" disabled={send.isPending} aria-pressed={picked === v.variant}
+            className={row.replace("flex-col items-start", "flex-row items-center gap-3") + (picked === v.variant ? " border-primary bg-primary/5" : "")}
+            onClick={() => setPicked(v.variant)}>
+            <Thumb src={v.preview} /><span className="font-semibold">{v.label}</span>
           </button>
         ))}
       </div>
       {picked && (
-        <div className="space-y-2">
-          <Player src={WHATSAPP_VIDEOS.find((v) => v.variant === picked)!.preview} />
-          <p className="whitespace-pre-line break-words rounded-lg bg-muted p-3 text-sm">
-            {previewBody(picked, name, needsLink ? (personal.data?.url ?? (personal.isError ? "Personal link unavailable" : "Preparing personal link…")) : portal + videos[picked].path, false)}
-          </p>
-          {approval !== "approved" && <p className="text-sm" role="status">{!approval ? "Checking WhatsApp approval…" :
-            "WhatsApp template status: " + approval + ". You can send the walkthrough by text."}</p>}
+        <div className="space-y-3">
+          <Player src={videos[picked].path} />
+          <label className="block text-sm font-semibold">
+            WhatsApp message
+            <textarea rows={5} value={draft} disabled={send.isPending}
+              onChange={(e) => setDrafts({ ...drafts, [picked]: e.target.value })}
+              className="mt-1 block w-full resize-y rounded-lg border bg-background p-3 text-base font-normal leading-relaxed focus-visible:outline-primary" />
+          </label>
+          {needsLink && <p className="break-all text-xs text-muted-foreground">{url ? "Video link included: " + url :
+            personal.isError ? "Couldn’t prepare the video link." : "Preparing video link…"}</p>}
+          {edited && <button type="button" className="min-h-10 text-sm font-medium text-primary" disabled={send.isPending} onClick={clearDraft}>Restore original wording</button>}
+          {setup.isError || thread.isError ? <p role="alert">Couldn’t check WhatsApp sending status.</p> :
+            !setup.data || !thread.data ? <p role="status">Checking WhatsApp…</p> :
+            !permitted ? <p role="status">{thread.data.optedOut ? "This contact has opted out." :
+              setup.data.contact?.stopped || !setup.data.settings.enabled ? "WhatsApp sending is paused." : "Peter’s approval is required to send."}</p> :
+            manual && <p className="text-sm" role="status">{edited ?
+              "The portal can send custom wording within 24 hours of their WhatsApp reply." :
+              "This video’s WhatsApp template is awaiting approval or unavailable."} Open the draft in WhatsApp, check the sending account, then press Send there.</p>}
+          {!useTemplate && body.length > 1600 && <p role="alert">Shorten the message to 1,600 characters including the link.</p>}
           <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              disabled={send.isPending || !phone || approval !== "approved" || (needsLink && !personal.data?.url)}
-              onClick={() => send.mutate(picked)}
-              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-50"
-            >
-              {send.isPending ? "Sending…" : `Send on WhatsApp to ${name}`}
-            </button>
-            <button
-              type="button"
-              className="inline-flex min-h-11 items-center rounded-lg border px-3 text-sm"
-              onClick={() => setPicked(null)}
-            >
-              Cancel
-            </button>
+            {manual && ready ? (
+              <a className={primary} target="_blank" rel="noopener noreferrer"
+                href={`https://wa.me/${mobile!.slice(1)}?text=${encodeURIComponent(body)}`}>
+                Open draft in WhatsApp
+              </a>
+            ) : (
+              <button type="button" disabled={!ready || manual || send.isPending} className={primary} onClick={() => send.mutate()}>
+                {send.isPending ? "Sending…" : `Send on WhatsApp to ${name}`}
+              </button>
+            )}
+            <button type="button" className={button} disabled={send.isPending} onClick={() => { clearDraft(); setPicked(null); }}>Cancel</button>
           </div>
         </div>
       )}
