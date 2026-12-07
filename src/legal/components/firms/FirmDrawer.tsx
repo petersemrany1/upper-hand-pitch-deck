@@ -1,3 +1,4 @@
+import { FirmPersonalVideo } from "./FirmPersonalVideo";
 import {FirmWalkthroughActivity} from "./FirmWalkthroughActivity";
 // Ported from the Legal app (family-law-floater/src/components/firms/FirmDrawer.tsx). Re-run the port script to refresh.
 import { useCallback, useEffect, useId, useRef, useState } from "react";
@@ -386,7 +387,7 @@ export function FirmDrawer({
           </button>
         </div>
         <div className="crm-workspace">
-          {panel === "videos" && <div className="crm-notes-panel"><WhatsAppVideoSender applicationId={app.id} firstName={app.first_name} phone={app.phone}/><FirmWhatsApp app={app.id}/><details className="m-4 rounded-lg border"><summary className="cursor-pointer p-3 font-semibold">Personalised video</summary><FirmFinalVideo id={app.id} expectedName={app.first_name ?? ""} next={app.crm_video_next ?? ""}/><FirmVideoReview id={app.id} admin={canManageOffers}/></details></div>}
+          {panel === "videos" && <div className="crm-notes-panel"><FirmPersonalVideo key={app.id} app={app.id} contact={app.first_name || ""}/><WhatsAppVideoSender applicationId={app.id} firstName={app.first_name} phone={app.phone}/><FirmWhatsApp app={app.id}/><details className="m-4 rounded-lg border"><summary className="cursor-pointer p-3 font-semibold">Automatic follow-up and video history</summary><FirmFinalVideo id={app.id} expectedName={app.first_name ?? ""} next={app.crm_video_next ?? ""}/><FirmVideoReview id={app.id} admin={canManageOffers}/></details></div>}
           <div className="crm-guide-panel" hidden={panel !== "guide"}>
             {workspace.isLoading ||
             (!workspace.isFetchedAfterMount && !workspace.error) ? (

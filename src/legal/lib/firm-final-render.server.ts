@@ -24,6 +24,7 @@ type Job = {
   segmentLipsyncEnabled?: boolean;
   sectionExpansionEnabled?: boolean;
   previewAudioUrl?: string;
+  previewDurationMs?: number;
   voiceId?: string;
   sourceVideoUrl?: string;
   resultTranscript?: Transcript;
@@ -33,7 +34,7 @@ class SyncRetry extends Error {
     super("Sync is busy. The same job will resume.");
   }
 }
-async function sync<T = Job>(
+export async function sync<T = Job>(
   path: string,
   key: string,
   body?: unknown,
@@ -68,7 +69,7 @@ async function sync<T = Job>(
   }
   return (await r.json()) as T;
 }
-async function hostedVideo(blob: Blob, key: string) {
+export async function hostedVideo(blob: Blob, key: string) {
   const hash = createHash("sha256")
     .update(new Uint8Array(await blob.arrayBuffer()))
     .digest("hex");
