@@ -312,8 +312,17 @@ export async function annatureCall<T>(path: string, method = "GET", body?: unkno
     },
     body: body ? JSON.stringify(body) : null,
   });
-  if (!r.ok)
-    throw new Error(`Annature request failed (${r.status}); reconcile the operation before retry`);
+  if (!r.ok) {
+    const text = await r.text().catch(() => "");
+    let reason = text.slice(0, 300);
+    try {
+      const j = JSON.parse(text) as { message?: string; error?: string };
+      reason = j.message ?? j.error ?? reason;
+    } catch {
+      /* non-JSON error body */
+    }
+    throw new Error(`Annature ${method} ${path.split("?")[0]} failed (${r.status})${reason ? `: ${reason}` : ""}`);
+  }
   return r.json();
 }
 export async function createSigningEnvelope(
@@ -329,6 +338,7 @@ export async function createSigningEnvelope(
     height: number;
     required: boolean;
   }[],
+  opts: { emailSigner?: boolean } = {},
 ): Promise<Envelope> {
   if (!o.details || !o.documentDigest)
     throw new Error("Confirm details and review the final document first");
@@ -369,7 +379,9 @@ export async function createSigningEnvelope(
     ].map((r, i) => ({
       ...r,
       type: "signer",
-      muted: true,
+      // Muted recipients get no Annature email but can be given a copyable link.
+      // "Email it" un-mutes the firm so Annature emails it and sends reminders.
+      muted: !(i === 0 && opts.emailSigner),
       redirects: {
         session_completed: new URL(
           i === 0

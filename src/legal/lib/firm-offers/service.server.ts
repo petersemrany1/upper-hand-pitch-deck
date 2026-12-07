@@ -115,7 +115,8 @@ export async function confirmDetails(o: Offer, input: unknown) {
     "Firm details confirmed",
   );
 }
-export async function beginSigning(o: Offer, reviewedDigest: string) {
+type SigningOpts = { emailSigner?: boolean };
+export async function beginSigning(o: Offer, reviewedDigest: string, opts: SigningOpts = {}) {
   if (o.proposal !== "sent" || o.paused || !o.details || o.documentDigest !== reviewedDigest)
     throw new Error("Review the current populated document before signing");
   if (o.envelopeId) return signingLink(o, "firm");
@@ -149,15 +150,15 @@ export async function beginSigning(o: Offer, reviewedDigest: string) {
       );
     o = await attachEnvelope(await loadOffer(o.id), matches[0]!);
     await finishOperation(key, "succeeded", { envelopeId: matches[0]!.id });
-    return signingLink(o, "firm");
+    return opts.emailSigner ? null : signingLink(o, "firm");
   }
   try {
     o = await saveOffer({ ...o, signature: "pending" }, "Signing requested");
-    const created = await createSigningEnvelope(o, built.bytes, built.fields);
+    const created = await createSigningEnvelope(o, built.bytes, built.fields, opts);
     const envelope = await retrieveSigningEnvelope(created.id);
     o = await attachEnvelope(o, envelope);
     await finishOperation(key, "succeeded", { envelopeId: envelope.id });
-    return signingLink(o, "firm");
+    return opts.emailSigner ? null : signingLink(o, "firm");
   } catch (error) {
     await finishOperation(key, "uncertain");
     throw error;
@@ -206,15 +207,38 @@ export async function signingLink(o: Offer, party: "firm" | "peter") {
   if (party === "firm" && o.signature !== "pending") throw new Error("Firm signing is not due");
   const id = party === "firm" ? o.firmRecipientId : o.peterRecipientId;
   if (!id) throw new Error("Signing session is preparing; refresh shortly");
-  const result = await annatureCall<{ endpoint: string; expiration: string }>(
-    `/v1/recipients/${encodeURIComponent(id)}/token?token_duration=1`,
-  );
-  return {
-    url: safeProviderUrl(result.endpoint, ["annature.com.au"]),
-    expiresAt: result.expiration,
-  };
+  // Annature only issues a token once the envelope has finished processing
+  // (status "sent"), which can take several seconds after it is created.
+  if (o.envelopeId) {
+    const started = Date.now();
+    while (Date.now() - started < 25_000) {
+      const e = await annatureCall<Envelope>(`/v1/envelopes/${encodeURIComponent(o.envelopeId)}`);
+      if (e.status !== "created") break;
+      await new Promise((r) => setTimeout(r, 1500));
+    }
+  }
+  let lastError: Error | undefined;
+  for (let attempt = 0; attempt < 4; attempt++) {
+    try {
+      const result = await annatureCall<{ endpoint: string; expiration: string }>(
+        `/v1/recipients/${encodeURIComponent(id)}/token?token_duration=1`,
+      );
+      return {
+        url: safeProviderUrl(result.endpoint, ["annature.com.au"]),
+        expiresAt: result.expiration,
+      };
+    } catch (e) {
+      lastError = e as Error;
+      await new Promise((r) => setTimeout(r, 1000 * (attempt + 1)));
+    }
+  }
+  throw lastError ?? new Error("Annature signing link unavailable");
 }
-export async function prepareCallSigning(o: Offer, reviewedDigest: string) {
+export async function prepareCallSigning(
+  o: Offer,
+  reviewedDigest: string,
+  opts: SigningOpts = {},
+) {
   if (o.draft.workflow !== "call_signing")
     throw new Error("Save a new proposal using the preparation form first");
   if (!["draft", "sent"].includes(o.proposal) || o.paused)
@@ -235,7 +259,7 @@ export async function prepareCallSigning(o: Offer, reviewedDigest: string) {
   // template release must not prevent retrieving that agreement's signing link.
   if (o.envelopeId) {
     const result = await beginSigning(o, reviewedDigest);
-    return { link: result.url, expiresAt: result.expiresAt };
+    return { link: result!.url, expiresAt: result!.expiresAt };
   }
   assertSigningReady(o);
   if (legalEnv["BOLD_OFFERS_MODE"] === "sandbox") {
@@ -262,8 +286,8 @@ export async function prepareCallSigning(o: Offer, reviewedDigest: string) {
       "Signing link requested after PDF review",
     );
   }
-  const result = await beginSigning(o, reviewedDigest);
-  return { link: result.url, expiresAt: result.expiresAt };
+  const result = await beginSigning(o, reviewedDigest, opts);
+  return result ? { link: result.url, expiresAt: result.expiresAt } : {};
 }
 /**
  * Hand delivery to Annature: un-mute the firm signer so Annature emails them the
@@ -271,21 +295,21 @@ export async function prepareCallSigning(o: Offer, reviewedDigest: string) {
  * until they sign. Creates the signing envelope first if there isn't one yet.
  */
 export async function emailSigning(o: Offer, reviewedDigest: string) {
-  if (o.signature === "not_started") {
-    await prepareCallSigning(o, reviewedDigest);
+  if (!o.envelopeId) {
+    // New agreement: create it with the firm un-muted, so Annature sends its
+    // signing email straight away and its reminders after that.
+    await prepareCallSigning(o, reviewedDigest, { emailSigner: true });
     o = await loadOffer(o.id);
+    if (!o.details) throw new Error("Save the firm details again before signing");
+  } else {
+    if (o.proposal !== "sent" || o.paused) throw new Error("This agreement is on hold");
+    if (o.signature !== "pending") throw new Error("The firm has already signed");
+    if (!o.firmRecipientId || !o.details)
+      throw new Error("Signing session is preparing; try again in a moment");
+    const id = encodeURIComponent(o.firmRecipientId);
+    if (!o.annatureEmailedAt) await annatureCall(`/v1/recipients/${id}`, "PUT", { muted: false });
+    await annatureCall(`/v1/recipients/${id}/resend-email`, "POST", {});
   }
-  if (o.proposal !== "sent" || o.paused) throw new Error("This agreement is on hold");
-  if (o.signature !== "pending") throw new Error("The firm has already signed");
-  if (!o.firmRecipientId || !o.details)
-    throw new Error("Signing session is preparing; try again in a moment");
-  const id = encodeURIComponent(o.firmRecipientId);
-  await annatureCall(`/v1/recipients/${id}`, "PUT", {
-    name: o.details.signatoryName,
-    email: o.details.signatoryEmail,
-    muted: false,
-  });
-  await annatureCall(`/v1/recipients/${id}/resend-email`, "POST", {});
   const offer = await saveOffer(
     { ...o, annatureEmailedAt: new Date().toISOString() },
     "Annature emailed the agreement",
