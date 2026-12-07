@@ -1,8 +1,9 @@
 // Portal-owned (not from the Legal app). Firm Google Meet meetings: booking,
 // calendar sync and the reminder texts. Server only.
-import { randomUUID } from "node:crypto";
+import { randomUUID, createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { PORTAL_ORIGIN } from "@/lib/legal-host";
+import { sendMeetingEmails, type EmailStatus } from "./firm-meeting-email.server";
 import { CRM_ZONES, SYDNEY } from "./firm-deal";
 import {
   externalGuests,
@@ -159,7 +160,11 @@ async function withReminders(meetings: FirmMeetingRow[]) {
       .in("meeting_id", meetings.map((m) => m.id))
       .order("due_at"),
   ) as FirmReminderRow[];
+  const emails = must(await (await db()).from("legal_firm_meeting_emails")
+    .select("meeting_id,recipient,starts_at,state,sent_at")
+    .in("meeting_id", meetings.map((m) => m.id))) as EmailStatus[];
   return meetings.map((m) => ({
+    emails: emails.filter((e) => e.meeting_id === m.id && Date.parse(e.starts_at) === Date.parse(m.starts_at)),
     ...m,
     page_url: meetingPageUrl(m.page_token),
     reminders: reminders.filter((r) => r.meeting_id === m.id && r.version === m.version),
@@ -183,6 +188,7 @@ async function applicationsById(ids: string[]) {
 // ---------- booking from the portal ----------
 
 export async function bookMeeting(input: {
+  requestId?: string;
   userId: string;
   applicationId: string;
   title: string;
@@ -203,8 +209,15 @@ export async function bookMeeting(input: {
   const endsAt = new Date(start + input.minutes * 60_000).toISOString();
   const attendees = [...new Set([input.email, ...input.extraEmails].map((e) => e?.trim().toLowerCase()).filter(Boolean) as string[])];
   const contactName = [app.first_name, app.last_name].filter(Boolean).join(" ").trim() || null;
-  const id = randomUUID();
-  const token = randomUUID().replace(/-/g, "");
+  if (!input.email?.trim()) throw new Error("Enter their email address to book the meeting.");
+  const admin = await db();
+  const seed = JSON.stringify([input.userId, app.id, input.requestId ?? randomUUID(), new Date(start).toISOString(), input.minutes, input.zone, input.title, attendees, input.agenda]);
+  const digest = (purpose: string) => createHash("sha256").update(purpose + seed).digest("hex").slice(0, 32);
+  const hex = digest("event");
+  const id = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20)}`;
+  const token = digest("page");
+  const existing = must(await admin.from("legal_firm_meetings").select("id").eq("owner_user_id", input.userId).eq("source", "portal").eq("google_event_id", id.replace(/-/g, "")).maybeSingle());
+  if (existing) return (await withReminders([await loadMeeting(existing.id)]))[0];
   const description = [
     input.agenda.trim(),
     `Join and watch the quick intro video: ${meetingPageUrl(token)}`,
@@ -231,20 +244,32 @@ export async function bookMeeting(input: {
     ends_at: endsAt,
     zone: input.zone,
     contact_name: contactName,
-    contact_email: attendees[0] ?? null,
+    contact_email: attendees[0],
+    booking_email_guests: attendees,
     meet_url: meetLink(event),
     page_token: token,
   };
-  const admin = await db();
-  const { error } = await admin.from("legal_firm_meetings").insert(row);
-  if (error) {
-    await cancelEvent(conn, event.id).catch(() => undefined);
-    throw new Error(error.message);
+  const { error } = await admin.from("legal_firm_meetings").upsert(row, { onConflict: "id", ignoreDuplicates: true });
+  if (error?.code === "23505") {
+    const recovered = must(await admin.from("legal_firm_meetings").update({ source: "portal", application_id: app.id, booking_email_guests: attendees, contact_email: attendees[0], contact_name: contactName, page_token: token })
+      .eq("source", "google").eq("owner_user_id", input.userId).eq("google_event_id", event.id).select("id").maybeSingle());
+    if (recovered) {
+      await sendMeetingEmails(admin, recovered.id);
+      return (await withReminders([await loadMeeting(recovered.id)]))[0];
+    }
   }
-  await syncCrmMeeting(app.id);
-  await ensurePlan(id);
-  await sendDueReminders({ meetingId: id });
-  return (await meetingsForApplication(app.id)).find((m) => m.id === id)!;
+  if (error) throw new Error("Google saved the invite. Retry this booking to finish saving its confirmation.");
+  await Promise.allSettled([
+    sendMeetingEmails(admin, id),
+    (async () => {
+      await syncCrmMeeting(app.id);
+      await ensurePlan(id);
+      await sendDueReminders({ meetingId: id });
+    })(),
+  ]).then((results) => {
+    for (const r of results) if (r.status === "rejected") console.error("[firm-meetings] Booking follow-up deferred", (r.reason as Error)?.message);
+  });
+  return (await withReminders([await loadMeeting(id)]))[0];
 }
 
 async function loadMeeting(id: string) {

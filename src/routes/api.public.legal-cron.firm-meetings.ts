@@ -13,9 +13,12 @@ export const Route = createFileRoute("/api/public/legal-cron/firm-meetings")({
         const { syncAllCalendars, sendDueReminders } = await import("@/legal/lib/firm-meetings.server");
         const minute = new Date().getUTCMinutes();
         // Calendars every 5 minutes; reminders every run (the 10-minute text must be on time).
+        const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+        const { sendMeetingEmails } = await import("@/legal/lib/firm-meeting-email.server");
+        const emails = await sendMeetingEmails(supabaseAdmin).catch(() => ({ error: "Email queue unavailable" }));
         const calendars = minute % 5 === 0 ? await syncAllCalendars() : "skipped";
         const reminders = await sendDueReminders();
-        return Response.json({ calendars, reminders });
+        return Response.json({ calendars, reminders, emails });
       },
     },
   },

@@ -162,6 +162,10 @@ async function accessToken(conn: GoogleConnection): Promise<string> {
   return tokens.access_token;
 }
 
+class CalendarError extends Error {
+  constructor(readonly status: number, message: string) { super(message); }
+}
+
 async function calendar<T>(conn: GoogleConnection, path: string, init: RequestInit & { query?: Record<string, string> } = {}): Promise<T> {
   const token = await accessToken(conn);
   const url = new URL(`${CAL}/calendars/${encodeURIComponent(conn.calendar_id)}${path}`);
@@ -173,7 +177,7 @@ async function calendar<T>(conn: GoogleConnection, path: string, init: RequestIn
   });
   if (res.status === 204) return undefined as T;
   const json = (await res.json().catch(() => ({}))) as { error?: { message?: string } };
-  if (!res.ok) throw new Error(`Google Calendar: ${json.error?.message ?? res.status}`);
+  if (!res.ok) throw new CalendarError(res.status, `Google Calendar: ${json.error?.message ?? res.status}`);
   return json as T;
 }
 
@@ -189,10 +193,12 @@ export async function createMeetEvent(
   conn: GoogleConnection,
   input: { title: string; startsAt: string; endsAt: string; zone: string; attendees: string[]; description: string; requestId: string },
 ): Promise<GoogleEvent> {
+  const eventId = input.requestId.replace(/-/g, "");
   return calendar<GoogleEvent>(conn, "/events", {
     method: "POST",
     query: { conferenceDataVersion: "1", sendUpdates: "all" },
     body: JSON.stringify({
+      id: eventId,
       summary: input.title,
       description: input.description,
       start: { dateTime: input.startsAt, timeZone: input.zone },
@@ -202,6 +208,12 @@ export async function createMeetEvent(
       reminders: { useDefault: true },
       guestsCanModify: false,
     }),
+  }).catch(async (error) => {
+    if (!(error instanceof CalendarError) || error.status !== 409) throw error;
+    const existing = await calendar<GoogleEvent>(conn, `/events/${eventId}`);
+    if (existing.status === "cancelled" || existing.description !== input.description)
+      throw new Error("This booking request changed. Reopen the booking form to start again.");
+    return existing;
   });
 }
 

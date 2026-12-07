@@ -112,7 +112,7 @@ export function FirmGoogleMeeting({ app, compact = false }: { app: FirmApplicati
       ) : (
         !meetings.isLoading && (
           <p className="mt-1 text-xs text-muted-foreground">
-            No Google Meet booked. Booking one sends the calendar invite and starts the reminder texts.
+            No Google Meet booked. Booking one sends a calendar invite, a confirmation email and reminder texts.
           </p>
         )
       )}
@@ -327,6 +327,12 @@ export function MeetingDetails({
         {meeting.contact_email ? ` · ${meeting.contact_email}` : ""}
         {meeting.source === "google" ? " · from Google Calendar" : ""}
       </p>
+      {meeting.emails?.map((email) => (
+        <p key={email.recipient} className={`mt-1 break-words text-xs ${email.state === "review" ? "text-amber-700" : "text-muted-foreground"}`}>
+          {email.state === "sent" ? "Confirmation email sent" : email.state === "review" ? "Email needs review" :
+            email.state === "cancelled" ? "Email cancelled" : "Confirmation email pending"} · {email.recipient}
+        </p>
+      ))}
       <div className="mt-2 flex flex-wrap gap-1.5">
         {meeting.meet_url && (
           <a
@@ -418,6 +424,7 @@ export function BookMeetingDialog({
   const [title, setTitle] = useState(defaultMeetingTitle(app.firm_name, hostName));
   const [local, setLocal] = useState(roundedNext(zone));
   const [minutes, setMinutes] = useState(30);
+  const [requestId] = useState(() => crypto.randomUUID());
   const [email, setEmail] = useState(app.email ?? "");
   const [extra, setExtra] = useState("");
   const [agenda, setAgenda] = useState(
@@ -427,12 +434,13 @@ export function BookMeetingDialog({
     mutationFn: () =>
       book({
         data: {
+          requestId,
           applicationId: app.id,
           title: title.trim(),
           startsAt: crmInstant(local, zone),
           minutes,
           zone,
-          email: email.trim() || null,
+          email: email.trim(),
           extraEmails: extra
             .split(/[\s,;]+/)
             .map((e) => e.trim())
@@ -441,11 +449,9 @@ export function BookMeetingDialog({
         },
       }),
     onSuccess: (m) => {
-      toast.success(
-        m.reminders.some((r) => r.kind === "booked" && r.state === "sent")
-          ? "Booked. Invite emailed and the booking text has gone out."
-          : "Booked. Invite emailed; reminder texts are scheduled.",
-      );
+      if (m.emails.length && m.emails.every((e) => e.state === "sent")) toast.success("Meeting booked and confirmation emailed.");
+      else if (m.emails.some((e) => e.state === "review")) toast.warning("Meeting booked. Check the confirmation email status.");
+      else toast.success("Meeting booked. Confirmation email queued.");
       void client.invalidateQueries({ queryKey: ["firm-meetings"] });
       void client.invalidateQueries({ queryKey: ["firm-meetings-upcoming"] });
       void client.invalidateQueries({ queryKey: ["firm-applications"] });
@@ -511,8 +517,8 @@ export function BookMeetingDialog({
               </label>
             </div>
             <label className="block space-y-1">
-              <span className="text-xs font-medium text-muted-foreground">Invite (their email)</span>
-              <input className={field} type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@firm.com.au" />
+              <span className="text-xs font-medium text-muted-foreground">Their email for the invite and confirmation</span>
+              <input className={field} type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@firm.com.au" />
             </label>
             <label className="block space-y-1">
               <span className="text-xs font-medium text-muted-foreground">Also invite (optional, comma separated)</span>

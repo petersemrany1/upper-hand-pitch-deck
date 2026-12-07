@@ -17,7 +17,7 @@ type EmailInput = {
   idempotencyKey?: string;
 };
 
-type EmailResult = { ok: boolean; error?: string };
+type EmailResult = { ok: boolean; error?: string; receipt?: string; status?: number };
 
 export async function sendEmail(input: EmailInput): Promise<EmailResult> {
   const lovableKey = legalEnv["LOVABLE_API_KEY"];
@@ -78,6 +78,7 @@ async function submitEmail(
     );
     return {
       ok: false,
+      status: response.status,
       error: `Email send failed [${response.status}]${input.redactErrors ? "" : `: ${errorBody}`}`,
     };
   }
@@ -86,6 +87,7 @@ async function submitEmail(
     if (typeof receipt?.id !== "string" || !receipt.id.trim()) {
       return { ok: false, error: "The email provider did not confirm sending. Check the Legal email log before sending again." };
     }
+    return { ok: true, receipt: receipt.id };
   }
   return { ok: true };
 }
