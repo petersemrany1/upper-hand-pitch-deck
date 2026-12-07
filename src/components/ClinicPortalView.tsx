@@ -25,6 +25,7 @@ import { addPreviewAppointment, loadApprovalSchedule, reschedulePreviewAppointme
 import { ClinicAvailabilityPanel } from "./ClinicAvailabilityPanel";
 import { CALENDAR_APPROVAL_ONLY, isCalendarApprovalHost } from "@/lib/calendar-release";
 import { ConnectedScheduleSlotPicker } from "./ConnectedScheduleSlotPicker";
+import { ClinicRescheduleDialog } from "./ClinicRescheduleDialog";
 import { ClinicScheduleSlotPicker } from "./ClinicScheduleSlotPicker";
 import { useDemoClinic } from "./DemoClinicContext";
 import { ReclassificationSection } from "./ReclassificationSection";
@@ -1328,7 +1329,13 @@ export function AppointmentDetailModal({ appt, isAdmin, onClose, onChange, clini
   );
 }
 
-function RescheduleModal({ appt: liveAppt, onClose, onSaved }: {
+function RescheduleModal(props: { appt: ClinicAppointment; onClose: () => void; onSaved: () => void }) {
+  const demo = useDemoClinic();
+  if (!demo && !isCalendarApprovalHost()) return <ClinicRescheduleDialog appointmentId={props.appt.id} onClose={props.onClose} onSaved={props.onSaved} />;
+  return <PreviewRescheduleModal {...props} />;
+}
+
+function PreviewRescheduleModal({ appt: liveAppt, onClose, onSaved }: {
   appt: ClinicAppointment; onClose: () => void; onSaved: () => void;
 }) {
   const demo = useDemoClinic();
@@ -1336,13 +1343,13 @@ function RescheduleModal({ appt: liveAppt, onClose, onSaved }: {
   const [date, setDate] = useState<string>(appt.appointment_date);
   const timeInit = /^(\d{1,2}):(\d{2})/.exec(appt.appointment_time ?? "");
   const [time, setTime] = useState<string>(timeInit ? `${timeInit[1].padStart(2, "0")}:${timeInit[2]}` : "09:00");
-  const [saving, setSaving] = useState(false);
+  const saving = false;
 
   const oldLabel = `${new Date(appt.appointment_date).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" })} ${fmtTime(appt.appointment_time)}`;
 
   const save = async () => {
     if (!date || !time) { toast.error("Pick a date and time"); return; }
-    if (date === appt.appointment_date && time === appt.appointment_time) {
+    if (date === appt.appointment_date && time === appt.appointment_time.slice(0, 5)) {
       toast.error("That's the same date and time");
       return;
     }
@@ -1356,22 +1363,7 @@ function RescheduleModal({ appt: liveAppt, onClose, onSaved }: {
       catch (error) { toast.error((error as Error).message); }
       return;
     }
-    setSaving(true);
-    const newLabel = `${new Date(date).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" })} ${fmtTime(time)}`;
-    const stamp = new Date().toLocaleString("en-AU", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });
-    const auditLine = `\n— Rescheduled from ${oldLabel} → ${newLabel} (${stamp})`;
-    const nextNotes = (appt.intel_notes ?? "") + auditLine;
 
-    let change = supabase.from("clinic_appointments")
-      .update({ appointment_date: date, appointment_time: time, intel_notes: nextNotes })
-      .eq("id", appt.id).eq("appointment_date", appt.appointment_date).eq("appointment_time", appt.appointment_time);
-    if (appt.updated_at) change = change.eq("updated_at", appt.updated_at);
-    const { data: changed, error } = await change.select("id");
-    setSaving(false);
-    if (error) { toast.error(error.message); return; }
-    if (!changed?.length) { toast.error("This appointment changed while you were editing. Close and reopen it to review the latest details."); return; }
-    toast.success("Rescheduled");
-    onSaved();
   };
 
   return (
