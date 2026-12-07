@@ -61,6 +61,7 @@ export function FirmConversation({
   app,
   calls,
   onDirtyChange,
+  openVideoPicker = 0,
   callsError,
   userId,
   history, personal = false,
@@ -70,6 +71,7 @@ export function FirmConversation({
   app: Pick<FirmApplication,"id"|"first_name"|"firm_name"|"phone">;
   calls: FirmCall[];
   onDirtyChange?: (dirty: boolean) => void;
+  openVideoPicker?: number;
   callsError?: string | undefined;
   userId?: string;
 }) {
@@ -421,6 +423,7 @@ export function FirmConversation({
         <SmsVideoPicker
           firstName={app.first_name}
           disabled={mutation.isPending || !!attempt}
+          openSignal={openVideoPicker}
           onPick={(text) => setDraft(draft.trim() ? `${draft.trim()}\n\n${text}` : text)}
         />
         <textarea
