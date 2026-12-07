@@ -12,38 +12,35 @@ export const videos = {
     link: false,
   },
   business: {
-    label: "15-minute walkthrough",
+    label: "Main walkthrough",
     text: "Hi {{1}}, Peter here from BOLD. Someone from the team will call you very soon to discuss more vetted family law clients. In the meantime, I’ve recorded this for you so you can watch and understand everything before we meet. Look forward to meeting with you.",
     path: mainPath,
-    link: false,
+    link: true,
   },
   booked: {
     label: "Booked · main walkthrough",
     text: "Hi {{1}}, Peter here from BOLD. Thanks for setting an appointment with us for vetted family law clients. In the meantime, I’ve recorded this for you so you can watch and understand everything before we meet. Look forward to meeting with you.",
     path: mainPath,
-    link: false,
+    link: true,
   },
   personal_full: {
     label: "Three unanswered calls · personalised walkthrough",
     text: missed,
     path: personalPrefix + "{{2}}",
-    link: false,
+    link: true,
   },
   personal_short: {
     label: "Three unanswered calls · personalised benefits",
     text: missed,
     path: personalPrefix + "{{2}}",
-    link: false,
+    link: true,
   },
 } as const;
 export type OutreachVariant = keyof typeof videos;
 export const isPersonal = (key: OutreachVariant) =>
   key === "personal_full" || key === "personal_short";
 export function templateBody(key: OutreachVariant) {
-  const video = videos[key];
-  return (
-    video.text + (video.link ? " " + portal + video.path : "")
-  );
+  return videos[key].text;
 }
 export function previewBody(
   key: OutreachVariant,

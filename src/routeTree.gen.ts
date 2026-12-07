@@ -73,6 +73,7 @@ import { Route as ApiCrmCallPushRouteImport } from './routes/api.crm-call-push'
 import { Route as ApiLegalLiveRouteImport } from './routes/api.legal-live'
 import { Route as EmailUnsubscribeRouteImport } from './routes/email/unsubscribe'
 import { Route as MeetTokenRouteImport } from './routes/meet.$token'
+import { Route as WatchTokenRouteImport } from './routes/watch.$token'
 import { Route as DashboardLegalSplatRouteImport } from './routes/_dashboard.legal.$'
 import { Route as DashboardTrainingIndexRouteImport } from './routes/_dashboard.training.index'
 import { Route as DashboardTrainingAiRouteImport } from './routes/_dashboard.training.ai'
@@ -485,6 +486,11 @@ const EmailUnsubscribeRoute = EmailUnsubscribeRouteImport.update({
 const MeetTokenRoute = MeetTokenRouteImport.update({
   id: '/meet/$token',
   path: '/meet/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const WatchTokenRoute = WatchTokenRouteImport.update({
+  id: '/watch/$token',
+  path: '/watch/$token',
   getParentRoute: () => rootRouteImport,
 } as any)
 const DashboardLegalSplatRoute = DashboardLegalSplatRouteImport.update({
@@ -997,6 +1003,7 @@ export interface FileRoutesByFullPath {
   '/api/legal-live': typeof ApiLegalLiveRoute
   '/email/unsubscribe': typeof EmailUnsubscribeRoute
   '/meet/$token': typeof MeetTokenRoute
+  '/watch/$token': typeof WatchTokenRoute
   '/legal/$': typeof DashboardLegalSplatRoute
   '/training/ai': typeof DashboardTrainingAiRoute
   '/training/audience': typeof DashboardTrainingAudienceRoute
@@ -1136,6 +1143,7 @@ export interface FileRoutesByTo {
   '/api/legal-live': typeof ApiLegalLiveRoute
   '/email/unsubscribe': typeof EmailUnsubscribeRoute
   '/meet/$token': typeof MeetTokenRoute
+  '/watch/$token': typeof WatchTokenRoute
   '/': typeof DashboardIndexRoute
   '/legal/$': typeof DashboardLegalSplatRoute
   '/training/ai': typeof DashboardTrainingAiRoute
@@ -1279,6 +1287,7 @@ export interface FileRoutesById {
   '/api/legal-live': typeof ApiLegalLiveRoute
   '/email/unsubscribe': typeof EmailUnsubscribeRoute
   '/meet/$token': typeof MeetTokenRoute
+  '/watch/$token': typeof WatchTokenRoute
   '/_dashboard/': typeof DashboardIndexRoute
   '/_dashboard/legal/$': typeof DashboardLegalSplatRoute
   '/_dashboard/training/ai': typeof DashboardTrainingAiRoute
@@ -1423,6 +1432,7 @@ export interface FileRouteTypes {
     | '/api/legal-live'
     | '/email/unsubscribe'
     | '/meet/$token'
+    | '/watch/$token'
     | '/legal/$'
     | '/training/ai'
     | '/training/audience'
@@ -1562,6 +1572,7 @@ export interface FileRouteTypes {
     | '/api/legal-live'
     | '/email/unsubscribe'
     | '/meet/$token'
+    | '/watch/$token'
     | '/'
     | '/legal/$'
     | '/training/ai'
@@ -1704,6 +1715,7 @@ export interface FileRouteTypes {
     | '/api/legal-live'
     | '/email/unsubscribe'
     | '/meet/$token'
+    | '/watch/$token'
     | '/_dashboard/'
     | '/_dashboard/legal/$'
     | '/_dashboard/training/ai'
@@ -1817,6 +1829,7 @@ export interface RootRouteChildren {
   ApiLegalLiveRoute: typeof ApiLegalLiveRoute
   EmailUnsubscribeRoute: typeof EmailUnsubscribeRoute
   MeetTokenRoute: typeof MeetTokenRoute
+  WatchTokenRoute: typeof WatchTokenRoute
   ApiPublicClinicLeadsRoute: typeof ApiPublicClinicLeadsRoute
   ApiPublicConflictRoute: typeof ApiPublicConflictRoute
   ApiPublicLegalClientLeadsRoute: typeof ApiPublicLegalClientLeadsRoute
@@ -2330,6 +2343,13 @@ declare module '@tanstack/react-router' {
       path: '/meet/$token'
       fullPath: '/meet/$token'
       preLoaderRoute: typeof MeetTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/watch/$token': {
+      id: '/watch/$token'
+      path: '/watch/$token'
+      fullPath: '/watch/$token'
+      preLoaderRoute: typeof WatchTokenRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_dashboard/legal/$': {
@@ -3013,6 +3033,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiLegalLiveRoute: ApiLegalLiveRoute,
   EmailUnsubscribeRoute: EmailUnsubscribeRoute,
   MeetTokenRoute: MeetTokenRoute,
+  WatchTokenRoute: WatchTokenRoute,
   ApiPublicClinicLeadsRoute: ApiPublicClinicLeadsRoute,
   ApiPublicConflictRoute: ApiPublicConflictRoute,
   ApiPublicLegalClientLeadsRoute: ApiPublicLegalClientLeadsRoute,

@@ -7,7 +7,7 @@ type Approval = { status?: string };
 type Content = {
   sid?: string;
   friendly_name?: string;
-  types?: Record<string, { media?: string[]; body?: string }>;
+  types?: Record<string, { media?: string[]; body?: string; actions?: {url?:string;type?:string;title?:string}[] }>;
   whatsapp?: Approval;
   contents?: Content[];
   meta?: { next_page_url?: string | null };

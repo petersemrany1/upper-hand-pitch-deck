@@ -1,3 +1,5 @@
+import {watchLink} from "./firm-watch.server";
+import {watchBase} from "./firm-watch";
 import { legalEnv } from "@/legal/runtime/env";
 import { videoDb as db, result, WA_FROM } from "./firm-final-video.server";
 import { content } from "./firm-video-template.server";
@@ -15,7 +17,6 @@ import {
   templateBody,
   previewBody,
   portal,
-  isPersonal,
   type OutreachVariant,
 } from "./firm-outreach";
 import { toAuE164, twilioEnv, twilioForm } from "./twilio.server";
@@ -57,6 +58,21 @@ export async function enrolWhatsApp(input: unknown, app: string) {
   }
   return c?.form_id ? "drafted" : "not_enrolled";
 }
+function templateVersion(key: OutreachVariant) {
+  const variant = key === "personal_short" ? "personal_full" : key;
+  return "bold_firm_" + variant + (videos[key].link ? "_walkthrough_v5" : "_peter_v4");
+}
+async function currentTemplate(variant: OutreachVariant) {
+  const key = variant === "personal_short" ? "personal_full" : variant;
+  const row = result(await templates().select("sid,status,template_version").eq("variant",key).single());
+  if (videos[key].link && row.template_version !== templateVersion(key))
+    return {sid:null,status:"Preparing walkthrough link"};
+  return row;
+}
+export async function refreshWatchTemplates() {
+  await Promise.all((["business","booked","personal_full"] as const).map(prepareVariant));
+  return Promise.all((["business","booked","personal_full"] as const).map(async key=>({key,status:(await currentTemplate(key)).status})));
+}
 async function prepareVariant(key: OutreachVariant) {
   const later = new Date(Date.now() + 5 * 60000).toISOString();
   const lock = result(
@@ -70,9 +86,8 @@ async function prepareVariant(key: OutreachVariant) {
   if (!lock) return;
   const asset = videos[key];
   const url = portal + asset.path;
-  // v4: no "Reply STOP" line, and the booked message carries the video itself.
-  const name = "bold_firm_" + key + "_peter_v4";
-  const kind = asset.link ? "twilio/text" : "twilio/media";
+  const name = templateVersion(key);
+  const kind = asset.link ? "twilio/call-to-action" : "twilio/media";
   const body = templateBody(key);
   try {
     let sid: string | undefined = lock.sid ?? undefined;
@@ -86,7 +101,7 @@ async function prepareVariant(key: OutreachVariant) {
         if (found) {
           if (
             found.types?.[kind]?.body !== body ||
-            (!asset.link && found.types?.[kind]?.media?.[0] !== url)
+            (asset.link ? found.types?.[kind]?.actions?.[0]?.url !== watchBase+"{{2}}" : found.types?.[kind]?.media?.[0] !== url)
           )
             throw Error("Template media or caption mismatch");
           sid = found.sid;
@@ -99,15 +114,15 @@ async function prepareVariant(key: OutreachVariant) {
           await content("/v1/Content", {
             friendly_name: name,
             language: "en",
-            variables: isPersonal(key)
-              ? { "1": "Alex", "2": "sample.mp4" }
+            variables: asset.link
+              ? { "1": "Alex", "2": "sample" }
               : { "1": "Alex" },
-            types: { [kind]: asset.link ? { body } : { body, media: [url] } },
+            types: { [kind]: asset.link ? { body, actions:[{type:"URL",title:"Watch video",url:watchBase+"{{2}}"}] } : { body, media: [url] } },
           })
         ).sid;
       if (!sid || !/^HX[0-9a-f]{32}$/i.test(sid))
         throw Error("Missing template reference");
-      result(await templates().update({ sid }).eq("variant", key));
+      result(await templates().update({ sid, status:"submitted",template_version:name }).eq("variant", key));
     }
     const path = "/v1/Content/" + sid + "/ApprovalRequests";
     const approval = await content(path);
@@ -122,7 +137,7 @@ async function prepareVariant(key: OutreachVariant) {
     result(
       await templates()
         .update({
-          status,
+          status, template_version:name,
           check_at:
             status === "approved"
               ? new Date(Date.now() + 3600000).toISOString()
@@ -527,12 +542,11 @@ async function prepareDraft(j: Job) {
     }
   }
   if (!mediaUrl) mediaUrl = portal + videos[variant].path;
-  const template = result(
-    await templates()
-      .select("status,sid")
-      .eq("variant", isPersonal(variant) ? "personal_full" : variant)
-      .single(),
-  );
+  if ((j.parent_id || videos[variant].link) && !mediaUrl.startsWith(watchBase)) {
+    const path = new URL(mediaUrl).pathname;
+    mediaUrl = await watchLink(appId,path,videos[variant].label);
+  }
+  const template = j.parent_id ? null : await currentTemplate(variant);
   if (!j.parent_id && (template?.status !== "approved" || !template?.sid))
     return change(
       "held",
@@ -589,9 +603,9 @@ async function prepareDraft(j: Job) {
   };
 }
 
-async function submitWhatsAppTemplate(phone: string, name: string, sid: string, mediaFile?: string) {
+async function submitWhatsAppTemplate(phone: string, name: string, sid: string, linkSuffix?: string) {
   const vars: Record<string, string> = { "1": name };
-  if (mediaFile) vars["2"] = mediaFile;
+  if (linkSuffix) vars["2"] = linkSuffix;
   return twilioForm("/Messages.json", {
     From: WA_FROM, To: "whatsapp:" + phone, ContentSid: sid, ContentVariables: JSON.stringify(vars),
   }, true);
@@ -605,10 +619,12 @@ async function privateTestPreview() {
     .order("created_at", { ascending: false }).limit(1).maybeSingle());
   if (!row) return null;
   const media = portal + videos.business.path;
-  const body = previewBody("business", row.first_name, media, false);
-  const key = createHash("sha256").update(JSON.stringify([row.id, app, row.phone, row.template_sid, body, media])).digest("hex");
+  const link = await watchLink(app,videos.business.path);
+  const body = previewBody("business", row.first_name, link, false);
+  const tpl=await currentTemplate("business");
+  const key = createHash("sha256").update(JSON.stringify([row.id, app, row.phone, tpl.sid, body, media])).digest("hex");
   const status = row.status === "ready" && Date.parse(row.expires_at) <= Date.now() ? "expired" : row.status;
-  return { id: String(row.id), key, phone: String(row.phone), name: String(row.first_name), body, media, status: String(status) };
+  return { id: String(row.id), key, phone: String(row.phone), name: String(row.first_name), body, media, link, template:tpl.sid, status: String(status) };
 }
 
 export async function decidePrivateTest(actor: string, id: string, key: string, stop: boolean) {
@@ -623,19 +639,19 @@ export async function decidePrivateTest(actor: string, id: string, key: string, 
   const app = legalEnv["SYNC_TEST_APPLICATION_ID"]!;
   const [person, template, config] = await Promise.all([
     db.from("legal_firm_applications").select("phone,first_name").eq("id",app).single().then(result),
-    templates().select("sid,status").eq("variant","business").single().then(result),
+    currentTemplate("business"),
     settings().select("enabled").single().then(result),
   ]);
   if (!config?.enabled || !person || person.first_name !== view.name || toAuE164(person.phone) !== view.phone ||
-      template?.status !== "approved" || !template.sid || await firmTextBlocked(view.phone))
+      template?.status !== "approved" || !template.sid || template.sid !== view.template || await firmTextBlocked(view.phone))
     throw Error("Private test recipient, template or sending settings need review.");
-  const claim = result(await privateTests().update({status:"sending",approved_by:actor,approved_at:now()})
-    .eq("id",id).eq("application_id",app).eq("phone",view.phone).eq("first_name",view.name).eq("template_sid",template.sid)
+  const claim = result(await privateTests().update({status:"sending",approved_by:actor,approved_at:now(),template_sid:template.sid})
+    .eq("id",id).eq("application_id",app).eq("phone",view.phone).eq("first_name",view.name)
     .eq("status","ready").gt("expires_at",now()).select("id").maybeSingle());
   if (!claim) throw Error("This private test has already been handled.");
   let status = "unknown", sid: string | null = null;
   try {
-    const out = await submitWhatsAppTemplate(view.phone,view.name,template.sid);
+    const out = await submitWhatsAppTemplate(view.phone,view.name,template.sid,view.link.slice(watchBase.length));
     if (out.ok && /^(SM|MM)[0-9a-f]{32}$/i.test(String(out.json.sid))) { status = "accepted"; sid = String(out.json.sid); }
     else if (!out.ok && out.status >= 400 && out.status < 500) status = "failed";
   } finally {
@@ -705,7 +721,7 @@ export async function approveOutreach(
           ? "accepted"
           : "unknown";
     } else {
-      const out = await submitWhatsAppTemplate(draft.phone, draft.name, draft.sid!, draft.finalId ? draft.url.split("/").pop() : undefined);
+      const out = await submitWhatsAppTemplate(draft.phone, draft.name, draft.sid!, draft.url.startsWith(watchBase) ? draft.url.slice(watchBase.length) : undefined);
       if (out.ok && /^(SM|MM)[0-9a-f]{32}$/i.test(String(out.json.sid))) {
         status = "accepted";
         providerSid = String(out.json.sid);
@@ -960,7 +976,7 @@ export async function waDashboard(app?: string, actor?: string) {
   if (app) q = q.eq("application_id", app);
   const [config, library, list] = await Promise.all([
     settings().select("enabled,opens,closes").single(),
-    templates().select("variant,status"),
+    templates().select("variant,status,template_version"),
     q,
   ]);
   const configData = result(config),
@@ -1024,11 +1040,13 @@ export async function waDashboard(app?: string, actor?: string) {
       : null,
     replies,
     replyUnavailable,
-    templates: result(library) ?? [],
+    templates: (result(library) ?? []).map(row => ({variant:row.variant,
+      status: videos[row.variant as OutreachVariant]?.link && row.template_version !== templateVersion(row.variant as OutreachVariant)
+        ? "Preparing walkthrough link" : row.status})),
     rows: await Promise.all(
       rows.map(async (r) => {
         const contact = byContact.get(r.application_id);
-        let preview = r.media_url;
+        let preview = r.media_url?.startsWith(watchBase) && r.variant ? portal + videos[r.variant as OutreachVariant].path : r.media_url;
         if (r.final_id) {
           const final = await getFinal(r.application_id);
           preview =
@@ -1119,9 +1137,7 @@ export async function sendWhatsAppVideoNow(
 ) {
   if ((await videoSettings()).reviewer !== actor)
     throw Error("Only Peter can send WhatsApp videos.");
-  const tpl = result(
-    await templates().select("sid,status").eq("variant", variant).maybeSingle(),
-  ) as { sid: string | null; status: string | null } | null;
+  const tpl = await currentTemplate(variant);
   if (!tpl?.sid || tpl.status !== "approved")
     throw Error(
       `WhatsApp hasn’t approved the “${videos[variant].label}” message yet (${tpl?.status ?? "not set up"}). Send it by text instead.`,
@@ -1137,7 +1153,8 @@ export async function sendWhatsAppVideoNow(
   if (!phone) throw Error("This firm has no mobile number.");
   if (await firmTextBlocked(phone)) throw Error("This contact has opted out of messages.");
   const name = a.first_name?.trim() || "there";
-  const out = await submitWhatsAppTemplate(phone, name, tpl.sid);
+  const url = videos[variant].link ? await watchLink(app,videos[variant].path) : portal + videos[variant].path;
+  const out = await submitWhatsAppTemplate(phone, name, tpl.sid, videos[variant].link ? url.slice(watchBase.length) : undefined);
   const sid = out.ok && /^(SM|MM)[0-9a-f]{32}$/i.test(String(out.json.sid)) ? String(out.json.sid) : null;
   result(
     await db.from("legal_firm_application_messages").insert({
@@ -1147,7 +1164,7 @@ export async function sendWhatsAppVideoNow(
       local_number: WA_FROM,
       body:
         `WhatsApp video · ${videos[variant].label}\n` +
-        previewBody(variant, name, portal + videos[variant].path, false),
+        previewBody(variant, name, url, false),
       status: sid ? "sent" : "failed",
       twilio_sid: sid,
       created_by: actor,

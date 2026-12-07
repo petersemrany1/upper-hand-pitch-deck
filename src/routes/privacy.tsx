@@ -16,7 +16,7 @@ function PrivacyPage() {
     <main className="min-h-screen bg-background px-6 py-12 text-foreground">
       <article className="mx-auto max-w-2xl space-y-5 text-[15px] leading-7">
         <h1 className="text-3xl font-semibold">Privacy</h1>
-        <p className="text-sm text-muted-foreground">Bold Portal (theboldportal.com) · Last updated 2 December 2026</p>
+        <p className="text-sm text-muted-foreground">Bold Portal (theboldportal.com) · Last updated 7 December 2026</p>
         <p>
           The Bold Portal is the internal system Bold uses to manage enquiries, bookings and communication with the
           businesses and people we work with. This notice explains what we collect and how we use it.
@@ -26,6 +26,11 @@ function PrivacyPage() {
           Contact details you give us (name, business name, phone number, email), notes and messages about our dealings
           with you, and appointment details. Pages you open from our texts may record that they were opened.
         </p>
+        <h2 id="walkthroughs" className="text-xl font-semibold">Walkthrough links</h2>
+        <p>When you open a personal video link we send by WhatsApp or text, BOLD records when the page opens,
+          when playback starts and which parts of the video play. Our team sees this activity on the enquiry
+          associated with the link to help with follow-up. If someone forwards the link, their viewing also
+          counts towards that enquiry.</p>
         <h2 className="text-xl font-semibold">Google Calendar</h2>
         <p>
           Our staff can connect their own Google Calendar to the portal. When they do, the portal reads their calendar

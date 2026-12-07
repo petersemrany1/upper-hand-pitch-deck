@@ -23,6 +23,7 @@ export const estimateNameEdit = createServerFn({ method: "POST" })
   });
 const hours = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 const input = z.discriminatedUnion("action", [
+  z.object({action:z.literal("refresh-templates")}),
   z.object({action:z.literal("private-test"), id:z.string().uuid(), key:z.string().regex(/^[a-f0-9]{64}$/), stop:z.boolean()}),
   z.object({
     action: z.literal("approve"),
@@ -51,10 +52,14 @@ export const changeWhatsAppDesk = createServerFn({ method: "POST" })
   .inputValidator((v: z.infer<typeof input>) => input.parse(v))
   .handler(async ({ context, data }) => {
     await assertFirmPipelineAccess(context.supabase);
-    if (["pause", "resume", "hours"].includes(data.action)) {
+    if (["pause", "resume", "hours", "refresh-templates"].includes(data.action)) {
       const a = await context.supabase.rpc("is_admin_user");
       if (a.error || a.data !== true)
         throw Error("Administrator access required");
+    }
+    if(data.action==="refresh-templates") {
+      await (await import("./firm-whatsapp.server")).refreshWatchTemplates();
+      return {ok:true};
     }
     if ("app" in data) {
       const a = await context.supabase

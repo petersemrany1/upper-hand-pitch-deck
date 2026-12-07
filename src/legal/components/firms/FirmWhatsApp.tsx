@@ -77,7 +77,7 @@ export function FirmWhatsApp({
       change({ data }),
     onSuccess: (_, d) =>
       setFlash(
-        d.action === "private-test" ? (d.stop ? "Private test stopped." : "Private WhatsApp submitted. The delivery status updates here.") : d.action === "approve"
+        d.action === "refresh-templates" ? "WhatsApp template status checked." : d.action === "private-test" ? (d.stop ? "Private test stopped." : "Private WhatsApp submitted. The delivery status updates here.") : d.action === "approve"
           ? "Submitted to the provider. Delivery updates appear in History."
           : d.action === "stop"
             ? "Follow-up stopped."
@@ -298,6 +298,7 @@ export function FirmWhatsApp({
             Videos and timing
           </summary>
           <div className="space-y-3 border-t py-3 text-sm">
+            {admin && <button className={button} disabled={mutation.isPending} onClick={()=>take({action:"refresh-templates"})}>Check WhatsApp template status</button>}
             <p>
               Monday–Friday · {d.settings.opens?.slice(0, 5)}–
               {d.settings.closes?.slice(0, 5)} in the firm’s local time.

@@ -157,6 +157,11 @@ export async function sendFirmText(input: {
     .eq("id", input.id)
     .maybeSingle();
   if (readError) throw new Error(readError.message);
+  // Old delivery receipts retain their original body even after links are upgraded.
+  if (!existing || existing.body !== input.body) {
+    const { personaliseWalkthroughText } = await import("./firm-watch.server");
+    input = {...input,body:await personaliseWalkthroughText(input.applicationId,input.body)};
+  }
   if (existing) {
     if (
       existing.application_id !== input.applicationId ||

@@ -4,11 +4,11 @@ import { portal, mainPath, afterPath, videos, type OutreachVariant } from "./fir
 export const FIRM_VIDEOS = [
   {
     id: "walkthrough",
-    label: "15-minute walkthrough",
+    label: "Main walkthrough",
     blurb: "The full explainer of how Bold works",
     url: portal + mainPath,
     preview: mainPath,
-    intro: "Here’s the 15-minute walkthrough I mentioned, so you can see exactly how it works:",
+    intro: "Here’s the Main walkthrough I mentioned, so you can see exactly how it works:",
   },
   {
     id: "before_call",
@@ -53,9 +53,9 @@ export const FIRM_VIDEOS = [
 ] as const;
 export type FirmVideo = (typeof FIRM_VIDEOS)[number];
 
-export function firmVideoText(firstName: string | null | undefined, v: FirmVideo) {
+export function firmVideoText(firstName: string | null | undefined, v: FirmVideo, url: string = v.url) {
   const hi = firstName?.trim() ? `Hi ${firstName.trim()}, ` : "Hi, ";
-  return `${hi}Peter here from BOLD. ${v.intro} ${v.url}`;
+  return `${hi}Peter here from BOLD. ${v.intro} ${url}`;
 }
 
 /** WhatsApp can only start a chat with a Meta-approved template, so these are the fixed options. */

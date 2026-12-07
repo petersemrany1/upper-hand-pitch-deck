@@ -1,3 +1,4 @@
+import {FirmWalkthroughActivity} from "./FirmWalkthroughActivity";
 // Ported from the Legal app (family-law-floater/src/components/firms/FirmDrawer.tsx). Re-run the port script to refresh.
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { FirmVideoReview } from "./FirmVideoReview";
@@ -426,6 +427,7 @@ export function FirmDrawer({
                 onWhatsApp={() => setPanel("videos")}
               />
             </div>
+            {panel === "overview" && <FirmWalkthroughActivity app={app.id}/>}
             {canManageOffers && (
               <div className="px-4 pt-4">
                 <FirmProposalStatus applicationId={app.id} onOpen={() => setOfferOpen(true)} />

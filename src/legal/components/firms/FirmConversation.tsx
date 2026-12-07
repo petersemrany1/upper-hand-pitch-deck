@@ -460,6 +460,7 @@ export function FirmConversation({
           </div>
         )}
         <SmsVideoPicker
+          applicationId={app.id}
           firstName={app.first_name}
           disabled={mutation.isPending || !!attempt}
           openSignal={openVideoPicker}

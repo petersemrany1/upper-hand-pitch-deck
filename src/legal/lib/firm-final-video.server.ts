@@ -1,3 +1,5 @@
+import { watchLink } from "./firm-watch.server";
+import { watchBase } from "./firm-watch";
 import { legalEnv } from "@/legal/runtime/env";
 import sampleVideo from "@/assets/firm-video-template-sample.mp4?inline";
 import { randomUUID } from "node:crypto";
@@ -258,7 +260,9 @@ async function sendApproved(f: FinalVideo) {
   }
   let template: string | null = null;
   if (!sms) {
-    template = (await videoSettings()).wa_template;
+    const linked = result(await videoDb.from("legal_firm_outreach_templates").select("status,sid,template_version")
+      .eq("variant","personal_full").single());
+    template = linked?.status === "approved" && linked.template_version === "bold_firm_personal_full_walkthrough_v5" ? linked.sid : null;
     if (!template) {
       if (!f.last_error)
         await writeState(f, "approved", {
@@ -267,11 +271,12 @@ async function sendApproved(f: FinalVideo) {
       return;
     }
   }
+  const link = await watchLink(f.application_id,"/api/public/firm-video/" + f.media_token + ".mp4",
+    f.template === "benefits-v1" ? "Personalised benefits video" : "Personalised walkthrough");
   const claimed = result(
     await videoDb.rpc("legal_claim_final_video_send", { p_id: f.id, p_sms: sms }),
   );
   if (!claimed) return;
-  const token = f.media_token + ".mp4";
   const current = await getFinal(f.application_id);
   if (!current || current.id !== f.id) return;
   if (sms) {
@@ -284,9 +289,7 @@ async function sendApproved(f: FinalVideo) {
           "Hi " +
           f.first_name +
           ", Peter from BOLD here. Here’s the video for you: " +
-          origin +
-          "/api/public/firm-video/" +
-          token,
+          link,
       });
       const status = String(out.status);
       await writeState(f, "sms_sending", {
@@ -316,7 +319,7 @@ async function sendApproved(f: FinalVideo) {
         From: WA_FROM,
         To: "whatsapp:" + phone,
         ContentSid: template!,
-        ContentVariables: JSON.stringify({ "1": f.first_name, "2": token }),
+        ContentVariables: JSON.stringify({ "1": f.first_name, "2": link.slice(watchBase.length) }),
       },
       true,
     );
