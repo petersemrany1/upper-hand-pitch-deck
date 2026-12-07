@@ -15,6 +15,6 @@ The new application requires the migration before publication. The prior UI can 
 
 ## Validation
 
-32 unit/component assertions suites' tests passed across the clinic UI, authenticated server handler, existing sales UI, availability rules, and SMS/email duplicate protection. The isolated PostgreSQL rescheduling suite passes with migration replay, clinic isolation, direct-call denial, verified actors, stale snapshots, past-time rejection, reminder/lead synchronization, ownership/deposit preservation, repeated request IDs and superseded-message rejection. TypeScript, focused ESLint, and the production build pass.
+32 focused tests passed across the clinic UI, authenticated server handler, existing sales UI, availability rules, and SMS/email duplicate protection. The isolated PostgreSQL rescheduling suite passes with migration replay, clinic isolation, direct-call denial, verified actors, stale snapshots, past-time rejection, reminder/lead synchronization, ownership/deposit preservation, repeated request IDs and superseded-message rejection. TypeScript, focused ESLint, and the production build pass.
 
 Browser verification and production release are pending completion of the browser handoff. No patient was contacted during automated testing.
