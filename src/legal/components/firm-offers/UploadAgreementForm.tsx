@@ -9,6 +9,7 @@ import {
   applyApprovedRoles,
   fieldWidth,
   type AgreementUpload,
+  type SigningParty,
   type FieldName,
   type Placement,
 } from "@/legal/lib/firm-offers/uploaded-agreement";
@@ -118,6 +119,10 @@ export function UploadAgreementForm({
       index < 0 ? [...fields, p] : fields.map((f, i) => (i === index ? p : f)),
     );
     setActive(undefined);
+  }
+  function changeSigner(field: Placement, party: SigningParty) {
+    setActive(undefined);
+    setFields(previous=>previous.map(p=>p===field ? {...p,party} : p));
   }
   async function save(e: React.FormEvent) {
     e.preventDefault();
@@ -251,12 +256,7 @@ export function UploadAgreementForm({
                   fields={fields}
                   signer={signer}
                   onPage={jump}
-                  onChange={(field, party) => {
-                    setActive(undefined);
-                    setFields(
-                      fields.map((p) => (p === field ? { ...p, party } : p)),
-                    );
-                  }}
+                  onChange={changeSigner}
                   onMove={(p) => {
                     setActive(p);
                     jump(p.page);
@@ -318,6 +318,7 @@ export function UploadAgreementForm({
                 signer={signer}
                 focusPage={focusPage}
                 onLoaded={scan}
+                onAssign={status === "ready" ? changeSigner : undefined}
                 onPlace={active ? place : undefined}
               />
             </div>

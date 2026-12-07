@@ -24,7 +24,7 @@ import {
 import "./offer.css";
 import { UploadAgreementForm } from "./UploadAgreementForm";
 import { SigningFieldList } from "./SigningFieldList";
-import { signingIssue, type AgreementUpload } from "@/legal/lib/firm-offers/uploaded-agreement";
+import { signingIssue, fieldId, fieldParty, reassignFields, type Placement, type SigningParty, type SignerChange, type AgreementUpload } from "@/legal/lib/firm-offers/uploaded-agreement";
 import { ProposalPdfViewer } from "./ProposalPdfViewer";
 import { ProposalProgress, proposalProgress } from "./ProposalProgress";
 
@@ -36,6 +36,7 @@ type Props = {
   error?: string;
   onSave: (d: OfferDraft, upload?: AgreementUpload) => Promise<void> | void;
   onAction: (o: Offer, action: string) => void;
+  onSaveSigners: (offerId: string, changes: SignerChange[]) => Promise<void>;
   onClose?: () => void;
   pdf?: string | undefined;
   previewOfferId?: string | undefined;
@@ -57,6 +58,7 @@ export function OfferAdminView({
   busy,
   error,
   onSave,
+  onSaveSigners,
   onAction,
   onClose,
   pdf,
@@ -71,7 +73,11 @@ export function OfferAdminView({
   const [editFields, setEditFields] = useState(false);
   const [focusPage, setFocusPage] = useState<{page:number}>();
   const pdfSection = useRef<HTMLDivElement>(null);
-  const issue = uploaded?.placements ? signingIssue(uploaded.placements) : "";
+  const [signerChanges, setSignerChanges] = useState<SignerChange[]>([]);
+  const hasSignerChanges = signerChanges.length > 0;
+  const placements = uploaded?.placements ? reassignFields(uploaded.placements, signerChanges) : undefined;
+  const issue = placements ? signingIssue(placements) : "";
+  const canEditSigners = !!placements && latest?.proposal === "draft" && latest.signature === "not_started";
   const locked =
     !!latest &&
     latest.signature !== "not_started" &&
@@ -154,8 +160,31 @@ export function OfferAdminView({
       : !reviewed
         ? "Tick the review confirmation above, then create the link or email it."
         : "Ready. Create a link to share on the call, or have Annature email it with reminders.";
+  function changeSigner(field: Placement, party: SigningParty) {
+    if (!canEditSigners || busy) return;
+    const id = fieldId(field);
+    const original = uploaded?.placements?.find(p=>fieldId(p) === id);
+    if (!original) return;
+    setSignerChanges(previous=>{
+      const next=previous.filter(change=>change.id !== id);
+      if (fieldParty(original) !== party) next.push({id,party});
+      return next;
+    });
+    setReviewed(false);
+    setFormError("");
+  }
+  async function saveSignerChanges() {
+    if (!latest || busy || !hasSignerChanges) return;
+    setFormError("");
+    try {
+      await onSaveSigners(latest.id, signerChanges);
+      setSignerChanges([]);
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : "The signer changes could not be saved. Try again.");
+    }
+  }
   function requestSigningLink(action: "signing_link" | "email_signing" = "signing_link") {
-    if (!latest || busy) return;
+    if (!latest || busy || hasSignerChanges) return;
     if (issue) { setStep(2); return; }
     setSigningAttempted(true);
     if (blockers.length) {
@@ -237,7 +266,7 @@ export function OfferAdminView({
           {onClose && (
             <button
               disabled={busy}
-              onClick={() => (dirty || uploadOpen ? setConfirmClose(true) : onClose())}
+              onClick={() => (dirty || uploadOpen || hasSignerChanges ? setConfirmClose(true) : onClose())}
             >
               Close
             </button>
@@ -260,7 +289,7 @@ export function OfferAdminView({
               <button
                 key={label}
                 aria-current={step === i + 1 ? "step" : undefined}
-                disabled={busy || uploadOpen || (i > 0 && (!latest || dirty))}
+                disabled={busy || uploadOpen || (i === 0 && hasSignerChanges) || (i > 0 && (!latest || dirty))}
                 onClick={() => { setStep(i + 1); }}
               >
                 <b>{i + 1}</b>
@@ -275,7 +304,7 @@ export function OfferAdminView({
             {error || formError}
           </div>
         )}
-        {notice && (
+        {notice && !hasSignerChanges && (
           <div className="studio-success" role="status">
             {notice}
           </div>
@@ -283,7 +312,7 @@ export function OfferAdminView({
         {confirmClose && (
           <section className="notice" role="alert">
             <b>You have unsaved changes.</b>
-            <p>Generate the PDF to save them, or discard these edits.</p>
+            <p>{hasSignerChanges ? "Save your signer changes before closing, or discard them here." : "Save your edits before closing, or discard them here."}</p>
             <div className="actions">
               <button onClick={() => setConfirmClose(false)}>
                 Keep editing
@@ -296,7 +325,7 @@ export function OfferAdminView({
           <main>
             {!uploadOpen && !locked && (
               <div className="actions" style={{marginBottom:12}}>
-                <button type="button" disabled={busy} onClick={() => { setEditFields(false); setStep(1); setUploadOpen(true); }}>
+                <button type="button" disabled={busy || hasSignerChanges} onClick={() => { setEditFields(false); setStep(1); setUploadOpen(true); }}>
                   Upload revised agreement
                 </button>
               </div>
@@ -561,13 +590,12 @@ export function OfferAdminView({
                   <div>
                     <h2>{uploaded ? "Review your revised agreement" : "Your meeting document"}</h2>
                     <p className="muted">
-                      Review the details and price, then present or download
-                      this PDF.
+                      {canEditSigners ? "Choose a name beside each field, or tap a highlighted field on the PDF to change who completes it." : "Review the details and price, then present or download this PDF."}
                     </p>
                   </div>
                 </div>
                 <div className="actions document-actions">
-                  <button disabled={busy} onClick={() => setStep(1)}>
+                  <button disabled={busy || hasSignerChanges} onClick={() => setStep(1)}>
                     <ArrowLeft size={16} />
                     {locked ? "View details" : "Edit details"}
                   </button>
@@ -599,11 +627,11 @@ export function OfferAdminView({
                     {uploaded?.placements && <div>
                       <h3>Who fills what in?</h3>
                       {uploaded.reviewPages?.length ? <p className="notice">Check pages {uploaded.reviewPages.join(", ")} visually for any missing fields.</p> : null}
-                      <SigningFieldList fields={uploaded.placements} signer={initial.contactName} onPage={page=>{setFocusPage({page});pdfSection.current?.scrollIntoView({block:"start"});}}/>
+                      <SigningFieldList fields={placements!} signer={initial.contactName} disabled={busy} onChange={canEditSigners ? changeSigner : undefined} onPage={page=>{setFocusPage({page});pdfSection.current?.scrollIntoView({block:"start"});}}/>
                       {issue && <p className="notice">{issue}</p>}
-                      {!locked && <button type="button" onClick={()=>{setEditFields(true);setStep(1);setUploadOpen(true);}}>Edit signing fields</button>}
+                      {canEditSigners && <button type="button" disabled={hasSignerChanges || busy} onClick={()=>{setEditFields(true);setStep(1);setUploadOpen(true);}}>Add, move or remove fields</button>}
                     </div>}
-                    <div ref={pdfSection}><ProposalPdfViewer url={pdf!} signer={initial.contactName} focusPage={focusPage} placements={uploaded?.placements ?? []} /></div>
+                    <div ref={pdfSection}><ProposalPdfViewer url={pdf!} signer={initial.contactName} focusPage={focusPage} placements={placements ?? []} onAssign={canEditSigners ? changeSigner : undefined} disabled={busy} /></div>
                   </>
                 ) : (
                   <div className="document-empty">
@@ -627,7 +655,7 @@ export function OfferAdminView({
                   </p>
                   <button
                     className="primary"
-                    disabled={!hasCurrentPdf || busy || !!issue}
+                    disabled={!hasCurrentPdf || busy || !!issue || hasSignerChanges}
                     onClick={() => setStep(3)}
                   >
                     Continue to signing
@@ -657,7 +685,7 @@ export function OfferAdminView({
                   <strong>{latest.draft.contactName}</strong>
                   <span>{latest.draft.email}</span>
                 </div>
-                {uploaded?.placements ? <SigningFieldList fields={uploaded.placements} signer={initial.contactName}/> : <div className="signing-fields">
+                {uploaded?.placements ? <SigningFieldList fields={placements!} signer={initial.contactName} disabled={busy} onChange={canEditSigners ? changeSigner : undefined}/> : <div className="signing-fields">
                   <span>
                     <Check size={15} />
                     Signature
@@ -685,7 +713,7 @@ export function OfferAdminView({
                       <input
                         ref={reviewCheck}
                         type="checkbox"
-                        disabled={!hasCurrentPdf || !!issue}
+                        disabled={!hasCurrentPdf || !!issue || hasSignerChanges}
                         checked={reviewed && hasCurrentPdf}
                         onChange={(e) => setReviewed(e.target.checked)}
                       />
@@ -705,7 +733,7 @@ export function OfferAdminView({
                       </button>
                       <button
                         className="primary"
-                        disabled={busy}
+                        disabled={busy || hasSignerChanges}
                         aria-describedby="signing-help"
                         onClick={() => requestSigningLink()}
                       >
@@ -713,7 +741,7 @@ export function OfferAdminView({
                         <ArrowRight size={16} />
                       </button>
                       <button
-                        disabled={busy}
+                        disabled={busy || hasSignerChanges}
                         aria-describedby="signing-help"
                         onClick={() => requestSigningLink("email_signing")}
                       >
@@ -881,6 +909,11 @@ export function OfferAdminView({
                 )}
               </section>
             )}
+            {hasSignerChanges && <div className="signer-save-bar" role="region" aria-label="Unsaved signer changes">
+              <span role="status">Unsaved signer changes</span>
+              <button type="button" disabled={busy} onClick={()=>{setSignerChanges([]);setFormError("");}}>Discard changes</button>
+              <button type="button" className="primary" disabled={busy} onClick={saveSignerChanges}>{busy ? "Saving…" : "Save signer changes"}</button>
+            </div>}
           </main>
           <aside className="studio-aside">
             {latest && latest.proposal !== "draft" && (

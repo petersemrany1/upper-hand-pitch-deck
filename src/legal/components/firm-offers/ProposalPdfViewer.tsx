@@ -1,12 +1,13 @@
 // Ported from the Legal app (family-law-floater/src/components/firm-offers/ProposalPdfViewer.tsx). Re-run the port script to refresh.
 import { useEffect, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, Maximize2, Minimize2 } from "lucide-react";
-import { agreementFields, fieldParty, fieldWidth, fieldHeight, type Placement } from "@/legal/lib/firm-offers/uploaded-agreement";
+import { SignerSelect } from "./SigningFieldList";
+import { ChevronDown, ChevronLeft, ChevronRight, Maximize2, Minimize2 } from "lucide-react";
+import { agreementFields, fieldParty, fieldWidth, fieldHeight, type SigningParty, type Placement } from "@/legal/lib/firm-offers/uploaded-agreement";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 /** Render locally so browsers without a built-in PDF plugin can still present the proposal. */
-export function ProposalPdfViewer({ url, placements = [], onPlace, onLoaded, focusPage, signer = "Client" }: {
-  url: string; onLoaded?: (document: PDFDocumentProxy) => void; focusPage?: { page: number }; signer?: string; placements?: Placement[]; onPlace?: (page: number, x: number, y: number) => void;
+export function ProposalPdfViewer({ url, placements = [], onPlace, onAssign, disabled, onLoaded, focusPage, signer = "Client" }: {
+  url: string; onAssign?: (field:Placement, party:SigningParty)=>void; disabled?:boolean; onLoaded?: (document: PDFDocumentProxy) => void; focusPage?: { page: number }; signer?: string; placements?: Placement[]; onPlace?: (page: number, x: number, y: number) => void;
 }) {
   const [document, setDocument] = useState<PDFDocumentProxy>();
   const [page, setPage] = useState(1),
@@ -160,9 +161,11 @@ export function ProposalPdfViewer({ url, placements = [], onPlace, onLoaded, foc
           {!loading && placements.filter(p => p.page === page).map(p => {
             const label = agreementFields[p.field][0], party = fieldParty(p), w = fieldWidth(p), h = fieldHeight(p);
             const owner = party === "firm" ? signer : party === "peter" ? "Peter" : "Choose signer";
-            return <span key={p.id ?? p.field} title={owner + " · " + label} className={`agreement-field ${party}`} style={{
+            return <span key={p.id ?? p.field} title={owner + " · " + label} className={`agreement-field ${party}${onAssign && !onPlace ? " assignable" : ""}`} style={{
               top: `${p.y*100}%`, left: `${p.x*100}%`, width: `${w*100}%`, height: `${h*100}%`,
-            }}>{owner} · {label}</span>;
+            }}>{owner} · {label}
+              {onAssign && !onPlace && <><ChevronDown size={10} aria-hidden="true"/><SignerSelect field={p} signer={signer} onChange={onAssign} disabled={disabled} onPdf/></>}
+            </span>;
           })}
           </div>
         </div>

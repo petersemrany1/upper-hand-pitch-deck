@@ -83,3 +83,33 @@ export function applyApprovedRoles(
       : field;
   });
 }
+
+export type SigningParty = NonNullable<Placement["party"]>;
+export const signerChangeSchema = z
+  .object({
+    id: z.string().min(1).max(80),
+    party: z.enum(["firm", "peter", "unassigned"]),
+  })
+  .strict();
+export type SignerChange = z.infer<typeof signerChangeSchema>;
+export const fieldId = (field: Placement) => field.id ?? field.field;
+
+export function reassignFields(
+  fields: Placement[],
+  changes: SignerChange[],
+): Placement[] {
+  const byId = new Map(changes.map((change) => [change.id, change.party]));
+  if (
+    byId.size !== changes.length ||
+    changes.some(
+      (change) => !fields.some((field) => fieldId(field) === change.id),
+    )
+  )
+    throw new Error(
+      "The signing fields have changed. Reopen the draft to review them.",
+    );
+  return fields.map((field) => {
+    const party = byId.get(fieldId(field));
+    return party && party !== fieldParty(field) ? { ...field, party } : field;
+  });
+}

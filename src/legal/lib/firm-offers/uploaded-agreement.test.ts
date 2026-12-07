@@ -4,6 +4,7 @@ import { PDFDocument, degrees } from "pdf-lib";
 import { offerDraftSchema, preparedFirmDetails } from "./model";
 import { prepareUploadedAgreement } from "./uploaded-agreement.server";
 import {
+  reassignFields,
   applyApprovedRoles,
   signingIssue,
   type Placement,
@@ -192,4 +193,49 @@ test("respects PDF form boxes and recognises a separate blank line", () => {
     occupied: true,
   };
   expect(detectPageFields([rule, caption], [filled], 2, parties)).toEqual([]);
+});
+
+test("changing a signer updates just that box in the signing document and leaves the original draft intact", async () => {
+  const placements: Placement[] = [
+    {
+      id: "left",
+      field: "firm_signature",
+      party: "peter",
+      page: 1,
+      x: 0.1,
+      y: 0.2,
+    },
+    {
+      id: "right",
+      field: "firm_signature",
+      party: "firm",
+      page: 1,
+      x: 0.56,
+      y: 0.2,
+    },
+    { field: "firm_date", page: 1, x: 0.56, y: 0.4 },
+  ];
+  const changes = [
+    { id: "left", party: "firm" },
+    { id: "right", party: "peter" },
+    { id: "firm_date", party: "peter" },
+  ] as const;
+  const edited = reassignFields(placements, [...changes]);
+  const file = await fixture();
+  const after = await prepareUploadedAgreement({ ...file, placements: edited });
+  expect(after.fields.map((f) => [f.id, f.party, f.x_coordinate])).toEqual([
+    ["left", "firm", 60],
+    ["right", "peter", 336],
+    ["firm_date", "peter", 336],
+  ]);
+  expect(signingIssue(edited)).toBe("");
+  expect(placements[0].party).toBe("peter");
+  expect(placements[2].party).toBeUndefined();
+  expect(after.bytes.toString("base64")).toBe(file.base64);
+  expect(() =>
+    reassignFields(edited, [{ id: "missing", party: "peter" }]),
+  ).toThrow("fields have changed");
+  expect(() => reassignFields(edited, [changes[0], changes[0]])).toThrow(
+    "fields have changed",
+  );
 });

@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import type { FirmApplication } from "@/legal/lib/firm-applications";
-import { offerWorkspaceFn, saveOfferDraftFn, uploadOfferDraftFn, offerActionFn } from "@/legal/lib/firm-offers/functions";
+import { offerWorkspaceFn, saveOfferDraftFn, uploadOfferDraftFn, saveAgreementSignersFn, offerActionFn } from "@/legal/lib/firm-offers/functions";
 import type { Offer, OfferDraft } from "@/legal/lib/firm-offers/model";
 import { pdfBlobUrl } from "./pdf-url";
 import { ProposalPdfViewer } from "./ProposalPdfViewer";
@@ -13,6 +13,7 @@ export function FirmOfferPanel({ app, onClose }: { app: FirmApplication; onClose
   const get = useServerFn(offerWorkspaceFn),
     save = useServerFn(saveOfferDraftFn),
     uploadPdf = useServerFn(uploadOfferDraftFn),
+    saveSigners = useServerFn(saveAgreementSignersFn),
     action = useServerFn(offerActionFn);
   const query = useQuery({
     queryKey: ["firm-offers", app.id],
@@ -194,6 +195,19 @@ export function FirmOfferPanel({ app, onClose }: { app: FirmApplication; onClose
           linkExpiresAt={link?.expiresAt}
           onClose={onClose}
           onAction={(o, a) => void run(o, a)}
+          onSaveSigners={async (offerId, changes) => {
+            setBusy(true);
+            setError("");
+            setNotice("");
+            try {
+              await saveSigners({ data: { offerId, changes } });
+              setLink(undefined);
+              await query.refetch({throwOnError:true});
+              setNotice("Signer changes saved to the private draft.");
+            } finally {
+              setBusy(false);
+            }
+          }}
           onSave={async (d, upload) => {
             setBusy(true);
             setError("");

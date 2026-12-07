@@ -3,7 +3,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/legal/integrations/supabase/auth-middleware";
 import { offerDraftSchema, type OfferDraft } from "./model";
-import { agreementUploadSchema, type AgreementUpload } from "./uploaded-agreement";
+import { agreementUploadSchema, reassignFields, signerChangeSchema, type SignerChange, type AgreementUpload } from "./uploaded-agreement";
 type Context = { supabase: { rpc: (name: string) => Promise<{ data: unknown }> }; userId: string };
 async function admin(ctx: unknown) {
   const c = ctx as Context;
@@ -66,6 +66,24 @@ export const approvedAgreementRolesFn = createServerFn({method:"POST"})
     const fields = (result.data?.placements ?? []) as unknown as import("./uploaded-agreement").Placement[];
     return fields.filter(p => p.id && (p.party === "firm" || p.party === "peter"))
       .map(p => ({id:p.id!,field:p.field,party:p.party!}));
+  });
+export const saveAgreementSignersFn = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: { offerId: string; changes: SignerChange[] }) =>
+    z.object({ offerId: z.string().uuid(), changes: z.array(signerChangeSchema).min(1).max(250) }).parse(input))
+  .handler(async ({ data, context }) => {
+    await admin(context);
+    const { loadOffer, createDraft } = await import("./store.server");
+    const source = await loadOffer(data.offerId);
+    const agreement = source.uploadedAgreement;
+    if (source.proposal !== "draft" || source.signature !== "not_started" || !agreement?.placements)
+      throw new Error("Only an unsigned agreement draft can be changed.");
+    const placements = reassignFields(agreement.placements, data.changes);
+    const { pdf } = await (await import("./service.server")).preview(source);
+    const updated = await createDraft(source.draft, {
+      name: agreement.name, base64: pdf, placements, layoutKey: agreement.layoutKey, reviewPages: agreement.reviewPages,
+    }, source.id);
+    return { offerId: updated.id, digest: updated.documentDigest! };
   });
 export const saveOfferDraftFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])

@@ -58,7 +58,7 @@ export async function listOffers(applicationId: string): Promise<Offer[]> {
   if (error) throw new Error(error.message);
   return (data ?? []).map((r) => r.snapshot as Offer);
 }
-export async function createDraft(raw: OfferDraft, upload?: import("./uploaded-agreement").AgreementUpload) {
+export async function createDraft(raw: OfferDraft, upload?: import("./uploaded-agreement").AgreementUpload, basedOn?: string) {
   const draft = offerDraftSchema.parse(raw);
   if (!!upload !== (draft.documentSource === "uploaded")) throw new Error("Choose the revised PDF before saving.");
   const { data: app, error } = await db
@@ -72,6 +72,8 @@ export async function createDraft(raw: OfferDraft, upload?: import("./uploaded-a
     .update(JSON.stringify([draft, upload.name, upload.placements, upload.reviewPages, upload.layoutKey])).digest("hex") : undefined;
   if (requestKey && existing[0]?.proposal === "draft" && existing[0].uploadedAgreement?.requestKey === requestKey)
     return existing[0];
+  if (basedOn && (existing[0]?.id !== basedOn || existing[0].proposal !== "draft" || existing[0].signature !== "not_started"))
+    throw new Error("This agreement has changed. Reopen the current draft before saving.");
   if (
     existing.some(
       (o) =>
