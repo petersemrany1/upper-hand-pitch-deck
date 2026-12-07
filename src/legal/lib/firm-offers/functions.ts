@@ -50,6 +50,23 @@ export const offerWorkspaceFn = createServerFn({ method: "POST" })
       firms: firms.data as { id: string; firm_name: string }[],
     };
   });
+export const approvedAgreementRolesFn = createServerFn({method:"POST"})
+  .middleware([requireSupabaseAuth])
+  .inputValidator((key: string) => z.string().regex(/^[a-f0-9]{64}$/).parse(key))
+  .handler(async ({data,context}) => {
+    await admin(context);
+    const { db } = await import("./store.server");
+    const result = await db.from("firm_offers")
+      .select("placements:snapshot->uploadedAgreement->placements")
+      .eq("snapshot->uploadedAgreement->>layoutKey",data)
+      .eq("snapshot->>proposal","sent")
+      .not("snapshot->>envelopeId","is",null)
+      .order("created_at",{ascending:false}).limit(1).maybeSingle();
+    if(result.error) throw new Error("Earlier signing field choices could not be loaded.");
+    const fields = (result.data?.placements ?? []) as unknown as import("./uploaded-agreement").Placement[];
+    return fields.filter(p => p.id && (p.party === "firm" || p.party === "peter"))
+      .map(p => ({id:p.id!,field:p.field,party:p.party!}));
+  });
 export const saveOfferDraftFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((data: OfferDraft) => offerDraftSchema.parse(data))

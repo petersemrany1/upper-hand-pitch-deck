@@ -23,7 +23,8 @@ import {
 } from "@/legal/lib/firm-offers/model";
 import "./offer.css";
 import { UploadAgreementForm } from "./UploadAgreementForm";
-import type { AgreementUpload } from "@/legal/lib/firm-offers/uploaded-agreement";
+import { SigningFieldList } from "./SigningFieldList";
+import { signingIssue, type AgreementUpload } from "@/legal/lib/firm-offers/uploaded-agreement";
 import { ProposalPdfViewer } from "./ProposalPdfViewer";
 import { ProposalProgress, proposalProgress } from "./ProposalProgress";
 
@@ -67,6 +68,10 @@ export function OfferAdminView({
   const latest = offers[0];
   const [uploadOpen, setUploadOpen] = useState(false);
   const uploaded = latest?.uploadedAgreement;
+  const [editFields, setEditFields] = useState(false);
+  const [focusPage, setFocusPage] = useState<{page:number}>();
+  const pdfSection = useRef<HTMLDivElement>(null);
+  const issue = uploaded?.placements ? signingIssue(uploaded.placements) : "";
   const locked =
     !!latest &&
     latest.signature !== "not_started" &&
@@ -151,6 +156,7 @@ export function OfferAdminView({
         : "Ready. Create a link to share on the call, or have Annature email it with reminders.";
   function requestSigningLink(action: "signing_link" | "email_signing" = "signing_link") {
     if (!latest || busy) return;
+    if (issue) { setStep(2); return; }
     setSigningAttempted(true);
     if (blockers.length) {
       signingSetup.current?.focus();
@@ -290,12 +296,14 @@ export function OfferAdminView({
           <main>
             {!uploadOpen && !locked && (
               <div className="actions" style={{marginBottom:12}}>
-                <button type="button" disabled={busy} onClick={() => { setStep(1); setUploadOpen(true); }}>
+                <button type="button" disabled={busy} onClick={() => { setEditFields(false); setStep(1); setUploadOpen(true); }}>
                   Upload revised agreement
                 </button>
               </div>
             )}
-            {uploadOpen && <UploadAgreementForm initial={initial} busy={busy} onSave={onSave}
+            {uploadOpen && <UploadAgreementForm initial={initial} busy={busy}
+              existing={editFields && pdf && uploaded?.placements ? {url:pdf, name:uploaded.name, placements:uploaded.placements, layoutKey:uploaded.layoutKey, reviewPages:uploaded.reviewPages} : undefined}
+              onSave={async(d,upload)=>{await onSave(d,upload);setUploadOpen(false);setReviewed(false);setStep(2);}}
               onCancel={() => { setUploadOpen(false); setStep(latest ? 2 : 1); }} />}
             {step === 1 && !uploadOpen && uploaded && <section className="card"><h2>{uploaded.name}</h2>
               <p>{initial.contactName} · {initial.email}</p>
@@ -587,7 +595,16 @@ export function OfferAdminView({
                   )}
                 </div>
                 {hasCurrentPdf ? (
-                  <ProposalPdfViewer url={pdf!} placements={uploaded?.placements ?? []} />
+                  <>
+                    {uploaded?.placements && <div>
+                      <h3>Who fills what in?</h3>
+                      {uploaded.reviewPages?.length ? <p className="notice">Check pages {uploaded.reviewPages.join(", ")} visually for any missing fields.</p> : null}
+                      <SigningFieldList fields={uploaded.placements} signer={initial.contactName} onPage={page=>{setFocusPage({page});pdfSection.current?.scrollIntoView({block:"start"});}}/>
+                      {issue && <p className="notice">{issue}</p>}
+                      {!locked && <button type="button" onClick={()=>{setEditFields(true);setStep(1);setUploadOpen(true);}}>Edit signing fields</button>}
+                    </div>}
+                    <div ref={pdfSection}><ProposalPdfViewer url={pdf!} signer={initial.contactName} focusPage={focusPage} placements={uploaded?.placements ?? []} /></div>
+                  </>
                 ) : (
                   <div className="document-empty">
                     <FileText size={40} />
@@ -610,7 +627,7 @@ export function OfferAdminView({
                   </p>
                   <button
                     className="primary"
-                    disabled={!hasCurrentPdf || busy}
+                    disabled={!hasCurrentPdf || busy || !!issue}
                     onClick={() => setStep(3)}
                   >
                     Continue to signing
@@ -640,7 +657,7 @@ export function OfferAdminView({
                   <strong>{latest.draft.contactName}</strong>
                   <span>{latest.draft.email}</span>
                 </div>
-                <div className="signing-fields">
+                {uploaded?.placements ? <SigningFieldList fields={uploaded.placements} signer={initial.contactName}/> : <div className="signing-fields">
                   <span>
                     <Check size={15} />
                     Signature
@@ -657,7 +674,8 @@ export function OfferAdminView({
                     <Check size={15} />
                     Date signed
                   </span>
-                </div>
+                </div>}
+                {issue && <p className="notice">{issue} <button onClick={()=>setStep(2)}>Review fields</button></p>}
                 <p className="muted">
                   Annature records the date when they finish signing.
                 </p>
@@ -667,11 +685,11 @@ export function OfferAdminView({
                       <input
                         ref={reviewCheck}
                         type="checkbox"
-                        disabled={!hasCurrentPdf}
+                        disabled={!hasCurrentPdf || !!issue}
                         checked={reviewed && hasCurrentPdf}
                         onChange={(e) => setReviewed(e.target.checked)}
                       />
-                      I have reviewed the PDF, firm details and payment terms.
+                      {uploaded ? "I approve this agreement and who completes each field." : "I have reviewed the PDF, firm details and payment terms."}
                     </label>
                     {!hasCurrentPdf && (
                       <p className="muted">
@@ -700,7 +718,7 @@ export function OfferAdminView({
                         onClick={() => requestSigningLink("email_signing")}
                       >
                         <Mail size={16} />
-                        Email it to {latest.draft.email}
+                        {uploaded ? "Approve and email to " : "Email it to "}{latest.draft.email}
                       </button>
                     </div>
                     <p

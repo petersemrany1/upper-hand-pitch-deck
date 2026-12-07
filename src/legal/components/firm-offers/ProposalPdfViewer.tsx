@@ -1,12 +1,12 @@
 // Ported from the Legal app (family-law-floater/src/components/firm-offers/ProposalPdfViewer.tsx). Re-run the port script to refresh.
 import { useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Maximize2, Minimize2 } from "lucide-react";
-import { agreementFields, type Placement } from "@/legal/lib/firm-offers/uploaded-agreement";
+import { agreementFields, fieldParty, fieldWidth, fieldHeight, type Placement } from "@/legal/lib/firm-offers/uploaded-agreement";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 /** Render locally so browsers without a built-in PDF plugin can still present the proposal. */
-export function ProposalPdfViewer({ url, placements = [], onPlace }: {
-  url: string; placements?: Placement[]; onPlace?: (page: number, x: number, y: number) => void;
+export function ProposalPdfViewer({ url, placements = [], onPlace, onLoaded, focusPage, signer = "Client" }: {
+  url: string; onLoaded?: (document: PDFDocumentProxy) => void; focusPage?: { page: number }; signer?: string; placements?: Placement[]; onPlace?: (page: number, x: number, y: number) => void;
 }) {
   const [document, setDocument] = useState<PDFDocumentProxy>();
   const [page, setPage] = useState(1),
@@ -14,6 +14,9 @@ export function ProposalPdfViewer({ url, placements = [], onPlace }: {
   const [expanded, setExpanded] = useState(false),
     [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
+  const loadedCallback = useRef(onLoaded);
+  loadedCallback.current = onLoaded;
+  useEffect(() => { if (focusPage) setPage(focusPage.page); }, [focusPage]);
   const canvas = useRef<HTMLCanvasElement>(null),
     container = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -30,11 +33,11 @@ export function ProposalPdfViewer({ url, placements = [], onPlace }: {
         const task = pdfjs.getDocument({ url, isEvalSupported: false });
         destroy = () => task.destroy();
         const loaded = await task.promise;
-        if (!cancelled) setDocument(loaded);
+        if (!cancelled) { setDocument(loaded); loadedCallback.current?.(loaded); }
       })
       .catch(() => {
         if (!cancelled) {
-          setError("The preview couldn’t load. You can still download the PDF above.");
+          setError("The PDF could not be opened. Check that it opens on your device and upload an unlocked PDF.");
           setLoading(false);
         }
       });
@@ -155,10 +158,11 @@ export function ProposalPdfViewer({ url, placements = [], onPlace }: {
               }} />
           )}
           {!loading && placements.filter(p => p.page === page).map(p => {
-            const [label,party,,w,h] = agreementFields[p.field];
-            return <span key={p.field} className={`agreement-field ${party}`} style={{
+            const label = agreementFields[p.field][0], party = fieldParty(p), w = fieldWidth(p), h = fieldHeight(p);
+            const owner = party === "firm" ? signer : party === "peter" ? "Peter" : "Choose signer";
+            return <span key={p.id ?? p.field} title={owner + " · " + label} className={`agreement-field ${party}`} style={{
               top: `${p.y*100}%`, left: `${p.x*100}%`, width: `${w*100}%`, height: `${h*100}%`,
-            }}>{label}</span>;
+            }}>{owner} · {label}</span>;
           })}
           </div>
         </div>

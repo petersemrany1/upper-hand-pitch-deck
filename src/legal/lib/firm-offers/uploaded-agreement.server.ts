@@ -1,9 +1,11 @@
 import { createHash } from "node:crypto";
-import { PDFDocument, StandardFonts, rgb, PDFName } from "pdf-lib";
+import { PDFDocument, PDFName } from "pdf-lib";
 import {
   MAX_AGREEMENT_BYTES,
   agreementFields,
-  neededFields,
+  fieldWidth,
+  fieldHeight,
+  fieldParty,
   type AgreementUpload,
   type FieldName,
   type Placement,
@@ -33,21 +35,17 @@ function signingField(
     ...(type === "date" ? { date_format: "DD/MM/YYYY" } : {}),
   };
 }
-function mappedFields(
-  pdf: PDFDocument,
-  placements: Placement[],
-  needed: FieldName[],
-) {
-  if (
-    placements.length !== needed.length ||
-    !needed.every((k) => placements.some((p) => p.field === k))
-  )
-    throw new Error("Place each required signing field before saving.");
+function mappedFields(pdf: PDFDocument, placements: Placement[]) {
+  const ids = placements.map((p) => p.id ?? p.field);
+  if (new Set(ids).size !== ids.length)
+    throw new Error("Signing fields must have unique identifiers.");
   for (const [i, p] of placements.entries()) {
-    const [, , , w, h] = agreementFields[p.field];
+    const w = fieldWidth(p),
+      h = fieldHeight(p);
     for (const other of placements.slice(0, i)) {
       if (other.page !== p.page) continue;
-      const [, , , ow, oh] = agreementFields[other.field];
+      const ow = fieldWidth(other),
+        oh = fieldHeight(other);
       if (
         p.x < other.x + ow &&
         other.x < p.x + w &&
@@ -72,25 +70,27 @@ function mappedFields(
       crop.height !== media.height
     )
       throw new Error(
-        "This PDF has rotated or cropped pages. Choose Add a signing page, or export the PDF with standard page orientation.",
+        "This PDF has rotated or cropped pages. Export it with standard page orientation before placing signing fields.",
       );
-    const [, , , w, h] = agreementFields[p.field];
+    const w = fieldWidth(p),
+      h = fieldHeight(p);
     if (p.x + w > 1.00001 || p.y + h > 1.00001)
       throw new Error("Move the signing field inside the page.");
-    return signingField(
-      p.field,
-      p.page,
-      p.x * crop.width,
-      (1 - p.y) * crop.height,
-      w * crop.width,
-      h * crop.height,
-    );
+    return {
+      ...signingField(
+        p.field,
+        p.page,
+        p.x * crop.width,
+        (1 - p.y) * crop.height,
+        w * crop.width,
+        h * crop.height,
+      ),
+      id: p.id ?? p.field,
+      party: fieldParty(p),
+    };
   });
 }
-export async function prepareUploadedAgreement(
-  upload: AgreementUpload,
-  firmCompletes: boolean,
-) {
+export async function prepareUploadedAgreement(upload: AgreementUpload) {
   const source = Buffer.from(upload.base64, "base64");
   if (
     !source.length ||
@@ -120,65 +120,13 @@ export async function prepareUploadedAgreement(
     throw new Error(
       "This PDF already contains a digital signature. Upload the unsigned revised agreement.",
     );
-  const needed = neededFields(firmCompletes);
-  let bytes: Uint8Array = source;
-  let fields: SigningField[];
-  if (upload.placements !== null) {
-    fields = mappedFields(pdf, upload.placements, needed);
-  } else {
-    // Copy the incoming pages without rewriting their contents. Use an unsigned agreement for execution.
-    const page = pdf.addPage([595, 842]);
-    const font = await pdf.embedFont(StandardFonts.Helvetica);
-    const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
-    const label = (
-      text: string,
-      x: number,
-      y: number,
-      size = 10,
-      strong = false,
-    ) =>
-      page.drawText(text, {
-        x,
-        y,
-        size,
-        font: strong ? bold : font,
-        color: rgb(0.13, 0.16, 0.21),
-      });
-    label("Agreement signatures", 46, 776, 23, true);
-    label("Client", 46, 720, 15, true);
-    const fieldsOnPage: SigningField[] = [];
-    const row = (key: FieldName, y: number) => {
-      label(agreementFields[key][0], 46, y);
-      const height = agreementFields[key][2] === "signature" ? 34 : 18;
-      const top = y + 15;
-      fieldsOnPage.push(
-        signingField(key, pdf.getPageCount(), 199, top, 335, height),
-      );
-      page.drawLine({
-        start: { x: 198, y: top - height - 2 },
-        end: { x: 537, y: top - height - 2 },
-        thickness: 0.6,
-        color: rgb(0.65, 0.68, 0.72),
-      });
-    };
-    let y = 669;
-    for (const key of needed.filter((k) => agreementFields[k][1] === "firm")) {
-      row(key, y);
-      y -= 51;
-    }
-    label("BOLD", 46, y - 6, 15, true);
-    y -= 57;
-    for (const key of needed.filter((k) => agreementFields[k][1] === "peter")) {
-      row(key, y);
-      y -= 51;
-    }
-    fields = fieldsOnPage;
-    bytes = await pdf.save();
-  }
+  if (!Array.isArray(upload.placements))
+    throw new Error("Review the signing fields on the original PDF.");
+  const fields = mappedFields(pdf, upload.placements);
   return {
-    bytes,
+    bytes: source,
     fields,
     pages: pdf.getPageCount(),
-    digest: createHash("sha256").update(bytes).digest("hex"),
+    digest: createHash("sha256").update(source).digest("hex"),
   };
 }

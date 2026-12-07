@@ -645,3 +645,12 @@
 .bold-offer .agreement-upload fieldset > * { margin-bottom: 16px; }
 .bold-offer label.agreement-inline { display: flex; align-items: center; gap: 8px; }
 .bold-offer label.agreement-inline input { width: auto; margin: 0; }
+
+.bold-offer .agreement-field.unassigned { background: #fff2c8df; border-color: #86651c; color: #563c09; }
+.bold-offer .signing-field-list { display: grid; gap: 14px; margin: 16px 0; }
+.bold-offer .signing-field-list h3 { margin: 0 0 5px; }
+.bold-offer .signing-field-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 7px 0; border-bottom: 1px solid #d9e2e3; }
+.bold-offer .signing-field-row > span { flex: 1 1 130px; }
+.bold-offer .signing-field-row select { width: auto; max-width: 100%; }
+.bold-offer .signing-field-row button { padding: 5px 9px; }
+.bold-offer .agreement-placement-target:focus-visible { outline: 3px solid #16635a; outline-offset: -3px; }

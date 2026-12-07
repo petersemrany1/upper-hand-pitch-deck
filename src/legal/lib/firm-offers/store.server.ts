@@ -69,7 +69,7 @@ export async function createDraft(raw: OfferDraft, upload?: import("./uploaded-a
   if (error || !app) throw new Error("Application not found");
   const existing = await listOffers(draft.applicationId);
   const requestKey = upload ? createHash("sha256").update(upload.base64)
-    .update(JSON.stringify([draft, upload.name, upload.placements])).digest("hex") : undefined;
+    .update(JSON.stringify([draft, upload.name, upload.placements, upload.reviewPages, upload.layoutKey])).digest("hex") : undefined;
   if (requestKey && existing[0]?.proposal === "draft" && existing[0].uploadedAgreement?.requestKey === requestKey)
     return existing[0];
   if (
@@ -114,11 +114,11 @@ export async function createDraft(raw: OfferDraft, upload?: import("./uploaded-a
   if (upload) {
     if (draft.workflow !== "call_signing") throw new Error("Open the proposal workspace to upload an agreement.");
     const { prepareUploadedAgreement } = await import("./uploaded-agreement.server");
-    const built = await prepareUploadedAgreement(upload, !!draft.collectFirmDetails);
+    const built = await prepareUploadedAgreement(upload);
     o.templateDigest = built.digest;
     o.documentPath = `${o.id}/${built.digest}.pdf`;
     o.documentDigest = built.digest;
-    o.uploadedAgreement = { requestKey: requestKey!, name: upload.name, digest: built.digest, pages: built.pages, fields: built.fields, placements: upload.placements, addedSigningPage: upload.placements === null };
+    o.uploadedAgreement = { requestKey: requestKey!, name: upload.name, digest: built.digest, pages: built.pages, fields: built.fields, placements: upload.placements, addedSigningPage: false, layoutKey: upload.layoutKey, reviewPages: upload.reviewPages };
     await privateUpload(o.documentPath, built.bytes);
   } else {
     await generateDocument(o);

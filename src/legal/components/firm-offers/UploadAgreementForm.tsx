@@ -1,138 +1,200 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useServerFn } from "@tanstack/react-start";
+import { approvedAgreementRolesFn } from "@/legal/lib/firm-offers/functions";
+import type { PDFDocumentProxy } from "pdfjs-dist";
 import {
   MAX_AGREEMENT_BYTES,
   agreementFields,
-  neededFields,
+  fieldHeight,
+  applyApprovedRoles,
+  fieldWidth,
+  type AgreementUpload,
   type FieldName,
   type Placement,
-  type AgreementUpload,
 } from "@/legal/lib/firm-offers/uploaded-agreement";
+import { detectAgreementFields } from "@/legal/lib/firm-offers/detect-agreement-fields";
 import type { OfferDraft } from "@/legal/lib/firm-offers/model";
 import { ProposalPdfViewer } from "./ProposalPdfViewer";
+import { SigningFieldList } from "./SigningFieldList";
 
-function base64File(file: File): Promise<string> {
+function asBase64(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () =>
       reject(new Error("The file could not be read. Select it again."));
     reader.onload = () => resolve(String(reader.result).split(",")[1]);
-    reader.readAsDataURL(file);
+    reader.readAsDataURL(blob);
   });
 }
+type Existing = {
+  layoutKey?: string;
+  url: string;
+  name: string;
+  placements: Placement[];
+  reviewPages?: number[];
+};
 export function UploadAgreementForm({
   initial,
   busy,
   onSave,
   onCancel,
+  existing,
 }: {
   initial: OfferDraft;
   busy: boolean;
   onSave: (d: OfferDraft, upload: AgreementUpload) => Promise<void> | void;
   onCancel: () => void;
+  existing?: Existing;
 }) {
-  const [file, setFile] = useState<File>();
-  const [url, setUrl] = useState("");
-  const [signer, setSigner] = useState(initial.contactName);
-  const [email, setEmail] = useState(initial.email);
-  const [firm, setFirm] = useState(initial.firmName);
-  const [manual, setManual] = useState(false);
-  const [collect, setCollect] = useState(!!initial.collectFirmDetails);
-  const [placements, setPlacements] = useState<Placement[]>([]);
-  const [active, setActive] = useState<FieldName>("firm_signature");
-  const [error, setError] = useState("");
-  const [reading, setReading] = useState(false);
-  const fields = neededFields(collect);
-  const selected = fields.includes(active) ? active : fields[0];
-  const mapped = placements.filter((p) => fields.includes(p.field));
+  const previousRoles = useServerFn(approvedAgreementRolesFn);
+  const [layoutKey, setLayoutKey] = useState(existing?.layoutKey);
+  const [usedPrevious, setUsedPrevious] = useState(false);
+  const [file, setFile] = useState<File>(),
+    [url, setUrl] = useState(existing?.url ?? "");
+  const [firm, setFirm] = useState(initial.firmName),
+    [signer, setSigner] = useState(initial.contactName),
+    [email, setEmail] = useState(initial.email);
+  const [fields, setFields] = useState<Placement[]>(existing?.placements ?? []),
+    [reviewPages, setReviewPages] = useState<number[]>(
+      existing?.reviewPages ?? [],
+    );
+  const [status, setStatus] = useState<"reading" | "ready" | "saving">(
+      existing ? "ready" : "reading",
+    ),
+    [error, setError] = useState("");
+  const [active, setActive] = useState<Placement>(),
+    [kind, setKind] = useState<FieldName>("firm_signature"),
+    [focusPage, setFocusPage] = useState<{ page: number }>();
+  const generation = useRef(0),
+    viewer = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (!file) {
-      setUrl("");
-      return;
-    }
-    const next = URL.createObjectURL(file);
-    setUrl(next);
-    return () => URL.revokeObjectURL(next);
+    return () => {
+      generation.current++;
+    };
+  }, []);
+  useEffect(() => {
+    if (!file) return;
+    const source = URL.createObjectURL(file);
+    setUrl(source);
+    return () => URL.revokeObjectURL(source);
   }, [file]);
+  const jump = (page: number) => {
+    setFocusPage({ page });
+    viewer.current?.scrollIntoView({ block: "start" });
+  };
+  async function scan(pdf: PDFDocumentProxy) {
+    if (existing) return;
+    const token = generation.current;
+    try {
+      const found = await detectAgreementFields(pdf, { firm, signer });
+      if (token !== generation.current) return;
+      const approved = await previousRoles({ data: found.layoutKey }).catch(
+        () => [],
+      );
+      if (token !== generation.current) return;
+      setLayoutKey(found.layoutKey);
+      setUsedPrevious(approved.length > 0);
+      setFields(applyApprovedRoles(found.placements, approved));
+      setReviewPages(found.reviewPages);
+    } catch {
+      if (token !== generation.current) return;
+      setError(
+        "Automatic detection could not finish. Check each page and add any missing fields.",
+      );
+      setReviewPages(Array.from({ length: pdf.numPages }, (_, i) => i + 1));
+    }
+    if (token === generation.current) setStatus("ready");
+  }
   function place(page: number, x: number, y: number) {
-    const [, , , w, h] = agreementFields[selected];
-    const next = [
-      ...mapped.filter((p) => p.field !== selected),
-      {
-        field: selected,
-        page,
-        x: Math.max(0, Math.min(1 - w, x)),
-        y: Math.max(0, Math.min(1 - h, y)),
-      },
-    ];
-    setPlacements(next);
-    setActive(fields.find((k) => !next.some((p) => p.field === k)) ?? selected);
+    if (!active) return;
+    const p = {
+      ...active,
+      page,
+      x: Math.max(0, Math.min(x, 1 - fieldWidth(active))),
+      y: Math.max(0, Math.min(y, 1 - fieldHeight(active))),
+    };
+    const index = fields.indexOf(active);
+    setFields(
+      index < 0 ? [...fields, p] : fields.map((f, i) => (i === index ? p : f)),
+    );
+    setActive(undefined);
+  }
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    if (status !== "ready" || (!file && !existing) || active) return;
     setError("");
+    setStatus("saving");
+    try {
+      let blob: Blob;
+      if (file) blob = file;
+      else {
+        const response = await fetch(existing!.url);
+        if (!response.ok)
+          throw new Error("Reopen the saved PDF and try again.");
+        blob = await response.blob();
+      }
+      await onSave(
+        {
+          applicationId: initial.applicationId,
+          workflow: "call_signing",
+          documentSource: "uploaded",
+          firmName: firm.trim(),
+          contactName: signer.trim(),
+          email: email.trim(),
+          mobile: initial.mobile,
+          priceCents: null,
+          arrangement: null,
+          reminderConsent: false,
+        },
+        {
+          name: file?.name ?? existing!.name,
+          base64: await asBase64(blob),
+          layoutKey,
+          placements: fields,
+          reviewPages,
+        },
+      );
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setStatus("ready");
+    }
   }
   return (
-    <form
-      className="card agreement-upload"
-      onSubmit={async (e) => {
-        e.preventDefault();
-        if (!file || busy || reading) return;
-        setError("");
-        setReading(true);
-        try {
-          if (manual && mapped.length !== fields.length)
-            throw new Error(
-              "Place each required field on the PDF before saving.",
-            );
-          await onSave(
-            {
-              applicationId: initial.applicationId,
-              workflow: "call_signing",
-              documentSource: "uploaded",
-              collectFirmDetails: collect,
-              firmName: firm.trim(),
-              contactName: signer.trim(),
-              email: email.trim(),
-              mobile: initial.mobile,
-              priceCents: null,
-              arrangement: null,
-              reminderConsent: false,
-            },
-            {
-              name: file.name,
-              base64: await base64File(file),
-              placements: manual ? mapped : null,
-            },
-          );
-        } catch (e) {
-          setError((e as Error).message);
-        } finally {
-          setReading(false);
-        }
-      }}
-    >
-      <h2>Upload revised agreement</h2>
+    <form className="card agreement-upload" onSubmit={save}>
+      <h2>{existing ? "Edit signing fields" : "Upload revised agreement"}</h2>
       <p className="muted">
-        Use the PDF that contains the agreed wording and price. Saving prepares
-        a private draft.
+        Review the highlighted fields on the original pages. You choose who
+        completes each one.
       </p>
-      <fieldset disabled={busy || reading}>
-        <label>
-          Revised agreement (PDF)
-          <input
-            required
-            type="file"
-            accept="application/pdf,.pdf"
-            onChange={(e) => {
-              const next = e.target.files?.[0];
-              setError("");
-              setPlacements([]);
-              setActive("firm_signature");
-              if (next && next.size > MAX_AGREEMENT_BYTES) {
-                setError("Choose a PDF up to 50 MB.");
-                e.target.value = "";
-                setFile(undefined);
-              } else setFile(next);
-            }}
-          />
-        </label>
+      <fieldset disabled={busy || status === "saving"}>
+        {!existing && (
+          <label>
+            Revised agreement (PDF)
+            <input
+              type="file"
+              accept="application/pdf,.pdf"
+              required
+              onChange={(e) => {
+                generation.current++;
+                setUrl("");
+                setLayoutKey(undefined);
+                setUsedPrevious(false);
+                setFields([]);
+                setReviewPages([]);
+                setActive(undefined);
+                setError("");
+                setStatus("reading");
+                const next = e.target.files?.[0];
+                if (next && next.size > MAX_AGREEMENT_BYTES) {
+                  setFile(undefined);
+                  setError("Choose a PDF up to 50 MB.");
+                  e.target.value = "";
+                } else setFile(next);
+              }}
+            />
+          </label>
+        )}
         <div className="grid">
           <label>
             Firm
@@ -155,69 +217,111 @@ export function UploadAgreementForm({
           <label>
             Signer’s email
             <input
-              type="email"
               required
+              type="email"
               maxLength={180}
               value={email}
               onChange={(e) => setEmail(e.target.value)}
             />
           </label>
         </div>
-        <label className="agreement-inline">
-          <input
-            type="checkbox"
-            checked={collect}
-            onChange={(e) => setCollect(e.target.checked)}
-          />
-          Ask the client for their legal name, ABN or ACN, and registered
-          address
-        </label>
-        <label>
-          Signing fields
-          <select
-            value={manual ? "place" : "append"}
-            onChange={(e) => setManual(e.target.value === "place")}
-          >
-            <option value="append">Add a signing page automatically</option>
-            <option value="place">
-              Place fields on the existing signature lines
-            </option>
-          </select>
-        </label>
-        {manual ? (
+        {url && (
           <>
-            <label>
-              Field to place
-              <select
-                value={selected}
-                onChange={(e) => setActive(e.target.value as FieldName)}
-              >
-                {fields.map((k) => (
-                  <option key={k} value={k}>
-                    {agreementFields[k][0]}
-                    {mapped.some((p) => p.field === k) ? " ✓" : ""}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <p className="muted">
-              Select a field, then tap its position on the PDF. Select it again
-              to move it. {mapped.length} of {fields.length} placed.
+            <h3>Who fills what in?</h3>
+            {usedPrevious && (
+              <p>
+                Your previous signer choices were applied to matching fields.
+                You can change them below.
+              </p>
+            )}
+            <p role="status">
+              {status === "reading"
+                ? "Finding fields on the PDF…"
+                : fields.length + " fields to review"}
             </p>
-            {url && (
+            {reviewPages.length > 0 && (
+              <p className="notice">
+                Check pages {reviewPages.join(", ")} visually. The portal could
+                not read all of their contents.
+              </p>
+            )}
+            {status !== "reading" && (
+              <>
+                <SigningFieldList
+                  fields={fields}
+                  signer={signer}
+                  onPage={jump}
+                  onChange={(field, party) => {
+                    setActive(undefined);
+                    setFields(
+                      fields.map((p) => (p === field ? { ...p, party } : p)),
+                    );
+                  }}
+                  onMove={(p) => {
+                    setActive(p);
+                    jump(p.page);
+                  }}
+                  onRemove={(p) => {
+                    setFields(fields.filter((f) => f !== p));
+                    setActive(undefined);
+                  }}
+                />
+                <div className="actions">
+                  <label>
+                    Field to add
+                    <select
+                      value={kind}
+                      onChange={(e) => setKind(e.target.value as FieldName)}
+                    >
+                      {(Object.keys(agreementFields) as FieldName[])
+                        .filter((k) => !k.startsWith("bold_"))
+                        .map((k) => (
+                          <option key={k} value={k}>
+                            {agreementFields[k][0]}
+                          </option>
+                        ))}
+                    </select>
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActive({
+                        id: crypto.randomUUID(),
+                        field: kind,
+                        party: "unassigned",
+                        page: 1,
+                        x: 0,
+                        y: 0,
+                      });
+                      viewer.current?.scrollIntoView({ block: "start" });
+                    }}
+                  >
+                    Add field
+                  </button>
+                </div>
+              </>
+            )}
+            <div ref={viewer}>
+              {active && (
+                <p className="notice">
+                  Tap the PDF where the{" "}
+                  {agreementFields[active.field][0].toLowerCase()} belongs.{" "}
+                  <button type="button" onClick={() => setActive(undefined)}>
+                    Cancel placement
+                  </button>
+                </p>
+              )}
               <ProposalPdfViewer
                 key={url}
                 url={url}
-                onPlace={place}
-                placements={mapped}
+                placements={fields}
+                signer={signer}
+                focusPage={focusPage}
+                onLoaded={scan}
+                onPlace={active ? place : undefined}
               />
-            )}
+            </div>
           </>
-        ) : (
-          <p className="muted">
-            The client signs first. BOLD countersigns. Both signatures, names
-            and signing dates have their own fields.
-          </p>
         )}
         {error && (
           <p role="alert" className="notice error">
@@ -226,11 +330,11 @@ export function UploadAgreementForm({
         )}
         <div className="actions">
           <button
-            type="submit"
             className="primary"
-            disabled={!file || busy || reading}
+            type="submit"
+            disabled={!url || status !== "ready" || busy || !!active}
           >
-            {busy || reading ? "Saving…" : "Save draft and preview"}
+            {status === "saving" ? "Saving…" : "Save private draft"}
           </button>
           <button type="button" onClick={onCancel}>
             Cancel

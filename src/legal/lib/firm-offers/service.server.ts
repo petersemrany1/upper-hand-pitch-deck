@@ -1,3 +1,4 @@
+import { signingIssue } from "./uploaded-agreement";
 // Ported from the Legal app (family-law-floater/src/lib/firm-offers/service.server.ts). Re-run the port script to refresh.
 import { legalEnv } from "@/legal/runtime/env";
 import { randomUUID } from "node:crypto";
@@ -250,6 +251,10 @@ export async function prepareCallSigning(
   reviewedDigest: string,
   opts: SigningOpts = {},
 ) {
+  if (o.uploadedAgreement?.placements) {
+    const issue = signingIssue(o.uploadedAgreement.placements);
+    if (issue) throw new Error(issue);
+  }
   if (o.draft.workflow !== "call_signing")
     throw new Error("Save a new proposal using the preparation form first");
   if (!["draft", "sent"].includes(o.proposal) || o.paused)
@@ -379,6 +384,10 @@ export async function adminAction(
   note?: string,
   digest?: string,
 ) {
+  if (o.uploadedAgreement?.placements && o.signature === "not_started" &&
+      (action === "signing_link" || action === "email_signing") &&
+      userId !== legalEnv["BOLD_COUNTERSIGNER_USER_ID"])
+    throw new Error("Peter must approve the signing fields before sharing this agreement.");
   if (action === "signing_link") return prepareCallSigning(o, digest ?? "");
   if (action === "email_signing") return emailSigning(o, digest ?? "");
   if (action === "signed" || action === "certificate") return downloadDocument(o, action);

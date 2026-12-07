@@ -184,7 +184,7 @@ export type Offer = {
   details?: FirmDetails;
   documentDigest?: string;
   documentPath?: string;
-  uploadedAgreement?: { requestKey: string; name: string; digest: string; pages: number; fields: SigningField[]; placements: import("./uploaded-agreement").Placement[] | null; addedSigningPage: boolean };
+  uploadedAgreement?: { requestKey: string; name: string; digest: string; pages: number; fields: SigningField[]; placements: import("./uploaded-agreement").Placement[] | null; addedSigningPage: boolean; layoutKey?: string; reviewPages?: number[] };
   envelopeId?: string;
   firmRecipientId?: string;
   peterRecipientId?: string;
