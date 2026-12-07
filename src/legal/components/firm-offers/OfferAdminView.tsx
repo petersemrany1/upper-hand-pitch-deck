@@ -159,7 +159,7 @@ export function OfferAdminView({
           : "Open your saved PDF in step 2 first."
       : !reviewed
         ? "Tick the review confirmation above, then create the link or email it."
-        : "Ready. Create a link to share on the call, or have Annature email it with reminders.";
+        : "Ready. Create a link to share on the call, or have Annature email it to the signer.";
   function changeSigner(field: Placement, party: SigningParty) {
     if (!canEditSigners || busy) return;
     const id = fieldId(field);
@@ -759,8 +759,7 @@ export function OfferAdminView({
                     <p className="muted" style={{ marginTop: 12 }}>
                       Either option locks the reviewed document and creates its
                       Annature envelope. “Email it” has Annature send the PDF
-                      with a signing button, then keep sending reminders until
-                      it’s signed.
+                      with a signing button.
                     </p>
                   </>
                 )}
@@ -786,15 +785,14 @@ export function OfferAdminView({
                       <Mail size={16} />
                       {latest.annatureEmailedAt
                         ? "Email it again"
-                        : `Email it to ${latest.draft.email}`}
+                        : `Email it to ${latest.details?.signatoryEmail ?? latest.draft.email}`}
                     </button>
                   </div>
                 )}
                 {latest.signature === "pending" && latest.annatureEmailedAt && (
                   <p className="muted">
-                    Annature emailed {latest.draft.email} on{" "}
-                    {new Date(latest.annatureEmailedAt).toLocaleString("en-AU")}{" "}
-                    and sends reminders until it’s signed.
+                    Annature accepted the signing email for {latest.details?.signatoryEmail ?? latest.draft.email} on{" "}
+                    {new Date(latest.annatureEmailedAt).toLocaleString("en-AU")}.
                   </p>
                 )}
                 {latest.signature === "pending" && latest.firmDelivery && (
@@ -805,9 +803,11 @@ export function OfferAdminView({
                   >
                     {latest.firmDelivery.status === "failed"
                       ? `Annature could not deliver the email to ${latest.draft.email} (it bounced). Check the address, then withdraw and prepare a new revision.`
-                      : latest.firmDelivery.status === "sent"
-                        ? `Delivery: Annature reports the email as sent${latest.firmDelivery.sentAt ? ` (${new Date(latest.firmDelivery.sentAt).toLocaleString("en-AU")})` : ""}, no bounce. Checked ${new Date(latest.firmDelivery.checkedAt).toLocaleString("en-AU")}.`
-                        : `Delivery: Annature status “${latest.firmDelivery.status}”. Checked ${new Date(latest.firmDelivery.checkedAt).toLocaleString("en-AU")}.`}
+                      : latest.annatureEmailedAt
+                        ? "Inbox delivery and opening have not been confirmed."
+                        : latest.firmDelivery.muted === true
+                          ? "Email is switched off for this signing link. Choose “Email it” to send the invitation."
+                          : "The portal has no confirmed signing email for this revision."}
                   </p>
                 )}
                 {signingLink && (
@@ -968,8 +968,7 @@ export function OfferAdminView({
                   One proposal. One signing link.
                   <br />
                   <span className="muted">
-                    Choose “Email it” and Annature sends reminders until it’s
-                    signed. Payments are arranged separately.
+                    Automatic reminders follow your Annature settings. Payments are arranged separately.
                   </span>
                 </p>
               </div>

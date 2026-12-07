@@ -61,6 +61,7 @@ export function FirmOfferPanel({ app, onClose }: { app: FirmApplication; onClose
         data: {
           offerId: o.id,
           action: a,
+          ...(a === "email_signing" && o.annatureEmailedAt ? { note: o.annatureEmailedAt } : {}),
           ...(a === "signing_link" || a === "email_signing"
             ? {
                 digest: preview?.offerId === o.id ? preview.digest : (o.documentDigest ?? ""),
@@ -86,10 +87,10 @@ export function FirmOfferPanel({ app, onClose }: { app: FirmApplication; onClose
         });
         setNotice("Signing link ready. Copy it below and share it with your client.");
       }
-      if ("emailedTo" in r && typeof r.emailedTo === "string")
-        setNotice(
-          `Annature has emailed the agreement to ${r.emailedTo}. It will keep sending reminders until it is signed.`,
-        );
+      if ("emailedTo" in r && typeof r.emailedTo === "string") {
+        setLink(undefined);
+        setNotice(`Annature accepted the signing email for ${r.emailedTo}.`);
+      }
       if ("url" in r && typeof r.url === "string") setCountersign(r.url);
       if (a === "withdraw") {
         setLink(undefined);

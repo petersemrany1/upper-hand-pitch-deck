@@ -26,7 +26,6 @@ export function proposalProgress(o: Offer): { headline: string; next: string; st
   const emailed = o.annatureEmailedAt;
   const linkMade = at(o, "Signing link requested after PDF review", "Signing requested");
   const bounced = o.firmDelivery?.status === "failed";
-  const delivered = !!emailed && !!o.firmDelivery && !bounced;
   const firmSigned = o.signature === "awaiting_peter" || o.signature === "executed";
   const done = o.signature === "executed";
   const withdrawn = o.proposal === "withdrawn" || o.proposal === "revision_requested";
@@ -39,39 +38,23 @@ export function proposalProgress(o: Offer): { headline: string; next: string; st
       state: "done",
     },
     emailed
-      ? { label: `Emailed to ${o.draft.email} by Annature`, detail: when(emailed), state: "done" }
+      ? { label: `Emailed to ${o.details?.signatoryEmail ?? o.draft.email} by Annature`, detail: when(emailed), state: "done" }
       : linkMade
         ? {
-            label: "Signing link created (shared by you, not emailed)",
+            label: "Signing link created",
             detail: when(linkMade),
             state: "done",
           }
         : { label: "Send it: email it or create a signing link", state: "current" },
   ];
-  if (emailed)
-    steps.push(
-      bounced
-        ? {
-            label: "Email bounced. It did not reach them",
-            detail: "Check the email address",
-            state: "problem",
-          }
-        : delivered
-          ? {
-              label: "Email delivered (no bounce)",
-              detail: when(o.firmDelivery?.sentAt ?? null),
-              state: "done",
-            }
-          : { label: "Checking delivery…", detail: "Updates within 10 minutes", state: "current" },
-    );
+  if (bounced)
+    steps.push({ label: "Email bounced", detail: "Check the email address", state: "problem" });
   if (emailed || linkMade)
     steps.push({
       label: `${first} signs`,
       detail: firmSigned
         ? when(at(o, "Awaiting Peter’s countersignature", "Both signatures verified"))
-        : emailed
-          ? "Annature sends reminders until signed"
-          : undefined,
+        : undefined,
       state: firmSigned ? "done" : bounced ? "todo" : "current",
     });
   if (emailed || linkMade)
@@ -107,9 +90,9 @@ export function proposalProgress(o: Offer): { headline: string; next: string; st
           : bounced
             ? "Fix their email, withdraw this one and prepare a new revision."
             : emailed
-              ? `Nothing to do. Annature reminds ${first} until it’s signed. You’ll get an email when they sign.`
+              ? `Annature accepted the signing email. The next step is ${first}’s signature.`
               : linkMade
-                ? `Share the link with ${first}, or use “Email it” so Annature sends it with reminders.`
+                ? `Share the link with ${first}, or choose “Email it” to send the signing email.`
                 : "Open the proposal and choose “Email it” or “Create signing link”.";
   return { headline, next, steps };
 }

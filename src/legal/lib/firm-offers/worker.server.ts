@@ -38,27 +38,35 @@ async function archiveProviderFile(o: Offer, url: string, kind: string) {
   await privateUpload(path, bytes);
   return path;
 }
-export async function reconcileOffer(id: string) {
+export async function reconcileOffer(id: string, checkRecipient = false) {
   let o = await loadOffer(id);
   if (o.envelopeId && o.signature !== "executed") {
     const envelope = await annatureCall<Envelope>(
       `/v1/envelopes/${encodeURIComponent(o.envelopeId)}`,
     );
     const signature = verifiedSignatureState(o, envelope, await boldAnnatureAccountId());
-    // Record whether Annature's email reached the firm (sent) or bounced (failed).
-    const firm = envelope.recipients.find((r) => r.id === o.firmRecipientId);
-    if (firm && firm.status !== o.firmDelivery?.status) {
+    // A muted signer also has a sent timestamp when their signing link is ready.
+    let firm = envelope.recipients.find((r) => r.id === o.firmRecipientId);
+    if (firm && checkRecipient && typeof firm.muted !== "boolean") {
+      const retrieved = await annatureCall<typeof firm>(`/v1/recipients/${encodeURIComponent(firm.id)}`);
+      if (retrieved.id !== firm.id || retrieved.email.toLowerCase() !== firm.email.toLowerCase())
+        throw new Error("Signing recipient mismatch");
+      firm = retrieved;
+    }
+    if (firm && (firm.status !== o.firmDelivery?.status ||
+        (typeof firm.muted === "boolean" && firm.muted !== o.firmDelivery?.muted))) {
       const label =
         firm.status === "failed"
           ? "Annature could not deliver the email (bounced)"
-          : firm.status === "sent" && firm.muted === false
-            ? "Annature email delivered to the firm"
+          : firm.muted === true
+            ? "Signing link active with email switched off"
             : `Annature recipient status: ${firm.status}`;
       o = await saveOffer(
         {
           ...o,
           firmDelivery: {
             status: firm.status,
+            muted: firm.muted ?? o.firmDelivery?.muted,
             sentAt: firm.sent ?? null,
             checkedAt: new Date().toISOString(),
           },

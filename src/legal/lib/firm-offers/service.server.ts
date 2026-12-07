@@ -1,3 +1,4 @@
+import { enableSignerEmail, verifyEmailSigner, type SigningRecipient } from "./signing-email";
 import { signingIssue } from "./uploaded-agreement";
 // Ported from the Legal app (family-law-floater/src/lib/firm-offers/service.server.ts). Re-run the port script to refresh.
 import { legalEnv } from "@/legal/runtime/env";
@@ -307,33 +308,77 @@ export async function prepareCallSigning(
   const result = await beginSigning(o, reviewedDigest, opts);
   return result ? { link: result.url, expiresAt: result.expiresAt } : {};
 }
-/**
- * Hand delivery to Annature: un-mute the firm signer so Annature emails them the
- * agreement with its signing button, then keeps sending its automatic reminders
- * until they sign. Creates the signing envelope first if there isn't one yet.
- */
-export async function emailSigning(o: Offer, reviewedDigest: string) {
-  if (!o.envelopeId) {
-    // New agreement: create it with the firm un-muted, so Annature sends its
-    // signing email straight away and its reminders after that.
+/** A repeat click on the same displayed invitation reuses its dispatch receipt. */
+export async function emailSigning(o: Offer, reviewedDigest: string, previousSend?: string) {
+  const creating = !o.envelopeId;
+  if (creating) {
     await prepareCallSigning(o, reviewedDigest, { emailSigner: true });
     o = await loadOffer(o.id);
-    if (!o.details) throw new Error("Save the firm details again before signing");
-  } else {
-    if (o.proposal !== "sent" || o.paused) throw new Error("This agreement is on hold");
-    if (o.signature !== "pending") throw new Error("The firm has already signed");
-    if (!o.firmRecipientId || !o.details)
-      throw new Error("Signing session is preparing; try again in a moment");
-    const id = encodeURIComponent(o.firmRecipientId);
-    if (!o.annatureEmailedAt) await annatureCall(`/v1/recipients/${id}`, "PUT", { muted: false });
-    await annatureCall(`/v1/recipients/${id}/resend-email`, "POST", {});
   }
+  if (o.proposal !== "sent" || o.paused || !o.details || !o.firmRecipientId)
+    throw new Error("Open the active signing agreement before emailing it.");
+  if (o.signature !== "pending") throw new Error("The firm is no longer waiting to sign.");
+  const email = o.details.signatoryEmail;
+  if (o.annatureEmailedAt && previousSend !== o.annatureEmailedAt)
+    return { offer: o, emailedTo: email };
+  if (previousSend && previousSend !== o.annatureEmailedAt)
+    throw new Error("The email history changed. Refresh this agreement.");
+
+  const path = `/v1/recipients/${encodeURIComponent(o.firmRecipientId)}`;
+  const signer = await annatureCall<SigningRecipient>(path);
+  verifyEmailSigner(signer, o.firmRecipientId, email);
+  if (signer.status !== "sent")
+    throw new Error(`Annature shows this signer as ${signer.status}. Refresh signing status before emailing.`);
+  const key = `signing-email:${o.id}:${o.firmRecipientId}:${previousSend ?? "first"}`;
+  let claimed = await claimOperation(o, key, "signing_email");
+  let acceptedAt: string | undefined;
+  let retry = false;
+  if (!claimed) {
+    const { data, error } = await db.from("firm_offer_operations").select("state,result").eq("key", key).single();
+    if (error) throw new Error(error.message);
+    if (data.state === "succeeded") acceptedAt = data.result?.acceptedAt;
+    if (data.state === "failed") {
+      const result = await db.from("firm_offer_operations").update({ state: "claimed" })
+        .eq("key", key).eq("state", "failed").select("key").maybeSingle();
+      if (result.error) throw new Error(result.error.message);
+      claimed = !!result.data;
+      retry = claimed;
+    }
+    if (!claimed && !acceptedAt)
+      throw new Error("An email request is already on record. Check Annature’s email history before sending another.");
+  }
+  if (claimed) {
+    let dispatchStarted = false;
+    try {
+      if (signer.muted) {
+        const changed = await annatureCall<SigningRecipient>(path, "PUT", enableSignerEmail(signer));
+        verifyEmailSigner(changed, o.firmRecipientId, email);
+        if (changed.muted) throw new Error("Annature still has email switched off for this signer.");
+      } else if (!creating && !previousSend && !retry) {
+        // An external send or an earlier dispatch without a local receipt is possible.
+        dispatchStarted = true;
+        throw new Error("Email is already enabled in Annature. Check the envelope email history before sending another copy.");
+      }
+      if (signer.muted || !creating) {
+        dispatchStarted = true;
+        await annatureCall(path + "/resend-email", "POST", {});
+      }
+      acceptedAt = new Date().toISOString();
+    } catch (error) {
+      const rejected = error instanceof Error && /failed \(4\d\d\)/.test(error.message);
+      await finishOperation(key, dispatchStarted && !rejected ? "uncertain" : "failed");
+      throw error;
+    }
+    await finishOperation(key, "succeeded", { acceptedAt });
+  }
+  const latest = await loadOffer(o.id);
+  if (latest.annatureEmailedAt !== previousSend) return { offer: latest, emailedTo: email };
   const offer = await saveOffer(
-    { ...o, annatureEmailedAt: new Date().toISOString() },
+    { ...latest, annatureEmailedAt: acceptedAt },
     "Annature emailed the agreement",
-    `Sent to ${o.details.signatoryEmail}. Annature keeps sending reminders until it is signed.`,
+    `Signing email accepted for ${email}.`,
   );
-  return { offer, emailedTo: o.details.signatoryEmail };
+  return { offer, emailedTo: email };
 }
 export async function requestInvoice(o: Offer, block: 1 | 2, dueDate?: string) {
   if (o.uploadedAgreement) throw new Error("Payment terms are recorded in the uploaded agreement.");
@@ -389,7 +434,7 @@ export async function adminAction(
       userId !== legalEnv["BOLD_COUNTERSIGNER_USER_ID"])
     throw new Error("Peter must approve the signing fields before sharing this agreement.");
   if (action === "signing_link") return prepareCallSigning(o, digest ?? "");
-  if (action === "email_signing") return emailSigning(o, digest ?? "");
+  if (action === "email_signing") return emailSigning(o, digest ?? "", note);
   if (action === "signed" || action === "certificate") return downloadDocument(o, action);
   if (action === "send") {
     if (o.draft.workflow === "call_signing")

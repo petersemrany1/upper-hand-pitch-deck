@@ -147,7 +147,7 @@ export const offerActionFn = createServerFn({ method: "POST" })
     }
     if (data.action === "reconcile") {
       const { reconcileOffer } = await import("./worker.server");
-      return { offer: await reconcileOffer(o.id) };
+      return { offer: await reconcileOffer(o.id, true) };
     }
     return service.adminAction(o, data.action, userId, data.note, data.digest);
   });
