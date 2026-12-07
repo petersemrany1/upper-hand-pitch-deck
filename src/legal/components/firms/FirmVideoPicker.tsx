@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { Video } from "lucide-react";
@@ -42,23 +42,32 @@ export function SmsVideoPicker({
   firstName,
   disabled,
   onPick,
+  openSignal = 0,
 }: {
   firstName: string | null | undefined;
   disabled?: boolean;
   onPick: (text: string) => void;
+  /** Bump to open the list and scroll to it (from "Send a video → By text"). */
+  openSignal?: number;
 }) {
   const [open, setOpen] = useState(false);
   const [watching, setWatching] = useState<string | null>(null);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!openSignal) return;
+    setOpen(true);
+    requestAnimationFrame(() => box.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
+  }, [openSignal]);
   return (
-    <div className="w-full">
+    <div className="w-full" ref={box}>
       <button
         type="button"
         disabled={disabled}
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
-        className="inline-flex items-center gap-1.5 font-semibold text-primary disabled:opacity-50"
+        className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-primary px-3 py-1.5 text-sm font-semibold text-primary hover:bg-primary/5 disabled:opacity-50"
       >
-        <Video size={15} /> Pick a video
+        <Video size={16} /> {open ? "Hide videos" : "Pick a video to text"}
       </button>
       {open && (
         <div className="mt-2 grid gap-1.5" role="list" aria-label="Videos to send">
@@ -186,6 +195,38 @@ export function WhatsAppVideoSender({
           </div>
         </div>
       )}
+    </section>
+  );
+}
+
+/** Big, easy entry point on the Overview tab: choose how to send a video. */
+export function SendVideoChooser({
+  firstName,
+  onText,
+  onWhatsApp,
+}: {
+  firstName: string | null | undefined;
+  onText: () => void;
+  onWhatsApp: () => void;
+}) {
+  const btn =
+    "inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold";
+  return (
+    <section className="rounded-xl border bg-background p-4" aria-label="Send a video">
+      <h3 className="flex items-center gap-2 font-semibold">
+        <Video size={18} /> Send {firstName?.trim() || "them"} a video
+      </h3>
+      <p className="mb-3 text-sm text-muted-foreground">
+        Pick a video, watch the preview, check the message, then send it yourself.
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" className={btn + " bg-primary text-primary-foreground"} onClick={onText}>
+          By text
+        </button>
+        <button type="button" className={btn + " bg-[#25D366] text-white"} onClick={onWhatsApp}>
+          On WhatsApp
+        </button>
+      </div>
     </section>
   );
 }

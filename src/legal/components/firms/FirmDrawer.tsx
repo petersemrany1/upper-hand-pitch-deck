@@ -3,7 +3,7 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { FirmVideoReview } from "./FirmVideoReview";
 import { FirmOfferPanel } from "../firm-offers/FirmOfferPanel";
 import { FirmProposalStatus } from "../firm-offers/FirmProposalStatus";
-import { WhatsAppVideoSender } from "./FirmVideoPicker";
+import { SendVideoChooser, WhatsAppVideoSender } from "./FirmVideoPicker";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import {
@@ -125,6 +125,7 @@ export function FirmDrawer({
     [],
   );
   const [messageDirty, setMessageDirty] = useState(false);
+  const [textVideoSignal, setTextVideoSignal] = useState(0);
   const [sheetDirty, setSheetDirty] = useState(false);
   const queryClient = useQueryClient();
   const duplicateIds = duplicates
@@ -415,6 +416,16 @@ export function FirmDrawer({
             )}
           </div>
           <div className="crm-notes-panel" hidden={panel !== "overview"}>
+            <div className="px-4 pt-4">
+              <SendVideoChooser
+                firstName={app.first_name}
+                onText={() => {
+                  setPanel("messages");
+                  setTextVideoSignal((n) => n + 1);
+                }}
+                onWhatsApp={() => setPanel("videos")}
+              />
+            </div>
             {canManageOffers && (
               <div className="px-4 pt-4">
                 <FirmProposalStatus applicationId={app.id} onOpen={() => setOfferOpen(true)} />
@@ -559,6 +570,7 @@ export function FirmDrawer({
               calls={workspace.data?.calls ?? []}
               callsError={workspace.error?.message}
               onDirtyChange={setMessageDirty}
+              openVideoPicker={textVideoSignal}
             />
           </div>
         </div>
