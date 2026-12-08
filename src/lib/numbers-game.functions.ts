@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { isRankedRep } from "@/lib/leaderboard-metrics";
 
 /**
  * Live numbers for the Numbers Game town: who's on the tools right now and
@@ -109,6 +110,7 @@ export const getNumbersGameLive = createServerFn({ method: "GET" })
     const bookedToday = bookedRows.filter((b) => (b.updated_at ?? "") >= dayStart);
 
     const repOut: GameRep[] = (reps.data ?? [])
+      .filter((r) => isRankedRep({ name: r.name ?? "" }))
       .filter((r) => r.role === "rep" || sessionRows.some((s) => s.rep_id === r.id))
       .map((r) => {
         const todaySessions = sessionRows.filter((s) => s.started_at >= dayStart);

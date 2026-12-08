@@ -1,6 +1,7 @@
 // Ported from the Legal app (family-law-floater/src/lib/booking-performance.ts). Re-run the port script to refresh.
 import { addDays } from "./reporting-period";
 import { sydneyTodayISO } from "./timezone";
+import { isRankedRep } from "@/lib/leaderboard-metrics";
 
 export const DOUBLE_DIAL_WINDOW_MS = 60_000;
 export const UNASSIGNED_REP = "unassigned";
@@ -266,9 +267,9 @@ export function bookingPerformance(
     if (day) day.workedByRep[call.rep_id] = true;
   }
   const rows = reps
-    .filter((rep) => (rep.role === "rep" && rep.is_active) || counts.has(rep.id))
+    .filter((rep) => isRankedRep(rep) && ((rep.role === "rep" && rep.is_active) || counts.has(rep.id)))
     .map((rep) => ({ id: rep.id, name: rep.name, bookings: counts.get(rep.id) ?? 0 }));
-  const known = new Set(rows.map((rep) => rep.id));
+  const known = new Set(rows.map((rep) => rep.id).concat(reps.filter((rep) => !isRankedRep(rep)).map((rep) => rep.id)));
   for (const [id, bookings] of counts) {
     if (!known.has(id))
       rows.push({

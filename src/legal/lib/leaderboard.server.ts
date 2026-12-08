@@ -6,6 +6,7 @@
  */
 import { supabaseAdmin } from "@/legal/integrations/supabase/client.server";
 import { APP_TIMEZONE } from "./timezone";
+import { isRankedRep } from "@/lib/leaderboard-metrics";
 
 export type LeaderboardPreset =
   "today" | "yesterday" | "week" | "lastweek" | "month" | "lastmonth" | "30d";
@@ -322,6 +323,7 @@ export async function getLeaderboard(
   const seen = new Set<string>();
   const rows: LeaderboardRow[] = [];
   for (const r of reps ?? []) {
+    if (!isRankedRep({ name: r.name ?? "" })) continue;
     const e = (r.email ?? "").trim().toLowerCase();
     if (e) {
       if (seen.has(e)) continue;

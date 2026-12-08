@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { BarChart3, Phone, MessageSquare, Calendar, TrendingUp, Sparkles } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { RepPerformancePanel, type OverallReport } from "@/components/RepPerformancePanel";
+import { isRankedRep } from "@/lib/leaderboard-metrics";
 
 export const Route = createFileRoute("/_dashboard/analytics")({
   component: AnalyticsPage,
@@ -87,7 +88,7 @@ function AnalyticsPage() {
         .from("sales_reps")
         .select("id, name")
         .in("id", ids);
-      const list = (repRows ?? []).map((r: any) => ({ id: r.id, name: r.name }))
+      const list = (repRows ?? []).filter((r: any) => isRankedRep({ name: r.name ?? "" })).map((r: any) => ({ id: r.id, name: r.name }))
         .sort((a, b) => a.name.localeCompare(b.name));
       setReps(list);
     })();
