@@ -254,7 +254,7 @@ export function buildToday(
       app,
       // A lost firm getting back in touch is a second chance — show it, but say so.
       reason: `${waitingLabel(w)} · ${ago(w.at, now)}${app.stage === "dead" ? " · was Lost" : ""}`,
-      detail: w.kind === "missed" || w.kind === "call" ? undefined : w.preview,
+      detail: w.kind === "text" || w.kind === "whatsapp" ? w.preview : undefined,
       tone: "blue",
       at: w.at,
     });
