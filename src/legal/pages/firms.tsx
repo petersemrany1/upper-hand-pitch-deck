@@ -1,6 +1,9 @@
 // Ported from the Legal app (family-law-floater/src/routes/_authenticated/firms.tsx). Re-run the port script to refresh.
 import { FirmPipelineReadOnly } from "@/legal/components/firms/FirmPipelineReadOnly";
-import { CrmPipelineContext } from "@/legal/components/firms/CrmPipelineContext";
+import { CrmBusinessViewContext, CrmPipelineContext } from "@/legal/components/firms/CrmPipelineContext";
+import { FirmToday } from "@/legal/components/firms/FirmToday";
+import { getFirmMeetingSummary } from "@/legal/lib/firm-meetings.functions";
+import { waitingLabel, ago } from "@/legal/lib/firm-today";
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate as usePortalNavigate } from "@tanstack/react-router";
@@ -30,7 +33,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { useDialler } from "@/legal/hooks/use-dialler";
 import { prepareFirmCall, failPreparedFirmCall } from "@/legal/lib/firm-calling.functions";
 import { FirmCallControls } from "@/legal/components/firms/FirmCallControls";
-import { getFirmConversationInbox } from "@/legal/lib/firm-conversations.functions";
+import { getFirmConversationInbox, getFirmWaitingOnUs } from "@/legal/lib/firm-conversations.functions";
 import { formatDateTime } from "@/legal/lib/firm-applications";
 import { displayName } from "@/legal/lib/firm-applications";
 import { cn } from "@/legal/lib/utils";
@@ -92,25 +95,32 @@ function FirmsPage() {
   const getInbox = useServerFn(getFirmConversationInbox);
   const routes = Route.useSearch();
   const navigate = usePortalNavigate();
-  type FirmView = "pipeline" | "inbox" | "missed" | "meetings" | "videos";
+  type FirmView = "today" | "pipeline" | "inbox" | "missed" | "meetings" | "videos";
+  // Law firms open on Today; the "Both businesses" view keeps the shared board first.
+  const business = useContext(CrmBusinessViewContext);
+  const home: FirmView = Pipeline && business === "both" ? "pipeline" : "today";
   const view: FirmView = routes.google || routes.tab === "meetings" ? "meetings"
     : routes.tab === "videos" || routes.tab === "whatsapp" ? "videos"
-    : routes.tab === "inbox" || routes.tab === "missed" ? routes.tab : "pipeline";
+    : routes.tab === "inbox" || routes.tab === "missed" || routes.tab === "pipeline" || routes.tab === "today" ? routes.tab : home;
   const setView = (next: FirmView) => {
-    void navigate({search:(s: Record<string,unknown>)=>({...s,google:undefined,tab:next==="pipeline"?undefined:next==="videos"?"whatsapp":next})} as never);
+    void navigate({search:(s: Record<string,unknown>)=>({...s,google:undefined,tab:next===home?undefined:next==="videos"?"whatsapp":next})} as never);
   };
   const getWhatsApp = useServerFn(getWhatsAppDesk);
   const whatsApp = useQuery({queryKey:["firm-whatsapp","all"],queryFn:()=>getWhatsApp({data:{}}),refetchInterval:15000});
   const getVideos = useServerFn(listFirmVideoReviews);
   const videos = useQuery({ queryKey: ["firm-video-queue", user.id], queryFn: () => getVideos(), refetchInterval: 60000 });
   const videoCount = videos.data?.filter(row => reviewSummary(row).group === "attention").length;
-  const [unreadOnly, setUnreadOnly] = useState(false);
+  const [showAllInbox, setShowAllInbox] = useState(false);
+  const getWaiting = useServerFn(getFirmWaitingOnUs);
+  const waiting = useQuery({ queryKey: ["firm-waiting-on-us"], queryFn: () => getWaiting(), refetchInterval: 20_000 });
+  const getMeetingSummary = useServerFn(getFirmMeetingSummary);
+  const meetingSummary = useQuery({ queryKey: ["firm-meeting-summary"], queryFn: () => getMeetingSummary(), refetchInterval: 60_000 });
   const inbox = useQuery({
     queryKey: ["firm-conversation-inbox"],
     queryFn: () => getInbox(),
     refetchInterval: 5000,
   });
-  const unreadCount = (inbox.data ?? []).reduce((sum, row) => sum + Number(row.unread_count), 0);
+  const waitingById = useMemo(() => new Map((waiting.data ?? []).map((w) => [w.application_id, w])), [waiting.data]);
   const prepareCall = useServerFn(prepareFirmCall);
   const failPreparedCall = useServerFn(failPreparedFirmCall);
   const [callBusy, setCallBusy] = useState(false);
@@ -120,7 +130,20 @@ function FirmsPage() {
   const [callbackDraftDirty, setCallbackDraftDirty] = useState(false);
   const dialler = useDialler(() => {
     void queryClient.invalidateQueries({ queryKey: ["firm-call-workspace"] });
+    void queryClient.invalidateQueries({ queryKey: ["firm-waiting-on-us"] });
   });
+  // When a call with a firm ends, ask how it went (in that firm's panel).
+  const [outcomeFor, setOutcomeFor] = useState<string | null>(null);
+  const wasOnCall = useRef<string | null>(null);
+  useEffect(() => {
+    if (dialler.status === "ringing" || dialler.status === "on-call") wasOnCall.current = activeFirm?.id ?? null;
+    if (dialler.status === "idle" && wasOnCall.current) {
+      const id = wasOnCall.current;
+      wasOnCall.current = null;
+      setOutcomeFor(id);
+      setSelectedId((open) => open ?? id);
+    }
+  }, [dialler.status, activeFirm?.id]);
   const refreshConversations = () => {
     void queryClient.invalidateQueries({ queryKey: ["firm-call-workspace"] });
     void queryClient.invalidateQueries({ queryKey: ["firm-conversation-inbox"] });
@@ -225,9 +248,9 @@ function FirmsPage() {
     const lastContact = new Map((inbox.data ?? []).map(row => [row.application_id, row]));
     return (applications ?? []).map(app => {
       const item = lastContact.get(app.id);
-      return { ...app, crm_video_next: videoByFirm.get(app.id), crm_latest_note: summaries?.[app.id]?.latest?.slice(0,320), crm_last_contact_at: item?.last_activity_at, crm_last_contact_preview: item?.preview };
+      return { ...app, crm_video_next: videoByFirm.get(app.id), crm_latest_note: summaries?.[app.id]?.latest?.slice(0,320), crm_last_contact_at: item?.last_activity_at, crm_last_contact_preview: item?.preview, crm_waiting: waitingById.get(app.id) ?? null };
     });
-  }, [applications, inbox.data, summaries, videos.data, whatsApp.data]);
+  }, [applications, inbox.data, summaries, videos.data, whatsApp.data, waitingById]);
   const duplicates = useMemo(() => findFirmDuplicates(apps), [apps]);
 
   const filtered = useMemo(() => {
@@ -350,6 +373,13 @@ function FirmsPage() {
         )}
         <nav className="flex flex-wrap gap-2 px-4 py-2 sm:px-6" aria-label="Firm views">
           <button
+            className={cn("rounded-md px-3 py-2 text-sm", view === "today" && "bg-accent font-semibold")}
+            aria-current={view === "today" ? "page" : undefined}
+            onClick={() => setView("today")}
+          >
+            Today
+          </button>
+          <button
             className={cn(
               "rounded-md px-3 py-2 text-sm",
               view === "pipeline" && "bg-accent font-semibold",
@@ -368,9 +398,9 @@ function FirmsPage() {
             onClick={() => setView("inbox")}
           >
             Inbox{" "}
-            {unreadCount > 0 && (
+            {(waiting.data?.length ?? 0) > 0 && (
               <span className="ml-1 rounded-full bg-primary px-2 py-0.5 text-primary-foreground">
-                {unreadCount}
+                {waiting.data!.length}
               </span>
             )}
           </button>
@@ -395,7 +425,7 @@ function FirmsPage() {
             Meetings
           </button>
           <button type="button" aria-current={view === "videos" ? "page" : undefined} className={cn("rounded-md px-3 py-2 text-sm",view === "videos" && "bg-accent font-semibold")} onClick={() => setView("videos")}>
-            WhatsApp
+            Approvals
           </button>
           {callbackSettings.data?.allowed && <details className="crm-callback-options"><summary aria-label="Incoming call settings">Calls</summary>
         {callbackSettings.data?.allowed && (
@@ -418,24 +448,55 @@ function FirmsPage() {
         </nav>
       </header>
 
-      {view === "videos" ? (
+      {view === "today" ? (
+        <FirmToday
+          apps={apps}
+          waiting={waiting.data ?? []}
+          meetings={meetingSummary.data ?? {}}
+          loading={isLoading || waiting.isLoading}
+          error={error?.message ?? waiting.error?.message ?? null}
+          onOpen={selectFirm}
+          callDisabled={callBusy || dialler.status !== "idle" || !!receiver.caller}
+          onCall={(app) => {
+            if (detailDirty && selectedId !== app.id) return selectFirm(app.id);
+            setSelectedId(app.id);
+            void callFirm(app);
+          }}
+        />
+      ) : view === "videos" ? (
         <><FirmWhatsApp admin={role.isAdmin} apps={apps} open={selectFirm}/><details className="mx-auto w-full max-w-4xl rounded-md border"><summary className="cursor-pointer p-4 font-semibold">Personalised video reviews{videoCount ? " · "+videoCount+" to check" : ""}</summary><FirmVideoQueue admin={role.isAdmin} apps={filtered} rows={videos.data ?? []} loading={isLoading || videos.isLoading} error={!!error || videos.isError} retry={() => {void videos.refetch();void queryClient.invalidateQueries({queryKey:["firm-applications"]});}} open={selectFirm}/></details></>
       ) : view === "meetings" ? (
         <FirmMeetingsView onOpenFirm={selectFirm} />
       ) : view === "missed" ? (
-        <FirmMissedCalls applications={apps} search={query} onSelect={selectFirm} />
+        <FirmMissedCalls
+          applications={apps}
+          search={query}
+          onSelect={selectFirm}
+          waitingIds={waiting.data ? new Set(waiting.data.map((w) => w.application_id)) : undefined}
+          onCall={(id) => {
+            const app = apps.find((a) => a.id === id);
+            if (!app || callBusy || dialler.status !== "idle") return;
+            setSelectedId(id);
+            void callFirm(app);
+          }}
+        />
       ) : view === "inbox" ? (
         <div className="mx-auto max-w-4xl p-4 sm:p-6">
           <div className="mb-4 flex items-center justify-between">
-            <h2 className="font-semibold">Messages & callbacks</h2>
-            <label className="flex items-center gap-2 text-sm">
-              <input
-                type="checkbox"
-                checked={unreadOnly}
-                onChange={(e) => setUnreadOnly(e.target.checked)}
-              />
-              Needs attention
-            </label>
+            <div>
+              <h2 className="font-semibold">{showAllInbox ? "All conversations" : "Waiting on you"}</h2>
+              <p className="text-xs text-muted-foreground">
+                {showAllInbox ? "Every firm you've texted or called, newest first." : "Firms that replied or rang since you last got in touch."}
+              </p>
+            </div>
+            <div className="flex rounded-md border text-sm" role="group" aria-label="Inbox filter">
+              <button type="button" aria-pressed={!showAllInbox} className={cn("px-3 py-1.5", !showAllInbox && "bg-accent font-semibold")} onClick={() => setShowAllInbox(false)}>
+                Waiting on you
+              </button>
+              <button type="button" aria-pressed={showAllInbox} className={cn("px-3 py-1.5", showAllInbox && "bg-accent font-semibold")} onClick={() => setShowAllInbox(true)}>
+                All
+              </button>
+            </div>
           </div>
           {(inbox.error || error) && (
             <p role="alert" className="text-destructive">
@@ -446,11 +507,12 @@ function FirmsPage() {
           {(inbox.data ?? [])
             .filter(
               (row) =>
-                (!unreadOnly || Number(row.unread_count) > 0) &&
+                (showAllInbox || waitingById.has(row.application_id)) &&
                 filtered.some((app) => app.id === row.application_id),
             )
             .map((row) => {
               const app = apps.find((a) => a.id === row.application_id)!;
+              const wait = waitingById.get(app.id);
               return (
                 <button
                   key={app.id}
@@ -460,10 +522,19 @@ function FirmsPage() {
                   <div className="min-w-0 flex-1">
                     <div className="font-semibold">{displayName(app)}</div>
                     <FirmDuplicateBadge count={duplicates.get(app.id)?.length ?? 0} />
-                    <p className="truncate text-sm text-muted-foreground">{row.preview}</p>
-                    <p className="mt-1 text-xs text-muted-foreground">
-                      {formatDateTime(row.last_activity_at)}
-                    </p>
+                    {wait ? (
+                      <>
+                        <p className="text-sm font-medium text-indigo-800">{waitingLabel(wait)} · {ago(wait.at)}</p>
+                        {(wait.kind === "text" || wait.kind === "whatsapp") && (
+                          <p className="truncate text-sm text-muted-foreground">“{wait.preview}”</p>
+                        )}
+                      </>
+                    ) : (
+                      <>
+                        <p className="truncate text-sm text-muted-foreground">You: {row.preview}</p>
+                        <p className="mt-1 text-xs text-muted-foreground">{formatDateTime(row.last_activity_at)}</p>
+                      </>
+                    )}
                   </div>
                   {Number(row.unread_count) > 0 && (
                     <span className="rounded-full bg-primary px-2 py-1 text-xs text-primary-foreground">
@@ -479,12 +550,12 @@ function FirmsPage() {
             !error &&
             !(inbox.data ?? []).some(
               (row) =>
-                (!unreadOnly || Number(row.unread_count) > 0) &&
+                (showAllInbox || waitingById.has(row.application_id)) &&
                 filtered.some((app) => app.id === row.application_id),
             ) && (
               <p className="py-12 text-center text-muted-foreground">
-                {unreadOnly
-                  ? "No replies or callbacks need attention."
+                {!showAllInbox
+                  ? "Nobody is waiting on you. Nice."
                   : "No conversations match this view. Open a firm from the pipeline to send a text."}
               </p>
             )}
@@ -652,7 +723,7 @@ function FirmsPage() {
         <FirmDrawer
           key={selected.id + (selected.id===linkedFirm ? linkedVideo ?? "" : "")}
           reviewVersion={selected.id===linkedFirm ? linkedVideo : undefined}
-          initialPanel={selected.id===linkedFirm && linkedVideo ? "overview" : view === "videos" ? "videos" : view === "inbox" || view === "missed" ? "messages" : "overview"}
+          initialPanel={selected.id===linkedFirm && linkedVideo ? "overview" : view === "videos" ? "videos" : "overview"}
           app={selected}
           duplicates={duplicates.get(selected.id) ?? []}
           onOpenApplication={selectFirm}
@@ -660,7 +731,10 @@ function FirmsPage() {
           notesLoading={notesLoading}
           notesError={notesError?.message}
           onRetryNotes={() => void reloadNotes()}
-          onClose={() => selectFirm(null)}
+          onClose={() => {
+            if (outcomeFor === selected.id && !detailDirty) setOutcomeFor(null);
+            selectFirm(null);
+          }}
           onMove={(stage) => move(selected, stage)}
           userId={user.id}
           canManageOffers={role.isAdmin}
@@ -671,6 +745,8 @@ function FirmsPage() {
           activeName={activeFirm ? displayName(activeFirm) : null}
           onCall={() => void callFirm(selected)}
           onDirtyChange={setDetailDirty}
+          askOutcome={outcomeFor === selected.id}
+          onOutcomeDone={() => setOutcomeFor(null)}
         />
       )}
     </div>

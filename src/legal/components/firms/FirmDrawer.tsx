@@ -1,24 +1,31 @@
-import { FirmPersonalVideo } from "./FirmPersonalVideo";
-import {FirmWalkthroughActivity} from "./FirmWalkthroughActivity";
-// Ported from the Legal app (family-law-floater/src/components/firms/FirmDrawer.tsx). Re-run the port script to refresh.
-import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { FirmVideoReview } from "./FirmVideoReview";
-import { FirmOfferPanel } from "../firm-offers/FirmOfferPanel";
-import { FirmProposalStatus } from "../firm-offers/FirmProposalStatus";
-import { SendVideoChooser } from "./FirmVideoPicker";
+// Portal-owned since Dec 2026 (originally ported from the Legal app).
+// The firm panel, top to bottom: who they are + Call/Text/Note, a three-box
+// status row (stage · next step · meeting), the one thing that needs you, then
+// Activity (one timeline) · Call guide · Details. Same width on every tab.
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import {
+  ArrowLeft,
   ArrowUpRight,
-  Video,
-  BookOpen,
-  ClipboardList,
+  ChevronDown,
+  Globe,
   Mail,
   MessageSquare,
+  MoreHorizontal,
   Phone,
+  StickyNote,
   X,
 } from "lucide-react";
 import { toast } from "sonner";
+import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/legal/components/ui/dropdown-menu";
 import {
   STAGES,
   type FirmApplication,
@@ -29,30 +36,34 @@ import {
   personName,
   fetchFirmDuplicateHistory,
 } from "@/legal/lib/firm-applications";
-import {
-  getFirmCallWorkspace,
-  retryFirmCallNotes,
-} from "@/legal/lib/firm-calling.functions";
+import { getFirmCallWorkspace } from "@/legal/lib/firm-calling.functions";
 import { usePhoneViewport } from "@/hooks/use-phone-viewport";
+import type { DiallerState } from "@/legal/hooks/use-dialler";
+import type { FirmDuplicateMatch } from "@/legal/lib/firm-duplicates";
+import { ago, friendlyDue, isOpenStage, overdueLabel, websiteFromEmail } from "@/legal/lib/firm-today";
 import { FirmContactEditor } from "./FirmContactEditor";
-import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { FirmWhatsApp } from "./FirmWhatsApp";
 import { FirmFinalVideo } from "./FirmFinalVideo";
-import { FirmDealOverview } from "./FirmDealOverview";
-import {
-  FirmConversation,
-  useFirmConversationHistory,
-} from "./FirmConversation";
+import { FirmVideoReview } from "./FirmVideoReview";
+import { FirmPersonalVideo } from "./FirmPersonalVideo";
+import { FirmWalkthroughActivity } from "./FirmWalkthroughActivity";
+import { SendVideoChooser } from "./FirmVideoPicker";
+import { FirmConversation, useFirmConversationHistory } from "./FirmConversation";
 import { FirmCallSheet } from "./FirmCallSheet";
 import { FirmCallControls } from "./FirmCallControls";
 import { StageDot } from "./firm-ui";
 import { FirmCalendlyBooking } from "./FirmCalendlyBooking";
 import { FirmGoogleMeeting } from "./FirmGoogleMeeting";
-import "./firm-crm.css";
-import type { DiallerState } from "@/legal/hooks/use-dialler";
-import type { FirmDuplicateMatch } from "@/legal/lib/firm-duplicates";
 import { FirmDuplicateNotice } from "./FirmDuplicateNotice";
 import { FirmPortalSetupButton } from "./FirmPortalSetupButton";
+import { DealEditor } from "./FirmDealOverview";
+import { FirmOfferPanel } from "../firm-offers/FirmOfferPanel";
+import { FirmProposalStatus } from "../firm-offers/FirmProposalStatus";
+import { CallOutcomePanel, MeetingBox, NeedsYou, completeOpenTasks, useFirmMeetings } from "./FirmPanelParts";
+import "./firm-crm.css";
+import "./firm-drawer.css";
+
+type Tab = "activity" | "guide" | "details";
 
 export function FirmDrawer({
   app,
@@ -75,6 +86,8 @@ export function FirmDrawer({
   onDirtyChange,
   duplicates = [],
   onOpenApplication,
+  askOutcome = false,
+  onOutcomeDone,
 }: {
   app: FirmApplication;
   notes: FirmNote[];
@@ -96,44 +109,42 @@ export function FirmDrawer({
   onDirtyChange: (dirty: boolean) => void;
   duplicates?: FirmDuplicateMatch[];
   onOpenApplication?: (id: string) => void;
+  /** Show "How did the call go?" (a call with this firm just ended). */
+  askOutcome?: boolean;
+  onOutcomeDone?: () => void;
 }) {
   const drawer = useRef<HTMLElement>(null);
-  const detailsId = useId();
-  const [detailsOpen, setDetailsOpen] = useState(false);
-
   usePhoneViewport(drawer);
-
-  const [offerOpen, setOfferOpen] = useState(false);
-  const [panel, setPanel] = useState<"guide" | "overview" | "messages" | "videos">(
-    initialPanel,
-  );
+  const queryClient = useQueryClient();
+  const [tab, setTab] = useState<Tab>("activity");
+  const [videoOpen, setVideoOpen] = useState(initialPanel === "videos");
   const [videoMode, setVideoMode] = useState<"personal" | "library">("personal");
+  const [offerOpen, setOfferOpen] = useState(false);
+  const [editor, setEditor] = useState<"tasks" | "owner" | null>(null);
+  const [compose, setCompose] = useState<{ mode: "text" | "note"; n: number }>({ mode: "text", n: 0 });
+  const [textVideoSignal, setTextVideoSignal] = useState(0);
+  const [booking, setBooking] = useState(0);
   const conversation = useFirmConversationHistory(app.id);
-  const [noteDirty, setNoteDirty] = useState(false);
-  const [contactEditors, setContactEditors] = useState<Record<string, boolean>>(
-    {},
-  );
-  const contactDirty = Object.values(contactEditors).some(Boolean);
-  const [syncingContacts, setSyncingContacts] = useState<
-    Record<string, boolean>
-  >({});
+  const meetings = useFirmMeetings(app.id);
+
+  const [contactEditors, setContactEditors] = useState<Record<string, boolean>>({});
+  const [syncingContacts, setSyncingContacts] = useState<Record<string, boolean>>({});
   const setContactSyncing = useCallback(
-    (key: string, syncing: boolean) =>
-      setSyncingContacts((current) => ({ ...current, [key]: syncing })),
+    (key: string, syncing: boolean) => setSyncingContacts((c) => ({ ...c, [key]: syncing })),
     [],
   );
   const setContactEditing = useCallback(
-    (key: string, editing: boolean) =>
-      setContactEditors((current) => ({ ...current, [key]: editing })),
+    (key: string, editing: boolean) => setContactEditors((c) => ({ ...c, [key]: editing })),
     [],
   );
   const [messageDirty, setMessageDirty] = useState(false);
-  const [textVideoSignal, setTextVideoSignal] = useState(0);
   const [sheetDirty, setSheetDirty] = useState(false);
-  const queryClient = useQueryClient();
-  const duplicateIds = duplicates
-    .map(({ application }) => application.id)
-    .sort();
+  const contactDirty = Object.values(contactEditors).some(Boolean);
+  useEffect(() => {
+    onDirtyChange(contactDirty || sheetDirty || messageDirty);
+  }, [contactDirty, sheetDirty, messageDirty, onDirtyChange]);
+
+  const duplicateIds = duplicates.map(({ application }) => application.id).sort();
   const duplicateHistory = useQuery({
     queryKey: ["firm-duplicate-history", duplicateIds, true],
     queryFn: () => fetchFirmDuplicateHistory(duplicateIds),
@@ -141,53 +152,50 @@ export function FirmDrawer({
     refetchInterval: 15_000,
   });
   const getWorkspace = useServerFn(getFirmCallWorkspace);
-  const retryNotes = useServerFn(retryFirmCallNotes);
   const workspace = useQuery({
     queryKey: ["firm-call-workspace", app.id],
     queryFn: () => getWorkspace({ data: { applicationId: app.id } }),
     refetchInterval: 5000,
   });
-  const retry = useMutation({
-    mutationFn: (callId: string) => retryNotes({ data: { callId } }),
-    onSuccess: () => {
-      void workspace.refetch();
-      void queryClient.invalidateQueries({
-        queryKey: ["firm-application-notes", app.id],
-      });
-    },
-    onError: (error: Error) =>
-      toast.error("Could not generate notes", { description: error.message }),
-  });
+  const completedCalls = workspace.data?.calls.filter((call) => call.analysis_status === "complete").length;
   useEffect(() => {
-    onDirtyChange(contactDirty || sheetDirty || messageDirty || noteDirty);
-  }, [contactDirty, sheetDirty, messageDirty, noteDirty, onDirtyChange]);
-  const completedCalls = workspace.data?.calls.filter(
-    (call) => call.analysis_status === "complete",
-  ).length;
-  useEffect(() => {
-    // Refresh the activity when a background summary arrives.
-    void queryClient.invalidateQueries({
-      queryKey: ["firm-application-notes", app.id],
-    });
+    // A background call summary arrived: refresh the activity.
+    void queryClient.invalidateQueries({ queryKey: ["firm-application-notes", app.id] });
     void queryClient.invalidateQueries({ queryKey: ["firm-note-summaries"] });
   }, [completedCalls, app.id, queryClient]);
+
   useEffect(() => {
     const escape = (event: KeyboardEvent) => {
-      // A nested calculator/dialog owns Escape while it is open.
       if (
         event.key === "Escape" &&
         !event.defaultPrevented &&
-        !(
-          event.target instanceof Element &&
-          event.target.closest('[role="dialog"]')
-        )
+        !(event.target instanceof Element && event.target.closest('[role="dialog"],[role="menu"]'))
       )
         onClose();
     };
     document.addEventListener("keydown", escape);
     return () => document.removeEventListener("keydown", escape);
   }, [onClose]);
+
+  const taskDone = useMutation({
+    mutationFn: () => completeOpenTasks(app.id),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["firm-applications"] });
+      void queryClient.invalidateQueries({ queryKey: ["firm-deal-tasks", app.id] });
+      toast.success("Marked done", { description: "Set the next step so they don't slip.", action: { label: "Set next step", onClick: () => setEditor("tasks") } });
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
   const [reviewOpen, setReviewOpen] = useState(Boolean(reviewVersion));
+  const callActive = callBusy || dialler.status !== "idle";
+  const canCall =
+    !!app.phone && !workspace.error && !workspace.isLoading && (!duplicates.length || duplicateHistory.isSuccess);
+  const write = (mode: "text" | "note") => {
+    setTab("activity");
+    setCompose((c) => ({ mode, n: c.n + 1 }));
+  };
+
   if (reviewOpen && reviewVersion) {
     return (
       <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
@@ -200,49 +208,37 @@ export function FirmDrawer({
       </Dialog>
     );
   }
-  const stageControl = (
-    <label className="crm-stage-select">
-      <StageDot stage={app.stage} />
-      <span className="sr-only">Pipeline stage</span>
-      <select
-        aria-label="Pipeline stage"
-        value={app.stage}
-        onChange={(e) => onMove(e.target.value as StageValue)}
-      >
-        {STAGES.map((stage) => (
-          <option key={stage.value} value={stage.value}>
-            {stage.label}
-          </option>
-        ))}
-      </select>
-    </label>
-  );
+
+  const website = websiteFromEmail(app.email);
+  const late = app.crm_task_due ? overdueLabel(app.crm_task_due) : null;
+  const person = personName(app);
+
   return (
     <>
-      <button
-        type="button"
-        aria-label="Close firm details"
-        onClick={onClose}
-        className="crm-backdrop"
-      />
-      <aside
-        ref={drawer}
-        aria-label={`${displayName(app)} details`}
-        className="firm-crm"
-        data-details-open={detailsOpen}
-      >
-        <header className="crm-header">
-          <div className="crm-identity">
-            <div className="crm-avatar" aria-hidden="true">
-              {displayName(app)
-                .split(/\s+/)
-                .slice(0, 2)
-                .map((word) => word[0])
-                .join("")}
+      <button type="button" aria-label="Close firm details" onClick={onClose} className="crm-backdrop" />
+      <aside ref={drawer} aria-label={`${displayName(app)} details`} className="firm-crm fd">
+        {videoOpen ? (
+          <div className="fd-sub">
+            <header className="fd-sub-head">
+              <button type="button" onClick={() => setVideoOpen(false)}>
+                <ArrowLeft size={16} /> Back
+              </button>
+              <strong>Send {app.first_name || "them"} a video</strong>
+            </header>
+            <div className="fd-sub-body">
+              <FirmPersonalVideo key={app.id} app={app.id} contact={app.first_name || ""} phone={app.phone} mode={videoMode} onMode={setVideoMode} />
+              <FirmWhatsApp app={app.id} />
+              <details className="m-4 rounded-lg border">
+                <summary className="cursor-pointer p-3 font-semibold">Automatic follow-up and video history</summary>
+                <FirmFinalVideo id={app.id} expectedName={app.first_name ?? ""} next={app.crm_video_next ?? ""} />
+                <FirmVideoReview id={app.id} admin={canManageOffers} />
+              </details>
             </div>
-            <div className="min-w-0">
-              <p className="crm-eyebrow">Firm pipeline</p>
-              <div>
+          </div>
+        ) : (
+          <>
+            <header className="fd-head">
+              <div className="fd-title">
                 <FirmContactEditor
                   app={app}
                   userId={userId}
@@ -253,8 +249,11 @@ export function FirmDrawer({
                 >
                   <h2>{displayName(app)}</h2>
                 </FirmContactEditor>
+                <button type="button" onClick={onClose} aria-label="Close firm details" className="fd-icon">
+                  <X size={19} />
+                </button>
               </div>
-              <div className="crm-contact-name">
+              <div className="fd-sub-line">
                 <FirmContactEditor
                   app={app}
                   userId={userId}
@@ -266,338 +265,278 @@ export function FirmDrawer({
                   onEditingChange={setContactEditing}
                   onSyncingChange={setContactSyncing}
                 >
-                  {personName(app)}
+                  {person === "—" ? "Add contact name" : person}
                 </FirmContactEditor>
-                {app.city ? ` · ${app.city}` : ""}
+                {app.city && <span>· {app.city}</span>}
+                <span>· applied {ago(app.created_at)}</span>
               </div>
-            </div>
-          </div>
-          <div className="crm-header-actions">
-            <button
-              type="button"
-              className="crm-phone-details"
-              aria-label="Firm details"
-              aria-expanded={detailsOpen}
-              aria-controls={detailsId + "-contacts " + detailsId + "-actions"}
-              onClick={() => setDetailsOpen((open) => !open)}
-            >
-              Details
-            </button>
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Close firm details"
-              className="crm-close"
-            >
-              <X size={19} />
-            </button>
-          </div>
-        </header>
-        <div id={detailsId + "-contacts"} className="crm-contact-bar">
-          <div className="crm-contact-links">
-            <FirmContactEditor
-              app={app}
-              userId={userId}
-              label="Phone number"
-              fields={[{ key: "phone", label: "Phone number", type: "tel" }]}
-              onEditingChange={setContactEditing}
-              onSyncingChange={setContactSyncing}
-            >
-              <Phone size={13} />
-              {app.phone || "Add phone number"}
-            </FirmContactEditor>
-            <FirmContactEditor
-              app={app}
-              userId={userId}
-              label="Email"
-              fields={[{ key: "email", label: "Email", type: "email" }]}
-              onEditingChange={setContactEditing}
-              onSyncingChange={setContactSyncing}
-            >
-              <Mail size={13} />
-              {app.email ? (
-                <a href={`mailto:${app.email}`}>
-                  <span>{app.email}</span>
-                  <ArrowUpRight size={12} />
-                </a>
-              ) : (
-                "Add email"
-              )}
-            </FirmContactEditor>
-          </div>
-          {panel !== "overview" && stageControl}
-        </div>
-        {!app.crm_ready && <FirmCalendlyBooking app={app} />}
-        <FirmGoogleMeeting app={app} compact={panel === "messages"} />
-        <FirmDuplicateNotice
-          matches={duplicates}
-          history={duplicateHistory.data}
-          loading={duplicateHistory.isLoading}
-          error={duplicateHistory.isError}
-          onRetry={() => void duplicateHistory.refetch()}
-          onOpen={(id) => onOpenApplication?.(id)}
-        />
-        <div id={detailsId + "-actions"} className="crm-firm-actions">
-          {canSetUpPortal && (
-            <FirmPortalSetupButton
-              applicationId={app.id}
-              contactSaving={Object.values(syncingContacts).some(Boolean)}
-            />
-          )}
-          {canManageOffers && (
-            <button
-              type="button"
-              className="text-sm font-semibold text-primary"
-              onClick={() => setOfferOpen(true)}
-            >
-              Proposal →
-            </button>
-          )}
-        </div>
-        <div
-          className="crm-mobile-tabs crm-workspace-tabs"
-          role="tablist"
-          aria-label="Firm workspace"
-        >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={panel === "overview"}
-            onClick={() => setPanel("overview")}
-          >
-            <ClipboardList size={15} /> Overview
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={panel === "messages"}
-            onClick={() => setPanel("messages")}
-          >
-            <MessageSquare size={15} /> Messages &amp; calls
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={panel === "guide"}
-            onClick={() => setPanel("guide")}
-          >
-            <BookOpen size={15} /> Call guide
-          </button>
-          <button type="button" role="tab" aria-selected={panel === "videos"} onClick={() => { setVideoMode("personal"); setPanel("videos"); }}>
-            <Video size={15} /> WhatsApp
-          </button>
-        </div>
-        <div className="crm-workspace">
-          {panel === "videos" && <div className="crm-notes-panel"><FirmPersonalVideo key={app.id} app={app.id} contact={app.first_name || ""} phone={app.phone} mode={videoMode} onMode={setVideoMode}/><FirmWhatsApp app={app.id}/><details className="m-4 rounded-lg border"><summary className="cursor-pointer p-3 font-semibold">Automatic follow-up and video history</summary><FirmFinalVideo id={app.id} expectedName={app.first_name ?? ""} next={app.crm_video_next ?? ""}/><FirmVideoReview id={app.id} admin={canManageOffers}/></details></div>}
-          <div className="crm-guide-panel" hidden={panel !== "guide"}>
-            {workspace.isLoading ||
-            (!workspace.isFetchedAfterMount && !workspace.error) ? (
-              <p className="p-5 text-sm text-muted-foreground">
-                Loading call sheet…
-              </p>
-            ) : workspace.error && !workspace.data ? (
-              <div className="p-5 text-sm text-destructive">
-                <p>Could not load the call sheet. {workspace.error.message}</p>
-                <button
-                  className="mt-2 underline"
-                  onClick={() => void workspace.refetch()}
-                >
-                  Retry
-                </button>
-              </div>
-            ) : (
-              workspace.data && (
-                <FirmCallSheet
-                  applicationId={app.id}
+              <div className="fd-contacts">
+                <FirmContactEditor
+                  app={app}
                   userId={userId}
-                  contactName={app.first_name || ""}
-                  repName={repName}
-                  initialAnswers={workspace.data.answers}
-                  onSavingChange={setSheetDirty}
-                />
-              )
-            )}
-          </div>
-          <div className="crm-notes-panel" hidden={panel !== "overview"}>
-            <div className="px-4 pt-4">
-              <SendVideoChooser
-                firstName={app.first_name}
-                onText={() => {
-                  setPanel("messages");
-                  setTextVideoSignal((n) => n + 1);
-                }}
-                onWhatsApp={() => {setVideoMode("library"); setPanel("videos");}}
-                onPersonal={() => {setVideoMode("personal"); setPanel("videos");}}
-              />
-            </div>
-            {panel === "overview" && <FirmWalkthroughActivity key={app.id} app={app.id}/>}
-            {canManageOffers && (
-              <div className="px-4 pt-4">
-                <FirmProposalStatus applicationId={app.id} onOpen={() => setOfferOpen(true)} />
+                  label="Phone number"
+                  fields={[{ key: "phone", label: "Phone number", type: "tel" }]}
+                  onEditingChange={setContactEditing}
+                  onSyncingChange={setContactSyncing}
+                >
+                  <Phone size={13} />
+                  {app.phone || "Add phone"}
+                </FirmContactEditor>
+                <FirmContactEditor
+                  app={app}
+                  userId={userId}
+                  label="Email"
+                  fields={[{ key: "email", label: "Email", type: "email" }]}
+                  onEditingChange={setContactEditing}
+                  onSyncingChange={setContactSyncing}
+                >
+                  <Mail size={13} />
+                  {app.email ? (
+                    <a href={`mailto:${app.email}`}>
+                      <span>{app.email}</span>
+                    </a>
+                  ) : (
+                    "Add email"
+                  )}
+                </FirmContactEditor>
+                {website && (
+                  <a className="fd-web" href={`https://${website}`} target="_blank" rel="noreferrer">
+                    <Globe size={13} /> {website} <ArrowUpRight size={12} />
+                  </a>
+                )}
               </div>
-            )}
-            {app.crm_video_next && <button className="crm-video-shortcut" onClick={()=>setPanel("videos")}><Video size={16}/> WhatsApp and video history <span aria-hidden>→</span></button>}
-            <FirmDealOverview
-              stageControl={stageControl}
-              app={app}
-              notes={notes}
-              loading={notesLoading}
-              error={notesError}
-              onRetry={onRetryNotes}
-              onDraftChange={setNoteDirty}
-              editable
-              conversation={conversation}
-              calls={workspace.data?.calls}
-              callHistory={
-                <div className="deal-calls space-y-3">
-                  {workspace.isLoading && <p role="status">Loading calls…</p>}
-                  {workspace.error && (
-                    <p role="alert">
-                      Could not load calls.{" "}
-                      <button onClick={() => void workspace.refetch()}>
-                        Retry
-                      </button>
-                    </p>
-                  )}
-                  {workspace.isSuccess && !workspace.data?.calls.length && (
-                    <p className="text-xs text-muted-foreground">
-                      <Phone size={24} className="mb-3 opacity-40" />
-                      Your call history starts here.
-                      <br />
-                      Call this firm to capture a recording and automatic notes.
-                    </p>
-                  )}
-                  {workspace.data?.calls.map((call) => (
-                    <article
-                      key={call.id}
-                      className="space-y-2 rounded-lg border border-border bg-background p-3 text-xs"
-                    >
-                      <div className="flex justify-between gap-2">
-                        <span className="font-medium capitalize">
-                          {call.direction === "inbound"
-                            ? "Incoming · "
-                            : "Outgoing · "}
-                          {call.status.replaceAll("-", " ")}
-                        </span>
-                        <span className="text-muted-foreground">
-                          {call.duration_seconds != null
-                            ? `${call.duration_seconds}s`
-                            : ""}
-                        </span>
-                      </div>
-                      <p className="text-muted-foreground">
-                        {formatDateTime(call.created_at)}
-                      </p>
-                      {call.summary ? (
-                        <details>
-                          <summary className="cursor-pointer font-medium">
-                            AI call notes
-                          </summary>
-                          <p className="mt-2 whitespace-pre-wrap leading-relaxed">
-                            {call.summary}
-                          </p>
-                        </details>
-                      ) : (
-                        <p className="text-muted-foreground">
-                          {call.analysis_status === "processing"
-                            ? "Generating call notes…"
-                            : call.analysis_status === "failed"
-                              ? "Automatic notes need a retry."
-                              : call.has_recording
-                                ? "Recording ready for notes."
-                                : [
-                                      "completed",
-                                      "busy",
-                                      "no-answer",
-                                      "failed",
-                                      "canceled",
-                                    ].includes(call.status)
-                                  ? "Recording unavailable. Automatic notes need a recording."
-                                  : "Waiting for the call to finish."}
-                        </p>
-                      )}
-                      {(call.has_recording ||
-                        call.transcript ||
-                        call.status === "completed" ||
-                        call.status === "voicemail") &&
-                        !call.summary && (
-                          <button
-                            type="button"
-                            disabled={retry.isPending}
-                            onClick={() => retry.mutate(call.id)}
-                            className="text-primary underline disabled:opacity-40"
-                          >
-                            {retry.isPending && retry.variables === call.id
-                              ? "Generating…"
-                              : call.has_recording || call.transcript
-                                ? "Retry notes"
-                                : "Check recording & rebuild notes"}
-                          </button>
-                        )}
-                      {call.transcript && (
-                        <details>
-                          <summary className="cursor-pointer text-muted-foreground">
-                            Transcript
-                          </summary>
-                          <p className="mt-2 whitespace-pre-wrap leading-relaxed">
-                            {call.transcript}
-                          </p>
-                        </details>
-                      )}
-                    </article>
+              <div className="fd-actions">
+                <button type="button" className="fd-primary" disabled={!canCall || callActive} onClick={onCall}>
+                  <Phone size={15} /> {callActive ? "On a call" : "Call"}
+                </button>
+                <button type="button" onClick={() => write("text")}>
+                  <MessageSquare size={15} /> Text
+                </button>
+                <button type="button" onClick={() => write("note")}>
+                  <StickyNote size={15} /> Note
+                </button>
+                <DropdownMenu>
+                  <DropdownMenuTrigger className="fd-more" aria-label="More actions">
+                    <MoreHorizontal size={16} /> More <ChevronDown size={13} />
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="legal-scope min-w-52">
+                    <DropdownMenuItem onSelect={() => setBooking((n) => n + 1)}>Book a meeting</DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => { setVideoMode("personal"); setVideoOpen(true); }}>Send a video</DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => { write("text"); setTextVideoSignal((n) => n + 1); }}>Text a video link</DropdownMenuItem>
+                    {canManageOffers && <DropdownMenuItem onSelect={() => setOfferOpen(true)}>Proposal</DropdownMenuItem>}
+                    <DropdownMenuSeparator />
+                    {app.crm_ready && <DropdownMenuItem onSelect={() => setEditor("owner")}>{app.crm_owner_name ? "Change owner" : "Assign an owner"}</DropdownMenuItem>}
+                    <DropdownMenuItem onSelect={() => setTab("details")}>All details</DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </div>
+            </header>
+
+            <div className="fd-status">
+              <label className="fd-cell">
+                <small>
+                  <StageDot stage={app.stage} /> Stage
+                </small>
+                <select aria-label="Pipeline stage" value={app.stage} onChange={(e) => onMove(e.target.value as StageValue)}>
+                  {STAGES.map((stage) => (
+                    <option key={stage.value} value={stage.value}>
+                      {stage.label}
+                    </option>
                   ))}
-                </div>
-              }
-            >
-              <details className="crm-source text-xs text-muted-foreground">
-                <summary className="cursor-pointer">Application source</summary>
-                <dl className="mt-2 space-y-2">
-                  {[
-                    ["Applied", formatDateTime(app.created_at)],
-                    ["Ad", app.ad_name],
-                    ["Ad set", app.adset_name],
-                    ["Campaign", app.campaign_name],
-                  ].map(([label, value]) => (
-                    <div key={label}>
-                      <dt>{label}</dt>
-                      <dd className="text-foreground">{value || "—"}</dd>
-                    </div>
-                  ))}
-                </dl>
-              </details>
-            </FirmDealOverview>
-          </div>
-          <div className="deal-communications" hidden={panel !== "messages"}>
-            <FirmConversation
+                </select>
+              </label>
+              <button
+                type="button"
+                className={"fd-cell " + (late ? "red" : !app.crm_task_due && isOpenStage(app.stage) ? "muted" : "")}
+                onClick={() => setEditor("tasks")}
+                disabled={!app.crm_ready}
+              >
+                <small>Next step</small>
+                <strong>{app.crm_task_title || (isOpenStage(app.stage) ? "Set a next step" : "None")}</strong>
+                {app.crm_task_due && <span>{late && late !== "overdue" ? late : friendlyDue(app.crm_task_due)}</span>}
+              </button>
+              <MeetingBox key={booking} app={app} meetings={meetings} openBooking={booking > 0} />
+            </div>
+
+            <NeedsYou
               app={app}
-              userId={userId}
-              history={conversation}
+              messages={conversation.messages}
               calls={workspace.data?.calls ?? []}
-              callsError={workspace.error?.message}
-              onDirtyChange={setMessageDirty}
-              openVideoPicker={textVideoSignal}
+              callsLoaded={workspace.isSuccess}
+              meetings={meetings}
+              canCall={canCall && !callActive}
+              onReply={() => write("text")}
+              onCall={onCall}
+              onVideo={() => { setVideoMode("library"); setVideoOpen(true); }}
+              onNextStep={() => setEditor("tasks")}
+              onTaskDone={() => taskDone.mutate()}
             />
-          </div>
-        </div>
-        <FirmCallControls
-          dialler={dialler}
-          busy={callBusy}
-          activeName={activeName}
-          canCall={
-            !!app.phone &&
-            !workspace.error &&
-            !workspace.isLoading &&
-            (!duplicates.length || duplicateHistory.isSuccess)
-          }
-          onCall={onCall}
-        />
+            <FirmDuplicateNotice
+              matches={duplicates}
+              history={duplicateHistory.data}
+              loading={duplicateHistory.isLoading}
+              error={duplicateHistory.isError}
+              onRetry={() => void duplicateHistory.refetch()}
+              onOpen={(id) => onOpenApplication?.(id)}
+            />
+
+            <nav className="fd-tabs" role="tablist" aria-label="Firm workspace">
+              {(
+                [
+                  ["activity", "Activity"],
+                  ["guide", "Call guide"],
+                  ["details", "Details"],
+                ] as const
+              ).map(([key, label]) => (
+                <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => setTab(key)}>
+                  {label}
+                </button>
+              ))}
+            </nav>
+
+            <div className="fd-body">
+              <div className="fd-pane fd-activity-pane" hidden={tab !== "activity"}>
+                <FirmConversation
+                  app={app}
+                  userId={userId}
+                  history={conversation}
+                  calls={workspace.data?.calls ?? []}
+                  callsError={workspace.error?.message}
+                  onDirtyChange={setMessageDirty}
+                  openVideoPicker={textVideoSignal}
+                  notes={notes}
+                  noteApp={app}
+                  compose={compose}
+                  bare
+                />
+                {notesError && (
+                  <p role="alert" className="fd-hint px-5">
+                    Could not load notes. <button className="underline" onClick={onRetryNotes}>Retry</button>
+                  </p>
+                )}
+                {notesLoading && <p className="fd-hint px-5">Loading notes…</p>}
+              </div>
+              <div className="fd-pane fd-guide-pane" hidden={tab !== "guide"}>
+                {workspace.isLoading || (!workspace.isFetchedAfterMount && !workspace.error) ? (
+                  <p className="p-5 text-sm text-muted-foreground">Loading call guide…</p>
+                ) : workspace.error && !workspace.data ? (
+                  <div className="p-5 text-sm text-destructive">
+                    <p>Could not load the call guide. {workspace.error.message}</p>
+                    <button className="mt-2 underline" onClick={() => void workspace.refetch()}>Retry</button>
+                  </div>
+                ) : (
+                  workspace.data && (
+                    <FirmCallSheet
+                      applicationId={app.id}
+                      userId={userId}
+                      contactName={app.first_name || ""}
+                      repName={repName}
+                      initialAnswers={workspace.data.answers}
+                      onSavingChange={setSheetDirty}
+                    />
+                  )
+                )}
+              </div>
+              {tab === "details" && (
+                <div className="fd-pane fd-details">
+                  {canManageOffers && (
+                    <section>
+                      <h3>Proposal</h3>
+                      <FirmProposalStatus applicationId={app.id} onOpen={() => setOfferOpen(true)} />
+                    </section>
+                  )}
+                  <section>
+                    <h3>Meetings</h3>
+                    <FirmCalendlyBooking app={app} />
+                    <FirmGoogleMeeting app={app} />
+                  </section>
+                  <section>
+                    <h3>Videos</h3>
+                    <div className="px-1">
+                      <SendVideoChooser
+                        firstName={app.first_name}
+                        onText={() => { write("text"); setTextVideoSignal((n) => n + 1); }}
+                        onWhatsApp={() => { setVideoMode("library"); setVideoOpen(true); }}
+                        onPersonal={() => { setVideoMode("personal"); setVideoOpen(true); }}
+                      />
+                    </div>
+                    <FirmWalkthroughActivity key={app.id} app={app.id} />
+                  </section>
+                  <section>
+                    <h3>Deal</h3>
+                    <dl className="fd-facts">
+                      <div>
+                        <dt>Owner</dt>
+                        <dd>
+                          {app.crm_owner_name || "Nobody yet"}{" "}
+                          {app.crm_ready && (
+                            <button type="button" className="fd-link" onClick={() => setEditor("owner")}>
+                              Change
+                            </button>
+                          )}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt>Next step</dt>
+                        <dd>
+                          {app.crm_task_title ? `${app.crm_task_title} · ${friendlyDue(app.crm_task_due!)}` : "None"}{" "}
+                          {app.crm_ready && (
+                            <button type="button" className="fd-link" onClick={() => setEditor("tasks")}>
+                              All tasks
+                            </button>
+                          )}
+                        </dd>
+                      </div>
+                    </dl>
+                  </section>
+                  <section>
+                    <h3>Where they came from</h3>
+                    <dl className="fd-facts">
+                      {[
+                        ["Applied", formatDateTime(app.created_at)],
+                        ["Campaign", app.campaign_name],
+                        ["Ad set", app.adset_name],
+                        ["Ad", app.ad_name],
+                      ].map(([label, value]) => (
+                        <div key={label}>
+                          <dt>{label}</dt>
+                          <dd>{value || "—"}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                  </section>
+                  {canSetUpPortal && (
+                    <section>
+                      <h3>Firm portal</h3>
+                      <FirmPortalSetupButton applicationId={app.id} contactSaving={Object.values(syncingContacts).some(Boolean)} />
+                    </section>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {askOutcome && !callActive ? (
+              <CallOutcomePanel
+                app={app}
+                userId={userId}
+                onMove={(stage) => onMove(stage as StageValue)}
+                onBookMeeting={() => setBooking((n) => n + 1)}
+                onClose={() => onOutcomeDone?.()}
+              />
+            ) : (
+              callActive && <FirmCallControls dialler={dialler} busy={callBusy} activeName={activeName} canCall={canCall} onCall={onCall} />
+            )}
+          </>
+        )}
       </aside>
-      {canManageOffers && offerOpen && (
-        <FirmOfferPanel app={app} onClose={() => setOfferOpen(false)} />
+      {editor && (
+        <DealEditor key={editor} panel={editor} app={app} notes={notes} editable onClose={() => setEditor(null)} />
       )}
+      {canManageOffers && offerOpen && <FirmOfferPanel app={app} onClose={() => setOfferOpen(false)} />}
     </>
   );
 }
+
 export function StageLegendDot({ stage }: { stage: string }) {
   return <StageDot stage={stage} />;
 }

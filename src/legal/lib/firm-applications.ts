@@ -8,12 +8,12 @@ import { collectPages } from "./collect-pages";
 export const STAGES = [
   { value: "new", label: "New" },
   { value: "no_answer", label: "No answer" },
-  { value: "follow_up", label: "Follow ups" },
+  { value: "follow_up", label: "Follow up" },
   { value: "calendly_booked", label: "Calendly booked" },
-  { value: "zoom_booked", label: "Zoom booked" },
+  { value: "zoom_booked", label: "Meeting booked" },
   { value: "proposal_sent", label: "Proposal sent" },
   { value: "signed", label: "Signed" },
-  { value: "dead", label: "Dead" },
+  { value: "dead", label: "Lost" },
 ] as const;
 
 export type StageValue = (typeof STAGES)[number]["value"];

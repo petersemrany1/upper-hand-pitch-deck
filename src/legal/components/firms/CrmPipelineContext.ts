@@ -11,3 +11,6 @@ export type FirmPipelineProps = {
 
 export const CrmPipelineContext =
   createContext<ComponentType<FirmPipelineProps> | null>(null);
+
+/** Which business the CRM page shows around the firm pipeline ("both" keeps the board first). */
+export const CrmBusinessViewContext = createContext<"legal" | "both">("legal");

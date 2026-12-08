@@ -79,6 +79,65 @@ export const getFirmConversationInbox = createServerFn({ method: "POST" })
     return data as FirmConversationOverview[];
   });
 
+/**
+ * Firms whose last word was theirs (Today list, Inbox, board cards). Reads the
+ * last 60 days of texts and calls with the caller's own permissions.
+ */
+export const getFirmWaitingOnUs = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await assertFirmPipelineAccess(context.supabase);
+    const db = context.supabase as SupabaseClient;
+    const since = new Date(Date.now() - 60 * 86_400_000).toISOString();
+    const [messages, calls] = await Promise.all([
+      db
+        .from("firm_application_messages")
+        .select("application_id,direction,created_at,body,local_number,status")
+        .gte("created_at", since)
+        .order("created_at", { ascending: false })
+        .limit(5000),
+      db
+        .from("firm_application_calls")
+        .select("application_id,direction,status,created_at")
+        .gte("created_at", since)
+        .order("created_at", { ascending: false })
+        .limit(5000),
+    ]);
+    if (messages.error || calls.error) throw new Error(messages.error?.message ?? calls.error?.message);
+    const { waitingOnUs } = await import("./firm-today");
+    const { isFirmWhatsApp } = await import("./firm-conversations");
+    type Row = { application_id: string | null; direction: string; created_at: string };
+    const events = [
+      ...((messages.data ?? []) as (Row & { body: string; local_number: string | null; status: string | null })[])
+        // Failed sends never reached them, so they don't count as our reply.
+        .filter((m) => m.application_id && !(m.direction !== "inbound" && ["failed", "undelivered", "rejected"].includes(m.status ?? "")))
+        .map((m) => ({
+          application_id: m.application_id!,
+          direction: m.direction === "inbound" ? ("inbound" as const) : ("outbound" as const),
+          at: m.created_at,
+          kind: isFirmWhatsApp({ local_number: m.local_number, body: m.body ?? "" }) ? ("whatsapp" as const) : ("text" as const),
+          preview: (m.body ?? "").slice(0, 240),
+        })),
+      ...((calls.data ?? []) as (Row & { status: string })[])
+        .filter((c) => c.application_id && !(c.direction !== "inbound" && ["failed", "canceled"].includes(c.status)))
+        .map((c) => ({
+          application_id: c.application_id!,
+          direction: c.direction === "inbound" ? ("inbound" as const) : ("outbound" as const),
+          at: c.created_at,
+          kind:
+            c.direction !== "inbound"
+              ? ("call" as const)
+              : c.status === "voicemail"
+                ? ("voicemail" as const)
+                : ["missed", "no-answer", "declined", "busy"].includes(c.status)
+                  ? ("missed" as const)
+                  : ("call" as const),
+          preview: c.status === "voicemail" ? "Voicemail" : "Call",
+        })),
+    ];
+    return waitingOnUs(events);
+  });
+
 /** Shared history includes missed calls even after later messages or outgoing calls. */
 export const getMissedFirmCalls = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])

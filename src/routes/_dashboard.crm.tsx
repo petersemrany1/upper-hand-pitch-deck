@@ -13,8 +13,10 @@ import { SidebarTrigger } from "@/components/ui/sidebar";
 import { NotificationBell } from "@/components/NotificationBell";
 import { CrmCallAlerts } from "@/components/business/CrmCallAlerts";
 import { ClinicMetaLeads } from "@/components/ClinicMetaLeads";
-import { dealMeeting, dealTime, meetingLabel, type DealFields } from "@/legal/lib/firm-deal";
-import { CrmPipelineContext, type FirmPipelineProps } from "@/legal/components/firms/CrmPipelineContext";
+import { dealTime, type DealFields } from "@/legal/lib/firm-deal";
+import { cardStatus } from "@/legal/lib/firm-today";
+import type { FirmApplication } from "@/legal/lib/firm-applications";
+import { CrmBusinessViewContext, CrmPipelineContext, type FirmPipelineProps } from "@/legal/components/firms/CrmPipelineContext";
 import { useLegalMayOpen } from "@/legal/runtime/legal-menu";
 import { ChevronDown, ChevronRight, ExternalLink, KanbanSquare, LayoutList, Loader2, Mail, MapPin, Phone, Search, X } from "lucide-react";
 import { toast } from "sonner";
@@ -41,11 +43,11 @@ import {
 
 export const Route = createFileRoute("/_dashboard/crm")({
   head: () => ({ meta: [{ title: "CRM" }], links: [{ rel: "manifest", href: "/crm.webmanifest" }, { rel: "apple-touch-icon", href: "/crm-icon-192.png" }] }),
-  validateSearch: (s: Record<string, unknown>): { biz?: BusinessView; tab?: "meta-leads" | "videos" | "whatsapp" | "inbox" | "missed" | "meetings"; firm?: string; video?: string } => ({
+  validateSearch: (s: Record<string, unknown>): { biz?: BusinessView; tab?: "meta-leads" | "videos" | "whatsapp" | "inbox" | "missed" | "meetings" | "today" | "pipeline"; firm?: string; video?: string } => ({
     biz: s.tab === "firms" ? "legal" : s.biz === "hair" || s.biz === "legal" || s.biz === "both" ? s.biz : undefined,
     firm: typeof s.firm === "string" && /^[0-9a-f-]{36}$/i.test(s.firm) ? s.firm : undefined,
     video: typeof s.video === "string" && /^[0-9a-f-]{36}$/i.test(s.video) ? s.video : undefined,
-    tab: s.tab === "meta-leads" || s.tab === "videos" || s.tab === "whatsapp" || s.tab === "inbox" || s.tab === "missed" || s.tab === "meetings" ? s.tab : undefined,
+    tab: s.tab === "meta-leads" || s.tab === "videos" || s.tab === "whatsapp" || s.tab === "inbox" || s.tab === "missed" || s.tab === "meetings" || s.tab === "today" || s.tab === "pipeline" ? s.tab : undefined,
   }),
   component: CrmPage,
 });
@@ -146,7 +148,8 @@ function firmRecord(r: LegalRow): CrmRecord {
     createdAt: r.created_at,
     nextAt: r.calendly_start_at ?? null,
     videoNext: r.crm_video_next,
-    deal: r.crm_ready ? r : undefined,
+    // Every firm carries its deal fields so the card can say what's next.
+    deal: r,
     source: r.ad_name || r.campaign_name,
   };
 }
@@ -239,11 +242,13 @@ function CrmPage() {
             <div className="p-6 text-sm">Loading pipeline…</div>
           ) : view !== "hair" && firmsOk ? (
             <CrmPipelineContext.Provider value={FirmPipeline}>
-              <div className="crm-firms-host flex min-h-0 flex-1 flex-col overflow-hidden pt-2">
-                <Suspense fallback={<div className="p-6 text-sm">Loading pipeline…</div>}>
-                  <LegalFirmsView />
-                </Suspense>
-              </div>
+              <CrmBusinessViewContext.Provider value={view === "both" ? "both" : "legal"}>
+                <div className="crm-firms-host flex min-h-0 flex-1 flex-col overflow-hidden pt-2">
+                  <Suspense fallback={<div className="p-6 text-sm">Loading pipeline…</div>}>
+                    <LegalFirmsView />
+                  </Suspense>
+                </div>
+              </CrmBusinessViewContext.Provider>
             </CrmPipelineContext.Provider>
           ) : (
             <PipelineView hairOnly />
@@ -589,40 +594,26 @@ function useFirmMeetingSummary(enabled: boolean): MeetingSummary {
   return summary;
 }
 
-/** "Google Meet · Mon 7 Dec, 10:00am · confirmed" on the card itself. */
-function MeetingLine({ r }: { r: CrmRecord }) {
-  const s = useContext(MeetingSummaryContext)[r.id];
-  if (r.business !== "legal" || !s || (!s.next && !s.last)) return null;
-  if (s.next)
-    return (
-      <div
-        className={"mt-1.5 rounded px-1.5 py-1 text-[11px] font-semibold " + (s.next.needsCall ? "bg-amber-100 text-amber-900" : s.next.confirmed ? "bg-emerald-50 text-emerald-800" : "bg-indigo-50 text-indigo-800")}
-      >
-        📅 Meet set · {dealTime(s.next.at, s.next.zone)}
-        {s.next.needsCall ? " · call them" : s.next.confirmed ? " · confirmed ✓" : " · awaiting YES"}
-      </div>
-    );
-  const last = s.last!;
-  if (last.outcome === "showed")
-    return <div className="mt-1.5 rounded bg-emerald-50 px-1.5 py-1 text-[11px] font-semibold text-emerald-800">✓ Showed up · {dealTime(last.at, last.zone)}</div>;
-  if (last.outcome === "no_show")
-    return <div className="mt-1.5 rounded bg-red-50 px-1.5 py-1 text-[11px] font-semibold text-red-700">✗ No-show · {dealTime(last.at, last.zone)}</div>;
-  return <div className="mt-1.5 text-[11px] text-neutral-600">Met · {dealTime(last.at, last.zone)} · <span className="text-amber-700">did they show?</span></div>;
-}
+const STATUS_TONE: Record<string, string> = {
+  blue: "text-indigo-800",
+  red: "text-red-700",
+  amber: "text-amber-800",
+  green: "text-emerald-800",
+  grey: "text-neutral-600",
+};
 
-function DealCardDetails({ r }: {r: CrmRecord}) {
-  const google = useContext(MeetingSummaryContext)[r.id];
-  if (!r.deal) return null;
-  const d=r.deal;
-  const note = d.crm_pin_preview ?? d.crm_latest_note;
-  const meeting=google && (google.next || google.last) ? null : dealMeeting({...d,calendly_start_at:r.nextAt});
-  return <div className="mt-2 space-y-1 border-t border-neutral-100 pt-2 text-[11px] leading-snug text-neutral-600">
-    {d.crm_owner_name && <div>Owner · {d.crm_owner_name}</div>}
-    {meeting && <div className={meetingLabel(meeting)==="Next meeting" ? "font-semibold text-indigo-800" : ""}>{meetingLabel(meeting)} · {dealTime(meeting.at,meeting.zone)}</div>}
-    {d.crm_task_title && d.crm_task_due && <div className={Date.parse(d.crm_task_due)<Date.now() ? "font-medium text-amber-800" : ""}>{Date.parse(d.crm_task_due)<Date.now()?"Overdue":"Next task"} · {d.crm_task_title} · {dealTime(d.crm_task_due)}{d.crm_task_owner && " · "+d.crm_task_owner}</div>}
-    {note && <div className="line-clamp-2 text-neutral-700" title={note}>{d.crm_pin_id ? "Pinned" : "Latest note"} · {note}</div>}
-    {d.crm_last_contact_at && <div className="line-clamp-2" title={d.crm_last_contact_preview ?? undefined}>Latest contact · {fmtDay(d.crm_last_contact_at)}{d.crm_last_contact_preview && " · " + d.crm_last_contact_preview}</div>}
-  </div>;
+/** One line on a law-firm card: a reply, the meeting, or the next step. */
+function DealCardDetails({ r }: { r: CrmRecord }) {
+  const meeting = useContext(MeetingSummaryContext)[r.id];
+  if (r.business !== "legal" || !r.deal) return null;
+  const status = cardStatus({ ...r.deal, id: r.id, stage: r.stage } as FirmApplication, r.deal.crm_waiting ? { ...r.deal.crm_waiting, application_id: r.id } : undefined, meeting);
+  if (!status) return null;
+  return (
+    <div className={"mt-1.5 flex items-start gap-1.5 text-[12px] font-medium leading-snug " + STATUS_TONE[status.tone]}>
+      <span aria-hidden className={"mt-[5px] h-1.5 w-1.5 shrink-0 rounded-full " + (status.tone === "grey" ? "bg-neutral-400" : "bg-current")} />
+      <span className="line-clamp-2">{status.text}</span>
+    </div>
+  );
 }
 function RecordCard({
   r,
@@ -662,9 +653,7 @@ function RecordCard({
         {r.nextAt && !r.deal && !meet && <span style={{ color: c.fg }}>{r.business === "legal" ? "Meeting" : "Follow up"} {fmtDay(r.nextAt)}</span>}
         <span className="ml-auto">{age === 0 ? "today" : `${age}d`}</span>
       </div>
-      {r.videoNext && <p className="mt-2 rounded bg-blue-50 px-2 py-1 text-xs text-blue-900">Video · {r.videoNext}</p>}
       <HalfDoneTag r={r} />
-      <MeetingLine r={r} />
       <DealCardDetails r={r} />
     </button>
   );
@@ -683,7 +672,7 @@ function ListView({ rows, onOpen, compact }: { compact: boolean; rows: CrmRecord
           <span className="min-w-0">
             <strong className="block">{r.name}</strong>
             {r.person && r.person.trim().toLowerCase()!==r.name.trim().toLowerCase() && <span className="block text-xs text-neutral-600">{r.person}</span>}
-            {r.videoNext && <span className="block text-xs text-blue-900">Video · {r.videoNext}</span>}
+            <DealCardDetails r={r} />
             <span className="block text-xs text-neutral-700">{stageDef(r.business, r.stage).label}</span>
             <HalfDoneTag r={r} />
           </span>
@@ -700,7 +689,7 @@ function ListView({ rows, onOpen, compact }: { compact: boolean; rows: CrmRecord
             <th className="px-3 py-2 font-medium">Business</th>
             <th className="px-3 py-2 font-medium">Name</th>
             <th className="px-3 py-2 font-medium">Stage</th>
-            {showDeal && <th className="px-3 py-2 font-medium">Deal overview</th>}
+            {showDeal && <th className="px-3 py-2 font-medium">What's next</th>}
             <th className="hidden px-3 py-2 font-medium md:table-cell">City</th>
             <th className="hidden px-3 py-2 font-medium md:table-cell">Phone</th>
             <th className="px-3 py-2 font-medium">Added</th>
@@ -713,7 +702,6 @@ function ListView({ rows, onOpen, compact }: { compact: boolean; rows: CrmRecord
               <td className="px-3 py-2">
                 <button type="button" className="font-semibold text-left hover:underline" onClick={e=>{e.stopPropagation();onOpen(r);}}>{r.name}</button>
                 {r.person && r.person.trim().toLowerCase()!==r.name.trim().toLowerCase() && <div className="text-xs" style={{ color: "#6b6b68" }}>{r.person}</div>}
-                {r.videoNext && <div className="text-xs text-blue-900">Video · {r.videoNext}</div>}
               </td>
               <td className="px-3 py-2" style={{ color: "#3f3f3c" }}>{stageDef(r.business, r.stage).label}<HalfDoneTag r={r} /></td>
               {showDeal && <td className="min-w-48 max-w-80 px-3 py-2"><DealCardDetails r={r} /></td>}

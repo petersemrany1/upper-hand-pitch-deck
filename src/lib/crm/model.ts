@@ -41,12 +41,12 @@ export const HAIR_STAGES: StageDef[] = [
 export const LEGAL_STAGES: StageDef[] = [
   { value: "new", label: "New", phase: "new" },
   { value: "no_answer", label: "No answer", phase: "contacting" },
-  { value: "follow_up", label: "Follow ups", phase: "follow_up" },
+  { value: "follow_up", label: "Follow up", phase: "follow_up" },
   { value: "calendly_booked", label: "Calendly booked", phase: "meeting" },
-  { value: "zoom_booked", label: "Zoom booked", phase: "meeting" },
+  { value: "zoom_booked", label: "Meeting booked", phase: "meeting" },
   { value: "proposal_sent", label: "Proposal sent", phase: "proposal" },
   { value: "signed", label: "Signed", phase: "won" },
-  { value: "dead", label: "Dead", phase: "lost" },
+  { value: "dead", label: "Lost", phase: "lost" },
 ];
 
 export const STAGES_BY_BUSINESS: Record<Business, StageDef[]> = { hair: HAIR_STAGES, legal: LEGAL_STAGES };

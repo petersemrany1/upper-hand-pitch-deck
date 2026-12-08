@@ -171,7 +171,7 @@ export function FirmDealOverview({
     </section>
   );
 }
-function DealEditor({
+export function DealEditor({
   panel,
   app,
   notes,

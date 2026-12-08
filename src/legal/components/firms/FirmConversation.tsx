@@ -4,7 +4,9 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import "./firm-crm.css";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { MessageSquare, PhoneIncoming, PhoneOutgoing, Send, CheckCheck } from "lucide-react";
+import { MessageSquare, PhoneIncoming, PhoneOutgoing, Send, CheckCheck, StickyNote } from "lucide-react";
+import type { FirmNote } from "@/legal/lib/firm-applications";
+import { saveDealNote } from "@/legal/lib/firm-deal-store";
 import { toast } from "sonner";
 import { useFirmTextDraft } from "@/legal/hooks/use-firm-text-draft";
 import { FirmCallRecording } from "./FirmCallRecording";
@@ -66,8 +68,20 @@ export function FirmConversation({
   callsError,
   userId,
   history, personal = false,
+  notes,
+  noteApp,
+  compose,
+  bare = false,
 }: {
   personal?: boolean;
+  /** Team notes and activity, shown in the same timeline. */
+  notes?: FirmNote[];
+  /** Enables the Note tab in the composer. */
+  noteApp?: FirmApplication;
+  /** Bumped by the panel's Text / Note buttons to focus that box. */
+  compose?: { mode: "text" | "note"; n: number };
+  /** Inside the firm panel: no heading, the panel already names the firm. */
+  bare?: boolean;
   history: ReturnType<typeof useFirmConversationHistory>;
   app: Pick<FirmApplication,"id"|"first_name"|"firm_name"|"phone">;
   calls: FirmCall[];
@@ -118,13 +132,50 @@ export function FirmConversation({
     },
     onError: (error: Error) => toast.error(error.message),
   });
-  useEffect(() => {
-    onDirtyChange?.((!protectedDraft && (!!draft.trim() || !!attempt)) || mutation.isPending);
-  }, [draft, mutation.isPending, attempt, protectedDraft, onDirtyChange]);
-  const events = [
+  const events: { id: string; date: string; message: FirmMessage | null; call: FirmCall | null; note?: FirmNote }[] = [
     ...messages.map((m) => ({ id: m.id, date: m.created_at, message: m, call: null })),
     ...calls.map((c) => ({ id: c.id, date: c.created_at, message: null, call: c })),
+    // Call notes already show on their call, so only team notes and activity join in.
+    ...(notes ?? [])
+      .filter((n) => !n.firm_call_id)
+      .map((n) => ({ id: "note-" + n.id, date: n.created_at, message: null, call: null, note: n })),
   ].sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
+  const [mode, setMode] = useState<"text" | "note">("text");
+  const textBox = useRef<HTMLTextAreaElement>(null);
+  const noteBox = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    if (!compose?.n) return;
+    setMode(noteApp ? compose.mode : "text");
+    requestAnimationFrame(() => (compose.mode === "note" && noteApp ? noteBox : textBox).current?.focus());
+  }, [compose?.n, compose?.mode, noteApp]);
+  const [noteDraft, setNoteDraft] = useState("");
+  const [noteSaving, setNoteSaving] = useState(false);
+  const noteAttempt = useRef<{ id: string; body: string } | null>(null);
+  useEffect(() => {
+    onDirtyChange?.((!protectedDraft && (!!draft.trim() || !!attempt)) || mutation.isPending || !!noteDraft.trim() || noteSaving);
+  }, [draft, mutation.isPending, attempt, protectedDraft, onDirtyChange, noteDraft, noteSaving]);
+  const saveNote = async () => {
+    const body = noteDraft.trim();
+    if (!noteApp || !body || noteSaving) return;
+    if (noteAttempt.current?.body !== body) noteAttempt.current = { id: crypto.randomUUID(), body };
+    setNoteSaving(true);
+    try {
+      await saveDealNote(noteApp, noteAttempt.current.id, body, false);
+      noteAttempt.current = null;
+      setNoteDraft("");
+      pinned.current = true;
+      await Promise.all(
+        [["firm-application-notes", app.id], ["firm-note-summaries"], ["firm-applications"]].map((queryKey) =>
+          client.invalidateQueries({ queryKey }),
+        ),
+      );
+      toast.success("Note added");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not save. Your note is still here.");
+    } finally {
+      setNoteSaving(false);
+    }
+  };
   const latestEvent = events.at(-1)?.id;
   useEffect(() => {
     const check = () => {
@@ -265,8 +316,14 @@ export function FirmConversation({
     }
   };
   return (
-    <section className="firm-conversation" aria-label="Messages and calls">
-      <div className="firm-conversation-heading">
+    <section className={"firm-conversation" + (bare ? " is-bare" : "")} aria-label="Messages and calls">
+      {bare ? (
+        unreadMessages.length + unreadCalls.length > 0 && (
+          <button type="button" className="fd-mark-read" onClick={acknowledgeVisible} disabled={acknowledge.isPending}>
+            <CheckCheck size={14} /> Mark replies as seen
+          </button>
+        )
+      ) : <div className="firm-conversation-heading">
         <div>
           <h3>Messages & calls</h3>
           <p>
@@ -285,7 +342,7 @@ export function FirmConversation({
             <CheckCheck size={15} /> Mark reviewed
           </button>
         )}
-      </div>
+      </div>}
       {acknowledge.error && (
         <p role="alert">Couldn’t mark this conversation read. We’ll retry automatically.</p>
       )}
@@ -314,12 +371,33 @@ export function FirmConversation({
         {!query.isLoading && !query.error && !events.length && (
           <div className="firm-conversation-empty">
             <MessageSquare size={30} />
-            <h4>Start the conversation</h4>
-            <p>Send a text after your call. Replies and callbacks will appear here.</p>
+            <h4>{noteApp ? "Nothing here yet" : "Start the conversation"}</h4>
+            <p>
+              {noteApp
+                ? "Calls, texts, WhatsApps and notes for this firm show here, newest at the bottom."
+                : "Send a text after your call. Replies and callbacks will appear here."}
+            </p>
           </div>
         )}
-        {events.map(({ id, date, message, call }) =>
-          message ? (
+        {events.map(({ id, date, message, call, note }) =>
+          note ? (
+            note.kind === "user" ? (
+              <article key={id} className="fd-note">
+                <StickyNote size={14} aria-hidden />
+                <div>
+                  <p>{note.body}</p>
+                  <div className="firm-event-meta">
+                    <span>Note{note.author_name ? " · " + note.author_name : ""}</span>
+                    <span>{formatDateTime(date)}</span>
+                  </div>
+                </div>
+              </article>
+            ) : (
+              <p key={id} className="fd-activity">
+                {note.body} · {formatDateTime(date)}
+              </p>
+            )
+          ) : message ? (
             <article
               key={id}
               className={`firm-message ${message.direction}${isFirmWhatsApp(message) ? " whatsapp" : ""}`}
@@ -404,7 +482,43 @@ export function FirmConversation({
           ),
         )}
       </div>
-      <div className="firm-text-composer">
+      {noteApp && (
+        <div className="fd-compose-switch" role="tablist" aria-label="Write a">
+          <button type="button" role="tab" aria-selected={mode === "text"} onClick={() => setMode("text")}>
+            {channel === "whatsapp" ? "WhatsApp" : "Text"}
+          </button>
+          <button type="button" role="tab" aria-selected={mode === "note"} onClick={() => setMode("note")}>
+            Note
+          </button>
+        </div>
+      )}
+      {noteApp && mode === "note" && (
+        <div className="firm-text-composer fd-note-composer">
+          <textarea
+            ref={noteBox}
+            aria-label="Team note"
+            rows={3}
+            maxLength={12000}
+            value={noteDraft}
+            readOnly={noteSaving}
+            placeholder="Team note — only your team sees this"
+            onChange={(e) => setNoteDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+                e.preventDefault();
+                void saveNote();
+              }
+            }}
+          />
+          <div className="firm-text-actions">
+            <span>Only your team sees notes</span>
+            <button type="button" disabled={noteSaving || !noteDraft.trim()} onClick={() => void saveNote()}>
+              <StickyNote size={14} /> {noteSaving ? "Adding…" : "Add note"}
+            </button>
+          </div>
+        </div>
+      )}
+      <div className="firm-text-composer" hidden={!!noteApp && mode === "note"}>
         {query.data?.configurationError && (
           <div className="mb-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">
             <p role="alert">{query.data.configurationError}</p>
@@ -467,6 +581,7 @@ export function FirmConversation({
           onPick={(text) => setDraft(draft.trim() ? `${draft.trim()}\n\n${text}` : text)}
         />
         <textarea
+          ref={textBox}
           id={`firm-sms-${app.id}`}
           rows={4}
           maxLength={1600}
