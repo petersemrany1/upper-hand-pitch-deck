@@ -100,9 +100,11 @@ export function offerActivityItem(entry: { at: string; kind: string }, i: string
     title,
     tone,
   });
+  if (k === "Draft saved") return item("contract", "Proposal prepared");
   if (k.startsWith("Invitation approved")) return item("contract", "Proposal sent");
-  if (k.startsWith("Signing requested")) return item("contract", "Contract sent for signing");
-  if (k.startsWith("Annature emailed")) return item("contract", "Contract emailed for signing");
+  if (k.startsWith("Signing link requested")) return item("contract", "Signing link created");
+  // "Emailed by Annature" comes from the proposal's own timestamp (see the reader), so skip the log copy.
+  if (k.startsWith("Annature could not deliver")) return item("contract", "Contract email bounced · check the address", "bad");
   if (k.startsWith("Awaiting Peter")) return item("contract", "They signed the contract · your turn to countersign", "warn");
   if (k.startsWith("Both signatures verified")) return item("contract", "Contract fully signed", "ok");
   if (k.startsWith("Annature declined") || k.includes("voided")) return item("contract", "Contract declined or voided", "bad");

@@ -61,15 +61,28 @@ export const getFirmTimeline = createServerFn({ method: "POST" })
         return waJobItems(jobs.filter((j) => !j.sid || !already.has(j.sid)));
       }),
       safe(async () => {
-        const list = await rows<{ id: string; activity: { at: string; kind: string }[] | null }>(
-          db.from("legal_firm_offers").select("id,activity:snapshot->activity").eq("application_id", app),
+        const list = await rows<{ id: string; emailed: string | null; to: string | null; activity: { at: string; kind: string }[] | null }>(
+          db
+            .from("legal_firm_offers")
+            .select("id,emailed:snapshot->>annatureEmailedAt,to:snapshot->details->>signatoryEmail,activity:snapshot->activity")
+            .eq("application_id", app),
         );
         const items: TimelineItem[] = [];
         for (const o of list)
+          if (o.emailed)
+            items.push({ id: "offer-email-" + o.id, at: o.emailed, kind: "contract", title: `Contract emailed for signing${o.to ? " to " + o.to : ""}` });
+        for (const o of list) {
+          let drafted = false;
           (o.activity ?? []).forEach((e, i) => {
+            // Every edit logs "Draft saved"; only the first one is news.
+            if (e?.kind === "Draft saved") {
+              if (drafted) return;
+              drafted = true;
+            }
             const it = e?.at && e?.kind ? offerActivityItem(e, `${o.id}-${i}`) : null;
             if (it) items.push(it);
           });
+        }
         if (list.length) {
           const outbox = await rows<{ id: string; step: string; channel: string; state: string; updated_at: string }>(
             db

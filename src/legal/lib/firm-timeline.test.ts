@@ -29,10 +29,11 @@ describe("firm timeline", () => {
     expect(items.map((i) => i.title)).toEqual(["Follow-up text is waiting for your approval"]);
   });
   test("contract steps, payments and reminders get plain labels", () => {
-    expect(offerActivityItem({ at: "x", kind: "Annature emailed the agreement" }, "1")?.title).toBe("Contract emailed for signing");
+    expect(offerActivityItem({ at: "x", kind: "Draft saved" }, "1")?.title).toBe("Proposal prepared");
+    expect(offerActivityItem({ at: "x", kind: "Annature emailed the agreement" }, "1")).toBeNull();
     expect(offerActivityItem({ at: "x", kind: "Awaiting Peter's countersignature" }, "1")?.title).toContain("countersign");
     expect(offerActivityItem({ at: "x", kind: "Block 1: paid" }, "1")?.title).toBe("Payment received (invoice 1)");
-    expect(offerActivityItem({ at: "x", kind: "Draft saved" }, "1")).toBeNull();
+    expect(offerActivityItem({ at: "x", kind: "Something internal" }, "1")).toBeNull();
     expect(offerReminderItem({ id: "o", step: "3", channel: "email", state: "submitted", updated_at: "x" })?.title).toBe("Contract reminder emailed");
     expect(offerReminderItem({ id: "o", step: "3", channel: "email", state: "skipped", updated_at: "x" })).toBeNull();
     expect(contractEventItem({ id: "c", kind: "reminder_sent", detail: { kind: "payment" }, created_at: "x" })?.title).toBe("Payment reminder sent");
