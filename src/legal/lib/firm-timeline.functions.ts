@@ -44,7 +44,7 @@ export const getFirmTimeline = createServerFn({ method: "POST" })
             .from("legal_firm_wa_jobs")
             .select("id,parent_id,phase,status,variant,reason,due_at,submitted_at,approved_at,updated_at,body,sid")
             .eq("application_id", app)
-            .order("created_at", { ascending: false })
+            .order("updated_at", { ascending: false })
             .limit(50),
         );
         // A "send now" WhatsApp is already in the messages; don't show it twice.
