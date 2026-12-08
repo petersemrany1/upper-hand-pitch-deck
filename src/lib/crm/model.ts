@@ -114,3 +114,43 @@ export function summarise(records: CrmRecord[]): BusinessSummary {
 export function daysSince(iso: string, now = Date.now()): number {
   return Math.max(0, Math.floor((now - new Date(iso).getTime()) / 86_400_000));
 }
+
+// ---- Signed or paid, but not both (law-firm proposals) ----
+
+/** Exactly one of the two happened: signed but no money yet, or money in but not signed. */
+export type HalfDone = "signed_unpaid" | "paid_unsigned";
+
+export const HALF_DONE_COLUMN = { key: "__half_done", label: "Signed or paid (not both)" } as const;
+
+export const HALF_DONE_LABEL: Record<HalfDone, string> = {
+  signed_unpaid: "Signed · awaiting money",
+  paid_unsigned: "Paid · awaiting signature",
+};
+
+export type OfferMoneyRow = {
+  application_id: string;
+  revision: number;
+  proposal: string | null;
+  signature: string | null;
+  payments: { status?: string }[] | null;
+};
+
+/** Looks at each firm's newest live proposal and flags the ones that are half done. */
+export function halfDoneByApplication(rows: OfferMoneyRow[]): Record<string, HalfDone> {
+  const latest = new Map<string, OfferMoneyRow>();
+  for (const r of rows) {
+    // Withdrawn / declined / sent back for changes: that revision no longer counts.
+    if (r.proposal !== "sent") continue;
+    const prev = latest.get(r.application_id);
+    if (!prev || r.revision > prev.revision) latest.set(r.application_id, r);
+  }
+  const out: Record<string, HalfDone> = {};
+  for (const [id, r] of latest) {
+    // The firm has signed once it's waiting on Peter's countersignature.
+    const signed = r.signature === "awaiting_peter" || r.signature === "executed";
+    const paid = (r.payments ?? []).some((p) => p?.status === "paid" || p?.status === "partially_paid");
+    if (signed && !paid) out[id] = "signed_unpaid";
+    else if (paid && !signed) out[id] = "paid_unsigned";
+  }
+  return out;
+}

@@ -4,6 +4,7 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { getFirmMeetingSummary } from "@/legal/lib/firm-meetings.functions";
+import { getFirmHalfDone } from "@/legal/lib/firm-deal-money.functions";
 import { useAuth } from "@/hooks/useAuth";
 import { useCompactCrm } from "@/hooks/use-compact-crm";
 import "@/components/business/crm-mobile.css";
@@ -23,6 +24,8 @@ import { BusinessChip } from "@/components/business/BusinessSwitch";
 import { LegalConnectCard, useLegalSession } from "@/components/business/LegalConnect";
 import { BUSINESS_COLOR, rememberView, rememberedView, type Business, type BusinessView } from "@/lib/business";
 import {
+  HALF_DONE_COLUMN,
+  HALF_DONE_LABEL,
   HIDDEN_STAGES,
   PHASES,
   STAGES_BY_BUSINESS,
@@ -32,6 +35,7 @@ import {
   stageDef,
   summarise,
   type CrmRecord,
+  type HalfDone,
   type Phase,
 } from "@/lib/crm/model";
 
@@ -270,6 +274,7 @@ function PipelineView({ firms, hairOnly = false }: { firms?: FirmPipelineProps; 
   const firmRows = useMemo(() => applications?.map(firmRecord), [applications]);
   const legalRows = firmRows && firms ? { rows: firmRows, loading: firms.loading, error: firms.error } : legacyRows;
   const meetingSummary = useFirmMeetingSummary(view !== "hair" && (!!firms || !!legal.session));
+  const halfDone = useFirmHalfDone(view !== "hair" && (!!firms || !!legal.session));
   const compact = useCompactCrm();
   const [stageFilter, setStageFilter] = useState({ business: view, key: "" });
   const [q, setQ] = useState("");
@@ -307,18 +312,26 @@ function PipelineView({ firms, hairOnly = false }: { firms?: FirmPipelineProps; 
   const single: Business | null = view === "both" ? null : view;
   // Single business: its exact stages. Both: shared phases so they line up.
   const columns = useMemo(() => {
-    if (single) {
-      return STAGES_BY_BUSINESS[single]
-        .filter((s) => showLost || s.phase !== "lost")
-        .map((s) => ({ key: s.value, label: s.label, phase: s.phase, rows: all.filter((r) => r.stage === s.value) }));
+    // Law firms that signed but haven't paid (or paid but haven't signed) get
+    // their own column, just before Signed, instead of their usual stage.
+    const half = (r: CrmRecord) => r.business === "legal" && !!halfDone[r.id];
+    const rest = all.filter((r) => !half(r));
+    const cols: { key: string; label: string; phase: Phase; rows: CrmRecord[] }[] = single
+      ? STAGES_BY_BUSINESS[single]
+          .filter((s) => showLost || s.phase !== "lost")
+          .map((s) => ({ key: s.value, label: s.label, phase: s.phase, rows: rest.filter((r) => r.stage === s.value) }))
+      : PHASES.filter((p) => showLost || p.key !== "lost").map((p) => ({
+          key: p.key,
+          label: p.label,
+          phase: p.key as Phase,
+          rows: rest.filter((r) => phaseOf(r) === p.key),
+        }));
+    if (view !== "hair") {
+      const at = cols.findIndex((c) => c.phase === "won");
+      cols.splice(at < 0 ? cols.length : at, 0, { ...HALF_DONE_COLUMN, phase: "proposal", rows: all.filter(half) });
     }
-    return PHASES.filter((p) => showLost || p.key !== "lost").map((p) => ({
-      key: p.key,
-      label: p.label,
-      phase: p.key as Phase,
-      rows: all.filter((r) => phaseOf(r) === p.key),
-    }));
-  }, [single, all, showLost]);
+    return cols;
+  }, [single, all, showLost, view, halfDone]);
 
   const hairSummary = useMemo(() => summarise(hair.rows), [hair.rows]);
   const legalSummary = useMemo(() => summarise(legalRows.rows), [legalRows.rows]);
@@ -347,9 +360,11 @@ function PipelineView({ firms, hairOnly = false }: { firms?: FirmPipelineProps; 
 
   const selectedStage = stageFilter.business === view && columns.some(col => col.key === stageFilter.key)
     ? stageFilter.key : "";
+  const halfOnly = selectedStage === HALF_DONE_COLUMN.key;
+  const halfCount = columns.find(col => col.key === HALF_DONE_COLUMN.key)?.rows.length;
   const visibleColumns = compact
     ? columns.filter(col => selectedStage ? col.key === selectedStage : col.rows.length > 0)
-    : columns;
+    : halfOnly ? columns.filter(col => col.key === selectedStage) : columns;
   const summary = (
     <div className="grid shrink-0 gap-3 px-4 pb-3 md:grid-cols-2 md:px-6">
       {view !== "legal" && <SummaryCard business="hair" label="Clinics" s={hairSummary} loading={hair.loading} />}
@@ -366,6 +381,7 @@ function PipelineView({ firms, hairOnly = false }: { firms?: FirmPipelineProps; 
 
   return (
     <MeetingSummaryContext.Provider value={meetingSummary}>
+    <HalfDoneContext.Provider value={halfDone}>
     <div className="flex min-h-0 flex-1 flex-col">
       <header className="crm-toolbar flex shrink-0 flex-wrap items-center gap-3 px-4 pb-3 pt-3 md:px-6 md:pr-16">
         <div className="relative">
@@ -397,6 +413,18 @@ function PipelineView({ firms, hairOnly = false }: { firms?: FirmPipelineProps; 
               </select>
             </label>
           )}
+          {halfCount !== undefined && (
+            <button
+              type="button"
+              aria-pressed={halfOnly}
+              onClick={() => setStageFilter({ business: view, key: halfOnly ? "" : HALF_DONE_COLUMN.key })}
+              className="rounded-full px-3 py-1.5 text-[12px] font-semibold"
+              style={halfOnly ? { background: "#111", color: "#fff" } : { background: "#fff", color: "#111", border: "1px solid #e6e6e3" }}
+              title="Firms that signed but haven't paid, or paid but haven't signed"
+            >
+              Signed or paid, not both · {halfCount}{halfOnly ? " ✕" : ""}
+            </button>
+          )}
       </header>
 
       <details className="crm-totals"><summary>Pipeline totals</summary>{summary}</details>
@@ -421,13 +449,13 @@ function PipelineView({ firms, hairOnly = false }: { firms?: FirmPipelineProps; 
                 className="crm-column flex w-[264px] shrink-0 flex-col rounded-xl"
                 style={{ background: "#f1f1ef" }}
                 onDragOver={(e) => {
-                  if (single && dragId) e.preventDefault();
+                  if (single && dragId && col.key !== HALF_DONE_COLUMN.key) e.preventDefault();
                 }}
                 onDrop={(e) => {
                   e.preventDefault();
                   const r = all.find((x) => x.id === dragId);
                   setDragId(null);
-                  if (r && single) void move(r, col.key);
+                  if (r && single && col.key !== HALF_DONE_COLUMN.key) void move(r, col.key);
                 }}
               >
                 <div className="flex items-center gap-2 px-3 pb-1.5 pt-2.5">
@@ -466,11 +494,12 @@ function PipelineView({ firms, hairOnly = false }: { firms?: FirmPipelineProps; 
           </div>
         </div>
       ) : (
-        <ListView compact={compact} rows={all.filter(r=>(showLost || phaseOf(r)!=="lost") && (!selectedStage || (single?r.stage:phaseOf(r))===selectedStage))} onOpen={openRecord} />
+        <ListView compact={compact} rows={selectedStage ? columns.find(col=>col.key===selectedStage)?.rows ?? [] : all.filter(r=>showLost || phaseOf(r)!=="lost")} onOpen={openRecord} />
       )}
 
       {open && <RecordDrawer key={open.business + ":" + open.id} r={open} onClose={() => setOpenId(null)} onMove={move} />}
     </div>
+    </HalfDoneContext.Provider>
     </MeetingSummaryContext.Provider>
   );
 }
@@ -510,6 +539,35 @@ function fmtDay(iso: string): string {
 
 type MeetingSummary = Awaited<ReturnType<typeof getFirmMeetingSummary>>;
 const MeetingSummaryContext = createContext<MeetingSummary>({});
+const HalfDoneContext = createContext<Record<string, HalfDone>>({});
+
+/** Firms that signed but haven't paid, or paid but haven't signed. Refreshed every 2 minutes. */
+function useFirmHalfDone(enabled: boolean): Record<string, HalfDone> {
+  const fetchHalfDone = useServerFn(getFirmHalfDone);
+  const [state, setState] = useState<Record<string, HalfDone>>({});
+  useEffect(() => {
+    if (!enabled) return;
+    let live = true;
+    const load = () => fetchHalfDone().then((s) => live && setState(s), () => undefined);
+    void load();
+    const t = window.setInterval(load, 120_000);
+    return () => {
+      live = false;
+      window.clearInterval(t);
+    };
+  }, [enabled, fetchHalfDone]);
+  return state;
+}
+
+function HalfDoneTag({ r }: { r: CrmRecord }) {
+  const h = useContext(HalfDoneContext)[r.id];
+  if (r.business !== "legal" || !h) return null;
+  return (
+    <div className={"mt-1.5 rounded px-1.5 py-1 text-[11px] font-semibold " + (h === "signed_unpaid" ? "bg-amber-100 text-amber-900" : "bg-sky-100 text-sky-900")}>
+      {h === "signed_unpaid" ? "✍️ " : "💰 "}{HALF_DONE_LABEL[h]}
+    </div>
+  );
+}
 
 /** Every firm's next Google Meet / last one held, refreshed every minute. */
 function useFirmMeetingSummary(enabled: boolean): MeetingSummary {
@@ -605,6 +663,7 @@ function RecordCard({
         <span className="ml-auto">{age === 0 ? "today" : `${age}d`}</span>
       </div>
       {r.videoNext && <p className="mt-2 rounded bg-blue-50 px-2 py-1 text-xs text-blue-900">Video · {r.videoNext}</p>}
+      <HalfDoneTag r={r} />
       <MeetingLine r={r} />
       <DealCardDetails r={r} />
     </button>
@@ -626,6 +685,7 @@ function ListView({ rows, onOpen, compact }: { compact: boolean; rows: CrmRecord
             {r.person && r.person.trim().toLowerCase()!==r.name.trim().toLowerCase() && <span className="block text-xs text-neutral-600">{r.person}</span>}
             {r.videoNext && <span className="block text-xs text-blue-900">Video · {r.videoNext}</span>}
             <span className="block text-xs text-neutral-700">{stageDef(r.business, r.stage).label}</span>
+            <HalfDoneTag r={r} />
           </span>
           <span className="text-right"><BusinessChip business={r.business} /><small className="block text-neutral-500">{fmtDay(r.createdAt)}</small></span><ChevronRight size={16} aria-hidden className="shrink-0 text-neutral-400"/>
         </button>
@@ -655,7 +715,7 @@ function ListView({ rows, onOpen, compact }: { compact: boolean; rows: CrmRecord
                 {r.person && r.person.trim().toLowerCase()!==r.name.trim().toLowerCase() && <div className="text-xs" style={{ color: "#6b6b68" }}>{r.person}</div>}
                 {r.videoNext && <div className="text-xs text-blue-900">Video · {r.videoNext}</div>}
               </td>
-              <td className="px-3 py-2" style={{ color: "#3f3f3c" }}>{stageDef(r.business, r.stage).label}</td>
+              <td className="px-3 py-2" style={{ color: "#3f3f3c" }}>{stageDef(r.business, r.stage).label}<HalfDoneTag r={r} /></td>
               {showDeal && <td className="min-w-48 max-w-80 px-3 py-2"><DealCardDetails r={r} /></td>}
               <td className="hidden px-3 py-2 md:table-cell" style={{ color: "#6b6b68" }}>{r.city ?? "—"}</td>
               <td className="hidden px-3 py-2 md:table-cell" style={{ color: "#6b6b68" }}>{r.phone ?? "—"}</td>

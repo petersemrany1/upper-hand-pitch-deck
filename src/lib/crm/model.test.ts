@@ -53,3 +53,32 @@ describe("crm model", () => {
     expect(matchesSearch(r, "melbourne")).toBe(false);
   });
 });
+
+import { halfDoneByApplication } from "./model";
+
+describe("halfDoneByApplication", () => {
+  const row = (id: string, revision: number, proposal: string, signature: string, pay?: string) => ({
+    application_id: id, revision, proposal, signature, payments: pay ? [{ status: pay }] : [],
+  });
+  it("flags signed-but-unpaid and paid-but-unsigned, not both or neither", () => {
+    expect(
+      halfDoneByApplication([
+        row("a", 1, "sent", "executed", "awaiting_payment"),
+        row("b", 1, "sent", "pending", "paid"),
+        row("c", 1, "sent", "executed", "paid"),
+        row("d", 1, "sent", "pending"),
+        row("e", 1, "sent", "awaiting_peter"),
+      ]),
+    ).toEqual({ a: "signed_unpaid", b: "paid_unsigned", e: "signed_unpaid" });
+  });
+  it("uses the newest live revision and ignores withdrawn ones", () => {
+    expect(
+      halfDoneByApplication([
+        row("a", 1, "sent", "executed"),
+        row("a", 2, "sent", "executed", "paid"),
+        row("b", 1, "sent", "executed"),
+        row("b", 2, "withdrawn", "pending"),
+      ]),
+    ).toEqual({ b: "signed_unpaid" });
+  });
+});
