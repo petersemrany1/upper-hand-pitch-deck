@@ -42,6 +42,8 @@ export type ManualTake = {
     | "checking-video"
     | "blocked"
     | "finished";
+  takeNumber?: number;
+  retryReason?: string;
   heardWords?: string;
   notice?: string;
   ticket: string;

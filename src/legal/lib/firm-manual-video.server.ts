@@ -1,7 +1,12 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { legalEnv } from "@/legal/runtime/env";
 import { videoDb, videoSettings, result } from "./firm-final-video.server";
-import { sync, hostedVideo } from "./firm-final-render.server";
+import { checkGreetingAudio } from "./firm-greeting-audio";
+import {
+  sync,
+  hostedVideo,
+  approvedVoiceForSource,
+} from "./firm-final-render.server";
 import {
   manualMasters,
   greetingSegment,
@@ -31,6 +36,13 @@ type Ticket = {
   previewName?: string;
   heardWords?: string;
   notice?: string;
+  transcription?: string;
+  lastEdit?: string;
+  requestedVoice?: string;
+  usedVoice?: string;
+  takeNumber?: number;
+  autoRetries?: number;
+  retryReason?: string;
   checkedJob?: string;
   output?: string;
   segment?: { audio: string; videoSeconds: number; audioSeconds: number };
@@ -42,6 +54,7 @@ type Reply = {
   source?: string;
   watchUrl?: string;
   savedClip?: string;
+  approvedVoice?: string;
   take?: ManualTake;
   saved?: { id: string; url: string; date: string | null }[];
   slot?: { path: string; token: string };
@@ -62,6 +75,8 @@ function pack(t: Ticket, key: string, extra: Partial<ManualTake> = {}): Reply {
       sentence: t.sentence,
       heardWords: t.heardWords,
       notice: t.notice,
+      takeNumber: t.takeNumber ?? 1,
+      retryReason: t.retryReason,
       ticket: value + "." + sign(value, key),
       ...extra,
     },
@@ -78,6 +93,85 @@ function unpack(value: string, key: string, app: string, actor: string) {
   if (t.app !== app || t.actor !== actor)
     throw Error("Open this draft on its original firm card.");
   return t;
+}
+function voiceReceipt(t: Ticket, key: string) {
+  if (!t.usedVoice) return undefined;
+  const payload = Buffer.from(
+    JSON.stringify([t.actor, t.master, t.source, t.usedVoice]),
+  ).toString("base64url");
+  return payload + "." + sign("approved-voice:" + payload, key);
+}
+function readApprovedVoice(
+  receipt: string | undefined,
+  actor: string,
+  master: Master,
+  source: string,
+  key: string,
+) {
+  if (!receipt) return;
+  const [payload, signature] = receipt.split(".");
+  if (
+    !/^[0-9a-f]{64}$/.test(signature || "") ||
+    !timingSafeEqual(
+      Buffer.from(sign("approved-voice:" + payload, key)),
+      Buffer.from(signature),
+    )
+  )
+    return;
+  const [owner, recording, url, voice] = JSON.parse(
+    Buffer.from(payload, "base64url").toString(),
+  );
+  if (
+    actor === owner &&
+    master === recording &&
+    source === url &&
+    typeof voice === "string"
+  )
+    return voice;
+}
+const maxAutoRetries = 2;
+async function newGreeting(
+  t: Ticket,
+  key: string,
+  attempt: string,
+  autoRetries: number,
+  reason?: string,
+) {
+  // Never feed an earlier synthetic video or audio back into the next take.
+  const transcription =
+    t.transcription ||
+    (await sync("transcriptions", key, { sourceVideoUrl: t.source })).id;
+  if (!transcription)
+    throw Error("Couldn’t retrieve the original transcript. Try again.");
+  return pack(
+    {
+      app: t.app,
+      actor: t.actor,
+      master: t.master,
+      source: t.source,
+      name: t.name,
+      pronunciation: t.pronunciation,
+      attempt,
+      created: Date.now(),
+      issued: Date.now(),
+      transcription,
+      job: transcription,
+      stage: "transcribing",
+      lastEdit: t.lastEdit,
+      takeNumber: (t.takeNumber ?? 1) + 1,
+      autoRetries,
+      retryReason: reason,
+    },
+    key,
+  );
+}
+function retryAudioOrBlock(t: Ticket, key: string, reason: string) {
+  if ((t.autoRetries ?? 0) >= maxAutoRetries)
+    return pack(
+      { ...t, stage: "blocked", notice: reason, retryReason: undefined },
+      key,
+    );
+  return newGreeting(t, key, t.attempt, (t.autoRetries ?? 0) + 1, reason);
 }
 function available(url?: string): url is string {
   return !!url && url.startsWith("https://");
@@ -233,6 +327,12 @@ export async function manualVideo(
     );
     if (!blob) throw Error("The original recording is unavailable.");
     const source = await hostedVideo(blob, key);
+    const preferred =
+      readApprovedVoice(data.approvedVoice, actor, data.master, source, key) ??
+      (await approvedVoiceForSource(
+        data.master === "benefits" ? "benefits-v1" : "walkthrough-v1",
+        source,
+      ));
     const job = await sync("transcriptions", key, { sourceVideoUrl: source });
     if (!job.id) throw Error("Sync didn’t return a transcription.");
     return pack(
@@ -247,12 +347,20 @@ export async function manualVideo(
         source,
         job: job.id,
         stage: "transcribing",
+        transcription: job.id,
+        requestedVoice: preferred || undefined,
+        takeNumber: 1,
         issued: Date.now(),
       },
       key,
     );
   }
   const t = unpack(data.ticket, key, data.app, actor);
+  if (data.action === "redo") {
+    if (!["preview", "finished", "blocked"].includes(t.stage))
+      throw Error("Wait for the current take to finish.");
+    return newGreeting(t, key, data.attempt, 0);
+  }
   if (data.action === "save-render") {
     if (
       t.stage !== "finished" ||
@@ -281,7 +389,7 @@ export async function manualVideo(
           "Could not save the finished MP4. You can retry or download it.",
         );
     }
-    return { savedClip: t.attempt };
+    return { savedClip: t.attempt, approvedVoice: voiceReceipt(t, key) };
   }
   // A finished or pending render can be reopened. Quotes can only be accepted during
   // their short lifetime, well inside the provider's idempotency retention window.
@@ -289,6 +397,7 @@ export async function manualVideo(
     if (
       t.stage !== "preview" ||
       !t.previewName ||
+      data.soundsLikeMe !== true ||
       (t.notice && data.confirmedName !== t.name) ||
       !t.segment ||
       t.price !== data.price ||
@@ -353,6 +462,8 @@ export async function manualVideo(
       {
         sourceVideoUrl: t.source,
         transcriptionJobId: job.id,
+        ...(t.requestedVoice ? { voiceId: t.requestedVoice } : {}),
+        ...(t.lastEdit ? { rerunOfJobId: t.lastEdit } : {}),
         transcript: job.transcript,
         edits: [
           {
@@ -363,10 +474,21 @@ export async function manualVideo(
           },
         ],
       },
-      t.attempt + ".manual-preview",
+      t.attempt +
+        ".manual-preview" +
+        (t.autoRetries ? "." + t.autoRetries : ""),
     );
     if (!edit.id) throw Error("Sync didn’t return an audio preview.");
-    return pack({ ...t, job: edit.id, stage: "previewing", sentence }, key);
+    return pack(
+      {
+        ...t,
+        job: edit.id,
+        transcription: job.id,
+        stage: "previewing",
+        sentence,
+      },
+      key,
+    );
   }
   if (t.stage === "blocked") return pack(t, key);
   if (t.stage === "checking-preview" || t.stage === "checking-video") {
@@ -405,6 +527,7 @@ export async function manualVideo(
           " couldn’t be confirmed for " +
           t.name +
           ".";
+      if (isPreview) return retryAudioOrBlock(t, key, notice);
       return pack({ ...t, stage: "blocked", notice }, key);
     }
     if (!isPreview) {
@@ -412,6 +535,13 @@ export async function manualVideo(
         { ...t, stage: "finished", checkedJob: t.job, notice: undefined },
         key,
         { url: t.output },
+      );
+    }
+    if (!read.matches && !t.autoRetries) {
+      return retryAudioOrBlock(
+        t,
+        key,
+        "Speech recognition heard a different name.",
       );
     }
     t.stage = "preview";
@@ -422,6 +552,14 @@ export async function manualVideo(
   }
   if (t.stage === "previewing" || t.stage === "preview") {
     const edit = await sync("dialogue-edits/" + encodeURIComponent(t.job), key);
+    if (edit.status === "COMPLETED_PARTIAL") {
+      t.lastEdit = t.job;
+      return retryAudioOrBlock(
+        t,
+        key,
+        "Sync could only partially rebuild the greeting audio.",
+      );
+    }
     jobOk(edit.status);
     if (edit.status !== "COMPLETED") return pack(t, key);
     if (
@@ -438,7 +576,14 @@ export async function manualVideo(
       audioSeconds,
       quotedSeconds: seconds,
     } = greetingSegment(edit.resultSlots, edit.previewDurationMs);
+    t.usedVoice = edit.voiceId || undefined;
+    t.lastEdit = t.job;
     if (!t.previewName) {
+      const issue = await checkGreetingAudio(
+        edit.previewAudioUrl,
+        edit.resultSlots![0],
+      );
+      if (issue) return retryAudioOrBlock(t, key, issue);
       const check = await sync("transcriptions", key, {
         sourceAudioUrl: edit.previewAudioUrl,
         endMs: 5000,

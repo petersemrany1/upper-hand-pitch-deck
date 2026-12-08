@@ -103,6 +103,15 @@ export async function hostedVideo(blob: Blob, key: string) {
   if (!asset.id || !asset.url) throw Error("Sync did not register the video.");
   return asset.url;
 }
+export async function approvedVoiceForSource(template: FinalVideo["template"], source: string) {
+  const prior = result(
+    await finals().select("render_input")
+      .eq("template", template).eq("render_phase", "opening_approved")
+      .neq("state", "replaced").not("render_input", "is", null)
+      .order("updated_at", { ascending: false }).limit(50),
+  ) ?? [];
+  return approvedSourceVoice(prior, source);
+}
 export async function advanceRender(f: FinalVideo) {
   const s = await videoSettings(),
     // A private Studio test has already been generated. Only read that result.
@@ -185,18 +194,7 @@ export async function advanceRender(f: FinalVideo) {
           throw Error("The configured template could not be opened.");
         source = await hostedVideo(await media.blob(), key);
       }
-      const prior =
-        result(
-          await finals()
-            .select("render_input")
-            .eq("template", f.template)
-            .eq("render_phase", "opening_approved")
-            .neq("state", "replaced")
-            .not("render_input", "is", null)
-            .order("updated_at", { ascending: false })
-            .limit(50),
-        ) ?? [];
-      voiceId = approvedSourceVoice(prior, source);
+      voiceId = await approvedVoiceForSource(f.template, source);
       job = await sync("transcriptions", key, { sourceVideoUrl: source });
     } else {
       const route =

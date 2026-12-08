@@ -14,6 +14,7 @@ const action = z.discriminatedUnion("action", [
   base.extend({ action: z.literal("save"), clip: z.string().uuid() }),
   base.extend({
     action: z.literal("start"),
+    approvedVoice: z.string().max(4096).optional(),
     master,
     name: z
       .string()
@@ -28,11 +29,17 @@ const action = z.discriminatedUnion("action", [
       .regex(/^[\p{L}\p{M} ’'.-]*$/u),
     attempt: z.string().uuid(),
   }),
+  base.extend({
+    action: z.literal("redo"),
+    ticket,
+    attempt: z.string().uuid(),
+  }),
   base.extend({ action: z.literal("poll"), ticket }),
   base.extend({
     action: z.literal("generate"),
     ticket,
     price: z.number().nonnegative(),
+    soundsLikeMe: z.literal(true).optional(),
     confirmedName: z.string().max(80).optional(),
   }),
 ]);

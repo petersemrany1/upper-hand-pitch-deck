@@ -58,6 +58,13 @@ test("a later mention or an original name cannot confirm a greeting", () => {
       .matches,
   ).toBe(false);
 });
+const edits: { body: Record<string, any>; id: string }[] = [];
+const realAudio = { ...(await import("./firm-greeting-audio")) };
+let badAudio: string | undefined;
+mock.module("./firm-greeting-audio", () => ({
+  ...realAudio,
+  checkGreetingAudio: async () => badAudio,
+}));
 const storage = {
   download: async () => ({ data: new Blob(["video"]) }),
   info: async (path: string) => ({
@@ -76,8 +83,14 @@ mock.module("./firm-watch.server", () => ({
   watchLink: async (firm: string, path: string) => firm + path,
 }));
 mock.module("./firm-final-render.server", () => ({
+  approvedVoiceForSource: async () => "approved-original-voice",
   hostedVideo: async () => "https://example.com/original.mp4",
-  sync: async (path: string, _key: string, body: Record<string, any>) => {
+  sync: async (
+    path: string,
+    _key: string,
+    body: Record<string, any>,
+    id: string,
+  ) => {
     calls.push(path);
     if (path === "transcriptions") {
       if (
@@ -131,10 +144,14 @@ mock.module("./firm-final-render.server", () => ({
           ],
         },
       };
-    if (path === "dialogue-edits") return { id: "edit" };
+    if (path === "dialogue-edits") {
+      edits.push({ body, id });
+      return { id: "edit" };
+    }
     if (path === "dialogue-edits/edit")
       return {
         status: "COMPLETED",
+        voiceId: "used-voice",
         resultSlots: [slot],
         previewAudioUrl: "https://example.com/preview.wav",
         previewDurationMs: 467000,
@@ -180,9 +197,38 @@ test("only explicit approval submits the exact signed greeting segment and previ
     manualVideo(actor, { action: "poll", app, ticket });
   previewSpoken = "Justin";
   const wrong = await poll(checking.take!.ticket);
-  expect(wrong.take?.stage).toBe("blocked");
-  expect(wrong.take?.heardWords).toContain("Justin");
+  expect(wrong.take?.stage).toBe("transcribing");
+  expect(edits[0].body.voiceId).toBe("approved-original-voice");
+  expect(wrong.take?.retryReason).toContain("Justin");
   expect(wrong.take?.greetingPrice).toBeUndefined();
+  let attempt = wrong;
+  for (let n = 0; n < 2; n++) {
+    attempt = await poll(attempt.take!.ticket);
+    attempt = await poll(attempt.take!.ticket);
+    attempt = await poll(attempt.take!.ticket);
+  }
+  expect(attempt.take?.stage).toBe("blocked");
+  expect(new Set(edits.map((e) => e.id)).size).toBe(3);
+  expect(edits[1].body.rerunOfJobId).toBe("edit");
+  expect(edits[1].body.voiceId).toBeUndefined();
+  const redo = await manualVideo(actor, {
+    action: "redo",
+    app,
+    ticket: attempt.take!.ticket,
+    attempt: "manual-redo",
+  });
+  expect(redo.take?.name).toBe("Pippa");
+  expect(redo.take?.takeNumber).toBe(4);
+  const newEdit = await poll(redo.take!.ticket);
+  expect(edits.at(-1)?.body.sourceVideoUrl).toBe(
+    "https://example.com/original.mp4",
+  );
+  expect(edits.at(-1)?.id).toBe("manual-redo.manual-preview");
+  badAudio = "The name changed pitch sharply compared with your recording.";
+  const badVoice = await poll(newEdit.take!.ticket);
+  expect(badVoice.take?.stage).toBe("transcribing");
+  expect(badVoice.take?.retryReason).toBe(badAudio);
+  badAudio = undefined;
   previewSpoken = "Pippa";
   const preview = await poll(checking.take!.ticket);
   expect(seconds).toBe(34 / 30);
@@ -192,8 +238,12 @@ test("only explicit approval submits the exact signed greeting segment and previ
     action: "generate" as const,
     app,
     ticket: preview.take!.ticket,
+    soundsLikeMe: true as const,
     price: 0.19,
   };
+  await expect(
+    manualVideo(actor, { ...data, soundsLikeMe: undefined }),
+  ).rejects.toThrow();
   await expect(manualVideo(actor, { ...data, price: 0.01 })).rejects.toThrow();
   await expect(
     manualVideo(actor, { ...data, app: "wrong firm" }),

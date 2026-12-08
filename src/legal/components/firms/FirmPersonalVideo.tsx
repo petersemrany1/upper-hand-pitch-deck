@@ -9,6 +9,7 @@ import {
   Pause,
   Play,
   Settings2,
+  RotateCcw,
   Video,
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
@@ -110,11 +111,13 @@ function GreetingPlayer({
   src,
   name,
   end,
+  heardAt,
   onHeard,
 }: {
   src: string;
   name: string;
   end?: number;
+  heardAt: number;
   onHeard: () => void;
 }) {
   const audio = useRef<HTMLAudioElement>(null);
@@ -151,7 +154,7 @@ function GreetingPlayer({
         onError={() => setFailed(true)}
         onTimeUpdate={(e) => {
           const el = e.currentTarget;
-          if (el.currentTime >= 2) onHeard();
+          if (el.currentTime >= heardAt) onHeard();
           if (el.currentTime >= (end || 8) && !el.paused) el.pause();
         }}
       />
@@ -251,6 +254,8 @@ function Editor({
           storageKey,
           JSON.stringify({
             stage: next.stage,
+            takeNumber: next.takeNumber,
+            retryReason: next.retryReason,
             notice: next.notice,
             heardWords: next.heardWords,
             ticket: next.ticket,
@@ -355,6 +360,16 @@ function Editor({
         if (!result.savedClip)
           throw Error("Could not save the finished video.");
         id = result.savedClip;
+        if (result.approvedVoice) {
+          try {
+            localStorage.setItem(
+              "firm-approved-voice:v1:" + take.master,
+              result.approvedVoice,
+            );
+          } catch {
+            /* The finished MP4 is already saved. */
+          }
+        }
       } else {
         if (!local?.size || local.size > 50 * 1024 * 1024)
           throw Error("Choose a finished MP4 up to 50 MB.");
@@ -418,13 +433,35 @@ function Editor({
   const recording = manualMasters[master];
   const busy = act.isPending || save.isPending || useSaved.isPending;
   const startingRender = act.isPending && act.variables?.action === "generate";
+  const startingTake = act.isPending && act.variables?.action === "redo";
   const hasMedia = !!(localUrl || (take?.stage === "finished" && take.url));
   const showSetup = !take && !hasMedia;
   const saved = info.data.saved || [];
   const firstName = name.trim() || "this contact";
   const expired =
     !!take?.quoteExpires && take.quoteExpires <= Math.max(clock, Date.now());
+  function redo() {
+    if (!take || busy) return;
+    pausePlayback();
+    setHeard(false);
+    setNameConfirmed(false);
+    setVerified(false);
+    setError("");
+    act.mutate({
+      action: "redo",
+      app,
+      ticket: take.ticket,
+      attempt: crypto.randomUUID(),
+    });
+  }
   function start() {
+    let approvedVoice: string | undefined;
+    try {
+      approvedVoice =
+        localStorage.getItem("firm-approved-voice:v1:" + master) || undefined;
+    } catch {
+      /* Original recording is available. */
+    }
     setError("");
     setHeard(false);
     setNameConfirmed(false);
@@ -432,6 +469,7 @@ function Editor({
     setOptions(false);
     act.mutate({
       action: "start",
+      approvedVoice,
       app,
       name: name.trim(),
       master,
@@ -456,7 +494,10 @@ function Editor({
                 : take?.stage === "checking-video"
                   ? "Checking your finished video"
                   : take?.stage === "preview"
-                    ? "Review the greeting"
+                    ? "Listen to take " +
+                      (take.takeNumber ?? 1) +
+                      " for " +
+                      take.name
                     : "Make a video for " + firstName}
         </h3>
         {showSetup && (
@@ -549,7 +590,7 @@ function Editor({
           Open video tools below to use Studio.
         </p>
       )}
-      {(waiting || startingRender) && !error && (
+      {(waiting || startingRender || startingTake) && !error && (
         <div
           role="status"
           className="flex items-center gap-3 rounded-xl bg-muted/50 p-4 text-sm"
@@ -558,21 +599,28 @@ function Editor({
             className="shrink-0 animate-spin text-primary"
             size={20}
           />
-          {startingRender
-            ? "Starting your video…"
-            : take?.stage === "rendering"
-              ? "Your video is rendering. You can return to this card."
-              : take?.stage === "checking-video"
-                ? "Listening for " + take.name + " in the finished video…"
-                : take?.stage === "checking-preview"
-                  ? "Checking the name in the audio preview…"
-                  : take?.stage === "transcribing"
-                    ? "Finding the name in your original recording…"
-                    : "Preparing the greeting in your voice…"}
+          {startingTake
+            ? "Making another greeting from your recording…"
+            : take?.retryReason &&
+                ["transcribing", "previewing", "checking-preview"].includes(
+                  take.stage,
+                )
+              ? take.retryReason + " Trying another greeting automatically…"
+              : startingRender
+                ? "Starting your video…"
+                : take?.stage === "rendering"
+                  ? "Your video is rendering. You can return to this card."
+                  : take?.stage === "checking-video"
+                    ? "Listening for " + take.name + " in the finished video…"
+                    : take?.stage === "checking-preview"
+                      ? "Checking the name in the audio preview…"
+                      : take?.stage === "transcribing"
+                        ? "Finding the name in your original recording…"
+                        : "Preparing the greeting in your voice…"}
         </div>
       )}
 
-      {take?.stage === "blocked" && (
+      {!startingTake && take?.stage === "blocked" && (
         <div className="space-y-3 rounded-lg border p-3">
           <p role="alert">{take.notice}</p>
           {take.heardWords && (
@@ -580,110 +628,132 @@ function Editor({
               Opening heard: “{take.heardWords}”
             </p>
           )}
-          <button type="button" className={primary} onClick={changeGreeting}>
-            Redo greeting for {take.name}
+          <button
+            type="button"
+            className={primary}
+            disabled={busy}
+            onClick={redo}
+          >
+            Try another take
           </button>
         </div>
       )}
-      {!startingRender && take?.stage === "preview" && take.audio && (
-        <>
-          <GreetingPlayer
-            key={take.audio}
-            src={take.audio}
-            name={take.name}
-            end={take.openingEnd}
-            onHeard={() => setHeard(true)}
-          />
-          {take.heardWords && (
-            <p className="text-sm text-muted-foreground">
-              Opening heard: “{take.heardWords}”
-            </p>
-          )}
-          {take.notice && (
-            <div className="space-y-2 text-sm">
-              <p>{take.notice}</p>
-              <label className="flex min-h-10 items-center gap-2">
-                <input
-                  type="checkbox"
-                  disabled={!heard}
-                  checked={nameConfirmed}
-                  onChange={(e) => setNameConfirmed(e.target.checked)}
-                />
-                I hear “{take.name}” in the preview.
-              </label>
-            </div>
-          )}
-          <button
-            type="button"
-            className="min-h-10 text-sm font-medium text-primary"
-            disabled={busy}
-            onClick={changeGreeting}
-          >
-            Change name or pronunciation
-          </button>
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
-            <div>
-              <div className="text-sm text-muted-foreground">
-                Greeting edit estimate
-              </div>
-              <strong className="text-lg tabular-nums">
-                {take.greetingPrice == null
-                  ? "Unavailable"
-                  : "US$" + take.greetingPrice.toFixed(2)}
-              </strong>
-            </div>
-            {expired &&
-            take.previewExpires &&
-            take.previewExpires <= Date.now() ? (
-              <button type="button" className={button} onClick={changeGreeting}>
-                Make a fresh preview
-              </button>
-            ) : expired ? (
-              <button
-                type="button"
-                className={button}
-                onClick={() => {
-                  setError("");
-                  act.mutate({ action: "poll", app, ticket: take.ticket });
-                }}
-              >
-                Refresh estimate
-              </button>
-            ) : (
-              <button
-                type="button"
-                className={primary + " gap-2"}
-                disabled={
-                  !info.data.connected ||
-                  busy ||
-                  !heard ||
-                  (!!take.notice && !nameConfirmed) ||
-                  take.greetingPrice == null
-                }
-                onClick={() => {
-                  pausePlayback();
-                  setError("");
-                  act.mutate({
-                    action: "generate",
-                    app,
-                    ticket: take.ticket,
-                    price: take.greetingPrice!,
-                    confirmedName: take.name,
-                  });
-                }}
-              >
-                <Video size={16} />
-                {act.isPending ? "Starting…" : "Approve & make video"}
-              </button>
+      {!startingRender &&
+        !startingTake &&
+        take?.stage === "preview" &&
+        take.audio && (
+          <>
+            <GreetingPlayer
+              key={take.audio}
+              src={take.audio}
+              name={take.name}
+              end={take.openingEnd}
+              heardAt={Math.min(
+                take.openingEnd || 8,
+                Math.max(2, take.seconds || 0),
+              )}
+              onHeard={() => setHeard(true)}
+            />
+            {take.heardWords && (
+              <p className="text-sm text-muted-foreground">
+                Opening heard: “{take.heardWords}”
+              </p>
             )}
-          </div>
-          {!heard && !expired && (
-            <p className="text-xs text-muted-foreground">
-              Play the greeting to unlock approval.
-            </p>
-          )}
-        </>
-      )}
+            {take.notice && <p className="text-sm">{take.notice}</p>}
+            <label className="flex min-h-11 items-center gap-2 text-sm font-medium">
+              <input
+                type="checkbox"
+                disabled={!heard || busy}
+                checked={nameConfirmed}
+                onChange={(e) => setNameConfirmed(e.target.checked)}
+              />
+              I hear “{take.name}” and it sounds like me.
+            </label>
+            <button
+              type="button"
+              className={button + " gap-2"}
+              disabled={busy}
+              onClick={redo}
+            >
+              <RotateCcw size={16} />
+              Try another take
+            </button>
+            <button
+              type="button"
+              className="min-h-10 text-sm font-medium text-primary"
+              disabled={busy}
+              onClick={changeGreeting}
+            >
+              Change name or pronunciation
+            </button>
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
+              <div>
+                <div className="text-sm text-muted-foreground">
+                  Greeting edit estimate
+                </div>
+                <strong className="text-lg tabular-nums">
+                  {take.greetingPrice == null
+                    ? "Unavailable"
+                    : "US$" + take.greetingPrice.toFixed(2)}
+                </strong>
+              </div>
+              {expired &&
+              take.previewExpires &&
+              take.previewExpires <= Date.now() ? (
+                <button
+                  type="button"
+                  className={button}
+                  onClick={changeGreeting}
+                >
+                  Make a fresh preview
+                </button>
+              ) : expired ? (
+                <button
+                  type="button"
+                  className={button}
+                  onClick={() => {
+                    setError("");
+                    act.mutate({ action: "poll", app, ticket: take.ticket });
+                  }}
+                >
+                  Refresh estimate
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className={primary + " gap-2"}
+                  disabled={
+                    !info.data.connected ||
+                    busy ||
+                    !heard ||
+                    !nameConfirmed ||
+                    take.greetingPrice == null
+                  }
+                  onClick={() => {
+                    pausePlayback();
+                    setError("");
+                    act.mutate({
+                      action: "generate",
+                      app,
+                      ticket: take.ticket,
+                      price: take.greetingPrice!,
+                      confirmedName: take.name,
+                      soundsLikeMe: true,
+                    });
+                  }}
+                >
+                  <Video size={16} />
+                  {act.isPending ? "Starting…" : "Approve & make video"}
+                </button>
+              )}
+            </div>
+            {!heard && !expired && (
+              <p className="text-xs text-muted-foreground">
+                Listen to the name before choosing this take.
+              </p>
+            )}
+          </>
+        )}
 
       {error && (
         <p role="alert" className="rounded-lg border p-3 text-sm">
@@ -706,7 +776,7 @@ function Editor({
           )}
         </div>
       )}
-      {hasMedia && (
+      {hasMedia && !startingTake && (
         <>
           <video
             controls
@@ -762,8 +832,13 @@ function Editor({
               </a>
             )}
             {take && (
-              <button type="button" className={button} onClick={changeGreeting}>
-                Wrong name? Redo greeting
+              <button
+                type="button"
+                className={button}
+                disabled={busy}
+                onClick={redo}
+              >
+                Try another take
               </button>
             )}
           </div>
