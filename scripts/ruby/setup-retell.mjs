@@ -28,10 +28,10 @@ const llmBody = {
   general_tools: [
     {
       type: "end_call", name: "end_call",
-      description: "Hang up the call. Whatever you pass as the spoken message is said out loud right before hanging up, so it must be the WHOLE closing, never just \"Bye!\".",
-      // Peter (2026-12-06): she kept ending on "Locking that in now. Bye!". The hang-up line itself now carries the full goodbye.
-      speak_during_execution: true,
-      execution_message_description: "The complete closing, said in full. If the booking was confirmed or moved: say the outcome then the goodbye, e.g. \"All done, you're booked in for Thursday the 10th of December at 11 am, your deposit carries over and a text is on its way. Okay great, thanks for that. We look forward to seeing you on Thursday. Have a good one. Bye!\" (for a plain confirm: \"Okay great, thanks for that. We look forward to seeing you on Tuesday. Have a good one. Bye!\"). Any other ending: \"Okay, thanks for taking my call. Have a good one. Bye!\" Never just \"Bye!\".",
+      description: "Hang up the call, silently. Only call this AFTER you've already said your full goodbye in an earlier turn AND the patient has said goodbye back (or gone quiet). Never in the same turn as your own goodbye, and never straight after another tool.",
+      // Peter (2026-12-08): she was saying "have a good one, bye" and hanging up in the same breath.
+      // The goodbye is now its own turn; she waits for the patient's "thanks, bye" and then hangs up quietly.
+      speak_during_execution: false,
     },
 
     tool("confirm_appointment", "Mark the booking as confirmed. Call this as soon as the patient clearly says they're coming.", { type: "object", properties: {} }),
