@@ -29,7 +29,9 @@ export type DealFields = {
   crm_task_due?: string | null;
   crm_task_owner?: string | null;
   /** Their last word was theirs (texted / rang since we last did). Portal-only, filled on the page. */
-  crm_waiting?: { at: string; kind: "text" | "whatsapp" | "call" | "missed" | "voicemail"; preview: string; count: number } | null;
+  /** They signed the proposal and it's waiting on Peter's countersignature. */
+  crm_countersign?: boolean;
+  crm_waiting?: { at: string; kind: "text" | "whatsapp" | "call" | "missed" | "voicemail"; preview: string; count: number; unseen: number } | null;
 };
 export type Meeting = {
   at: string;

@@ -370,6 +370,7 @@ export function FirmDrawer({
               onVideo={() => { setVideoMode("library"); setVideoOpen(true); }}
               onNextStep={() => setEditor("tasks")}
               onTaskDone={() => taskDone.mutate()}
+              onProposal={canManageOffers ? () => setOfferOpen(true) : undefined}
             />
             <FirmDuplicateNotice
               matches={duplicates}

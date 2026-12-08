@@ -608,3 +608,26 @@ label.fd-cell:hover {
     margin: 0 16px;
   }
 }
+
+/* Contract steps, reminders, payments, invites: one quiet line each. */
+.fd-event {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: #f6f6f4;
+  color: #3f3f3c;
+  font-size: 12.5px;
+}
+.fd-event svg { flex-shrink: 0; color: var(--fd-muted); }
+.fd-event span { flex: 1; min-width: 0; }
+.fd-event time { flex-shrink: 0; color: var(--fd-muted); font-size: 11.5px; }
+.fd-event.ok { background: #eefaf2; }
+.fd-event.ok svg { color: #15803d; }
+.fd-event.warn { background: #fff7e6; }
+.fd-event.warn svg { color: #b45309; }
+.fd-event.bad { background: #fdeeee; }
+.fd-event.bad svg { color: #b91c1c; }
+.fd-event.scheduled { background: transparent; border: 1px dashed #d6d6d1; font-style: italic; }

@@ -92,13 +92,13 @@ export const getFirmWaitingOnUs = createServerFn({ method: "POST" })
     const [messages, calls] = await Promise.all([
       db
         .from("firm_application_messages")
-        .select("application_id,direction,created_at,body,local_number,status")
+        .select("application_id,direction,created_at,body,local_number,status,reviewed_at")
         .gte("created_at", since)
         .order("created_at", { ascending: false })
         .limit(5000),
       db
         .from("firm_application_calls")
-        .select("application_id,direction,status,created_at")
+        .select("application_id,direction,status,created_at,reviewed_at")
         .gte("created_at", since)
         .order("created_at", { ascending: false })
         .limit(5000),
@@ -106,7 +106,7 @@ export const getFirmWaitingOnUs = createServerFn({ method: "POST" })
     if (messages.error || calls.error) throw new Error(messages.error?.message ?? calls.error?.message);
     const { waitingOnUs } = await import("./firm-today");
     const { isFirmWhatsApp } = await import("./firm-conversations");
-    type Row = { application_id: string | null; direction: string; created_at: string };
+    type Row = { application_id: string | null; direction: string; created_at: string; reviewed_at: string | null };
     const events = [
       ...((messages.data ?? []) as (Row & { body: string; local_number: string | null; status: string | null })[])
         // Failed sends never reached them, so they don't count as our reply.
@@ -117,6 +117,7 @@ export const getFirmWaitingOnUs = createServerFn({ method: "POST" })
           at: m.created_at,
           kind: isFirmWhatsApp({ local_number: m.local_number, body: m.body ?? "" }) ? ("whatsapp" as const) : ("text" as const),
           preview: (m.body ?? "").slice(0, 240),
+          seen: !!m.reviewed_at,
         })),
       ...((calls.data ?? []) as (Row & { status: string })[])
         .filter((c) => c.application_id && !(c.direction !== "inbound" && ["failed", "canceled"].includes(c.status)))
@@ -133,6 +134,7 @@ export const getFirmWaitingOnUs = createServerFn({ method: "POST" })
                   ? ("missed" as const)
                   : ("call" as const),
           preview: c.status === "voicemail" ? "Voicemail" : "Call",
+          seen: !!c.reviewed_at,
         })),
     ];
     return waitingOnUs(events);

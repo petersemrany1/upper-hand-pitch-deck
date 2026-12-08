@@ -47,7 +47,7 @@ describe("waiting on us", () => {
       ev("a", "inbound", "2026-12-08T02:00:00Z", "text", "Thanks Peter"),
       ev("b", "inbound", "2026-12-07T01:00:00Z"),
       ev("b", "outbound", "2026-12-08T01:00:00Z"),
-    ]);
+    ], NOW);
     expect(rows.map((r) => r.application_id)).toEqual(["a"]);
     expect(rows[0].preview).toBe("Thanks Peter");
   });
@@ -56,7 +56,7 @@ describe("waiting on us", () => {
       ev("h", "inbound", "2026-12-03T05:00:00Z", "missed", "Missed call"),
       ev("h", "inbound", "2026-12-03T06:00:00Z", "missed", "Missed call"),
       ev("s", "inbound", "2026-12-03T06:00:00Z", "text", "STOP"),
-    ]);
+    ], NOW);
     expect(rows).toHaveLength(1);
     expect(rows[0].count).toBe(2);
     expect(rows[0].kind).toBe("missed");
@@ -99,7 +99,7 @@ describe("today list", () => {
     ];
     const { sections, noNextStep } = buildToday(
       apps,
-      waitingOnUs([ev("reply", "inbound", "2026-12-08T02:00:00Z")]),
+      waitingOnUs([ev("reply", "inbound", "2026-12-08T02:00:00Z")], NOW),
       { meet: { next: { at: "2026-12-09T01:00:00Z", zone: "Australia/Sydney", confirmed: true, needsCall: false } } },
       NOW,
     );
@@ -110,16 +110,23 @@ describe("today list", () => {
   test("a lost firm that gets back in touch shows up, flagged", () => {
     const { sections } = buildToday(
       [app("lost", { stage: "dead" })],
-      waitingOnUs([ev("lost", "inbound", "2026-12-08T02:00:00Z")]),
+      waitingOnUs([ev("lost", "inbound", "2026-12-08T02:00:00Z")], NOW),
       {},
       NOW,
     );
     expect(sections[0].items[0].reason).toBe("Replied · 21h ago · was Lost");
   });
+  test("read replies stop nagging after two weeks, unseen ones after a month", () => {
+    const old = "2026-11-20T00:00:00Z"; // 19 days before NOW
+    expect(waitingOnUs([{ ...ev("a", "inbound", old), seen: true }], NOW)).toEqual([]);
+    expect(waitingOnUs([ev("a", "inbound", old)], NOW)[0].unseen).toBe(1);
+    expect(waitingOnUs([ev("a", "inbound", "2026-10-20T00:00:00Z")], NOW)).toEqual([]);
+    expect(waitingOnUs([{ ...ev("a", "inbound", "2026-12-08T02:00:00Z"), seen: true }], NOW)[0].unseen).toBe(0);
+  });
   test("card status prefers a reply, then the meeting, then the next step", () => {
     const a = app("x", { crm_task_due: "2026-12-12T22:30:00Z", crm_task_title: "Call back" });
     expect(cardStatus(a, undefined, undefined, NOW)?.text).toBe("Call back · Sun 13 Dec 9:30am");
-    expect(cardStatus(a, { application_id: "x", at: "2026-12-08T02:00:00Z", kind: "text", preview: "", count: 1 }, undefined, NOW)?.text).toBe("Replied · 21h ago");
+    expect(cardStatus(a, { application_id: "x", at: "2026-12-08T02:00:00Z", kind: "text", preview: "", count: 1, unseen: 1 }, undefined, NOW)?.text).toBe("Replied · 21h ago");
   });
 });
 

@@ -4,7 +4,9 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import "./firm-crm.css";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { MessageSquare, PhoneIncoming, PhoneOutgoing, Send, CheckCheck, StickyNote } from "lucide-react";
+import { MessageSquare, PhoneIncoming, PhoneOutgoing, Send, CheckCheck, StickyNote, FileSignature, BellRing, Banknote, CalendarCheck, PlayCircle, Clock } from "lucide-react";
+import { getFirmTimeline } from "@/legal/lib/firm-timeline.functions";
+import type { TimelineItem } from "@/legal/lib/firm-timeline";
 import type { FirmNote } from "@/legal/lib/firm-applications";
 import { saveDealNote } from "@/legal/lib/firm-deal-store";
 import { toast } from "sonner";
@@ -122,6 +124,7 @@ export function FirmConversation({
     void client.invalidateQueries({ queryKey: ["firm-conversation-inbox"] });
     void client.invalidateQueries({ queryKey: ["personal-inbox"] });
     void client.invalidateQueries({ queryKey: ["firm-call-workspace", app.id] });
+    void client.invalidateQueries({ queryKey: ["firm-waiting-on-us"] });
   };
   const mutation = useMutation({ mutationFn: send });
   const connection = useMutation({
@@ -132,13 +135,22 @@ export function FirmConversation({
     },
     onError: (error: Error) => toast.error(error.message),
   });
-  const events: { id: string; date: string; message: FirmMessage | null; call: FirmCall | null; note?: FirmNote }[] = [
+  const fetchTimeline = useServerFn(getFirmTimeline);
+  // Contract steps, reminders, WhatsApp videos and the rest: only in the firm panel.
+  const timeline = useQuery({
+    queryKey: ["firm-timeline", app.id],
+    queryFn: () => fetchTimeline({ data: { applicationId: app.id } }),
+    enabled: !!noteApp,
+    refetchInterval: 60_000,
+  });
+  const events: { id: string; date: string; message: FirmMessage | null; call: FirmCall | null; note?: FirmNote; item?: TimelineItem }[] = [
     ...messages.map((m) => ({ id: m.id, date: m.created_at, message: m, call: null })),
     ...calls.map((c) => ({ id: c.id, date: c.created_at, message: null, call: c })),
     // Call notes already show on their call, so only team notes and activity join in.
     ...(notes ?? [])
       .filter((n) => !n.firm_call_id)
       .map((n) => ({ id: "note-" + n.id, date: n.created_at, message: null, call: null, note: n })),
+    ...(timeline.data ?? []).map((item) => ({ id: item.id, date: item.at, message: null, call: null, item })),
   ].sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
   const [mode, setMode] = useState<"text" | "note">("text");
   const textBox = useRef<HTMLTextAreaElement>(null);
@@ -379,8 +391,10 @@ export function FirmConversation({
             </p>
           </div>
         )}
-        {events.map(({ id, date, message, call, note }) =>
-          note ? (
+        {events.map(({ id, date, message, call, note, item }) =>
+          item ? (
+            <TimelineEvent key={id} item={item} />
+          ) : note ? (
             note.kind === "user" ? (
               <article key={id} className="fd-note">
                 <StickyNote size={14} aria-hidden />
@@ -632,5 +646,38 @@ export function FirmConversation({
         )}
       </div>
     </section>
+  );
+}
+
+const TIMELINE_ICON = {
+  contract: FileSignature,
+  reminder: BellRing,
+  payment: Banknote,
+  meeting: CalendarCheck,
+  video: PlayCircle,
+  scheduled: Clock,
+} as const;
+
+/** Things that happened to the firm that aren't a text, call or note. */
+function TimelineEvent({ item }: { item: TimelineItem }) {
+  if (item.kind === "whatsapp")
+    return (
+      <article className="firm-message outbound whatsapp">
+        {item.body ? <p>{item.body}</p> : <p>{item.title}</p>}
+        <div className="firm-event-meta">
+          <span className="firm-channel-tag">WhatsApp</span>
+          <span>{formatDateTime(item.at)}</span>
+          {item.status && <span className={item.tone === "bad" ? "text-red-700" : undefined}>{item.status}</span>}
+        </div>
+      </article>
+    );
+  const Icon = TIMELINE_ICON[item.kind];
+  const future = Date.parse(item.at) > Date.now();
+  return (
+    <div className={"fd-event" + (item.tone ? " " + item.tone : "") + (item.kind === "scheduled" ? " scheduled" : "")}>
+      <Icon size={14} aria-hidden />
+      <span>{item.title}</span>
+      <time>{item.kind === "scheduled" && future ? "for " : ""}{formatDateTime(item.at)}</time>
+    </div>
   );
 }

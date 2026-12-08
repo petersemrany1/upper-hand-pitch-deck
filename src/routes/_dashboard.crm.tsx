@@ -1,6 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
+import { DndContext, DragOverlay, PointerSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { getFirmMeetingSummary } from "@/legal/lib/firm-meetings.functions";
@@ -276,7 +277,14 @@ function PipelineView({ firms, hairOnly = false }: { firms?: FirmPipelineProps; 
   const hair = useHairRecords(hairOk && view !== "legal");
   const legacyRows = useLegalRecords(!firms && !hairOnly && view !== "hair" && !!legal.session);
   const applications = firms?.applications;
+  // A dropped card lands in its new column at once, before the server confirms.
+  const [landed, setLanded] = useState<Record<string, string>>({});
   const firmRows = useMemo(() => applications?.map(firmRecord), [applications]);
+  useEffect(() => {
+    if (!Object.keys(landed).length) return;
+    const t = setTimeout(() => setLanded({}), 8000);
+    return () => clearTimeout(t);
+  }, [landed]);
   const legalRows = firmRows && firms ? { rows: firmRows, loading: firms.loading, error: firms.error } : legacyRows;
   const meetingSummary = useFirmMeetingSummary(view !== "hair" && (!!firms || !!legal.session));
   const halfDone = useFirmHalfDone(view !== "hair" && (!!firms || !!legal.session));
@@ -301,6 +309,8 @@ function PipelineView({ firms, hairOnly = false }: { firms?: FirmPipelineProps; 
   const [showLost, setShowLost] = useState(false);
   const [openId, setOpenId] = useState<{ business: Business; id: string } | null>(null);
   const [dragId, setDragId] = useState<string | null>(null);
+  // Pointer dragging works in every browser and on touch; a plain click still opens the card.
+  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
 
   const openRecord = (r: CrmRecord) => {
     if (r.business === "legal" && firms) firms.onOpen(r.id);
@@ -311,10 +321,13 @@ function PipelineView({ firms, hairOnly = false }: { firms?: FirmPipelineProps; 
     const list: CrmRecord[] = [];
     if (view !== "legal") list.push(...hair.rows);
     if (view !== "hair") list.push(...legalRows.rows);
-    return list.filter((r) => matchesSearch(r, q));
-  }, [view, hair.rows, legalRows.rows, q]);
+    return list
+      .map((r) => (landed[r.id] && landed[r.id] !== r.stage ? { ...r, stage: landed[r.id] } : r))
+      .filter((r) => matchesSearch(r, q));
+  }, [view, hair.rows, legalRows.rows, q, landed]);
 
   const single: Business | null = view === "both" ? null : view;
+  const canDrag = !compact && !!single && (single !== "legal" || !firms || !!firms.onMove);
   // Single business: its exact stages. Both: shared phases so they line up.
   const columns = useMemo(() => {
     // Law firms that signed but haven't paid (or paid but haven't signed) get
@@ -348,6 +361,7 @@ function PipelineView({ firms, hairOnly = false }: { firms?: FirmPipelineProps; 
   const move = async (r: CrmRecord, stage: string) => {
     if (r.stage === stage) return;
     if (r.business === "legal" && firms) {
+      setLanded((m) => ({ ...m, [r.id]: stage }));
       firms.onMove?.(r.id, stage);
       return;
     }
@@ -363,6 +377,7 @@ function PipelineView({ firms, hairOnly = false }: { firms?: FirmPipelineProps; 
     }
   };
 
+  const dragged = dragId ? all.find((r) => r.id === dragId) ?? null : null;
   const selectedStage = stageFilter.business === view && columns.some(col => col.key === stageFilter.key)
     ? stageFilter.key : "";
   const halfOnly = selectedStage === HALF_DONE_COLUMN.key;
@@ -446,23 +461,21 @@ function PipelineView({ firms, hairOnly = false }: { firms?: FirmPipelineProps; 
           <Loader2 className="h-4 w-4 animate-spin" /> Loading pipeline…
         </div>
       ) : layout === "board" ? (
+        <DndContext
+          sensors={sensors}
+          onDragStart={(e) => setDragId(String(e.active.id))}
+          onDragCancel={() => setDragId(null)}
+          onDragEnd={(e: DragEndEvent) => {
+            const r = all.find((x) => x.id === e.active.id);
+            setDragId(null);
+            const to = e.over?.id ? String(e.over.id) : null;
+            if (r && to && single && to !== HALF_DONE_COLUMN.key) void move(r, to);
+          }}
+        >
         <div className="crm-board min-h-0 flex-1 overflow-x-auto px-4 pb-4 md:px-6">
           <div className="crm-columns flex h-full min-h-[420px] gap-3">
             {visibleColumns.map((col) => (
-              <div
-                key={col.key}
-                className="crm-column flex w-[264px] shrink-0 flex-col rounded-xl"
-                style={{ background: "#f1f1ef" }}
-                onDragOver={(e) => {
-                  if (single && dragId && col.key !== HALF_DONE_COLUMN.key) e.preventDefault();
-                }}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  const r = all.find((x) => x.id === dragId);
-                  setDragId(null);
-                  if (r && single && col.key !== HALF_DONE_COLUMN.key) void move(r, col.key);
-                }}
-              >
+              <BoardColumn key={col.key} id={col.key} canDrop={canDrag && col.key !== HALF_DONE_COLUMN.key}>
                 <div className="flex items-center gap-2 px-3 pb-1.5 pt-2.5">
                   <span className="text-[12px] font-semibold" style={{ color: col.phase === "lost" ? "#8a8a86" : "#111" }}>{col.label}</span>
                   <span className="ml-auto rounded-full px-1.5 text-[11px] font-medium" style={{ background: "#fff", color: "#6b6b68" }}>{col.rows.length}</span>
@@ -473,8 +486,7 @@ function PipelineView({ firms, hairOnly = false }: { firms?: FirmPipelineProps; 
                       key={`${r.business}:${r.id}`}
                       r={r}
                       showStage={!single}
-                      draggable={!compact && !!single && (single !== "legal" || !firms || !!firms.onMove)}
-                      onDragStart={() => setDragId(r.id)}
+                      draggable={canDrag}
                       onOpen={() => openRecord(r)}
                     />
                   ))}
@@ -493,11 +505,19 @@ function PipelineView({ firms, hairOnly = false }: { firms?: FirmPipelineProps; 
                     </button>
                   )}
                 </div>
-              </div>
+              </BoardColumn>
             ))}
             {compact && visibleColumns.length === 0 && <p className="py-3 text-sm">No matching records.</p>}
           </div>
         </div>
+        <DragOverlay dropAnimation={null}>
+          {dragged ? (
+            <div style={{ transform: "rotate(2deg)", boxShadow: "0 8px 24px rgba(0,0,0,.15)", borderRadius: 8 }}>
+              <RecordCardBody r={dragged} showStage={!single} draggable onOpen={() => undefined} innerRef={() => undefined} dragProps={{}} dragging={false} />
+            </div>
+          ) : null}
+        </DragOverlay>
+        </DndContext>
       ) : (
         <ListView compact={compact} rows={selectedStage ? columns.find(col=>col.key===selectedStage)?.rows ?? [] : all.filter(r=>showLost || phaseOf(r)!=="lost")} onOpen={openRecord} />
       )}
@@ -568,8 +588,8 @@ function HalfDoneTag({ r }: { r: CrmRecord }) {
   const h = useContext(HalfDoneContext)[r.id];
   if (r.business !== "legal" || !h) return null;
   return (
-    <div className={"mt-1.5 rounded px-1.5 py-1 text-[11px] font-semibold " + (h === "signed_unpaid" ? "bg-amber-100 text-amber-900" : "bg-sky-100 text-sky-900")}>
-      {h === "signed_unpaid" ? "✍️ " : "💰 "}{HALF_DONE_LABEL[h]}
+    <div className={"mt-1.5 rounded px-1.5 py-1 text-[11px] font-semibold " + (h === "paid_unsigned" ? "bg-sky-100 text-sky-900" : h === "countersign" ? "bg-indigo-100 text-indigo-900" : "bg-amber-100 text-amber-900")}>
+      {h === "paid_unsigned" ? "💰 " : "✍️ "}{HALF_DONE_LABEL[h]}
     </div>
   );
 }
@@ -615,18 +635,60 @@ function DealCardDetails({ r }: { r: CrmRecord }) {
     </div>
   );
 }
+function BoardColumn({ id, canDrop, children }: { id: string; canDrop: boolean; children: React.ReactNode }) {
+  const { setNodeRef, isOver } = useDroppable({ id, disabled: !canDrop });
+  return (
+    <div
+      ref={setNodeRef}
+      className="crm-column flex w-[264px] shrink-0 flex-col rounded-xl transition-colors"
+      style={{ background: isOver ? "#e4e4ff" : "#f1f1ef", outline: isOver ? "2px dashed #4f46e5" : undefined, outlineOffset: -2 }}
+    >
+      {children}
+    </div>
+  );
+}
+
+function DraggableCard({ id, enabled, children }: { id: string; enabled: boolean; children: (p: { ref: (el: HTMLElement | null) => void; props: Record<string, unknown>; dragging: boolean }) => React.ReactNode }) {
+  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id, disabled: !enabled });
+  return <>{children({ ref: setNodeRef, props: enabled ? { ...attributes, ...listeners } : {}, dragging: isDragging })}</>;
+}
+
 function RecordCard({
   r,
   showStage,
   draggable,
-  onDragStart,
   onOpen,
 }: {
   r: CrmRecord;
   showStage: boolean;
   draggable: boolean;
-  onDragStart: () => void;
   onOpen: () => void;
+}) {
+  return (
+    <DraggableCard id={r.id} enabled={draggable}>
+      {({ ref, props, dragging }) => (
+        <RecordCardBody r={r} showStage={showStage} draggable={draggable} onOpen={onOpen} innerRef={ref} dragProps={props} dragging={dragging} />
+      )}
+    </DraggableCard>
+  );
+}
+
+function RecordCardBody({
+  r,
+  showStage,
+  draggable,
+  onOpen,
+  innerRef,
+  dragProps,
+  dragging,
+}: {
+  r: CrmRecord;
+  showStage: boolean;
+  draggable: boolean;
+  onOpen: () => void;
+  innerRef: (el: HTMLElement | null) => void;
+  dragProps: Record<string, unknown>;
+  dragging: boolean;
 }) {
   const c = BUSINESS_COLOR[r.business];
   const age = daysSince(r.createdAt);
@@ -634,11 +696,11 @@ function RecordCard({
   return (
     <button
       type="button"
-      draggable={draggable}
-      onDragStart={onDragStart}
+      ref={innerRef}
+      {...dragProps}
       onClick={onOpen}
-      className="block w-full rounded-lg p-2.5 text-left transition-shadow hover:shadow-sm"
-      style={{ background: "#fff", borderLeft: `3px solid ${c.fg}`, cursor: draggable ? "grab" : "pointer" }}
+      className="block w-full touch-manipulation rounded-lg p-2.5 text-left transition-shadow hover:shadow-sm"
+      style={{ background: "#fff", borderLeft: `3px solid ${c.fg}`, cursor: draggable ? "grab" : "pointer", opacity: dragging ? 0.35 : 1 }}
     >
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">

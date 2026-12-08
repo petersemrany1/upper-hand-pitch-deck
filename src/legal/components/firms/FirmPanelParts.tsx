@@ -142,6 +142,7 @@ export function NeedsYou({
   onVideo,
   onNextStep,
   onTaskDone,
+  onProposal,
   canCall,
 }: {
   app: FirmApplication;
@@ -154,6 +155,8 @@ export function NeedsYou({
   onVideo: () => void;
   onNextStep: () => void;
   onTaskDone: () => void;
+  /** Opens the proposal (admins only); without it the banner still says what's needed. */
+  onProposal?: () => void;
   canCall: boolean;
 }) {
   const need = useMemo((): Need | null => {
@@ -166,6 +169,7 @@ export function NeedsYou({
           at: m.created_at,
           kind: isFirmWhatsApp(m) ? ("whatsapp" as const) : ("text" as const),
           preview: m.body,
+          seen: !!m.reviewed_at,
         })),
       ...calls
         .filter((c) => !(c.direction !== "inbound" && ["failed", "canceled"].includes(c.status)))
@@ -182,10 +186,11 @@ export function NeedsYou({
                   ? ("missed" as const)
                   : ("call" as const),
           preview: c.status === "voicemail" ? "Voicemail" : "Call",
+          seen: !!c.reviewed_at,
         })),
     ])[0];
     const who = app.first_name || "They";
-    if (waiting && app.stage !== "dead")
+    if (waiting)
       return {
         key: "reply",
         tone: "blue",
@@ -217,6 +222,13 @@ export function NeedsYou({
         tone: "amber",
         text: `Did ${app.first_name || "they"} show up on ${friendlyDue(last.starts_at)}?`,
         action: <OutcomeButtons meeting={last as MeetingWithReminders} />,
+      };
+    if (app.crm_countersign)
+      return {
+        key: "countersign",
+        tone: "amber",
+        text: `${app.first_name || "They"} signed the contract · your turn to countersign`,
+        action: onProposal ? <button type="button" onClick={onProposal}>Open contract</button> : undefined,
       };
     if (app.crm_video_next === "WhatsApp waiting for a check" || app.crm_video_next === "Ready for Peter’s approval")
       return {
@@ -255,7 +267,7 @@ export function NeedsYou({
         ),
       };
     return null;
-  }, [app, messages, calls, callsLoaded, meetings, canCall, onReply, onCall, onVideo, onNextStep, onTaskDone]);
+  }, [app, messages, calls, callsLoaded, meetings, canCall, onReply, onCall, onVideo, onNextStep, onTaskDone, onProposal]);
   if (!need) return null;
   return (
     <div className={"fd-need " + need.tone} role="status">

@@ -69,7 +69,7 @@ describe("halfDoneByApplication", () => {
         row("d", 1, "sent", "pending"),
         row("e", 1, "sent", "awaiting_peter"),
       ]),
-    ).toEqual({ a: "signed_unpaid", b: "paid_unsigned", e: "signed_unpaid" });
+    ).toEqual({ a: "signed_unpaid", b: "paid_unsigned", e: "countersign" });
   });
   it("uses the newest live revision and ignores withdrawn ones", () => {
     expect(

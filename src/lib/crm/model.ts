@@ -118,13 +118,14 @@ export function daysSince(iso: string, now = Date.now()): number {
 // ---- Signed or paid, but not both (law-firm proposals) ----
 
 /** Exactly one of the two happened: signed but no money yet, or money in but not signed. */
-export type HalfDone = "signed_unpaid" | "paid_unsigned";
+export type HalfDone = "signed_unpaid" | "paid_unsigned" | "countersign";
 
 export const HALF_DONE_COLUMN = { key: "__half_done", label: "Signed or paid (not both)" } as const;
 
 export const HALF_DONE_LABEL: Record<HalfDone, string> = {
   signed_unpaid: "Signed · awaiting money",
   paid_unsigned: "Paid · awaiting signature",
+  countersign: "They signed · your turn to countersign",
 };
 
 export type OfferMoneyRow = {
@@ -149,7 +150,9 @@ export function halfDoneByApplication(rows: OfferMoneyRow[]): Record<string, Hal
     // The firm has signed once it's waiting on Peter's countersignature.
     const signed = r.signature === "awaiting_peter" || r.signature === "executed";
     const paid = (r.payments ?? []).some((p) => p?.status === "paid" || p?.status === "partially_paid");
-    if (signed && !paid) out[id] = "signed_unpaid";
+    // Their signature is in and only yours is missing: that's on you, so say so first.
+    if (r.signature === "awaiting_peter") out[id] = "countersign";
+    else if (signed && !paid) out[id] = "signed_unpaid";
     else if (paid && !signed) out[id] = "paid_unsigned";
   }
   return out;

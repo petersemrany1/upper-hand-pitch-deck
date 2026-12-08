@@ -34,6 +34,7 @@ import { useDialler } from "@/legal/hooks/use-dialler";
 import { prepareFirmCall, failPreparedFirmCall } from "@/legal/lib/firm-calling.functions";
 import { FirmCallControls } from "@/legal/components/firms/FirmCallControls";
 import { getFirmConversationInbox, getFirmWaitingOnUs } from "@/legal/lib/firm-conversations.functions";
+import { getFirmHalfDone } from "@/legal/lib/firm-deal-money.functions";
 import { formatDateTime } from "@/legal/lib/firm-applications";
 import { displayName } from "@/legal/lib/firm-applications";
 import { cn } from "@/legal/lib/utils";
@@ -111,6 +112,8 @@ function FirmsPage() {
   const videos = useQuery({ queryKey: ["firm-video-queue", user.id], queryFn: () => getVideos(), refetchInterval: 60000 });
   const videoCount = videos.data?.filter(row => reviewSummary(row).group === "attention").length;
   const [showAllInbox, setShowAllInbox] = useState(false);
+  const getHalfDone = useServerFn(getFirmHalfDone);
+  const halfDone = useQuery({ queryKey: ["firm-half-done"], queryFn: () => getHalfDone(), refetchInterval: 120_000 });
   const getWaiting = useServerFn(getFirmWaitingOnUs);
   const waiting = useQuery({ queryKey: ["firm-waiting-on-us"], queryFn: () => getWaiting(), refetchInterval: 20_000 });
   const getMeetingSummary = useServerFn(getFirmMeetingSummary);
@@ -120,6 +123,8 @@ function FirmsPage() {
     queryFn: () => getInbox(),
     refetchInterval: 5000,
   });
+  // The Inbox number is only replies nobody has seen; it clears as soon as you read them.
+  const unseenCount = (waiting.data ?? []).filter((w) => w.unseen > 0).length;
   const waitingById = useMemo(() => new Map((waiting.data ?? []).map((w) => [w.application_id, w])), [waiting.data]);
   const prepareCall = useServerFn(prepareFirmCall);
   const failPreparedCall = useServerFn(failPreparedFirmCall);
@@ -248,9 +253,9 @@ function FirmsPage() {
     const lastContact = new Map((inbox.data ?? []).map(row => [row.application_id, row]));
     return (applications ?? []).map(app => {
       const item = lastContact.get(app.id);
-      return { ...app, crm_video_next: videoByFirm.get(app.id), crm_latest_note: summaries?.[app.id]?.latest?.slice(0,320), crm_last_contact_at: item?.last_activity_at, crm_last_contact_preview: item?.preview, crm_waiting: waitingById.get(app.id) ?? null };
+      return { ...app, crm_video_next: videoByFirm.get(app.id), crm_latest_note: summaries?.[app.id]?.latest?.slice(0,320), crm_last_contact_at: item?.last_activity_at, crm_last_contact_preview: item?.preview, crm_waiting: waitingById.get(app.id) ?? null, crm_countersign: halfDone.data?.[app.id] === "countersign" };
     });
-  }, [applications, inbox.data, summaries, videos.data, whatsApp.data, waitingById]);
+  }, [applications, inbox.data, summaries, videos.data, whatsApp.data, waitingById, halfDone.data]);
   const duplicates = useMemo(() => findFirmDuplicates(apps), [apps]);
 
   const filtered = useMemo(() => {
@@ -398,9 +403,9 @@ function FirmsPage() {
             onClick={() => setView("inbox")}
           >
             Inbox{" "}
-            {(waiting.data?.length ?? 0) > 0 && (
-              <span className="ml-1 rounded-full bg-primary px-2 py-0.5 text-primary-foreground">
-                {waiting.data!.length}
+            {unseenCount > 0 && (
+              <span className="ml-1 rounded-full bg-primary px-2 py-0.5 text-primary-foreground" title="Replies nobody has looked at yet">
+                {unseenCount}
               </span>
             )}
           </button>

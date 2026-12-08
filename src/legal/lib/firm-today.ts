@@ -55,6 +55,8 @@ export type ConversationEvent = {
   at: string;
   kind: "text" | "whatsapp" | "call" | "missed" | "voicemail";
   preview: string;
+  /** Inbound only: someone on the team has already seen it. */
+  seen?: boolean;
 };
 
 export type WaitingOnUs = {
@@ -64,7 +66,12 @@ export type WaitingOnUs = {
   preview: string;
   /** How many times they reached out since we last did. */
   count: number;
+  /** How many of those nobody has looked at yet (drives the Inbox number). */
+  unseen: number;
 };
+
+/** Read-but-unanswered replies stop nagging after 14 days; unseen ones after 30. */
+export const STALE_WAITING_DAYS = 14;
 
 const OPT_OUT = /^(stop|stopall|unsubscribe|cancel|end|quit|revoke|opt\s*out)$/i;
 
@@ -72,7 +79,7 @@ const OPT_OUT = /^(stop|stopall|unsubscribe|cancel|end|quit|revoke|opt\s*out)$/i
  * Firms whose last word was theirs: they texted, WhatsApped or rang after our
  * last text or call. Opt-outs don't count. Newest first.
  */
-export function waitingOnUs(events: ConversationEvent[]): WaitingOnUs[] {
+export function waitingOnUs(events: ConversationEvent[], now = Date.now()): WaitingOnUs[] {
   const byFirm = new Map<string, ConversationEvent[]>();
   for (const e of events) {
     const list = byFirm.get(e.application_id) ?? [];
@@ -89,7 +96,10 @@ export function waitingOnUs(events: ConversationEvent[]): WaitingOnUs[] {
     if (!since.length) continue;
     // Prefer showing words over a bare missed call when they did both.
     const lead = since.find((e) => e.kind === "text" || e.kind === "whatsapp" || e.kind === "voicemail") ?? since[0];
-    out.push({ application_id: id, at: since[0].at, kind: lead.kind, preview: lead.preview, count: since.length });
+    const unseen = since.filter((e) => !e.seen).length;
+    const age = now - Date.parse(since[0].at);
+    if (age > (unseen ? 30 : STALE_WAITING_DAYS) * 86_400_000) continue;
+    out.push({ application_id: id, at: since[0].at, kind: lead.kind, preview: lead.preview, count: since.length, unseen });
   }
   return out.sort((a, b) => b.at.localeCompare(a.at));
 }
@@ -302,6 +312,9 @@ export function buildToday(
 
   const checks: TodayItem[] = [];
   for (const app of apps) {
+    if (app.crm_countersign && take(app)) checks.push({ app, reason: "Signed the contract · your turn to countersign", tone: "amber" });
+  }
+  for (const app of apps) {
     if (!app.crm_video_next || !WAITING_CHECK.has(app.crm_video_next) || !take(app)) continue;
     checks.push({ app, reason: app.crm_video_next.replace("WhatsApp waiting for a check", "Automatic video is waiting on you"), tone: "amber" });
   }
@@ -315,7 +328,7 @@ export function buildToday(
     { key: "meetings", title: "Closer calls", hint: "Today and tomorrow, plus any you haven't marked", items: meetingItems },
     { key: "due", title: "Follow-ups due", hint: "Next steps due today or overdue", items: due },
     { key: "new", title: "New leads to call", hint: "Not contacted yet", items: fresh },
-    { key: "checks", title: "Needs a check", hint: "Automatic messages waiting on you", items: checks },
+    { key: "checks", title: "Needs you", hint: "Contracts to countersign and automatic messages to check", items: checks },
   ];
   return { sections: sections.filter((s) => s.items.length), noNextStep };
 }
@@ -333,6 +346,11 @@ export function cardStatus(
       text: `Closer call ${friendlyDue(meeting.next.at, now)}${meeting.next.needsCall ? " · call to confirm" : meeting.next.confirmed ? " · confirmed" : ""}`,
       tone: meeting.next.needsCall ? "amber" : "green",
     };
+  if (app.stage === "calendly_booked" && app.calendly_start_at) {
+    const at = Date.parse(app.calendly_start_at);
+    if (at > now - 2 * 3_600_000) return { text: `Setter call ${friendlyDue(app.calendly_start_at, now)}`, tone: "green" };
+    if (!app.crm_task_due) return { text: `Setter call was ${friendlyDue(app.calendly_start_at, now)} · how did it go?`, tone: "amber" };
+  }
   if (meeting?.last && meeting.last.outcome == null && isOpenStage(app.stage) && now - Date.parse(meeting.last.at) < 14 * 86_400_000)
     return { text: "Did they show up to the meeting?", tone: "amber" };
   if (app.crm_task_due && isOpenStage(app.stage)) {
