@@ -107,6 +107,15 @@ describe("today list", () => {
     expect(sections[2].items[0].reason).toBe("Discuss cost · 9 days overdue");
     expect(noNextStep.map((a) => a.id)).toEqual(["idle"]);
   });
+  test("a lost firm that gets back in touch shows up, flagged", () => {
+    const { sections } = buildToday(
+      [app("lost", { stage: "dead" })],
+      waitingOnUs([ev("lost", "inbound", "2026-12-08T02:00:00Z")]),
+      {},
+      NOW,
+    );
+    expect(sections[0].items[0].reason).toBe("Replied · 21h ago · was Lost");
+  });
   test("card status prefers a reply, then the meeting, then the next step", () => {
     const a = app("x", { crm_task_due: "2026-12-12T22:30:00Z", crm_task_title: "Call back" });
     expect(cardStatus(a, undefined, undefined, NOW)?.text).toBe("Call back · Sun 13 Dec 9:30am");

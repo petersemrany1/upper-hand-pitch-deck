@@ -249,10 +249,11 @@ export function buildToday(
   const replies: TodayItem[] = [];
   for (const w of waiting) {
     const app = byId.get(w.application_id);
-    if (!app || app.stage === "dead" || !take(app)) continue;
+    if (!app || !take(app)) continue;
     replies.push({
       app,
-      reason: `${waitingLabel(w)} · ${ago(w.at, now)}`,
+      // A lost firm getting back in touch is a second chance — show it, but say so.
+      reason: `${waitingLabel(w)} · ${ago(w.at, now)}${app.stage === "dead" ? " · was Lost" : ""}`,
       detail: w.kind === "missed" || w.kind === "call" ? undefined : w.preview,
       tone: "blue",
       at: w.at,
@@ -326,7 +327,7 @@ export function cardStatus(
   meeting: MeetingSummary[string] | undefined,
   now = Date.now(),
 ): { text: string; tone: TodayItem["tone"] } | null {
-  if (waiting && app.stage !== "dead") return { text: `${waitingLabel(waiting)} · ${ago(waiting.at, now)}`, tone: "blue" };
+  if (waiting) return { text: `${waitingLabel(waiting)} · ${ago(waiting.at, now)}`, tone: "blue" };
   if (meeting?.next)
     return {
       text: `Meeting ${friendlyDue(meeting.next.at, now)}${meeting.next.needsCall ? " · call to confirm" : meeting.next.confirmed ? " · confirmed" : ""}`,
