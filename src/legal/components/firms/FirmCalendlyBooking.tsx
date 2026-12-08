@@ -20,7 +20,7 @@ export function FirmCalendlyBooking({ app }: { app: FirmApplication }) {
     <div className="my-2 rounded-md border border-emerald-600/25 bg-emerald-500/10 p-2 text-xs">
       <p className="flex items-center gap-1.5 font-semibold">
         <CalendarCheck className="h-3.5 w-3.5 shrink-0" aria-hidden />
-        Calendly booked · {time}
+        Setter call booked · {time}
       </p>
       <p className="mt-1 text-muted-foreground">
         {upcoming

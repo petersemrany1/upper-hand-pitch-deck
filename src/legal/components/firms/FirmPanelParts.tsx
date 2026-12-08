@@ -72,22 +72,23 @@ export function MeetingBox({
   const setup = useMeetingSetup();
   const { next, last } = meetings;
   const legacy = !next && !last ? dealMeeting(app) : null;
-  let label = "Meeting";
+  let label = "Closer call";
   let value = "None booked";
   let sub: string | undefined;
   let tone = "";
   if (next) {
-    label = "Next meeting";
+    label = "Next closer call";
     value = friendlyDue(next.starts_at);
     sub = next.confirmed_at ? "Confirmed" : next.needs_call ? "Not confirmed · call them" : "Waiting for YES";
     tone = next.needs_call ? "amber" : next.confirmed_at ? "green" : "";
   } else if (last) {
-    label = "Last meeting";
+    label = "Last closer call";
     value = friendlyDue(last.starts_at);
     sub = last.outcome === "showed" ? "Showed up" : last.outcome === "no_show" ? "No-show" : "Did they show?";
     tone = last.outcome === "no_show" || !last.outcome ? "amber" : "";
   } else if (legacy) {
-    label = Date.parse(legacy.at) > Date.now() ? "Next meeting" : "Last meeting";
+    const kind = legacy.source === "Calendly" ? "setter call" : "closer call";
+    label = (Date.parse(legacy.at) > Date.now() ? "Next " : "Last ") + kind;
     value = dealTime(legacy.at, legacy.zone);
   }
   const empty = !next && !last && !legacy;
@@ -97,13 +98,13 @@ export function MeetingBox({
         <small>
           <CalendarDays size={12} aria-hidden /> {label}
         </small>
-        <strong>{empty ? <span className="fd-cell-add"><CalendarPlus size={14} /> Book a meeting</span> : value}</strong>
+        <strong>{empty ? <span className="fd-cell-add"><CalendarPlus size={14} /> Book closer call</span> : value}</strong>
         {sub && <span>{sub}</span>}
       </button>
       {open && (
         <Dialog open onOpenChange={(o) => !o && setOpen(false)}>
           <DialogContent className="legal-scope max-h-[90dvh] max-w-xl overflow-y-auto">
-            <DialogTitle>Meetings with {app.firm_name || app.first_name || "this firm"}</DialogTitle>
+            <DialogTitle>Closer calls with {app.firm_name || app.first_name || "this firm"}</DialogTitle>
             <FirmGoogleMeeting app={app} />
           </DialogContent>
         </Dialog>
@@ -202,7 +203,7 @@ export function NeedsYou({
       return {
         key: "meeting",
         tone: next.needs_call ? "amber" : "green",
-        text: `Meeting ${friendlyDue(next.starts_at)} · ${next.confirmed_at ? "confirmed" : next.needs_call ? "not confirmed, give them a call" : "waiting for their YES"}`,
+        text: `Closer call ${friendlyDue(next.starts_at)} · ${next.confirmed_at ? "confirmed" : next.needs_call ? "not confirmed, give them a call" : "waiting for their YES"}`,
         action: next.meet_url ? (
           <a href={next.meet_url} target="_blank" rel="noreferrer">
             <ExternalLink size={13} /> Join
@@ -384,7 +385,7 @@ export function CallOutcomePanel({
           ) : (
             <p className="fd-hint">
               {outcome === "meeting"
-                ? "Moves them to Meeting booked, then opens the booking form."
+                ? "Moves them to Closer call booked, then opens the booking form."
                 : "Moves them to Lost and clears their next step."}
             </p>
           )}

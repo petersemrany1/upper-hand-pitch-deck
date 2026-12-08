@@ -320,7 +320,7 @@ export function FirmDrawer({
                     <MoreHorizontal size={16} /> More <ChevronDown size={13} />
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end" className="legal-scope min-w-52">
-                    <DropdownMenuItem onSelect={() => setBooking((n) => n + 1)}>Book a meeting</DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => setBooking((n) => n + 1)}>Book closer call</DropdownMenuItem>
                     <DropdownMenuItem onSelect={() => { setVideoMode("personal"); setVideoOpen(true); }}>Send a video</DropdownMenuItem>
                     <DropdownMenuItem onSelect={() => { write("text"); setTextVideoSignal((n) => n + 1); }}>Text a video link</DropdownMenuItem>
                     {canManageOffers && <DropdownMenuItem onSelect={() => setOfferOpen(true)}>Proposal</DropdownMenuItem>}
@@ -446,7 +446,7 @@ export function FirmDrawer({
                     </section>
                   )}
                   <section>
-                    <h3>Meetings</h3>
+                    <h3>Closer calls</h3>
                     <FirmCalendlyBooking app={app} />
                     <FirmGoogleMeeting app={app} />
                   </section>

@@ -202,7 +202,7 @@ export const CALL_OUTCOMES: {
   { key: "no_answer", label: "No answer", stage: "no_answer", next: "Call again", due: "tomorrow" },
   { key: "call_back", label: "Call back later", stage: "follow_up", next: "Call back", due: "tomorrow" },
   { key: "follow_up", label: "Spoke · follow up", stage: "follow_up", next: "Follow up", due: "3days" },
-  { key: "meeting", label: "Meeting booked", stage: "zoom_booked", next: null, due: null },
+  { key: "meeting", label: "Closer call booked", stage: "zoom_booked", next: null, due: null },
   { key: "not_interested", label: "Not interested", stage: "dead", next: null, due: null },
 ];
 
@@ -268,7 +268,7 @@ export function buildToday(
       const isToday = sydneyDay(m.next.at) === today;
       meetingItems.push({
         app,
-        reason: `Meeting ${friendlyDue(m.next.at, now)}`,
+        reason: `Closer call ${friendlyDue(m.next.at, now)}`,
         detail: m.next.needsCall ? "Not confirmed · give them a call" : m.next.confirmed ? "Confirmed" : "Waiting for them to confirm",
         tone: m.next.needsCall ? "amber" : isToday ? "green" : "grey",
         at: m.next.at,
@@ -312,7 +312,7 @@ export function buildToday(
 
   const sections: TodaySection[] = [
     { key: "replies", title: "Waiting on you", hint: "They replied or rang since you last got in touch", items: replies },
-    { key: "meetings", title: "Meetings", hint: "Today and tomorrow, plus any you haven't marked", items: meetingItems },
+    { key: "meetings", title: "Closer calls", hint: "Today and tomorrow, plus any you haven't marked", items: meetingItems },
     { key: "due", title: "Follow-ups due", hint: "Next steps due today or overdue", items: due },
     { key: "new", title: "New leads to call", hint: "Not contacted yet", items: fresh },
     { key: "checks", title: "Needs a check", hint: "Automatic messages waiting on you", items: checks },
@@ -330,7 +330,7 @@ export function cardStatus(
   if (waiting) return { text: `${waitingLabel(waiting)} · ${ago(waiting.at, now)}`, tone: "blue" };
   if (meeting?.next)
     return {
-      text: `Meeting ${friendlyDue(meeting.next.at, now)}${meeting.next.needsCall ? " · call to confirm" : meeting.next.confirmed ? " · confirmed" : ""}`,
+      text: `Closer call ${friendlyDue(meeting.next.at, now)}${meeting.next.needsCall ? " · call to confirm" : meeting.next.confirmed ? " · confirmed" : ""}`,
       tone: meeting.next.needsCall ? "amber" : "green",
     };
   if (meeting?.last && meeting.last.outcome == null && isOpenStage(app.stage) && now - Date.parse(meeting.last.at) < 14 * 86_400_000)
