@@ -61,16 +61,17 @@ export const getFirmTimeline = createServerFn({ method: "POST" })
         return waJobItems(jobs.filter((j) => !j.sid || !already.has(j.sid)));
       }),
       safe(async () => {
-        const list = await rows<{ id: string; emailed: string | null; to: string | null; activity: { at: string; kind: string }[] | null }>(
+        const list = await rows<{ id: string; revision: number; emailed: string | null; to: string | null; activity: { at: string; kind: string }[] | null }>(
           db
             .from("legal_firm_offers")
-            .select("id,emailed:snapshot->>annatureEmailedAt,to:snapshot->details->>signatoryEmail,activity:snapshot->activity")
+            .select("id,revision,emailed:snapshot->>annatureEmailedAt,to:snapshot->details->>signatoryEmail,activity:snapshot->activity")
             .eq("application_id", app),
         );
         const items: TimelineItem[] = [];
         for (const o of list)
           if (o.emailed)
             items.push({ id: "offer-email-" + o.id, at: o.emailed, kind: "contract", title: `Contract emailed for signing${o.to ? " to " + o.to : ""}` });
+        const versions = list.length > 1;
         for (const o of list) {
           let drafted = false;
           (o.activity ?? []).forEach((e, i) => {
@@ -80,7 +81,11 @@ export const getFirmTimeline = createServerFn({ method: "POST" })
               drafted = true;
             }
             const it = e?.at && e?.kind ? offerActivityItem(e, `${o.id}-${i}`) : null;
-            if (it) items.push(it);
+            if (!it) return;
+            // A link made the same moment Annature emailed it is one step, not two.
+            if (it.title === "Signing link created" && o.emailed && Math.abs(Date.parse(o.emailed) - Date.parse(it.at)) < 5 * 60_000) return;
+            if (versions) it.title = it.title.replace(/^Proposal /, `Proposal v${o.revision} `);
+            items.push(it);
           });
         }
         if (list.length) {
