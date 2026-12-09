@@ -352,6 +352,12 @@ export async function emailSigning(o: Offer, reviewedDigest: string, previousSen
       claimed = !!result.data;
       retry = claimed;
     }
+    // An earlier try never finished here, but Annature has email on and the
+    // signer is out for signing, so Annature has emailed them. Record that.
+    if (!claimed && !acceptedAt && !signer.muted && signer.status === "sent") {
+      acceptedAt = new Date().toISOString();
+      await finishOperation(key, "succeeded", { acceptedAt, recorded: "annature_email_on" });
+    }
     if (!claimed && !acceptedAt)
       throw new Error("An email request is already on record. Check Annature’s email history before sending another.");
   }
