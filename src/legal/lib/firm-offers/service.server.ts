@@ -325,9 +325,17 @@ export async function emailSigning(o: Offer, reviewedDigest: string, previousSen
     throw new Error("The email history changed. Refresh this agreement.");
 
   const path = `/v1/recipients/${encodeURIComponent(o.firmRecipientId)}`;
-  const signer = await annatureCall<SigningRecipient>(path);
+  let signer = await annatureCall<SigningRecipient>(path);
   verifyEmailSigner(signer, o.firmRecipientId, email);
-  if (signer.status !== "sent")
+  // A brand-new envelope is "created" for a few seconds while Annature prepares it.
+  for (let i = 0; signer.status === "created" && i < 6; i++) {
+    await new Promise((r) => setTimeout(r, 2500));
+    signer = await annatureCall<SigningRecipient>(path);
+    verifyEmailSigner(signer, o.firmRecipientId, email);
+  }
+  // Made with email switched on: Annature emails them itself as soon as it's ready.
+  const emailsItself = signer.status === "created" && !signer.muted;
+  if (signer.status !== "sent" && !emailsItself)
     throw new Error(`Annature shows this signer as ${signer.status}. Refresh signing status before emailing.`);
   const key = `signing-email:${o.id}:${o.firmRecipientId}:${previousSend ?? "first"}`;
   let claimed = await claimOperation(o, key, "signing_email");
@@ -354,12 +362,11 @@ export async function emailSigning(o: Offer, reviewedDigest: string, previousSen
         const changed = await annatureCall<SigningRecipient>(path, "PUT", enableSignerEmail(signer));
         verifyEmailSigner(changed, o.firmRecipientId, email);
         if (changed.muted) throw new Error("Annature still has email switched off for this signer.");
-      } else if (!creating && !previousSend && !retry) {
-        // An external send or an earlier dispatch without a local receipt is possible.
-        dispatchStarted = true;
-        throw new Error("Email is already enabled in Annature. Check the envelope email history before sending another copy.");
       }
-      if (signer.muted || !creating) {
+      // Email already on and nothing recorded here yet: the envelope was made with
+      // email on, so Annature has emailed them already. Record it; don't send a second copy.
+      const alreadyEmailed = !signer.muted && !creating && !previousSend && !retry;
+      if (!alreadyEmailed && !emailsItself && (signer.muted || !creating)) {
         dispatchStarted = true;
         await annatureCall(path + "/resend-email", "POST", {});
       }
