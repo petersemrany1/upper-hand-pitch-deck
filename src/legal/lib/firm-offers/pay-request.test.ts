@@ -68,3 +68,12 @@ describe("GoCardless payment setup messages", () => {
     expect(bankFollowUpDue(sent, new Date("2026-12-17T00:00:00Z"))).toBeNull();
   });
 });
+
+describe("never auto-send", () => {
+  it("blocks Aujla Legal however it's spelled", async () => {
+    const { blockedFromAutoSend } = await import("./pay-request.server");
+    expect(blockedFromAutoSend(offer({ firmName: "Aujla Legal", contactName: "Jaz Aujla" }))).toBe(true);
+    expect(blockedFromAutoSend(offer({ firmName: "Ajula legal" }))).toBe(true);
+    expect(blockedFromAutoSend(offer({}))).toBe(false);
+  });
+});

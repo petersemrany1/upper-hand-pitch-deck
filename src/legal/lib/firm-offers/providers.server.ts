@@ -135,7 +135,7 @@ export function safeProviderUrl(value: string, hosts: string[]) {
     u.protocol !== "https:" ||
     !hosts.some((h) => u.hostname === h || u.hostname.endsWith(`.${h}`))
   )
-    throw new Error("Untrusted provider URL");
+    throw new Error(`Untrusted provider URL (${u.hostname})`);
   return u.href;
 }
 export type Transport = (

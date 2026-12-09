@@ -25,8 +25,19 @@ const STARTED = "2026-12-09T00:00:00Z";
 
 type Message = { sms: string; subject: string; text: string };
 
+/** Firms Peter handles himself: never send them automatic payment messages (Peter, 2026-12-09). */
+const NEVER_AUTO_SEND = [/aujla/i, /ajula/i];
+export function blockedFromAutoSend(o: Offer) {
+  const who = [o.draft.firmName, o.draft.contactName, o.draft.email, o.details?.billingEmail, o.details?.legalName]
+    .filter(Boolean)
+    .join(" ");
+  return NEVER_AUTO_SEND.some((r) => r.test(who));
+}
+
 /** Email + text the firm. Returns what went out, for the activity line. */
 async function deliver(o: Offer, m: Message, emailKey: string) {
+  if (blockedFromAutoSend(o))
+    return { ok: false, sent: [] as string[], failed: ["blocked: Peter handles this firm himself"], note: "Not sent: Peter handles this firm himself" };
   const to = o.details?.billingEmail || o.draft.email;
   const sent: string[] = [];
   const failed: string[] = [];
@@ -70,6 +81,7 @@ const withPayment = (o: Offer, p: PaymentRequest): Offer => ({
 });
 
 export async function requestFirstPayment(o: Offer): Promise<Offer> {
+  if (blockedFromAutoSend(o)) return o;
   const terms = firstPaymentTerms(o);
   const done = o.activity.find((a) => a.kind === "Both signatures verified");
   if (!terms || !done || done.at < STARTED) return o;
