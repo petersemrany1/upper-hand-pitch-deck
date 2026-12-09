@@ -101,8 +101,14 @@ export async function reconcileOffer(id: string, checkRecipient = false) {
     !o.payments[0]?.invoiceId
   )
     o = await requestInvoice(o, 1);
+  // Proposals signed on a call: once both signatures are in, send the first payment link.
+  if (o.draft.workflow === "call_signing" && o.signature === "executed" && o.proposal === "sent") {
+    const pay = await import("./pay-request.server");
+    o = await pay.requestFirstPayment(o);
+    o = await pay.syncLinkPayments(o);
+  }
   for (const request of o.payments) {
-    if (!request.invoiceId) continue;
+    if (!request.invoiceId || request.paymentProvider === "stripe") continue;
     const response = await paymentAdapter(request.paymentProvider).retrieve(request);
     const invoice = response["invoice"] as {
       id: string;

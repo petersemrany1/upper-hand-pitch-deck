@@ -21,5 +21,11 @@ export const getFirmHalfDone = createServerFn({ method: "POST" })
       rows.push(...((data ?? []) as OfferMoneyRow[]));
       if (!data || data.length < 1000) break;
     }
-    return halfDoneByApplication(rows);
+    // A firm you moved to Signed (e.g. signed on paper) counts as signed even if Annature doesn't know.
+    const { data: signed, error } = await (supabaseAdmin as unknown as import("@supabase/supabase-js").SupabaseClient)
+      .from("firm_applications")
+      .select("id")
+      .eq("stage", "signed");
+    if (error) throw new Error(error.message);
+    return halfDoneByApplication(rows, new Set((signed ?? []).map((r: { id: string }) => r.id)));
   });

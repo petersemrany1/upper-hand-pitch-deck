@@ -160,7 +160,7 @@ export type PaymentStatus =
 export type PaymentRequest = {
   id: string;
   block: 1 | 2;
-  paymentProvider: "square" | "gocardless";
+  paymentProvider: "square" | "gocardless" | "stripe";
   amountCents: number;
   status: PaymentStatus;
   dueDate: string;
@@ -168,6 +168,8 @@ export type PaymentRequest = {
   orderId?: string;
   customerId?: string;
   url?: string;
+  /** Stripe payment link id (proposals signed on a call). */
+  linkId?: string;
   version?: number;
   receivedCents?: number;
 };

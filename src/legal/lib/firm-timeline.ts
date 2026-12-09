@@ -91,7 +91,7 @@ export function waJobItems(rows: WaJobRow[]): TimelineItem[] {
 }
 
 /** The proposal's own activity log (Annature contract, invoices, payments). */
-export function offerActivityItem(entry: { at: string; kind: string }, i: string): TimelineItem | null {
+export function offerActivityItem(entry: { at: string; kind: string; note?: string }, i: string): TimelineItem | null {
   const k = entry.kind;
   const item = (kind: TimelineKind, title: string, tone?: TimelineItem["tone"]): TimelineItem => ({
     id: "offer-" + i,
@@ -101,6 +101,9 @@ export function offerActivityItem(entry: { at: string; kind: string }, i: string
     tone,
   });
   if (k === "Draft saved") return item("contract", "Proposal prepared");
+  if (k === "Payment link ready") return null;
+  if (k === "Payment request sent" || k === "Payment request failed")
+    return { ...item("payment", k === "Payment request sent" ? "Payment link sent" : "Payment link couldn't be sent", k === "Payment request sent" && !entry.note?.includes("Couldn't") ? undefined : "bad"), ...(entry.note ? { body: entry.note } : {}) };
   if (k.startsWith("Invitation approved")) return item("contract", "Proposal sent");
   if (k.startsWith("Signing link requested")) return item("contract", "Signing link created");
   // "Emailed by Annature" comes from the proposal's own timestamp (see the reader), so skip the log copy.

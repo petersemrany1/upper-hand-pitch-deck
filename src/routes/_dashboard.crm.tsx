@@ -287,7 +287,7 @@ function PipelineView({ firms, hairOnly = false }: { firms?: FirmPipelineProps; 
   }, [landed]);
   const legalRows = firmRows && firms ? { rows: firmRows, loading: firms.loading, error: firms.error } : legacyRows;
   const meetingSummary = useFirmMeetingSummary(view !== "hair" && (!!firms || !!legal.session));
-  const halfDone = useFirmHalfDone(view !== "hair" && (!!firms || !!legal.session));
+  const halfDone = useFirmHalfDone(view !== "hair" && (!!firms || !!legal.session), landed);
   const compact = useCompactCrm();
   const [stageFilter, setStageFilter] = useState({ business: view, key: "" });
   const [q, setQ] = useState("");
@@ -469,13 +469,15 @@ function PipelineView({ firms, hairOnly = false }: { firms?: FirmPipelineProps; 
             const r = all.find((x) => x.id === e.active.id);
             setDragId(null);
             const to = e.over?.id ? String(e.over.id) : null;
-            if (r && to && single && to !== HALF_DONE_COLUMN.key) void move(r, to);
+            // Dropping on "Signed or paid" means they've signed (e.g. on paper, outside Annature).
+            const stage = to === HALF_DONE_COLUMN.key ? (r?.business === "legal" ? "signed" : null) : to;
+            if (r && stage && single) void move(r, stage);
           }}
         >
         <div className="crm-board min-h-0 flex-1 overflow-x-auto px-4 pb-4 md:px-6">
           <div className="crm-columns flex h-full min-h-[420px] gap-3">
             {visibleColumns.map((col) => (
-              <BoardColumn key={col.key} id={col.key} canDrop={canDrag && col.key !== HALF_DONE_COLUMN.key}>
+              <BoardColumn key={col.key} id={col.key} canDrop={canDrag && (col.key !== HALF_DONE_COLUMN.key || single === "legal")}>
                 <div className="flex items-center gap-2 px-3 pb-1.5 pt-2.5">
                   <span className="text-[12px] font-semibold" style={{ color: col.phase === "lost" ? "#8a8a86" : "#111" }}>{col.label}</span>
                   <span className="ml-auto rounded-full px-1.5 text-[11px] font-medium" style={{ background: "#fff", color: "#6b6b68" }}>{col.rows.length}</span>
@@ -567,7 +569,7 @@ const MeetingSummaryContext = createContext<MeetingSummary>({});
 const HalfDoneContext = createContext<Record<string, HalfDone>>({});
 
 /** Firms that signed but haven't paid, or paid but haven't signed. Refreshed every 2 minutes. */
-function useFirmHalfDone(enabled: boolean): Record<string, HalfDone> {
+function useFirmHalfDone(enabled: boolean, moved: unknown): Record<string, HalfDone> {
   const fetchHalfDone = useServerFn(getFirmHalfDone);
   const [state, setState] = useState<Record<string, HalfDone>>({});
   useEffect(() => {
@@ -575,12 +577,15 @@ function useFirmHalfDone(enabled: boolean): Record<string, HalfDone> {
     let live = true;
     const load = () => fetchHalfDone().then((s) => live && setState(s), () => undefined);
     void load();
+    // A card just moved: look again once the new stage is saved.
+    const soon = window.setTimeout(load, 2_500);
     const t = window.setInterval(load, 120_000);
     return () => {
       live = false;
+      window.clearTimeout(soon);
       window.clearInterval(t);
     };
-  }, [enabled, fetchHalfDone]);
+  }, [enabled, fetchHalfDone, moved]);
   return state;
 }
 

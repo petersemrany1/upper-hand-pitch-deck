@@ -137,7 +137,11 @@ export type OfferMoneyRow = {
 };
 
 /** Looks at each firm's newest live proposal and flags the ones that are half done. */
-export function halfDoneByApplication(rows: OfferMoneyRow[]): Record<string, HalfDone> {
+export function halfDoneByApplication(
+  rows: OfferMoneyRow[],
+  /** Firms moved to the Signed stage by hand, e.g. they signed outside Annature. */
+  signedStage: ReadonlySet<string> = new Set(),
+): Record<string, HalfDone> {
   const latest = new Map<string, OfferMoneyRow>();
   for (const r of rows) {
     // Withdrawn / declined / sent back for changes: that revision no longer counts.
@@ -148,7 +152,8 @@ export function halfDoneByApplication(rows: OfferMoneyRow[]): Record<string, Hal
   const out: Record<string, HalfDone> = {};
   for (const [id, r] of latest) {
     // The firm has signed once it's waiting on Peter's countersignature.
-    const signed = r.signature === "awaiting_peter" || r.signature === "executed";
+    const signed =
+      r.signature === "awaiting_peter" || r.signature === "executed" || signedStage.has(id);
     const paid = (r.payments ?? []).some((p) => p?.status === "paid" || p?.status === "partially_paid");
     // Their signature is in and only yours is missing: that's on you, so say so first.
     if (r.signature === "awaiting_peter") out[id] = "countersign";

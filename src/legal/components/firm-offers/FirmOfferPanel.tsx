@@ -53,6 +53,8 @@ export function FirmOfferPanel({ app, onClose }: { app: FirmApplication; onClose
     [download],
   );
   const run = async (o: Offer, a: string) => {
+    // Open the tab inside the click so the browser allows it; Annature's address fills it in a moment later.
+    const tab = a === "countersign" ? window.open("", "_blank") : null;
     setBusy(true);
     setError("");
     if (a !== "preview") setNotice("");
@@ -91,13 +93,25 @@ export function FirmOfferPanel({ app, onClose }: { app: FirmApplication; onClose
         setLink(undefined);
         setNotice(`Annature accepted the signing email for ${r.emailedTo}.`);
       }
-      if ("url" in r && typeof r.url === "string") setCountersign(r.url);
+      if ("url" in r && typeof r.url === "string") {
+        if (tab && !tab.closed) {
+          tab.location.href = r.url;
+          setNotice("Annature is open in a new tab. Countersign there; this updates when you come back.");
+          // Pick up the countersignature as soon as Peter returns to this tab.
+          const back = () => {
+            window.removeEventListener("focus", back);
+            void run(o, "reconcile");
+          };
+          window.addEventListener("focus", back);
+        } else setCountersign(r.url);
+      }
       if (a === "withdraw") {
         setLink(undefined);
         setNotice("Unsigned link withdrawn. You can now prepare a new revision.");
       }
       await query.refetch();
     } catch (e) {
+      tab?.close();
       setError((e as Error).message);
       // The provider may have created the envelope before its response failed.
       // Refresh the lock/status even on error so the admin can recover the same agreement.

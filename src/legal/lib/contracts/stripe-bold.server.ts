@@ -105,6 +105,16 @@ export async function createPackPaymentLink(input: {
   return { priceId: price.id, linkId: link.id, url: link.url };
 }
 
+/** The amount paid through a payment link so far (completed, paid checkouts). */
+export async function paidThroughLink(linkId: string): Promise<number> {
+  const r = await get<{ data: { payment_status?: string; amount_total?: number | null }[] }>(
+    `/checkout/sessions?payment_link=${encodeURIComponent(linkId)}&status=complete&limit=10`,
+  );
+  return r.data
+    .filter((s) => s.payment_status === "paid")
+    .reduce((n, s) => n + (s.amount_total ?? 0), 0);
+}
+
 export async function deactivatePaymentLink(linkId: string): Promise<void> {
   await post(`/payment_links/${linkId}`, { active: false });
 }
