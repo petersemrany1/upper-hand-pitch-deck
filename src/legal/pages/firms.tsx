@@ -37,7 +37,7 @@ import { getFirmConversationInbox, getFirmWaitingOnUs } from "@/legal/lib/firm-c
 import { getFirmHalfDone } from "@/legal/lib/firm-deal-money.functions";
 import type { DealFields } from "@/legal/lib/firm-deal";
 
-const MONEY_STEPS = new Set(["signed_unpaid", "payment_link_sent", "payment_link_opened", "payment_processing", "payment_failed"]);
+const MONEY_STEPS = new Set(["signed_unpaid", "payment_link_sent", "payment_link_opened", "bank_connected", "payment_processing", "payment_failed"]);
 const moneyStep = (h: string | undefined) => (h && MONEY_STEPS.has(h) ? (h as NonNullable<DealFields["crm_money"]>) : null);
 import { formatDateTime } from "@/legal/lib/firm-applications";
 import { displayName } from "@/legal/lib/firm-applications";

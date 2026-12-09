@@ -19,7 +19,7 @@ describe("first payment request", () => {
   it("asks for the first half of a split pack", () => {
     expect(firstPaymentTerms(offer({}))).toEqual({ cents: 1017500, shows: 5, split: true });
     const m = paymentMessages(offer({}), "https://buy.stripe.com/x");
-    expect(m.sms).toContain("Hi Susannah");
+    expect(m.sms).not.toContain("Peter");
     expect(m.sms).toContain("your first payment of $10,175.00 (incl. GST): https://buy.stripe.com/x");
     expect(m.text).toContain("covering your first 5 qualified shows");
   });
@@ -41,13 +41,14 @@ import { bankFollowUpDue, bankFollowUpMessages, bankSetupMessages } from "./pay-
 
 describe("GoCardless payment setup messages", () => {
   const o = offer({ email: "sq@firm.com.au", applicationId: "a" });
-  it("says what happens, simply, with the amount and the link", () => {
+  it("is short, automated and impersonal, with the link", () => {
     const m = bankSetupMessages(o, "https://theboldportal.com/pay/x");
-    expect(m.sms).toContain("Hi Susannah");
-    expect(m.sms).toContain("https://theboldportal.com/pay/x");
-    expect(m.sms).toContain("$10,175.00 (incl. GST) for your first 5 qualified shows");
-    expect(m.text).toContain("GoCardless emails you before each payment");
+    expect(m.sms).toBe(
+      "Thanks for signing. Last step is setting up payment, it takes about a minute: https://theboldportal.com/pay/x\nIt's a secure portal through GoCardless. Adding more packs later is one click in your portal.",
+    );
     expect(m.text).toContain("one click in your portal");
+    for (const msg of [m, bankFollowUpMessages(o, "u", 2), bankFollowUpMessages(o, "u", 7)])
+      expect(msg.sms + msg.text).not.toMatch(/Peter|Susannah/);
     // Nothing that reads like a bank form up front.
     for (const scary of ["BSB", "account number", "authority", "authorise"]) {
       expect(m.sms.toLowerCase()).not.toContain(scary.toLowerCase());
@@ -55,7 +56,7 @@ describe("GoCardless payment setup messages", () => {
     }
   });
   it("last reminder offers another way to pay", () => {
-    expect(bankFollowUpMessages(o, "u", 7).sms).toContain("rather pay another way");
+    expect(bankFollowUpMessages(o, "u", 7).sms).toContain("To pay another way");
     expect(bankFollowUpMessages(o, "u", 2).sms).not.toContain("another way");
   });
   it("follows up on days 2, 4 and 7, during business hours only", () => {

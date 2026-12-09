@@ -145,38 +145,39 @@ export async function connectedMandate(billingRequestId: string): Promise<{ mand
   return { mandate: br.status === "fulfilled" ? mandate : null, cancelled: br.status === "cancelled" };
 }
 
-// ---- Charging the mandate ----
+// ---- Charges Peter makes himself in GoCardless ----
+// We never charge automatically. We just watch the mandate for payments Peter
+// creates in the GoCardless dashboard, and mark the pack paid when one clears.
 
-export async function chargeMandate(o: Offer, p: PaymentRequest, mandate: string) {
-  const r = await gc<{ payments: { id: string; charge_date: string; status: string } }>(
-    "/payments",
-    "POST",
-    {
-      payments: {
-        amount: p.amountCents,
-        currency: "AUD",
-        description: `${o.draft.firmName}: ${p.block === 2 ? "second payment" : "qualified shows pack"}`,
-        metadata: { offer_id: o.id, block: String(p.block) },
-        links: { mandate },
-      },
-    },
-    `firm-offer-charge:${o.id}:${p.block}`,
-  );
-  return r.payments;
-}
+export type MandatePayment = { id: string; status: string; amount: number; charge_date: string };
 
-/** GoCardless payment status → our payment status. */
-export function paymentStatusFrom(gcStatus: string): PaymentRequest["status"] {
-  if (gcStatus === "confirmed" || gcStatus === "paid_out") return "paid";
-  if (["failed", "cancelled", "customer_approval_denied"].includes(gcStatus)) return "failed";
-  if (gcStatus === "charged_back") return "reversed";
-  return "processing"; // pending_submission, submitted, pending_customer_approval
-}
-
-export async function chargeStatus(paymentId: string) {
-  const r = await gc<{ payments: { id: string; status: string; charge_date: string } }>(
-    `/payments/${encodeURIComponent(paymentId)}`,
+export async function mandatePayments(mandate: string): Promise<MandatePayment[]> {
+  const r = await gc<{ payments: MandatePayment[] }>(
+    `/payments?mandate=${encodeURIComponent(mandate)}&limit=50`,
     "GET",
   );
-  return r.payments;
+  return r.payments ?? [];
+}
+
+/** Where the money is, from the payments on their mandate. */
+export function moneyFromMandate(payments: MandatePayment[], dueCents: number) {
+  const cleared = payments.filter((p) => p.status === "confirmed" || p.status === "paid_out");
+  const clearedCents = cleared.reduce((n, p) => n + p.amount, 0);
+  const pending = payments.filter((p) =>
+    ["pending_submission", "submitted", "pending_customer_approval"].includes(p.status),
+  );
+  const latest = [...payments].sort((a, b) => b.charge_date.localeCompare(a.charge_date))[0];
+  const status: PaymentRequest["status"] =
+    clearedCents >= dueCents
+      ? "paid"
+      : pending.length
+        ? "processing"
+        : latest && ["failed", "cancelled", "customer_approval_denied"].includes(latest.status)
+          ? "failed"
+          : latest?.status === "charged_back"
+            ? "reversed"
+            : clearedCents > 0
+              ? "partially_paid"
+              : "awaiting_payment";
+  return { status, clearedCents, chargeDate: (pending[0] ?? latest)?.charge_date, latest };
 }

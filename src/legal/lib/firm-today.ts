@@ -314,6 +314,7 @@ export function buildToday(
   for (const app of apps) {
     if (app.crm_countersign && take(app)) checks.push({ app, reason: "Signed the contract · your turn to countersign", tone: "amber" });
     else if (app.crm_money === "payment_failed" && take(app)) checks.push({ app, reason: "Their payment failed · give them a call", tone: "red" });
+    else if (app.crm_money === "bank_connected" && take(app)) checks.push({ app, reason: "GoCardless set up · charge them when you're ready", tone: "green" });
     else if (app.crm_money === "payment_link_opened" && take(app)) checks.push({ app, reason: "Opened the payment link but didn't finish · give them a call", tone: "amber" });
   }
   for (const app of apps) {

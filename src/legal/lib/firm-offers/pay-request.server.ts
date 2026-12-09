@@ -5,8 +5,8 @@
 // 2, 4 and 7 while it isn't connected. As soon as it is, we charge the first
 // payment on that mandate and track it until it clears.
 //
-// Fallback while GoCardless isn't connected (no access token): a Bold Stripe
-// card payment link, sent once.
+// Fallback while GoCardless isn't connected (no access token): a Square card
+// payment link, sent once.
 //
 // Every send is claimed in firm_offer_operations first, so it goes out at most once.
 import { legalEnv } from "@/legal/runtime/env";
@@ -75,7 +75,7 @@ export async function requestFirstPayment(o: Offer): Promise<Offer> {
   if (!terms || !done || done.at < STARTED) return o;
   const p = o.payments.find((x) => x.block === 1);
   if (p?.paymentProvider === "gocardless") return requestBankSetup(o, p, terms.cents);
-  if (p) return p.paymentProvider === "stripe" ? requestCardPayment(o, p, terms.cents) : o; // Square invoice etc.
+  if (p) return p.linkId ? requestCardPayment(o, p, terms.cents) : o; // A Square invoice made another way.
   const { gocardlessReady } = await import("./gocardless.server");
   return gocardlessReady() ? requestBankSetup(o, undefined, terms.cents) : requestCardPayment(o, undefined, terms.cents);
 }
@@ -104,51 +104,53 @@ async function requestBankSetup(o: Offer, p: PaymentRequest | undefined, cents: 
   return saveOffer(o, r.ok ? "Payment request sent" : "Payment request failed", `GoCardless setup link ${r.note}`);
 }
 
-/** Bank connected? Charge it. Charged? Track it. Neither? Follow up on days 2, 4 and 7. */
+/**
+ * Not connected yet? Follow up on days 2, 4 and 7. Connected? Note it, and
+ * then just watch for the charge Peter makes himself in GoCardless.
+ */
 export async function syncBankPayments(o: Offer, now = new Date()): Promise<Offer> {
   const gc = await import("./gocardless.server");
   for (const p of o.payments) {
     if (p.paymentProvider !== "gocardless" || !p.billingRequestId || p.status === "paid") continue;
     if (!p.mandateId) {
       const { mandate, cancelled } = await gc.connectedMandate(p.billingRequestId);
-      if (mandate) {
-        const next = { ...p, mandateId: mandate, status: "processing" as const };
-        o = await saveOffer(withPayment(o, next), "Bank account connected", "GoCardless");
-        o = await chargeBlock(o, next);
-      } else if (!cancelled && !o.paused && !o.optedOut) {
-        o = await followUp(o, p, now);
-      }
+      if (mandate)
+        o = await saveOffer(
+          withPayment(o, { ...p, mandateId: mandate }),
+          "Bank account connected",
+          "GoCardless is set up. Charge them in GoCardless when you're ready.",
+        );
+      else if (!cancelled && !o.paused && !o.optedOut) o = await followUp(o, p, now);
       continue;
     }
-    if (!p.chargeId) {
-      o = await chargeBlock(o, p);
-      continue;
-    }
-    const charge = await gc.chargeStatus(p.chargeId);
-    const status = gc.paymentStatusFrom(charge.status);
-    if (status === p.status && charge.charge_date === p.chargeDate) continue;
-    const next = { ...p, status, chargeDate: charge.charge_date, ...(status === "paid" ? { receivedCents: p.amountCents } : {}) };
+    const money = gc.moneyFromMandate(await gc.mandatePayments(p.mandateId), p.amountCents);
+    if (money.status === p.status && money.chargeDate === p.chargeDate && money.clearedCents === (p.receivedCents ?? 0)) continue;
     const kind =
-      status === "paid"
+      money.status === "paid"
         ? "Payment received"
-        : status === "failed"
-          ? "Payment failed"
-          : status === "reversed"
-            ? "Payment reversed by their bank"
-            : "Payment scheduled";
-    o = await saveOffer(withPayment(o, { ...next, failureNote: status === "failed" ? `GoCardless: ${charge.status.replaceAll("_", " ")}` : undefined }), kind, `GoCardless · ${charge.charge_date}`);
+        : money.status === "processing"
+          ? "Payment on its way"
+          : money.status === "failed"
+            ? "Payment failed"
+            : money.status === "reversed"
+              ? "Payment reversed by their bank"
+              : money.status === "partially_paid"
+                ? "Part payment received"
+                : "Payment update";
+    o = await saveOffer(
+      withPayment(o, {
+        ...p,
+        status: money.status,
+        chargeId: money.latest?.id,
+        chargeDate: money.chargeDate,
+        receivedCents: money.clearedCents,
+        failureNote: money.status === "failed" ? `GoCardless: ${money.latest!.status.replaceAll("_", " ")}` : undefined,
+      }),
+      kind,
+      `GoCardless${money.chargeDate ? ` · ${money.chargeDate}` : ""}`,
+    );
   }
   return o;
-}
-
-async function chargeBlock(o: Offer, p: PaymentRequest): Promise<Offer> {
-  const gc = await import("./gocardless.server");
-  const charge = await gc.chargeMandate(o, p, p.mandateId!);
-  return saveOffer(
-    withPayment(o, { ...p, chargeId: charge.id, chargeDate: charge.charge_date, status: gc.paymentStatusFrom(charge.status) }),
-    "Payment scheduled",
-    `${(p.amountCents / 100).toLocaleString("en-AU", { style: "currency", currency: "AUD" })} comes out ${charge.charge_date} (GoCardless)`,
-  );
 }
 
 async function followUp(o: Offer, p: PaymentRequest, now: Date): Promise<Offer> {
@@ -163,43 +165,53 @@ async function followUp(o: Offer, p: PaymentRequest, now: Date): Promise<Offer> 
   return saveOffer(o, r.ok ? "Payment reminder sent" : "Payment reminder failed", `Day ${day}: ${r.note}`);
 }
 
-// ---- Stripe card link (fallback) ----
+// ---- Card link (fallback while GoCardless isn't connected) ----
+// Square, on the account the portal already uses for legal client deposits.
+// Links made before this (Stripe) keep working and are still tracked.
 
 async function requestCardPayment(o: Offer, p: PaymentRequest | undefined, cents: number): Promise<Offer> {
   const terms = firstPaymentTerms(o)!;
   if (!p?.url) {
-    const { createPackPaymentLink } = await import("@/legal/lib/contracts/stripe-bold.server");
-    const link = await createPackPaymentLink({
-      productName: `${o.draft.firmName}: ${terms.split ? `first payment (${terms.shows} qualified shows)` : `${terms.shows} qualified shows`}`,
+    const { createPackCardLink } = await import("./square-pack.server");
+    const link = await createPackCardLink({
+      offerId: o.id,
+      block: 1,
+      itemName: `${o.draft.firmName}: ${terms.split ? `first payment (${terms.shows} qualified shows)` : `${terms.shows} qualified shows`}`,
       amountCents: cents,
-      metadata: { offer_id: o.id, block: "1" },
-      idempotencyKey: `firm-offer-pay:${o.id}:1`,
+      email: o.details?.billingEmail || o.draft.email,
     });
     p = {
       id: crypto.randomUUID(),
       block: 1,
-      paymentProvider: "stripe",
+      paymentProvider: "square",
       amountCents: cents,
       status: "awaiting_payment",
       dueDate: new Date().toISOString().slice(0, 10),
       url: link.url,
+      orderId: link.orderId,
       linkId: link.linkId,
     } satisfies PaymentRequest;
-    o = await saveOffer(withPayment(o, p), "Payment link ready");
+    o = await saveOffer(withPayment(o, p), "Payment link ready", "Square");
   }
   const key = `pay-request:${o.id}:1`;
   if (!(await claimOperation(o, key, "payment_request"))) return o;
   const r = await deliver(o, paymentMessages(o, p.url!), `firm-offer-pay-email/${o.id}/1`);
   await finishOperation(key, r.ok ? "succeeded" : "failed", { sent: r.sent, failed: r.failed });
-  return saveOffer(o, r.ok ? "Payment request sent" : "Payment request failed", r.ok ? `Link ${r.note}` : r.note);
+  return saveOffer(o, r.ok ? "Payment request sent" : "Payment request failed", r.ok ? `Card link ${r.note}` : r.note);
 }
 
-/** Stripe payment links have no invoice to poll: look for completed checkouts instead. */
+/** Card links have no invoice to poll: read what's been paid on the link instead. */
 export async function syncLinkPayments(o: Offer): Promise<Offer> {
   for (const p of o.payments) {
-    if (p.paymentProvider !== "stripe" || !p.linkId || p.status === "paid") continue;
-    const { paidThroughLink } = await import("@/legal/lib/contracts/stripe-bold.server");
-    const paid = await paidThroughLink(p.linkId);
+    if (!p.linkId || p.status === "paid") continue;
+    let paid = 0;
+    if (p.paymentProvider === "stripe") {
+      const { paidThroughLink } = await import("@/legal/lib/contracts/stripe-bold.server");
+      paid = await paidThroughLink(p.linkId);
+    } else if (p.paymentProvider === "square" && p.orderId && !p.invoiceId) {
+      const { paidOnOrder } = await import("./square-pack.server");
+      paid = await paidOnOrder(p.orderId);
+    } else continue;
     if (!paid || paid === (p.receivedCents ?? 0)) continue;
     const status = paid >= p.amountCents ? "paid" : "partially_paid";
     o = await saveOffer(
@@ -207,7 +219,8 @@ export async function syncLinkPayments(o: Offer): Promise<Offer> {
         ...o,
         payments: o.payments.map((x) => (x.id === p.id ? { ...x, status, receivedCents: paid } : x)),
       },
-      `Block ${p.block}: ${status}`,
+      status === "paid" ? "Payment received" : "Part payment received",
+      p.paymentProvider === "square" ? "Square" : "Stripe",
     );
   }
   return o;

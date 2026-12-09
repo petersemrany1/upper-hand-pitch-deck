@@ -90,6 +90,7 @@ describe("collect money steps", () => {
     expect(signed([])).toBe("signed_unpaid");
     expect(signed([{ block: 1, status: "awaiting_payment" }])).toBe("payment_link_sent");
     expect(signed([{ block: 1, status: "awaiting_payment", openedAt: "x" }])).toBe("payment_link_opened");
+    expect(signed([{ block: 1, status: "awaiting_payment", mandateId: "MD1" }])).toBe("bank_connected");
     expect(signed([{ block: 1, status: "processing", mandateId: "MD1" }])).toBe("payment_processing");
     expect(signed([{ block: 1, status: "failed", mandateId: "MD1" }])).toBe("payment_failed");
     expect(signed([{ block: 1, status: "paid" }])).toBeUndefined();

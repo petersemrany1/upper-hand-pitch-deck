@@ -14,62 +14,46 @@ export function firstPaymentTerms(o: Offer) {
 
 export function paymentMessages(o: Offer, url: string) {
   const terms = firstPaymentTerms(o)!;
-  const first = o.draft.contactName.trim().split(/\s+/)[0] || "there";
   const what = terms.split
     ? `your first payment of ${money(terms.cents)} (incl. GST)`
     : `your payment of ${money(terms.cents)} (incl. GST)`;
   return {
-    sms: `Hi ${first}, it's Peter from Bold. Thanks for signing, I've countersigned too. Here's the secure link for ${what}: ${url}`,
+    sms: `Thanks for signing. Here's the secure link for ${what}: ${url}`,
     subject: `${o.draft.firmName}: ${terms.split ? "your first payment" : "your payment"}`,
     text: [
-      `Hi ${first},`,
-      "",
-      "Thanks for signing. I've countersigned the agreement, so you're all set on our side.",
+      "Thanks for signing. The agreement is now complete.",
       "",
       `Here's the secure link for ${what}, covering ${terms.split ? "your first " : ""}${terms.shows} qualified shows:`,
       url,
       "",
       "As soon as that's through we'll start booking your appointments.",
       "",
-      "Peter",
       "Bold",
     ].join("\n"),
   };
 }
 
 // ---- GoCardless: connect the bank account once, then we charge it ----
-// Tone: easy and routine. Say what happens and why it's the simple option;
-// no "BSB / account number / direct debit authority" talk up front, GoCardless's
-// own page handles that part.
+// Automated, neutral tone (Peter, 2026-12-09): no "Peter from Bold", no names,
+// no bank-form words (BSB, account number, authority). GoCardless's own page
+// handles those.
 
 export function bankSetupMessages(o: Offer, url: string) {
-  const terms = firstPaymentTerms(o)!;
-  const first = o.draft.contactName.trim().split(/\s+/)[0] || "there";
-  const amount = `${money(terms.cents)} (incl. GST)`;
-  const shows = `${terms.split ? "your first " : ""}${terms.shows} qualified shows`;
   return {
     sms:
-      `Hi ${first}, it's Peter from Bold. Thanks for signing, I've countersigned too. ` +
-      `Last step is setting up payment, it takes about a minute: ${url}\n` +
-      `It's through GoCardless: connect your business account once, we take ${amount} for ${shows}, ` +
-      `and adding more shows later is one click in your portal.`,
+      `Thanks for signing. Last step is setting up payment, it takes about a minute: ${url}\n` +
+      `It's a secure portal through GoCardless. Adding more packs later is one click in your portal.`,
     subject: `${o.draft.firmName}: last step, set up payment`,
     text: [
-      `Hi ${first},`,
-      "",
-      "Thanks for signing. I've countersigned, so the agreement is all done.",
+      "Thanks for signing. The agreement is now complete.",
       "",
       "The last step is setting up payment. It takes about a minute:",
       url,
       "",
-      "We use GoCardless because it's the easiest way for both of us. You connect your business account once, and then:",
-      `- ${amount} for ${shows} comes out automatically`,
-      "- adding more shows later is one click in your portal, nothing to fill in again",
-      "- GoCardless emails you before each payment, so there are no surprises",
+      "It's a secure portal through GoCardless. Once it's set up, adding more packs later is one click in your portal.",
       "",
-      "As soon as it's set up we'll start booking your appointments.",
+      "As soon as it's done we'll start booking your appointments.",
       "",
-      "Peter",
       "Bold",
     ].join("\n"),
   };
@@ -79,26 +63,24 @@ export function bankSetupMessages(o: Offer, url: string) {
 export const BANK_FOLLOW_UP_DAYS = [2, 4, 7] as const;
 
 export function bankFollowUpMessages(o: Offer, url: string, day: (typeof BANK_FOLLOW_UP_DAYS)[number]) {
-  const first = o.draft.contactName.trim().split(/\s+/)[0] || "there";
   const last = day === 7;
   return {
     sms: last
-      ? `Hi ${first}, Peter from Bold. Last nudge from me on the payment setup for ${o.draft.firmName}: ${url}\nIf you'd rather pay another way, just reply here.`
-      : `Hi ${first}, Peter from Bold. Quick reminder to set up payment for ${o.draft.firmName}, it takes about a minute: ${url}\nOnce it's done we start booking your appointments.`,
-    subject: `${o.draft.firmName}: ${last ? "payment setup, last reminder" : "reminder, set up payment"}`,
+      ? `Final reminder: payment setup for ${o.draft.firmName} is still to do, it takes about a minute: ${url}\nTo pay another way, reply to this message.`
+      : `Reminder: payment setup for ${o.draft.firmName} is still to do, it takes about a minute: ${url}\nOnce it's done we start booking your appointments.`,
+    subject: `${o.draft.firmName}: ${last ? "final reminder, set up payment" : "reminder, set up payment"}`,
     text: [
-      `Hi ${first},`,
-      "",
       last
-        ? "Just a last nudge on the payment setup. It takes about a minute:"
-        : "A quick reminder to set up payment. It takes about a minute:",
+        ? "Final reminder: your payment setup is still to do. It takes about a minute:"
+        : "Reminder: your payment setup is still to do. It takes about a minute:",
       url,
       "",
+      "It's a secure portal through GoCardless.",
+      "",
       last
-        ? "If you'd rather pay another way, just reply to this email and we'll sort it out."
+        ? "To pay another way, reply to this email."
         : "As soon as it's done we'll start booking your appointments.",
       "",
-      "Peter",
       "Bold",
     ].join("\n"),
   };

@@ -92,10 +92,19 @@ export function proposalProgress(o: Offer): { headline: string; next: string; st
             : undefined,
         state: connected ? "done" : requested ? "current" : "todo",
       });
+    const charging = pay?.status === "processing";
     steps.push({
-      label: paid ? "Paid" : failed ? "Payment failed" : connected && pay?.chargeDate ? `Payment comes out ${pay.chargeDate}` : "Paid",
+      label: paid
+        ? "Paid"
+        : failed
+          ? "Payment failed"
+          : charging
+            ? `Charged · comes out ${pay?.chargeDate ?? "soon"}`
+            : bank
+              ? "You charge them in GoCardless"
+              : "Paid",
       detail: paid ? when(at(o, "Payment received", "Block 1: paid")) : failed ? pay?.failureNote ?? "Give them a call" : undefined,
-      state: paid ? "done" : failed ? "problem" : connected ? "current" : "todo",
+      state: paid ? "done" : failed ? "problem" : charging || connected ? "current" : "todo",
     });
   }
 
@@ -108,8 +117,10 @@ export function proposalProgress(o: Offer): { headline: string; next: string; st
           ? "Signed and paid"
           : failed
             ? "Signed · payment failed"
-            : connected
+            : pay?.status === "processing"
               ? "Signed · payment on its way"
+              : connected
+                ? "Signed · GoCardless set up"
               : "Signed · collecting money"
         : firmSigned
           ? `${first} signed · your turn`
@@ -129,8 +140,10 @@ export function proposalProgress(o: Offer): { headline: string; next: string; st
           ? "All done. Signed by both and paid."
           : failed
             ? `The payment didn't go through. Give ${first} a call.`
-            : connected
-              ? "Their account is connected and the first payment is on its way. Nothing to do."
+            : pay?.status === "processing"
+              ? "You've charged them in GoCardless and it's on its way. Nothing to do."
+              : connected
+                ? `${first} is set up on GoCardless. Charge them in GoCardless when you're ready; it shows here as paid once it clears.`
               : bank
                 ? `${first} has the GoCardless link by email and text. Reminders go out automatically on days 2, 4 and 7.`
                 : `${first} has the payment link by email and text.`

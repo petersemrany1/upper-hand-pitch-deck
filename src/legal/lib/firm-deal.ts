@@ -32,7 +32,7 @@ export type DealFields = {
   /** They signed the proposal and it's waiting on Peter's countersignature. */
   crm_countersign?: boolean;
   /** Where collecting their money is up to, once they've signed (see HALF_DONE in src/lib/crm/model.ts). */
-  crm_money?: "signed_unpaid" | "payment_link_sent" | "payment_link_opened" | "payment_processing" | "payment_failed" | null;
+  crm_money?: "signed_unpaid" | "payment_link_sent" | "payment_link_opened" | "bank_connected" | "payment_processing" | "payment_failed" | null;
   crm_waiting?: { at: string; kind: "text" | "whatsapp" | "call" | "missed" | "voicemail"; preview: string; count: number; unseen: number } | null;
 };
 export type Meeting = {

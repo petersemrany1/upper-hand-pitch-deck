@@ -596,6 +596,7 @@ const HALF_DONE_TONE: Record<HalfDone, string> = {
   signed_unpaid: "bg-amber-100 text-amber-900",
   payment_link_sent: "bg-amber-50 text-amber-900",
   payment_link_opened: "bg-amber-100 text-amber-900",
+  bank_connected: "bg-emerald-100 text-emerald-900",
   payment_processing: "bg-emerald-50 text-emerald-800",
   payment_failed: "bg-red-100 text-red-800",
   paid_unsigned: "bg-sky-100 text-sky-900",
@@ -605,7 +606,8 @@ const HALF_DONE_ICON: Record<HalfDone, string> = {
   signed_unpaid: "💵",
   payment_link_sent: "📨",
   payment_link_opened: "👀",
-  payment_processing: "🏦",
+  bank_connected: "🏦",
+  payment_processing: "⏳",
   payment_failed: "⚠️",
   paid_unsigned: "💰",
 };

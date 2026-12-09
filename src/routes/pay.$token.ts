@@ -13,8 +13,9 @@ main{background:#fff;border-radius:16px;padding:32px 28px;max-width:420px;margin
 
 async function open(token: string, request: Request) {
   if (token === "done") {
-    const exit = new URL(request.url).searchParams.has("exit");
-    return exit
+    const q = new URL(request.url).searchParams;
+    if (q.has("card")) return page("Thank you", "Your payment's gone through. We'll start booking your appointments.");
+    return q.has("exit")
       ? page("No problem", "You can finish this any time from the same link. If you'd rather pay another way, just reply to our text or email.")
       : page("You're all set", "Thanks, payment is set up. GoCardless will email you before the payment comes out, and we'll start booking your appointments.");
   }

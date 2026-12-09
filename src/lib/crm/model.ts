@@ -122,6 +122,7 @@ export type HalfDone =
   | "signed_unpaid"
   | "payment_link_sent"
   | "payment_link_opened"
+  | "bank_connected"
   | "payment_processing"
   | "payment_failed"
   | "paid_unsigned"
@@ -133,14 +134,15 @@ export const HALF_DONE_LABEL: Record<HalfDone, string> = {
   signed_unpaid: "Signed · collect money",
   payment_link_sent: "Payment link sent · waiting on them",
   payment_link_opened: "Opened payment link · not finished",
-  payment_processing: "Bank connected · payment on its way",
+  bank_connected: "GoCardless set up · charge when ready",
+  payment_processing: "Charged · payment on its way",
   payment_failed: "Payment failed · call them",
   paid_unsigned: "Paid · awaiting signature",
   countersign: "They signed · your turn to countersign",
 };
 
 /** Needs a person to do something (shown louder than the rest). */
-export const HALF_DONE_URGENT: ReadonlySet<HalfDone> = new Set(["countersign", "payment_failed", "payment_link_opened"]);
+export const HALF_DONE_URGENT: ReadonlySet<HalfDone> = new Set(["countersign", "payment_failed", "payment_link_opened", "bank_connected"]);
 
 export type OfferMoneyRow = {
   application_id: string;
@@ -176,8 +178,10 @@ export function halfDoneByApplication(
       out[id] =
         p?.status === "failed" || p?.status === "reversed" || p?.status === "disputed"
           ? "payment_failed"
-          : p?.status === "processing" || p?.mandateId
+          : p?.status === "processing"
             ? "payment_processing"
+            : p?.mandateId
+              ? "bank_connected"
             : p?.status === "awaiting_payment"
               ? p.openedAt
                 ? "payment_link_opened"

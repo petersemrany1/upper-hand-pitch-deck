@@ -233,11 +233,13 @@ export function NeedsYou({
     if (app.crm_money && app.crm_money !== "payment_processing")
       return {
         key: "money",
-        tone: app.crm_money === "payment_failed" ? "red" : "amber",
+        tone: app.crm_money === "payment_failed" ? "red" : app.crm_money === "bank_connected" ? "green" : "amber",
         text:
           app.crm_money === "payment_failed"
             ? "Their payment failed · give them a call"
-            : app.crm_money === "payment_link_opened"
+            : app.crm_money === "bank_connected"
+              ? "GoCardless is set up · charge them in GoCardless when you're ready"
+              : app.crm_money === "payment_link_opened"
               ? `${app.first_name || "They"} opened the payment link but didn't finish · worth a call`
               : app.crm_money === "payment_link_sent"
                 ? "Payment link sent · reminders go out automatically on days 2, 4 and 7"
