@@ -129,7 +129,7 @@ export async function sendPush(
   }).toString("base64url");
   const response = await fetch(endpoint, {
     method: "POST",
-    redirect: "error",
+    redirect: "manual",
     signal: AbortSignal.timeout(5000),
     headers: {
       Authorization:

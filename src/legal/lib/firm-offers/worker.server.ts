@@ -38,7 +38,7 @@ async function archiveProviderFile(o: Offer, url: string, kind: string) {
     throw new Error(
       "Configure BOLD_ANNATURE_DOWNLOAD_HOSTS after verifying Annature download hosts",
     );
-  const response = await fetch(annatureDownloadUrl(url, allowed), { redirect: "error" });
+  const response = await fetch(annatureDownloadUrl(url, allowed), { redirect: "manual" });
   if (!response.ok) throw new Error("Executed document download failed");
   const bytes = new Uint8Array(await response.arrayBuffer());
   if (bytes.length > 15000000 || Buffer.from(bytes.slice(0, 5)).toString() !== "%PDF-")
