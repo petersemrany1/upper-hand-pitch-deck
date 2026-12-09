@@ -23,13 +23,22 @@ import { requestInvoice } from "./service.server";
 import { sendEmail } from "@/legal/lib/email.server";
 import { sendBoldOfferSms } from "@/legal/lib/twilio.server";
 
+// Annature serves executed PDFs from its own S3 buckets (seen 2026-12-09:
+// ann-production-master-ap-southeast-2.s3.ap-southeast-2.amazonaws.com).
+// Trust only Annature's production buckets there, not S3 at large.
+const ANNATURE_S3 = /^ann-production-[a-z0-9-]+\.s3\.ap-southeast-2\.amazonaws\.com$/;
+export function annatureDownloadUrl(url: string, allowed: string[]) {
+  const u = new URL(url);
+  if (u.protocol === "https:" && ANNATURE_S3.test(u.hostname)) return u.href;
+  return safeProviderUrl(url, allowed);
+}
 async function archiveProviderFile(o: Offer, url: string, kind: string) {
   const allowed = (legalEnv["BOLD_ANNATURE_DOWNLOAD_HOSTS"] ?? "").split(",").filter(Boolean);
   if (!allowed.length)
     throw new Error(
       "Configure BOLD_ANNATURE_DOWNLOAD_HOSTS after verifying Annature download hosts",
     );
-  const response = await fetch(safeProviderUrl(url, allowed), { redirect: "error" });
+  const response = await fetch(annatureDownloadUrl(url, allowed), { redirect: "error" });
   if (!response.ok) throw new Error("Executed document download failed");
   const bytes = new Uint8Array(await response.arrayBuffer());
   if (bytes.length > 15000000 || Buffer.from(bytes.slice(0, 5)).toString() !== "%PDF-")
