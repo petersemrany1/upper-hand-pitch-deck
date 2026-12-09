@@ -69,7 +69,7 @@ describe("halfDoneByApplication", () => {
         row("d", 1, "sent", "pending"),
         row("e", 1, "sent", "awaiting_peter"),
       ]),
-    ).toEqual({ a: "signed_unpaid", b: "paid_unsigned", e: "countersign" });
+    ).toEqual({ a: "payment_link_sent", b: "paid_unsigned", e: "countersign" });
   });
   it("uses the newest live revision and ignores withdrawn ones", () => {
     expect(
@@ -80,5 +80,18 @@ describe("halfDoneByApplication", () => {
         row("b", 2, "withdrawn", "pending"),
       ]),
     ).toEqual({ b: "signed_unpaid" });
+  });
+});
+
+describe("collect money steps", () => {
+  const signed = (payments: object[]) =>
+    halfDoneByApplication([{ application_id: "a", revision: 1, proposal: "sent", signature: "executed", payments: payments as never }]).a;
+  it("shows where the money is up to", () => {
+    expect(signed([])).toBe("signed_unpaid");
+    expect(signed([{ block: 1, status: "awaiting_payment" }])).toBe("payment_link_sent");
+    expect(signed([{ block: 1, status: "awaiting_payment", openedAt: "x" }])).toBe("payment_link_opened");
+    expect(signed([{ block: 1, status: "processing", mandateId: "MD1" }])).toBe("payment_processing");
+    expect(signed([{ block: 1, status: "failed", mandateId: "MD1" }])).toBe("payment_failed");
+    expect(signed([{ block: 1, status: "paid" }])).toBeUndefined();
   });
 });

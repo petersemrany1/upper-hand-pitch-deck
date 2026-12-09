@@ -64,12 +64,53 @@ export function proposalProgress(o: Offer): { headline: string; next: string; st
       state: done ? "done" : firmSigned ? "current" : "todo",
     });
 
+  // ---- Money, once both have signed ----
+  const pay = o.payments.find((p) => p.block === 1);
+  const paid = pay?.status === "paid";
+  const failed = pay?.status === "failed" || pay?.status === "reversed" || pay?.status === "disputed";
+  const bank = pay?.paymentProvider === "gocardless";
+  const connected = !!pay?.mandateId;
+  const requested = at(o, "Payment request sent");
+  const reminders = o.activity.filter((a) => a.kind === "Payment reminder sent").length;
+  if (done && !withdrawn && !declined) {
+    steps.push({
+      label: bank ? "Payment setup link sent (email + text)" : "Payment link sent (email + text)",
+      detail: requested
+        ? `${when(requested)}${reminders ? ` · ${reminders} reminder${reminders > 1 ? "s" : ""} since` : ""}`
+        : at(o, "Payment request failed")
+          ? "Couldn't send, check their email and mobile"
+          : "Sending in the next few minutes",
+      state: requested ? "done" : at(o, "Payment request failed") ? "problem" : "current",
+    });
+    if (bank)
+      steps.push({
+        label: `${first} connects their bank account`,
+        detail: connected
+          ? when(at(o, "Bank account connected"))
+          : pay?.openedAt
+            ? `Opened the link ${when(pay.openedAt)}, not finished yet`
+            : undefined,
+        state: connected ? "done" : requested ? "current" : "todo",
+      });
+    steps.push({
+      label: paid ? "Paid" : failed ? "Payment failed" : connected && pay?.chargeDate ? `Payment comes out ${pay.chargeDate}` : "Paid",
+      detail: paid ? when(at(o, "Payment received", "Block 1: paid")) : failed ? pay?.failureNote ?? "Give them a call" : undefined,
+      state: paid ? "done" : failed ? "problem" : connected ? "current" : "todo",
+    });
+  }
+
   const headline = withdrawn
     ? "Withdrawn"
     : declined
       ? "Declined or voided in Annature"
       : done
-        ? "Signed by both parties"
+        ? paid
+          ? "Signed and paid"
+          : failed
+            ? "Signed · payment failed"
+            : connected
+              ? "Signed · payment on its way"
+              : "Signed · collecting money"
         : firmSigned
           ? `${first} signed · your turn`
           : bounced
@@ -84,7 +125,15 @@ export function proposalProgress(o: Offer): { headline: string; next: string; st
     : declined
       ? "Annature shows this agreement as declined or voided. Talk to them, then prepare a new revision."
       : done
-        ? "Done. The signed PDF is saved on the proposal. Arrange payment (Square / GoCardless)."
+        ? paid
+          ? "All done. Signed by both and paid."
+          : failed
+            ? `The payment didn't go through. Give ${first} a call.`
+            : connected
+              ? "Their account is connected and the first payment is on its way. Nothing to do."
+              : bank
+                ? `${first} has the GoCardless link by email and text. Reminders go out automatically on days 2, 4 and 7.`
+                : `${first} has the payment link by email and text.`
         : firmSigned
           ? "Open the proposal and click “Your turn: countersign”."
           : bounced

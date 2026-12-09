@@ -73,6 +73,7 @@ import { Route as ApiCrmCallPushRouteImport } from './routes/api.crm-call-push'
 import { Route as ApiLegalLiveRouteImport } from './routes/api.legal-live'
 import { Route as EmailUnsubscribeRouteImport } from './routes/email/unsubscribe'
 import { Route as MeetTokenRouteImport } from './routes/meet.$token'
+import { Route as PayTokenRouteImport } from './routes/pay.$token'
 import { Route as WatchTokenRouteImport } from './routes/watch.$token'
 import { Route as DashboardLegalSplatRouteImport } from './routes/_dashboard.legal.$'
 import { Route as DashboardTrainingIndexRouteImport } from './routes/_dashboard.training.index'
@@ -486,6 +487,11 @@ const EmailUnsubscribeRoute = EmailUnsubscribeRouteImport.update({
 const MeetTokenRoute = MeetTokenRouteImport.update({
   id: '/meet/$token',
   path: '/meet/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PayTokenRoute = PayTokenRouteImport.update({
+  id: '/pay/$token',
+  path: '/pay/$token',
   getParentRoute: () => rootRouteImport,
 } as any)
 const WatchTokenRoute = WatchTokenRouteImport.update({
@@ -1003,6 +1009,7 @@ export interface FileRoutesByFullPath {
   '/api/legal-live': typeof ApiLegalLiveRoute
   '/email/unsubscribe': typeof EmailUnsubscribeRoute
   '/meet/$token': typeof MeetTokenRoute
+  '/pay/$token': typeof PayTokenRoute
   '/watch/$token': typeof WatchTokenRoute
   '/legal/$': typeof DashboardLegalSplatRoute
   '/training/ai': typeof DashboardTrainingAiRoute
@@ -1143,6 +1150,7 @@ export interface FileRoutesByTo {
   '/api/legal-live': typeof ApiLegalLiveRoute
   '/email/unsubscribe': typeof EmailUnsubscribeRoute
   '/meet/$token': typeof MeetTokenRoute
+  '/pay/$token': typeof PayTokenRoute
   '/watch/$token': typeof WatchTokenRoute
   '/': typeof DashboardIndexRoute
   '/legal/$': typeof DashboardLegalSplatRoute
@@ -1287,6 +1295,7 @@ export interface FileRoutesById {
   '/api/legal-live': typeof ApiLegalLiveRoute
   '/email/unsubscribe': typeof EmailUnsubscribeRoute
   '/meet/$token': typeof MeetTokenRoute
+  '/pay/$token': typeof PayTokenRoute
   '/watch/$token': typeof WatchTokenRoute
   '/_dashboard/': typeof DashboardIndexRoute
   '/_dashboard/legal/$': typeof DashboardLegalSplatRoute
@@ -1432,6 +1441,7 @@ export interface FileRouteTypes {
     | '/api/legal-live'
     | '/email/unsubscribe'
     | '/meet/$token'
+    | '/pay/$token'
     | '/watch/$token'
     | '/legal/$'
     | '/training/ai'
@@ -1572,6 +1582,7 @@ export interface FileRouteTypes {
     | '/api/legal-live'
     | '/email/unsubscribe'
     | '/meet/$token'
+    | '/pay/$token'
     | '/watch/$token'
     | '/'
     | '/legal/$'
@@ -1715,6 +1726,7 @@ export interface FileRouteTypes {
     | '/api/legal-live'
     | '/email/unsubscribe'
     | '/meet/$token'
+    | '/pay/$token'
     | '/watch/$token'
     | '/_dashboard/'
     | '/_dashboard/legal/$'
@@ -1829,6 +1841,7 @@ export interface RootRouteChildren {
   ApiLegalLiveRoute: typeof ApiLegalLiveRoute
   EmailUnsubscribeRoute: typeof EmailUnsubscribeRoute
   MeetTokenRoute: typeof MeetTokenRoute
+  PayTokenRoute: typeof PayTokenRoute
   WatchTokenRoute: typeof WatchTokenRoute
   ApiPublicClinicLeadsRoute: typeof ApiPublicClinicLeadsRoute
   ApiPublicConflictRoute: typeof ApiPublicConflictRoute
@@ -2343,6 +2356,13 @@ declare module '@tanstack/react-router' {
       path: '/meet/$token'
       fullPath: '/meet/$token'
       preLoaderRoute: typeof MeetTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/pay/$token': {
+      id: '/pay/$token'
+      path: '/pay/$token'
+      fullPath: '/pay/$token'
+      preLoaderRoute: typeof PayTokenRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/watch/$token': {
@@ -3033,6 +3053,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiLegalLiveRoute: ApiLegalLiveRoute,
   EmailUnsubscribeRoute: EmailUnsubscribeRoute,
   MeetTokenRoute: MeetTokenRoute,
+  PayTokenRoute: PayTokenRoute,
   WatchTokenRoute: WatchTokenRoute,
   ApiPublicClinicLeadsRoute: ApiPublicClinicLeadsRoute,
   ApiPublicConflictRoute: ApiPublicConflictRoute,

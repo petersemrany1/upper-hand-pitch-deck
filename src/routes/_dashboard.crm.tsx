@@ -444,7 +444,7 @@ function PipelineView({ firms, hairOnly = false }: { firms?: FirmPipelineProps; 
               style={halfOnly ? { background: "#111", color: "#fff" } : { background: "#fff", color: "#111", border: "1px solid #e6e6e3" }}
               title="Firms that signed but haven't paid, or paid but haven't signed"
             >
-              Signed or paid, not both · {halfCount}{halfOnly ? " ✕" : ""}
+              Collect money · {halfCount}{halfOnly ? " ✕" : ""}
             </button>
           )}
       </header>
@@ -591,12 +591,31 @@ function useFirmHalfDone(enabled: boolean, moved: unknown): Record<string, HalfD
   return state;
 }
 
+const HALF_DONE_TONE: Record<HalfDone, string> = {
+  countersign: "bg-indigo-100 text-indigo-900",
+  signed_unpaid: "bg-amber-100 text-amber-900",
+  payment_link_sent: "bg-amber-50 text-amber-900",
+  payment_link_opened: "bg-amber-100 text-amber-900",
+  payment_processing: "bg-emerald-50 text-emerald-800",
+  payment_failed: "bg-red-100 text-red-800",
+  paid_unsigned: "bg-sky-100 text-sky-900",
+};
+const HALF_DONE_ICON: Record<HalfDone, string> = {
+  countersign: "✍️",
+  signed_unpaid: "💵",
+  payment_link_sent: "📨",
+  payment_link_opened: "👀",
+  payment_processing: "🏦",
+  payment_failed: "⚠️",
+  paid_unsigned: "💰",
+};
+
 function HalfDoneTag({ r }: { r: CrmRecord }) {
   const h = useContext(HalfDoneContext)[r.id];
   if (r.business !== "legal" || !h) return null;
   return (
-    <div className={"mt-1.5 rounded px-1.5 py-1 text-[11px] font-semibold " + (h === "paid_unsigned" ? "bg-sky-100 text-sky-900" : h === "countersign" ? "bg-indigo-100 text-indigo-900" : "bg-amber-100 text-amber-900")}>
-      {h === "paid_unsigned" ? "💰 " : "✍️ "}{HALF_DONE_LABEL[h]}
+    <div className={"mt-1.5 rounded px-1.5 py-1 text-[11px] font-semibold " + HALF_DONE_TONE[h]}>
+      {HALF_DONE_ICON[h]} {HALF_DONE_LABEL[h]}
     </div>
   );
 }

@@ -36,3 +36,34 @@ describe("first payment request", () => {
     ).toBeNull();
   });
 });
+
+import { bankFollowUpDue, bankFollowUpMessages, bankSetupMessages } from "./pay-request";
+
+describe("GoCardless payment setup messages", () => {
+  const o = offer({ email: "sq@firm.com.au", applicationId: "a" });
+  it("says what happens, simply, with the amount and the link", () => {
+    const m = bankSetupMessages(o, "https://theboldportal.com/pay/x");
+    expect(m.sms).toContain("Hi Susannah");
+    expect(m.sms).toContain("https://theboldportal.com/pay/x");
+    expect(m.sms).toContain("$10,175.00 (incl. GST) for your first 5 qualified shows");
+    expect(m.text).toContain("GoCardless emails you before each payment");
+    expect(m.text).toContain("one click in your portal");
+    // Nothing that reads like a bank form up front.
+    for (const scary of ["BSB", "account number", "authority", "authorise"]) {
+      expect(m.sms.toLowerCase()).not.toContain(scary.toLowerCase());
+      expect(m.text.toLowerCase()).not.toContain(scary.toLowerCase());
+    }
+  });
+  it("last reminder offers another way to pay", () => {
+    expect(bankFollowUpMessages(o, "u", 7).sms).toContain("rather pay another way");
+    expect(bankFollowUpMessages(o, "u", 2).sms).not.toContain("another way");
+  });
+  it("follows up on days 2, 4 and 7, during business hours only", () => {
+    const sent = "2026-12-09T01:00:00Z"; // Wed 12pm Sydney
+    expect(bankFollowUpDue(sent, new Date("2026-12-11T00:00:00Z"))).toBe(2); // Fri 11am
+    expect(bankFollowUpDue(sent, new Date("2026-12-11T08:00:00Z"))).toBeNull(); // Fri 7pm
+    expect(bankFollowUpDue(sent, new Date("2026-12-12T00:00:00Z"))).toBeNull(); // day 3
+    expect(bankFollowUpDue(sent, new Date("2026-12-16T00:00:00Z"))).toBe(7);
+    expect(bankFollowUpDue(sent, new Date("2026-12-17T00:00:00Z"))).toBeNull();
+  });
+});

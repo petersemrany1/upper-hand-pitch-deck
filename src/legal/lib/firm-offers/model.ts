@@ -170,6 +170,15 @@ export type PaymentRequest = {
   url?: string;
   /** Stripe payment link id (proposals signed on a call). */
   linkId?: string;
+  /** GoCardless: the bank-account setup (billing request), its mandate, and the charge on it. */
+  billingRequestId?: string;
+  mandateId?: string;
+  chargeId?: string;
+  chargeDate?: string;
+  /** When they first opened the bank-setup link. */
+  openedAt?: string;
+  /** Why GoCardless says the charge failed, if it did. */
+  failureNote?: string;
   version?: number;
   receivedCents?: number;
 };

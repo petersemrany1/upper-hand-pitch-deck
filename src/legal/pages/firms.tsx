@@ -35,6 +35,10 @@ import { prepareFirmCall, failPreparedFirmCall } from "@/legal/lib/firm-calling.
 import { FirmCallControls } from "@/legal/components/firms/FirmCallControls";
 import { getFirmConversationInbox, getFirmWaitingOnUs } from "@/legal/lib/firm-conversations.functions";
 import { getFirmHalfDone } from "@/legal/lib/firm-deal-money.functions";
+import type { DealFields } from "@/legal/lib/firm-deal";
+
+const MONEY_STEPS = new Set(["signed_unpaid", "payment_link_sent", "payment_link_opened", "payment_processing", "payment_failed"]);
+const moneyStep = (h: string | undefined) => (h && MONEY_STEPS.has(h) ? (h as NonNullable<DealFields["crm_money"]>) : null);
 import { formatDateTime } from "@/legal/lib/firm-applications";
 import { displayName } from "@/legal/lib/firm-applications";
 import { cn } from "@/legal/lib/utils";
@@ -253,7 +257,7 @@ function FirmsPage() {
     const lastContact = new Map((inbox.data ?? []).map(row => [row.application_id, row]));
     return (applications ?? []).map(app => {
       const item = lastContact.get(app.id);
-      return { ...app, crm_video_next: videoByFirm.get(app.id), crm_latest_note: summaries?.[app.id]?.latest?.slice(0,320), crm_last_contact_at: item?.last_activity_at, crm_last_contact_preview: item?.preview, crm_waiting: waitingById.get(app.id) ?? null, crm_countersign: halfDone.data?.[app.id] === "countersign" };
+      return { ...app, crm_video_next: videoByFirm.get(app.id), crm_latest_note: summaries?.[app.id]?.latest?.slice(0,320), crm_last_contact_at: item?.last_activity_at, crm_last_contact_preview: item?.preview, crm_waiting: waitingById.get(app.id) ?? null, crm_countersign: halfDone.data?.[app.id] === "countersign", crm_money: moneyStep(halfDone.data?.[app.id]) };
     });
   }, [applications, inbox.data, summaries, videos.data, whatsApp.data, waitingById, halfDone.data]);
   const duplicates = useMemo(() => findFirmDuplicates(apps), [apps]);

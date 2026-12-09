@@ -313,6 +313,8 @@ export function buildToday(
   const checks: TodayItem[] = [];
   for (const app of apps) {
     if (app.crm_countersign && take(app)) checks.push({ app, reason: "Signed the contract · your turn to countersign", tone: "amber" });
+    else if (app.crm_money === "payment_failed" && take(app)) checks.push({ app, reason: "Their payment failed · give them a call", tone: "red" });
+    else if (app.crm_money === "payment_link_opened" && take(app)) checks.push({ app, reason: "Opened the payment link but didn't finish · give them a call", tone: "amber" });
   }
   for (const app of apps) {
     if (!app.crm_video_next || !WAITING_CHECK.has(app.crm_video_next) || !take(app)) continue;

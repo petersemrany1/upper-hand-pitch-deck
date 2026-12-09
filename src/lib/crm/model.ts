@@ -118,22 +118,36 @@ export function daysSince(iso: string, now = Date.now()): number {
 // ---- Signed or paid, but not both (law-firm proposals) ----
 
 /** Exactly one of the two happened: signed but no money yet, or money in but not signed. */
-export type HalfDone = "signed_unpaid" | "paid_unsigned" | "countersign";
+export type HalfDone =
+  | "signed_unpaid"
+  | "payment_link_sent"
+  | "payment_link_opened"
+  | "payment_processing"
+  | "payment_failed"
+  | "paid_unsigned"
+  | "countersign";
 
-export const HALF_DONE_COLUMN = { key: "__half_done", label: "Signed or paid (not both)" } as const;
+export const HALF_DONE_COLUMN = { key: "__half_done", label: "Signed · collect money" } as const;
 
 export const HALF_DONE_LABEL: Record<HalfDone, string> = {
-  signed_unpaid: "Signed · awaiting money",
+  signed_unpaid: "Signed · collect money",
+  payment_link_sent: "Payment link sent · waiting on them",
+  payment_link_opened: "Opened payment link · not finished",
+  payment_processing: "Bank connected · payment on its way",
+  payment_failed: "Payment failed · call them",
   paid_unsigned: "Paid · awaiting signature",
   countersign: "They signed · your turn to countersign",
 };
+
+/** Needs a person to do something (shown louder than the rest). */
+export const HALF_DONE_URGENT: ReadonlySet<HalfDone> = new Set(["countersign", "payment_failed", "payment_link_opened"]);
 
 export type OfferMoneyRow = {
   application_id: string;
   revision: number;
   proposal: string | null;
   signature: string | null;
-  payments: { status?: string }[] | null;
+  payments: { status?: string; block?: number; openedAt?: string; mandateId?: string }[] | null;
 };
 
 /** Looks at each firm's newest live proposal and flags the ones that are half done. */
@@ -157,7 +171,19 @@ export function halfDoneByApplication(
     const paid = (r.payments ?? []).some((p) => p?.status === "paid" || p?.status === "partially_paid");
     // Their signature is in and only yours is missing: that's on you, so say so first.
     if (r.signature === "awaiting_peter") out[id] = "countersign";
-    else if (signed && !paid) out[id] = "signed_unpaid";
+    else if (signed && !paid) {
+      const p = (r.payments ?? []).find((x) => x?.block === 1) ?? r.payments?.[0];
+      out[id] =
+        p?.status === "failed" || p?.status === "reversed" || p?.status === "disputed"
+          ? "payment_failed"
+          : p?.status === "processing" || p?.mandateId
+            ? "payment_processing"
+            : p?.status === "awaiting_payment"
+              ? p.openedAt
+                ? "payment_link_opened"
+                : "payment_link_sent"
+              : "signed_unpaid";
+    }
     else if (paid && !signed) out[id] = "paid_unsigned";
   }
   return out;

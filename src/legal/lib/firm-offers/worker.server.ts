@@ -106,6 +106,7 @@ export async function reconcileOffer(id: string, checkRecipient = false) {
     const pay = await import("./pay-request.server");
     o = await pay.requestFirstPayment(o);
     o = await pay.syncLinkPayments(o);
+    o = await pay.syncBankPayments(o);
   }
   for (const request of o.payments) {
     if (!request.invoiceId || request.paymentProvider === "stripe") continue;

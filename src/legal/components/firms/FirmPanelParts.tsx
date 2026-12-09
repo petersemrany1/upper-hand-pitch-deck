@@ -230,6 +230,20 @@ export function NeedsYou({
         text: `${app.first_name || "They"} signed the contract · your turn to countersign`,
         action: onProposal ? <button type="button" onClick={onProposal}>Open contract</button> : undefined,
       };
+    if (app.crm_money && app.crm_money !== "payment_processing")
+      return {
+        key: "money",
+        tone: app.crm_money === "payment_failed" ? "red" : "amber",
+        text:
+          app.crm_money === "payment_failed"
+            ? "Their payment failed · give them a call"
+            : app.crm_money === "payment_link_opened"
+              ? `${app.first_name || "They"} opened the payment link but didn't finish · worth a call`
+              : app.crm_money === "payment_link_sent"
+                ? "Payment link sent · reminders go out automatically on days 2, 4 and 7"
+                : "Signed · collect money",
+        action: onProposal ? <button type="button" onClick={onProposal}>Open contract</button> : undefined,
+      };
     if (app.crm_video_next === "WhatsApp waiting for a check" || app.crm_video_next === "Ready for Peter’s approval")
       return {
         key: "video",
