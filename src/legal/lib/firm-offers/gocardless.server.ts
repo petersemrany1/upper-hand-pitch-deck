@@ -181,3 +181,14 @@ export function moneyFromMandate(payments: MandatePayment[], dueCents: number) {
               : "awaiting_payment";
   return { status, clearedCents, chargeDate: (pending[0] ?? latest)?.charge_date, latest };
 }
+
+/** Read-only check that the key works: "connected", "not connected" or "error". Reveals nothing else. */
+export async function gocardlessHealth(): Promise<"connected" | "not connected" | "error"> {
+  if (!gocardlessReady()) return "not connected";
+  try {
+    const r = await gc<{ creditors: { id: string }[] }>("/creditors?limit=1", "GET");
+    return r.creditors?.length ? "connected" : "error";
+  } catch {
+    return "error";
+  }
+}

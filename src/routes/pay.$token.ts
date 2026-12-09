@@ -12,6 +12,12 @@ main{background:#fff;border-radius:16px;padding:32px 28px;max-width:420px;margin
   );
 
 async function open(token: string, request: Request) {
+  if (token === "health") {
+    const { gocardlessHealth } = await import("@/legal/lib/firm-offers/gocardless.server");
+    return new Response(JSON.stringify({ gocardless: await gocardlessHealth() }), {
+      headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
+    });
+  }
   if (token === "done") {
     const q = new URL(request.url).searchParams;
     if (q.has("card")) return page("Thank you", "Your payment's gone through. We'll start booking your appointments.");
