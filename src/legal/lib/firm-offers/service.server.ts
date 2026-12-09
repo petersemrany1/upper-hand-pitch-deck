@@ -342,12 +342,16 @@ export async function emailSigning(o: Offer, reviewedDigest: string, previousSen
   let acceptedAt: string | undefined;
   let retry = false;
   if (!claimed) {
-    const { data, error } = await db.from("firm_offer_operations").select("state,result").eq("key", key).single();
+    const { data, error } = await db.from("firm_offer_operations").select("state,result,created_at").eq("key", key).single();
     if (error) throw new Error(error.message);
     if (data.state === "succeeded") acceptedAt = data.result?.acceptedAt;
-    if (data.state === "failed") {
+    // A try that never finished (cut off mid-way) shouldn't block forever: after
+    // 2 minutes it can be tried again. Worst case the firm gets a second copy.
+    const stuck = (data.state === "claimed" || data.state === "uncertain") &&
+      Date.now() - Date.parse(data.created_at) > 2 * 60_000;
+    if (data.state === "failed" || stuck) {
       const result = await db.from("firm_offer_operations").update({ state: "claimed" })
-        .eq("key", key).eq("state", "failed").select("key").maybeSingle();
+        .eq("key", key).eq("state", data.state).select("key").maybeSingle();
       if (result.error) throw new Error(result.error.message);
       claimed = !!result.data;
       retry = claimed;
