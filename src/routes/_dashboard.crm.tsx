@@ -287,7 +287,9 @@ function PipelineView({ firms, hairOnly = false }: { firms?: FirmPipelineProps; 
   }, [landed]);
   const legalRows = firmRows && firms ? { rows: firmRows, loading: firms.loading, error: firms.error } : legacyRows;
   const meetingSummary = useFirmMeetingSummary(view !== "hair" && (!!firms || !!legal.session));
-  const halfDone = useFirmHalfDone(view !== "hair" && (!!firms || !!legal.session), landed);
+  // Look again whenever a law firm moves in or out of Signed, wherever it was moved from.
+  const signedKey = legalRows.rows.filter((r) => r.stage === "signed").map((r) => r.id).join(",");
+  const halfDone = useFirmHalfDone(view !== "hair" && (!!firms || !!legal.session), `${signedKey}|${JSON.stringify(landed)}`);
   const compact = useCompactCrm();
   const [stageFilter, setStageFilter] = useState({ business: view, key: "" });
   const [q, setQ] = useState("");
