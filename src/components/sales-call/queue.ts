@@ -170,8 +170,17 @@ export type QueueGroup = "replied" | "new" | "retry" | "no_answer" | "rest";
  */
 const DO_NOT_CONTACT = new Set(["blacklisted", "do_not_call", "do_not_contact", "wrong_number"]);
 
-export function hasUnansweredTextReply(l: QueueLead, h: CallHistory): boolean {
+export function hasUnansweredTextReply(l: QueueLead, h: CallHistory, now: Date = new Date()): boolean {
   if (DO_NOT_CONTACT.has((l.status ?? "").trim().toLowerCase())) return false;
+  // A callback booked for a later DAY: an "ok thanks" after it must not drag
+  // the lead back to the top (Nicholas Davos, callback 31 Jan, 2026-12-10).
+  // The callback brings them back on the day; texts still show in the Inbox.
+  // A callback later today still loses to a fresh reply (call them now).
+  const cb = ms(l.callback_scheduled_at);
+  if (Number.isFinite(cb)) {
+    const endOfToday = new Date(now); endOfToday.setHours(23, 59, 59, 999);
+    if (cb > endOfToday.getTime()) return false;
+  }
   const replied = ms(l.auto_text_replied_at);
   if (!Number.isFinite(replied)) return false;
   const last = ms(h.lastAttemptAt);
@@ -217,7 +226,7 @@ export function buildQueue<L extends QueueLead>(input: {
     if (input.requireHistory && history[l.id] === undefined) return false;
     if (isPaused(l) || isExcluded(l, now)) return false;
     // They texted back: call now, whatever today's turns or callbacks say.
-    if (hasUnansweredTextReply(l, historyFor(history, l.id))) return true;
+    if (hasUnansweredTextReply(l, historyFor(history, l.id), now)) return true;
     // A scheduled callback that hasn't expired is served by dueCallbackIds().
     const w = callbackWindow(l, now);
     if (w === "future" || w === "live") return false;
@@ -233,7 +242,7 @@ export function buildQueue<L extends QueueLead>(input: {
   const group: Record<string, QueueGroup> = {};
   for (const l of eligible) {
     const h = historyFor(history, l.id);
-    const g = hasUnansweredTextReply(l, h) ? "replied" : hasPendingRetry(l, h, input.repId) ? "retry" : groupFor(l, h);
+    const g = hasUnansweredTextReply(l, h, now) ? "replied" : hasPendingRetry(l, h, input.repId) ? "retry" : groupFor(l, h);
     groups[g].push(l);
     group[l.id] = g;
   }

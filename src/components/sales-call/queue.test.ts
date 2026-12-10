@@ -382,6 +382,13 @@ describe("replied to an automatic text", () => {
     expect(hasUnansweredTextReply(l, dialled)).toBe(false);
     expect(buildQueue({ leads: [l], history: { x: dialled }, now: MORNING }).order).toEqual([]);
   });
+  test("a reply never jumps the queue while a callback is booked for later", () => {
+    const l = lead({ id: "cb", status: "callback_scheduled", callback_scheduled_at: iso("2027-01-31", "16:00"),
+      auto_text_replied_at: iso(TODAY, "09:00") });
+    const h = hist({ attempts: 3, lastAttemptAt: iso("2026-09-06", "10:00") });
+    expect(hasUnansweredTextReply(l, h, AFTERNOON)).toBe(false);
+    expect(buildQueue({ leads: [l], history: { cb: h }, now: AFTERNOON }).order).toEqual([]);
+  });
 
   test("still respects booked, closed, held, do-not-call and paused leads", () => {
     const leads = [
