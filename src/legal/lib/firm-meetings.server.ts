@@ -400,6 +400,28 @@ async function syncCrmMeeting(applicationId: string) {
     .from("legal_firm_applications")
     .update({ crm_meeting_at: pick.starts_at, crm_meeting_zone: zone, crm_meeting_state: pick.status })
     .eq("id", applicationId);
+  // A booked Google Meet is the closer call: a firm still at an earlier stage
+  // moves to "Closer call booked" (Yazbeck Law stayed on "Setter call booked",
+  // 2026-12-10). Later stages (proposal, signed, lost) are never moved back.
+  if (upcoming) await moveToCloserCallBooked(applicationId);
+}
+
+/** Stages before the closer call; only these move to zoom_booked. */
+export const BEFORE_CLOSER_CALL = ["new", "no_answer", "follow_up", "calendly_booked"] as const;
+
+async function moveToCloserCallBooked(applicationId: string) {
+  const admin = await db();
+  const { data, error } = await admin
+    .from("legal_firm_applications")
+    .update({ stage: "zoom_booked" })
+    .eq("id", applicationId)
+    .in("stage", [...BEFORE_CLOSER_CALL])
+    .select("id");
+  if (error) { console.error("[firm-meetings] stage move failed", error.message); return; }
+  if (!data?.length) return;
+  const note = await admin.from("legal_firm_application_notes")
+    .insert({ application_id: applicationId, body: "Moved to Closer call booked", kind: "system" });
+  if (note.error) console.error("[firm-meetings] stage note failed", note.error.message);
 }
 
 // ---------- calendar sync ----------
