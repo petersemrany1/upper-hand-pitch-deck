@@ -7,6 +7,8 @@ import { supabase } from "@/integrations/supabase/client";
 import { resolveChase } from "@/utils/chase.functions";
 import { useTwilioDevice } from "@/hooks/useTwilioDevice";
 import { normalizeAUPhone } from "@/utils/phone";
+import { useAuth } from "@/hooks/useAuth";
+import { useCurrentRepId } from "@/hooks/useCurrentRepId";
 
 
 type ChaseRow = {
@@ -45,6 +47,11 @@ export function ChaseQueuePanel({ onCount }: { onCount?: (n: number) => void } =
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [callingId, setCallingId] = useState<string | null>(null);
+  const { role, ready } = useAuth();
+  const myRepId = useCurrentRepId();
+  // Reps can now read every booking; chase requests stay with the rep who booked.
+  const scopeRepId = role === "admin" ? null : myRepId;
+  const canLoad = ready && (role === "admin" || !!myRepId);
   const resolveFn = useServerFn(resolveChase);
   const { call, dialerStatus } = useTwilioDevice();
 
@@ -71,19 +78,22 @@ export function ChaseQueuePanel({ onCount }: { onCount?: (n: number) => void } =
   };
 
   const load = async () => {
+    if (!canLoad) return;
     setLoading(true);
-    const { data, error } = await supabase
+    let query = supabase
       .from("clinic_appointments")
       .select("id, clinic_id, lead_id, patient_name, patient_phone, appointment_date, appointment_time, deposit_amount, chase_status, chase_note, chase_requested_at, partner_clinics(clinic_name,email)")
       .eq("chase_status", "requested")
       .order("chase_requested_at", { ascending: true });
+    if (scopeRepId) query = query.eq("booking_rep_id", scopeRepId);
+    const { data, error } = await query;
     if (error) toast.error(error.message);
     setRows(((data ?? []) as unknown) as ChaseRow[]);
     onCount?.((data ?? []).length);
     setLoading(false);
   };
 
-  useEffect(() => { void load(); }, []);
+  useEffect(() => { void load(); }, [canLoad, scopeRepId]);
 
   const resolve = async (row: ChaseRow, result: "rebooked" | "not_proceeding" | "no_answer" | "voicemail") => {
     setBusyId(row.id);

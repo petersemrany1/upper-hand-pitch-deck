@@ -43,6 +43,8 @@ type Reminder = ConfirmationFields & {
   appointment_id: string | null;
   schedule_changed_at: string | null;
   clinic_name?: string;
+  /** The rep who made the booking; only they (or an admin) can change it. */
+  booking_rep_id?: string | null;
   reschedule_event?: {id:string;sms_status:string;sms_error:string|null;created_at:string;actor_name:string;new_date:string;new_time:string;email_status:string|null;email_error:string|null;email_to:string|null};
   lead_id: string | null;
   booking_date: string | null;
@@ -59,7 +61,7 @@ type Reminder = ConfirmationFields & {
   created_at: string;
 };
 
-type RawReminder = Reminder & { appointment: { id: string; clinic_id: string; outcome: string | null; disqualified_at: string | null; clinic: { clinic_name: string } | null } | null };
+type RawReminder = Reminder & { appointment: { id: string; clinic_id: string; booking_rep_id: string | null; outcome: string | null; disqualified_at: string | null; clinic: { clinic_name: string } | null } | null };
 
 type Lead = { id: string; rep_id: string | null; last_name: string | null; first_name: string | null };
 
@@ -164,6 +166,13 @@ export function BookedAppointmentsPage() {
   // Twilio device for placing calls
   const twilio = useTwilioDevice(true);
   const myRepId = useCurrentRepId();
+  const [repNames, setRepNames] = useState<Record<string, string>>({});
+  // Every rep sees every booking (Peter, 2026-12-10); only the rep who booked
+  // it, or an admin, can change it — the database enforces the same rule.
+  const ownerProps = (r: Reminder) => ({
+    canManage: role === "admin" || (!!myRepId && r.booking_rep_id === myRepId),
+    ownerName: r.booking_rep_id ? repNames[r.booking_rep_id]?.split(" ")[0] || null : null,
+  });
 
   const load = async (background = false) => {
     if (!background) setLoading(true);
@@ -171,7 +180,7 @@ export function BookedAppointmentsPage() {
     for (let offset = 0; ; offset += 500) {
       const { data, error } = await supabase
         .from("appointment_reminders")
-        .select("*, appointment:clinic_appointments!appointment_reminders_appointment_id_fkey(id,clinic_id,outcome,disqualified_at,clinic:partner_clinics!clinic_appointments_clinic_id_fkey(clinic_name))")
+        .select("*, appointment:clinic_appointments!appointment_reminders_appointment_id_fkey(id,clinic_id,booking_rep_id,outcome,disqualified_at,clinic:partner_clinics!clinic_appointments_clinic_id_fkey(clinic_name))")
         .or("patient_first_name.is.null,patient_first_name.not.ilike.%test%")
         .or("patient_last_name.is.null,patient_last_name.not.ilike.%test%")
         .order("booking_date", { ascending: true }).order("id").range(offset, offset + 499);
@@ -190,9 +199,12 @@ export function BookedAppointmentsPage() {
       status:r.appointment?.disqualified_at ? "cancelled" : r.appointment?.outcome === "noshow" ? "no_show" : ["show","proceeded"].includes(r.appointment?.outcome ?? "") ? "showed_up" : r.status,
       clinic_name:r.appointment?.clinic?.clinic_name,
       clinic_id:r.appointment?.clinic_id,
+      booking_rep_id:r.appointment?.booking_rep_id ?? null,
       reschedule_event:history?.find((event: NonNullable<Reminder["reschedule_event"]> & {appointment_id:string})=>event.appointment_id===r.appointment_id),
     })) as Reminder[];
     setRows(list);
+    const { data: reps } = await supabase.from("sales_reps").select("id, name");
+    setRepNames(Object.fromEntries((reps ?? []).map((x: { id: string; name: string | null }) => [x.id, x.name ?? ""])));
     const ids = Array.from(new Set(list.map((r) => r.lead_id).filter(Boolean))) as string[];
     if (ids.length > 0) {
       const { data: ld } = await supabase
@@ -349,7 +361,7 @@ export function BookedAppointmentsPage() {
           <div>
             <h1 style={{ fontSize: 26, fontWeight: 600, letterSpacing: "-0.02em", marginBottom: 4 }}>Booked Appointments</h1>
             <p style={{ fontSize: 13, color: COLOR.grey }}>
-              {role === "admin" ? "All bookings" : "Your bookings only"} · Manage appointments and automated SMS reminders
+              {role === "admin" ? "All bookings" : "Everyone's bookings · you can change your own"} · Manage appointments and automated SMS reminders
             </p>
           </div>
         </div>
@@ -410,11 +422,11 @@ export function BookedAppointmentsPage() {
         ) : (
           <>
             <Section title="Today & Tomorrow" rows={grouped.todayTomorrow} renderCard={(r) => (
-              <Card key={r.id} {...confirmationProps(r)} r={r} today={today} onCall={onCall} onCancel={() => setConfirmCancel(r)} onNoShow={onNoShow} onShowedUp={onShowedUp} onEditHandover={() => setEditHandover(r)} onReschedule={() => r.appointment_id && setRescheduling(r.appointment_id)} onRetrySms={async () => { if (!r.reschedule_event) return; try { const result = await retryRescheduleSms({data:{eventId:r.reschedule_event.id}}); if (result.status === "accepted") toast.success("Confirmation accepted for sending"); else toast.warning(result.error || "Check SMS status"); void load(); } catch(e) { toast.error(e instanceof Error ? e.message : "Could not send"); } }} busy={busy === r.id} />
+              <Card key={r.id} {...confirmationProps(r)} {...ownerProps(r)} r={r} today={today} onCall={onCall} onCancel={() => setConfirmCancel(r)} onNoShow={onNoShow} onShowedUp={onShowedUp} onEditHandover={() => setEditHandover(r)} onReschedule={() => r.appointment_id && setRescheduling(r.appointment_id)} onRetrySms={async () => { if (!r.reschedule_event) return; try { const result = await retryRescheduleSms({data:{eventId:r.reschedule_event.id}}); if (result.status === "accepted") toast.success("Confirmation accepted for sending"); else toast.warning(result.error || "Check SMS status"); void load(); } catch(e) { toast.error(e instanceof Error ? e.message : "Could not send"); } }} busy={busy === r.id} />
             )} />
 
             <Section title="Upcoming" rows={grouped.upcoming} renderCard={(r) => (
-              <Card key={r.id} {...confirmationProps(r)} r={r} today={today} onCall={onCall} onCancel={() => setConfirmCancel(r)} onNoShow={onNoShow} onShowedUp={onShowedUp} onEditHandover={() => setEditHandover(r)} onReschedule={() => r.appointment_id && setRescheduling(r.appointment_id)} onRetrySms={async () => { if (!r.reschedule_event) return; try { const result = await retryRescheduleSms({data:{eventId:r.reschedule_event.id}}); if (result.status === "accepted") toast.success("Confirmation accepted for sending"); else toast.warning(result.error || "Check SMS status"); void load(); } catch(e) { toast.error(e instanceof Error ? e.message : "Could not send"); } }} busy={busy === r.id} />
+              <Card key={r.id} {...confirmationProps(r)} {...ownerProps(r)} r={r} today={today} onCall={onCall} onCancel={() => setConfirmCancel(r)} onNoShow={onNoShow} onShowedUp={onShowedUp} onEditHandover={() => setEditHandover(r)} onReschedule={() => r.appointment_id && setRescheduling(r.appointment_id)} onRetrySms={async () => { if (!r.reschedule_event) return; try { const result = await retryRescheduleSms({data:{eventId:r.reschedule_event.id}}); if (result.status === "accepted") toast.success("Confirmation accepted for sending"); else toast.warning(result.error || "Check SMS status"); void load(); } catch(e) { toast.error(e instanceof Error ? e.message : "Could not send"); } }} busy={busy === r.id} />
             )} />
 
             {/* Past & Cancelled — collapsible */}
@@ -437,7 +449,7 @@ export function BookedAppointmentsPage() {
                   {grouped.pastCancelled.length === 0 ? (
                     <div style={{ ...cardStyle, padding: 20, textAlign: "center", color: COLOR.muted, fontSize: 13 }}>None</div>
                   ) : grouped.pastCancelled.map((r) => (
-                    <Card key={r.id} {...confirmationProps(r)} r={r} today={today} onCall={onCall} onCancel={() => setConfirmCancel(r)} onNoShow={onNoShow} onShowedUp={onShowedUp} onEditHandover={() => setEditHandover(r)} onReschedule={() => r.appointment_id && setRescheduling(r.appointment_id)} onRetrySms={async () => { if (!r.reschedule_event) return; try { const result = await retryRescheduleSms({data:{eventId:r.reschedule_event.id}}); if (result.status === "accepted") toast.success("Confirmation accepted for sending"); else toast.warning(result.error || "Check SMS status"); void load(); } catch(e) { toast.error(e instanceof Error ? e.message : "Could not send"); } }} busy={busy === r.id} />
+                    <Card key={r.id} {...confirmationProps(r)} {...ownerProps(r)} r={r} today={today} onCall={onCall} onCancel={() => setConfirmCancel(r)} onNoShow={onNoShow} onShowedUp={onShowedUp} onEditHandover={() => setEditHandover(r)} onReschedule={() => r.appointment_id && setRescheduling(r.appointment_id)} onRetrySms={async () => { if (!r.reschedule_event) return; try { const result = await retryRescheduleSms({data:{eventId:r.reschedule_event.id}}); if (result.status === "accepted") toast.success("Confirmation accepted for sending"); else toast.warning(result.error || "Check SMS status"); void load(); } catch(e) { toast.error(e instanceof Error ? e.message : "Could not send"); } }} busy={busy === r.id} />
                   ))}
                 </div>
               )}
@@ -532,9 +544,11 @@ function Section({ title, rows, renderCard }: { title: string; rows: Reminder[];
 }
 
 function Card({
-  r, today, onCall, onCancel, onNoShow, onShowedUp, onEditHandover, onReschedule, onRetrySms, busy, reminderSettings, deliveries, aiCalls, onRecordCall,
+  r, today, onCall, onCancel, onNoShow, onShowedUp, onEditHandover, onReschedule, onRetrySms, busy, reminderSettings, deliveries, aiCalls, onRecordCall, canManage, ownerName,
 }: {
   r: Reminder;
+  canManage: boolean;
+  ownerName: string | null;
   reminderSettings?: ClinicReminderSettings;
   deliveries: ReminderDelivery[];
   aiCalls: AiCall[];
@@ -643,7 +657,7 @@ function Card({
             />
           </div>}
           {!r.appointment_id && <p style={{ fontSize: 12, color: COLOR.amber }}>Not linked to an appointment — automatic reminders are paused.</p>}
-          {reminderSettings && <AppointmentConfirmationStatus row={r} settings={reminderSettings} deliveries={deliveries} aiCalls={aiCalls} onRecordCall={onRecordCall} busy={busy} active={!isFinalised && diff !== null && diff >= 0} />}
+          {reminderSettings && <AppointmentConfirmationStatus row={r} settings={reminderSettings} deliveries={deliveries} aiCalls={aiCalls} onRecordCall={onRecordCall} busy={busy} active={canManage && !isFinalised && diff !== null && diff >= 0} />}
         </div>
 
         {/* Right actions */}
@@ -662,8 +676,9 @@ function Card({
             </button>
           )}
 
-          {!isFinalised && r.appointment_id && <button onClick={onReschedule} disabled={busy} style={{fontSize:12,fontWeight:600,color:COLOR.coral,background:COLOR.coralBg,border:`1px solid ${COLOR.coral}`,borderRadius:8,padding:"8px 14px"}}>Reschedule</button>}
-          {showOutcomeButtons ? (
+          {!canManage && <div style={{ fontSize: 11, color: COLOR.grey, textAlign: "right" }}>{ownerName ? `${ownerName}'s booking` : "Another rep's booking"} · view only</div>}
+          {canManage && !isFinalised && r.appointment_id && <button onClick={onReschedule} disabled={busy} style={{fontSize:12,fontWeight:600,color:COLOR.coral,background:COLOR.coralBg,border:`1px solid ${COLOR.coral}`,borderRadius:8,padding:"8px 14px"}}>Reschedule</button>}
+          {!canManage ? null : showOutcomeButtons ? (
             <div style={{ display: "flex", gap: 6 }}>
               <button
                 onClick={() => onShowedUp(r)}
@@ -703,7 +718,7 @@ function Card({
             </button>
           ) : null}
 
-          <button
+          {canManage && <button
             onClick={onEditHandover}
             style={{
               fontSize: 11, color: COLOR.grey,
@@ -712,19 +727,19 @@ function Card({
             }}
           >
             ✎ Edit handover
-          </button>
+          </button>}
         </div>
       </div>
 
       {emailEvent?.email_status && <div style={{fontSize:12,marginTop:12,padding:10,background:COLOR.greyBg,borderRadius:8}}>
         Clinic email to {emailEvent.email_to}: {emailEvent.email_status === "accepted" ? "accepted for sending" : emailEvent.email_status === "sending" ? "sending — check delivery if this persists" : emailEvent.email_status}.
         {emailEvent.email_error && <span> {emailEvent.email_error}</span>}
-        {["pending","failed"].includes(emailEvent.email_status) && r.status === "confirmed" && r.booking_date === emailEvent.new_date && r.booking_time?.slice(0,5) === emailEvent.new_time.slice(0,5) && <button disabled={emailBusy} onClick={async()=>{if(emailBusy||!emailEvent)return;setEmailBusy(true);try{const result=await retryRescheduleEmail({data:{eventId:emailEvent.id}});setEmailResult(result);result.status==="accepted"?toast.success("Clinic email accepted for sending"):toast.warning(result.error||"Check email delivery");}catch(e){toast.error(e instanceof Error?e.message:"Could not send clinic email");}finally{setEmailBusy(false);}}} style={{marginLeft:8,textDecoration:"underline"}}>{emailBusy?"Sending…":"Send clinic email"}</button>}
+        {canManage && ["pending","failed"].includes(emailEvent.email_status) && r.status === "confirmed" && r.booking_date === emailEvent.new_date && r.booking_time?.slice(0,5) === emailEvent.new_time.slice(0,5) && <button disabled={emailBusy} onClick={async()=>{if(emailBusy||!emailEvent)return;setEmailBusy(true);try{const result=await retryRescheduleEmail({data:{eventId:emailEvent.id}});setEmailResult(result);result.status==="accepted"?toast.success("Clinic email accepted for sending"):toast.warning(result.error||"Check email delivery");}catch(e){toast.error(e instanceof Error?e.message:"Could not send clinic email");}finally{setEmailBusy(false);}}} style={{marginLeft:8,textDecoration:"underline"}}>{emailBusy?"Sending…":"Send clinic email"}</button>}
       </div>}
       {r.reschedule_event && <div style={{fontSize:12,marginTop:12,padding:10,background:COLOR.greyBg,borderRadius:8}}>
         Rescheduled by {r.reschedule_event.actor_name} · Patient text: {r.reschedule_event.sms_status === "accepted" ? "accepted for sending" : r.reschedule_event.sms_status === "sending" ? "sending — check the inbox if this persists" : r.reschedule_event.sms_status}.
         {r.reschedule_event.sms_error && <span> {r.reschedule_event.sms_error}</span>}
-        {["pending","failed"].includes(r.reschedule_event.sms_status) && r.booking_date === r.reschedule_event.new_date && r.booking_time?.slice(0,5) === r.reschedule_event.new_time.slice(0,5) && <button onClick={onRetrySms} style={{marginLeft:8,textDecoration:"underline"}}>Send confirmation</button>}
+        {canManage && ["pending","failed"].includes(r.reschedule_event.sms_status) && r.booking_date === r.reschedule_event.new_date && r.booking_time?.slice(0,5) === r.reschedule_event.new_time.slice(0,5) && <button onClick={onRetrySms} style={{marginLeft:8,textDecoration:"underline"}}>Send confirmation</button>}
       </div>}
       {/* Footer */}
       <div style={{

@@ -4,6 +4,7 @@ import { CalendarDays, CheckCircle2, ChevronDown, ChevronsUpDown, List as ListIc
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
+import { useCurrentRepId } from "@/hooks/useCurrentRepId";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { BUSINESS_COLOR } from "@/lib/business";
 import { sydneyTodayISO } from "@/lib/timezone";
@@ -117,15 +118,20 @@ function TodoPage() {
   }, [loading, active, lists, listsOn]);
 
   // Cheap count for the Chase requests badge before that list is opened.
+  // Reps can read every booking now, so scope the badge to their own bookings.
+  const { role: salesRole, ready: authReady } = useAuth();
+  const myRepId = useCurrentRepId();
   useEffect(() => {
-    supabase
+    if (!authReady || (salesRole !== "admin" && !myRepId)) return;
+    let query = supabase
       .from("clinic_appointments")
       .select("id", { count: "exact", head: true })
-      .eq("chase_status", "requested")
-      .then(({ count, error }) => {
+      .eq("chase_status", "requested");
+    if (salesRole !== "admin" && myRepId) query = query.eq("booking_rep_id", myRepId);
+    void query.then(({ count, error }) => {
         if (!error && typeof count === "number") setClinicChase(count);
       });
-  }, []);
+  }, [authReady, salesRole, myRepId]);
 
   useEffect(() => () => timers.current.forEach((id) => window.clearTimeout(id)), []);
 
