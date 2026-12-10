@@ -1,0 +1,1 @@
+-- Run the existing pending migrations in journal order; no additional SQL changes.

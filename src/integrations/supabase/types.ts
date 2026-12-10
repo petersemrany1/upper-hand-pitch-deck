@@ -11042,6 +11042,7 @@ export type Database = {
         Returns: boolean
       }
       can_manage_booking: { Args: { p_id: string }; Returns: boolean }
+      can_view_booking: { Args: Record<PropertyKey, never>; Returns: boolean }
       claim_ai_confirmation_call: {
         Args: {
           p_attempt: number

@@ -372,6 +372,13 @@
       "when": 1796875200000,
       "tag": "0052_reps_read_all_bookings",
       "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "7",
+      "when": 1796875200001,
+      "tag": "0053_apply_pending_migrations",
+      "breakpoints": true
     }
   ]
 }
