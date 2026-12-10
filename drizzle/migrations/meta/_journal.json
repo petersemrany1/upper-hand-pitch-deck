@@ -358,6 +358,13 @@
       "when": 1796655600000,
       "tag": "0051_firm_watch_links",
       "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "7",
+      "when": 1796868000000,
+      "tag": "0052_firm_closer_booking_stage",
+      "breakpoints": true
     }
   ]
 }
