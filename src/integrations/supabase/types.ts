@@ -5341,6 +5341,7 @@ export type Database = {
           application_id: string
           approved_at: string | null
           approved_by: string | null
+          authorised_render_key: string | null
           created_at: string
           email_attempt_at: string | null
           email_error: string | null
@@ -5372,6 +5373,7 @@ export type Database = {
           application_id: string
           approved_at?: string | null
           approved_by?: string | null
+          authorised_render_key?: string | null
           created_at?: string
           email_attempt_at?: string | null
           email_error?: string | null
@@ -5402,6 +5404,7 @@ export type Database = {
           application_id?: string
           approved_at?: string | null
           approved_by?: string | null
+          authorised_render_key?: string | null
           created_at?: string
           email_attempt_at?: string | null
           email_error?: string | null
@@ -5634,6 +5637,60 @@ export type Database = {
           },
         ]
       }
+      legal_firm_meeting_emails: {
+        Row: {
+          attempts: number
+          error: string | null
+          first_attempt_at: string | null
+          id: string
+          mail: Json | null
+          meeting_id: string
+          next_attempt_at: string
+          receipt: string | null
+          recipient: string
+          sent_at: string | null
+          starts_at: string
+          state: string
+        }
+        ComputedFields: never
+        Insert: {
+          attempts?: number
+          error?: string | null
+          first_attempt_at?: string | null
+          id?: string
+          mail?: Json | null
+          meeting_id: string
+          next_attempt_at?: string
+          receipt?: string | null
+          recipient: string
+          sent_at?: string | null
+          starts_at: string
+          state?: string
+        }
+        Update: {
+          attempts?: number
+          error?: string | null
+          first_attempt_at?: string | null
+          id?: string
+          mail?: Json | null
+          meeting_id?: string
+          next_attempt_at?: string
+          receipt?: string | null
+          recipient?: string
+          sent_at?: string | null
+          starts_at?: string
+          state?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "legal_firm_meeting_emails_meeting_id_fkey"
+            columns: ["meeting_id"]
+            isOneToOne: false
+            referencedRelation: "legal_firm_meetings"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       legal_firm_meeting_reminders: {
         Row: {
           body: string | null
@@ -5688,6 +5745,7 @@ export type Database = {
       legal_firm_meetings: {
         Row: {
           application_id: string | null
+          booking_email_guests: string[] | null
           confirmed_at: string | null
           contact_email: string | null
           contact_name: string | null
@@ -5721,6 +5779,7 @@ export type Database = {
         ComputedFields: never
         Insert: {
           application_id?: string | null
+          booking_email_guests?: string[] | null
           confirmed_at?: string | null
           contact_email?: string | null
           contact_name?: string | null
@@ -5753,6 +5812,7 @@ export type Database = {
         }
         Update: {
           application_id?: string | null
+          booking_email_guests?: string[] | null
           confirmed_at?: string | null
           contact_email?: string | null
           contact_name?: string | null
@@ -6048,6 +6108,31 @@ export type Database = {
           },
         ]
       }
+      legal_firm_outreach_templates: {
+        Row: {
+          check_at: string
+          sid: string | null
+          status: string
+          template_version: string | null
+          variant: string
+        }
+        ComputedFields: never
+        Insert: {
+          check_at?: string
+          sid?: string | null
+          status?: string
+          template_version?: string | null
+          variant: string
+        }
+        Update: {
+          check_at?: string
+          sid?: string | null
+          status?: string
+          template_version?: string | null
+          variant?: string
+        }
+        Relationships: []
+      }
       legal_firm_pack_orders: {
         Row: {
           created_at: string
@@ -6248,6 +6333,71 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "legal_firms"
             referencedColumns: ["id"]
+          },
+        ]
+      }
+      legal_firm_private_wa_tests: {
+        Row: {
+          application_id: string
+          approved_at: string | null
+          approved_by: string | null
+          created_at: string
+          expires_at: string
+          first_name: string
+          id: string
+          phone: string
+          sid: string | null
+          status: string
+          template_sid: string
+        }
+        ComputedFields: never
+        Insert: {
+          application_id: string
+          approved_at?: string | null
+          approved_by?: string | null
+          created_at?: string
+          expires_at?: string
+          first_name: string
+          id?: string
+          phone: string
+          sid?: string | null
+          status?: string
+          template_sid: string
+        }
+        Update: {
+          application_id?: string
+          approved_at?: string | null
+          approved_by?: string | null
+          created_at?: string
+          expires_at?: string
+          first_name?: string
+          id?: string
+          phone?: string
+          sid?: string | null
+          status?: string
+          template_sid?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "legal_firm_private_wa_tests_application_id_fkey"
+            columns: ["application_id"]
+            isOneToOne: false
+            referencedRelation: "legal_crm_firm_overview"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "legal_firm_private_wa_tests_application_id_fkey"
+            columns: ["application_id"]
+            isOneToOne: false
+            referencedRelation: "legal_firm_applications"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "legal_firm_private_wa_tests_application_id_fkey"
+            columns: ["application_id"]
+            isOneToOne: false
+            referencedRelation: "legal_firm_video_preparation"
+            referencedColumns: ["application_id"]
           },
         ]
       }
@@ -6565,6 +6715,288 @@ export type Database = {
           title?: string
         }
         Relationships: []
+      }
+      legal_firm_wa_contacts: {
+        Row: {
+          application_id: string
+          applied_at: string
+          call_alerted_at: string | null
+          call_due_at: string | null
+          form_id: string | null
+          lead_id: string
+          phone: string
+          state_code: string | null
+          stopped_at: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          application_id: string
+          applied_at: string
+          call_alerted_at?: string | null
+          call_due_at?: string | null
+          form_id?: string | null
+          lead_id: string
+          phone: string
+          state_code?: string | null
+          stopped_at?: string | null
+        }
+        Update: {
+          application_id?: string
+          applied_at?: string
+          call_alerted_at?: string | null
+          call_due_at?: string | null
+          form_id?: string | null
+          lead_id?: string
+          phone?: string
+          state_code?: string | null
+          stopped_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "legal_firm_wa_contacts_application_id_fkey"
+            columns: ["application_id"]
+            isOneToOne: true
+            referencedRelation: "legal_crm_firm_overview"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "legal_firm_wa_contacts_application_id_fkey"
+            columns: ["application_id"]
+            isOneToOne: true
+            referencedRelation: "legal_firm_applications"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "legal_firm_wa_contacts_application_id_fkey"
+            columns: ["application_id"]
+            isOneToOne: true
+            referencedRelation: "legal_firm_video_preparation"
+            referencedColumns: ["application_id"]
+          },
+        ]
+      }
+      legal_firm_wa_jobs: {
+        Row: {
+          application_id: string
+          approved_at: string | null
+          approved_by: string | null
+          body: string | null
+          check_at: string
+          claimed_at: string | null
+          draft_key: string | null
+          due_at: string
+          expires_at: string
+          final_id: string | null
+          first_name: string | null
+          id: string
+          media_url: string | null
+          notified_key: string | null
+          parent_id: string | null
+          permission_note: string | null
+          phase: string
+          reason: string | null
+          sid: string | null
+          status: string
+          submitted_at: string | null
+          template_sid: string | null
+          updated_at: string
+          variant: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          application_id: string
+          approved_at?: string | null
+          approved_by?: string | null
+          body?: string | null
+          check_at?: string
+          claimed_at?: string | null
+          draft_key?: string | null
+          due_at: string
+          expires_at: string
+          final_id?: string | null
+          first_name?: string | null
+          id?: string
+          media_url?: string | null
+          notified_key?: string | null
+          parent_id?: string | null
+          permission_note?: string | null
+          phase: string
+          reason?: string | null
+          sid?: string | null
+          status?: string
+          submitted_at?: string | null
+          template_sid?: string | null
+          updated_at?: string
+          variant?: string | null
+        }
+        Update: {
+          application_id?: string
+          approved_at?: string | null
+          approved_by?: string | null
+          body?: string | null
+          check_at?: string
+          claimed_at?: string | null
+          draft_key?: string | null
+          due_at?: string
+          expires_at?: string
+          final_id?: string | null
+          first_name?: string | null
+          id?: string
+          media_url?: string | null
+          notified_key?: string | null
+          parent_id?: string | null
+          permission_note?: string | null
+          phase?: string
+          reason?: string | null
+          sid?: string | null
+          status?: string
+          submitted_at?: string | null
+          template_sid?: string | null
+          updated_at?: string
+          variant?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "legal_firm_wa_jobs_application_id_fkey"
+            columns: ["application_id"]
+            isOneToOne: false
+            referencedRelation: "legal_firm_wa_contacts"
+            referencedColumns: ["application_id"]
+          },
+          {
+            foreignKeyName: "legal_firm_wa_jobs_final_id_fkey"
+            columns: ["final_id"]
+            isOneToOne: false
+            referencedRelation: "legal_firm_final_videos"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "legal_firm_wa_jobs_final_id_fkey"
+            columns: ["final_id"]
+            isOneToOne: false
+            referencedRelation: "legal_firm_video_queue"
+            referencedColumns: ["final_id"]
+          },
+          {
+            foreignKeyName: "legal_firm_wa_jobs_parent_id_fkey"
+            columns: ["parent_id"]
+            isOneToOne: false
+            referencedRelation: "legal_firm_wa_jobs"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      legal_firm_wa_settings: {
+        Row: {
+          activated_at: string
+          approval_start: string
+          closes: string | null
+          enabled: boolean
+          opens: string | null
+          singleton: boolean
+        }
+        ComputedFields: never
+        Insert: {
+          activated_at?: string
+          approval_start?: string
+          closes?: string | null
+          enabled?: boolean
+          opens?: string | null
+          singleton?: boolean
+        }
+        Update: {
+          activated_at?: string
+          approval_start?: string
+          closes?: string | null
+          enabled?: boolean
+          opens?: string | null
+          singleton?: boolean
+        }
+        Relationships: []
+      }
+      legal_firm_wa_templates: {
+        Row: {
+          check_at: string
+          sid: string | null
+          status: string
+          variant: string
+        }
+        ComputedFields: never
+        Insert: {
+          check_at?: string
+          sid?: string | null
+          status?: string
+          variant: string
+        }
+        Update: {
+          check_at?: string
+          sid?: string | null
+          status?: string
+          variant?: string
+        }
+        Relationships: []
+      }
+      legal_firm_watch_links: {
+        Row: {
+          application_id: string
+          coverage: unknown
+          created_at: string
+          duration_ms: number | null
+          label: string
+          media_path: string
+          opened_at: string | null
+          played_at: string | null
+          token: string
+          watched_ms: number
+        }
+        ComputedFields: never
+        Insert: {
+          application_id: string
+          coverage?: unknown
+          created_at?: string
+          duration_ms?: number | null
+          label: string
+          media_path: string
+          opened_at?: string | null
+          played_at?: string | null
+          token?: string
+          watched_ms?: number
+        }
+        Update: {
+          application_id?: string
+          coverage?: unknown
+          created_at?: string
+          duration_ms?: number | null
+          label?: string
+          media_path?: string
+          opened_at?: string | null
+          played_at?: string | null
+          token?: string
+          watched_ms?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "legal_firm_watch_links_application_id_fkey"
+            columns: ["application_id"]
+            isOneToOne: false
+            referencedRelation: "legal_crm_firm_overview"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "legal_firm_watch_links_application_id_fkey"
+            columns: ["application_id"]
+            isOneToOne: false
+            referencedRelation: "legal_firm_applications"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "legal_firm_watch_links_application_id_fkey"
+            columns: ["application_id"]
+            isOneToOne: false
+            referencedRelation: "legal_firm_video_preparation"
+            referencedColumns: ["application_id"]
+          },
+        ]
       }
       legal_firms: {
         Row: {
@@ -11090,6 +11522,16 @@ export type Database = {
         Args: { _firm_id: string; _offer_id: string }
         Returns: string
       }
+      legal_approve_outreach: {
+        Args: {
+          p_actor: string
+          p_app: string
+          p_id: string
+          p_key: string
+          p_permission: string
+        }
+        Returns: boolean
+      }
       legal_caller_id_for: {
         Args: { p_count?: boolean; p_exclude?: string; p_phone: string }
         Returns: string
@@ -11138,6 +11580,10 @@ export type Database = {
         Args: { p_order?: string }
         Returns: Json
       }
+      legal_claim_firm_wa: {
+        Args: { p_job: string; p_variant: string }
+        Returns: string
+      }
       legal_claim_sales_lead: {
         Args: {
           p_preferred_lead_id?: string
@@ -11147,6 +11593,10 @@ export type Database = {
         Returns: string
       }
       legal_claim_support_copy: { Args: { p_id: string }; Returns: boolean }
+      legal_control_firm_wa: {
+        Args: { p_action: string; p_app?: string }
+        Returns: undefined
+      }
       legal_crm_firm_team: {
         Args: Record<PropertyKey, never>
         Returns: {
@@ -11188,6 +11638,16 @@ export type Database = {
           p_wa: boolean
         }
         Returns: undefined
+      }
+      legal_enrol_firm_wa: {
+        Args: {
+          p_app: string
+          p_applied: string
+          p_lead: string
+          p_phone: string
+          p_state: string
+        }
+        Returns: string
       }
       legal_finish_firm_pack_notification: {
         Args: { p_claim: string; p_order: string; p_sent: boolean }
@@ -11307,6 +11767,7 @@ export type Database = {
         Args: { p_from: string; p_to: string }
         Returns: Json
       }
+      legal_queue_booked_wa: { Args: { p_app: string }; Returns: undefined }
       legal_queue_support_copy: {
         Args: {
           p_appointment: string
@@ -11354,6 +11815,15 @@ export type Database = {
           p_opt_out: string
           p_sid: string
           p_to: string
+        }
+        Returns: undefined
+      }
+      legal_record_firm_playback: {
+        Args: {
+          p_duration: number
+          p_play: boolean
+          p_ranges: Json
+          p_token: string
         }
         Returns: undefined
       }
