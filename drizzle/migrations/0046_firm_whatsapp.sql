@@ -1,3 +1,10 @@
+-- Already applied live (2026-12-10 check), but not recorded in Lovable's migration log,
+-- so the runner kept retrying it and blocking every later migration. Skip when
+-- public.legal_firm_wa_settings exists; a fresh database still runs the original SQL below.
+DO $guard$
+BEGIN
+  IF to_regclass('public.legal_firm_wa_settings') IS NULL THEN
+    EXECUTE $migration_body$
 -- Future, authenticated Facebook applications only. Existing applications are never enrolled by a migration.
 create table public.legal_firm_wa_settings (
  singleton boolean primary key default true check(singleton),
@@ -100,3 +107,7 @@ begin
 end $$;
 revoke all on function public.legal_enrol_firm_wa(uuid,text,text,timestamptz,text),public.legal_control_firm_wa(text,uuid),public.legal_claim_firm_wa(uuid,text),public.legal_queue_booked_wa(uuid),public.legal_on_firm_wa_booking() from public,anon,authenticated;
 grant execute on function public.legal_enrol_firm_wa(uuid,text,text,timestamptz,text),public.legal_control_firm_wa(text,uuid),public.legal_claim_firm_wa(uuid,text),public.legal_queue_booked_wa(uuid) to service_role;
+$migration_body$;
+  END IF;
+END
+$guard$;

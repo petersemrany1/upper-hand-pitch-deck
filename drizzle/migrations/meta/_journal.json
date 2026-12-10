@@ -353,10 +353,24 @@
       "breakpoints": true
     },
     {
+      "idx": 50,
+      "version": "7",
+      "when": 1796640000000,
+      "tag": "0050_firm_meeting_emails",
+      "breakpoints": true
+    },
+    {
       "idx": 51,
       "version": "7",
       "when": 1796655600000,
       "tag": "0051_firm_watch_links",
+      "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "7",
+      "when": 1796875200000,
+      "tag": "0052_reps_read_all_bookings",
       "breakpoints": true
     }
   ]
