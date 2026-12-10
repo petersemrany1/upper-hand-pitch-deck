@@ -82,14 +82,14 @@ describe("already-booked repeat enquiries", () => {
   });
 });
 
-describe("once a day, up to three rounds for young leads", () => {
+describe("once a day, up to five rounds for young leads", () => {
   test("never called today → due", () => {
     expect(isDueToday(hist(), MORNING)).toBe(true);
   });
-  test("new lead called at 9 → due again from 12, not before", () => {
+  test("new lead called at 9 → due again from 11, not before", () => {
     const h = hist({ attempts: 1, firstCallAt: iso(TODAY, "09:00"), todayAttempts: 1, todayFirstAttemptAt: iso(TODAY, "09:00") });
-    expect(isDueToday(h, at(TODAY, "11:59"))).toBe(false);
-    expect(isDueToday(h, at(TODAY, "12:00"))).toBe(true);
+    expect(isDueToday(h, at(TODAY, "10:59"))).toBe(false);
+    expect(isDueToday(h, at(TODAY, "11:00"))).toBe(true);
     expect(isDueToday(h, AFTERNOON)).toBe(true);
   });
   test("a double dial is one round", () => {
@@ -97,16 +97,16 @@ describe("once a day, up to three rounds for young leads", () => {
       todayFirstAttemptAt: iso(TODAY, "09:00"), todayLastAttemptAt: iso(TODAY, "09:01") });
     expect(isDueToday(h, AFTERNOON)).toBe(true);
   });
-  test("two rounds done → a third after the gap; three rounds → finished for the day", () => {
-    const two = hist({ attempts: 4, firstCallAt: iso(TODAY, "09:00"), todayAttempts: 4, todayRounds: 2,
-      todayFirstAttemptAt: iso(TODAY, "09:00"), todayLastAttemptAt: iso(TODAY, "12:01") });
-    expect(isDueToday(two, at(TODAY, "14:30"))).toBe(false);
-    expect(isDueToday(two, at(TODAY, "15:01"))).toBe(true);
-    const three = { ...two, attempts: 6, todayAttempts: 6, todayRounds: 3, todayLastAttemptAt: iso(TODAY, "14:05") };
-    expect(isDueToday(three, at(TODAY, "17:00"))).toBe(false);
+  test("four rounds done → a fifth after the gap; five rounds → finished for the day", () => {
+    const four = hist({ attempts: 8, firstCallAt: iso(TODAY, "09:00"), todayAttempts: 8, todayRounds: 4,
+      todayFirstAttemptAt: iso(TODAY, "09:00"), todayLastAttemptAt: iso(TODAY, "15:01") });
+    expect(isDueToday(four, at(TODAY, "16:30"))).toBe(false);
+    expect(isDueToday(four, at(TODAY, "17:01"))).toBe(true);
+    const five = { ...four, attempts: 10, todayAttempts: 10, todayRounds: 5, todayLastAttemptAt: iso(TODAY, "17:05") };
+    expect(isDueToday(five, at(TODAY, "19:30"))).toBe(false);
   });
   test("without a round count, dials are paired into rounds", () => {
-    const h = hist({ attempts: 5, firstCallAt: iso(TODAY, "09:00"), todayAttempts: 5,
+    const h = hist({ attempts: 9, firstCallAt: iso(TODAY, "09:00"), todayAttempts: 9,
       todayFirstAttemptAt: iso(TODAY, "09:00"), todayLastAttemptAt: iso(TODAY, "13:00") });
     expect(isDueToday(h, at(TODAY, "16:00"))).toBe(false);
   });
@@ -181,7 +181,7 @@ describe("buildQueue order", () => {
     expect(q.group["uncategorised-called"]).toBe("no_answer");
   });
 
-  test("a new lead's 3-hourly round beats a 5-day-old no-answer's first call today", () => {
+  test("a new lead's 2-hourly round beats a 5-day-old no-answer's first call today", () => {
     const leads = [
       lead({ id: "five-days", status: "no_answer", created_at: iso("2026-09-02", "08:00") }),
       lead({ id: "today", status: "no_answer", created_at: iso(TODAY, "07:00") }),
@@ -191,8 +191,8 @@ describe("buildQueue order", () => {
       today: hist({ attempts: 2, firstCallAt: iso(TODAY, "08:00"), lastAttemptAt: iso(TODAY, "08:01"), todayAttempts: 2, todayRounds: 1,
         todayFirstAttemptAt: iso(TODAY, "08:00"), todayLastAttemptAt: iso(TODAY, "08:01") }),
     };
-    expect(buildQueue({ leads, history, now: at(TODAY, "10:30") }).order).toEqual(["five-days"]);
-    expect(buildQueue({ leads, history, now: at(TODAY, "11:05") }).order).toEqual(["today", "five-days"]);
+    expect(buildQueue({ leads, history, now: at(TODAY, "09:30") }).order).toEqual(["five-days"]);
+    expect(buildQueue({ leads, history, now: at(TODAY, "10:05") }).order).toEqual(["today", "five-days"]);
   });
 
   test("recency beats time-of-day rotation and city priority", () => {
