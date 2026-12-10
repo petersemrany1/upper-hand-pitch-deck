@@ -336,7 +336,7 @@ export function CallOutcomePanel({
       if (!def) return;
       let due: string | null = null;
       if (def.next) due = preset === "pick" ? crmInstant(picked, SYDNEY) : presetDue(preset);
-      const stage = forwardStage(app.stage, def.stage);
+      const stage = outcome === "meeting" ? null : forwardStage(app.stage, def.stage);
       if (stage) onMove(stage);
       if (app.crm_ready) {
         await completeOpenTasks(app.id);
@@ -354,7 +354,7 @@ export function CallOutcomePanel({
       }
       await addNote(
         app.id,
-        `Call: ${def.label}` + (def.next && due ? ` · next: ${title.trim() || def.next}, ${friendlyDue(due)}` : ""),
+        (outcome === "meeting" ? "Call: Opened closer booking form" : `Call: ${def.label}`) + (def.next && due ? ` · next: ${title.trim() || def.next}, ${friendlyDue(due)}` : ""),
         "system",
       ).catch(() => undefined);
       if (note.trim()) await saveDealNote(app, crypto.randomUUID(), note.trim(), false);
@@ -413,7 +413,7 @@ export function CallOutcomePanel({
           ) : (
             <p className="fd-hint">
               {outcome === "meeting"
-                ? "Moves them to Closer call booked, then opens the booking form."
+                ? "Opens the booking form. Saving the meeting moves the firm to Closer call booked."
                 : "Moves them to Lost and clears their next step."}
             </p>
           )}

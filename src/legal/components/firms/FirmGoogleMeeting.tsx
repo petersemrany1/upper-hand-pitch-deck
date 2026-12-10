@@ -455,6 +455,8 @@ export function BookMeetingDialog({
       void client.invalidateQueries({ queryKey: ["firm-meetings"] });
       void client.invalidateQueries({ queryKey: ["firm-meetings-upcoming"] });
       void client.invalidateQueries({ queryKey: ["firm-applications"] });
+      void client.invalidateQueries({ queryKey: ["firm-meeting-summary"] });
+      void client.invalidateQueries({ queryKey: ["firm-application-notes", app.id] });
       onClose();
     },
     onError: (e: Error) => toast.error(e.message),
