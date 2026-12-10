@@ -1,3 +1,10 @@
+-- Already applied live (2026-12-10 check), but not recorded in Lovable's migration log,
+-- so the runner kept retrying it and blocking every later migration. Skip when
+-- public.legal_firm_outreach_templates exists; a fresh database still runs the original SQL below.
+DO $guard$
+BEGIN
+  IF to_regclass('public.legal_firm_outreach_templates') IS NULL THEN
+    EXECUTE $migration_body$
 -- The old web release and old worker cannot claim a send after this migration.
 create or replace function public.legal_claim_firm_wa(p_job uuid,p_variant text) returns text language sql as $$ select null::text $$;
 create or replace function public.legal_claim_final_video_send(p_id uuid,p_sms boolean) returns boolean language sql as $$ select false $$;
@@ -124,3 +131,7 @@ begin
 end $$;
 revoke all on function public.legal_approve_outreach(uuid,uuid,text,uuid,text) from public,anon,authenticated;
 grant execute on function public.legal_approve_outreach(uuid,uuid,text,uuid,text) to service_role;
+$migration_body$;
+  END IF;
+END
+$guard$;

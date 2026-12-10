@@ -1,3 +1,10 @@
+-- Already applied live (2026-12-10 check), but not recorded in Lovable's migration log,
+-- so the runner kept retrying it and blocking every later migration. Skip when
+-- public.legal_firm_meeting_emails exists; a fresh database still runs the original SQL below.
+DO $guard$
+BEGIN
+  IF to_regclass('public.legal_firm_meeting_emails') IS NULL THEN
+    EXECUTE $migration_body$
 -- Only bookings saved after deployment enrol. Google imports have no guest list here.
 alter table public.legal_firm_meetings add column if not exists booking_email_guests text[];
 create table if not exists public.legal_firm_meeting_emails (
@@ -41,3 +48,7 @@ end $$;
 drop trigger if exists legal_queue_meeting_emails on public.legal_firm_meetings;
 create trigger legal_queue_meeting_emails after insert or update of starts_at, status, booking_email_guests
 on public.legal_firm_meetings for each row execute function public.legal_queue_meeting_emails();
+$migration_body$;
+  END IF;
+END
+$guard$;

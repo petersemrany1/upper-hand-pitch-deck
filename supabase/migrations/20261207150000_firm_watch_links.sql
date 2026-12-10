@@ -1,3 +1,10 @@
+-- Already applied live (2026-12-10 check), but not recorded in Lovable's migration log,
+-- so the runner kept retrying it and blocking every later migration. Skip when
+-- public.legal_firm_watch_links exists; a fresh database still runs the original SQL below.
+DO $guard$
+BEGIN
+  IF to_regclass('public.legal_firm_watch_links') IS NULL THEN
+    EXECUTE $migration_body$
 create table if not exists public.legal_firm_watch_links (
   token uuid primary key default gen_random_uuid(),
   application_id uuid not null references public.legal_firm_applications(id) on delete cascade,
@@ -46,3 +53,7 @@ grant execute on function public.legal_record_firm_playback(uuid,boolean,integer
 alter table public.legal_firm_outreach_templates add column if not exists template_version text;
 update public.legal_firm_outreach_templates set check_at=now()
 where variant in ('business','booked','personal_full') and template_version is null;
+$migration_body$;
+  END IF;
+END
+$guard$;
