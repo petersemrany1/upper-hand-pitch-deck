@@ -54,6 +54,10 @@ describe("exclusions", () => {
     expect(isExcluded(lead({ id: "b2", status: "no_answer", booking_date: TODAY }), MORNING)).toBe(true);
     expect(isExcluded(lead({ id: "past", status: "new", booking_date: "2026-08-01" }), MORNING)).toBe(false);
   });
+  test("an old record replaced by a newer enquiry never queues; the newer one does", () => {
+    expect(isExcluded(lead({ id: "old", status: "no_answer", superseded_by_lead_id: "new" }))).toBe(true);
+    expect(isExcluded(lead({ id: "new", status: "new", lead_class: "returning" }))).toBe(false);
+  });
   test("post-consult leads never queue; a re-enquiry that never booked does", () => {
     expect(isExcluded(lead({ id: "p", status: "no_answer", lead_class: "post_consult" }))).toBe(true);
     expect(isExcluded(lead({ id: "r", status: "new", lead_class: "returning" }))).toBe(false);

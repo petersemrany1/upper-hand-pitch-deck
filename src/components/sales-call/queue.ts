@@ -27,6 +27,8 @@ export type QueueLead = {
   booking_date?: string | null;
   lead_class?: string | null;
   raw_payload?: unknown;
+  /** Set when a newer enquiry from the same person replaced this record. */
+  superseded_by_lead_id?: string | null;
   /** Latest reply to an automatic text (meta_leads.auto_text_replied_at). */
   auto_text_replied_at?: string | null;
 };
@@ -89,6 +91,10 @@ const NEVER_CALLED: ReadonlySet<StatusKey> = new Set<StatusKey>([
 export function isExcluded(l: QueueLead, now: Date = new Date()): boolean {
   if (isRetiredRawStatus(l.status)) return true;
   if (isReturningLead(l.lead_class)) return true;
+  // A newer enquiry replaced this record: that one is the live lead (and holds
+  // any booking/deposit). Dialling this one shows reps "no booking, no deposit"
+  // for someone already booked (Shannon Gilson, 2026-12-09).
+  if (l.superseded_by_lead_id && l.superseded_by_lead_id !== l.id) return true;
   // A booking in the diary locks the lead out, whatever its status says.
   if (l.booking_date) {
     const today = new Date(now); today.setHours(0, 0, 0, 0);
