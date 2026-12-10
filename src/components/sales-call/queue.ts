@@ -7,12 +7,12 @@ import { retryAssignment, type RetryProgress } from "./retry-assignments";
 // Order: REPLIED (answered an automatic text since their last dial, first
 //        reply first — "Replied to text — call now", ahead of everything)
 //      → NEW (never called, newest first)
-//      → YOUNG LEADS (first YOUNG_LEAD_DAYS) fewest rounds today first,
-//        then newest enquiry — so a fresh lead's 2nd/3rd round beats an old one
-//      → OLD LEADS (no answer, then the rest; newest first)
+//      → NEW LEADS' NEXT ROUNDS (first YOUNG_LEAD_DAYS = 3 days) fewest rounds
+//        today first, then newest enquiry — every 3 hours, ahead of no-answers
+//      → NO-ANSWERS (older leads; newest enquiry first, down the list)
 //
-// Old leads get one round a day. Young leads get up to ROUNDS_PER_DAY
-// rounds, each at least ROUND_GAP_MS after the last dial. A round is a
+// Older leads get one round a day. New leads get up to ROUNDS_PER_DAY
+// rounds, each at least ROUND_GAP_MS (3 h) after the last dial (Peter, 2026-12-10). A round is a
 // double dial (call, no answer, call straight back). Reps share one pool,
 // so the best lead goes to whichever rep is free next. Scheduled callbacks are NOT part of this queue: they surface at
 // their time via dueCallbackIds() and stay live until they're dialled or the
@@ -47,7 +47,8 @@ export type CallHistory = {
 
 export type HistoryMap = Record<string, CallHistory | undefined>;
 
-export const YOUNG_LEAD_DAYS = 14;
+/** New leads: their first 3 days (from the first dial). After that they are no-answers. */
+export const YOUNG_LEAD_DAYS = 3;
 export const NOON_HOUR = 12;
 export const CALLBACK_WINDOW_MS = 60 * 60 * 1000;
 
@@ -56,8 +57,8 @@ const EMPTY: CallHistory = { attempts: 0, firstCallAt: null, lastAttemptAt: null
 export const DIALS_PER_SITTING = 2;
 /** Young leads: up to three double-dial rounds a day. */
 export const ROUNDS_PER_DAY = 3;
-/** Wait this long after a round before the next one. */
-export const ROUND_GAP_MS = 2 * 60 * 60 * 1000;
+/** New leads come back every 3 hours. */
+export const ROUND_GAP_MS = 3 * 60 * 60 * 1000;
 /** Dials closer than this belong to the same round. */
 export const ROUND_SPLIT_MS = 15 * 60 * 1000;
 
@@ -110,7 +111,7 @@ export function isYoungLead(h: CallHistory, now: Date): boolean {
 /**
  * Is this lead due a round now? Everyone gets one round a day. A young lead
  * gets up to ROUNDS_PER_DAY, each ROUND_GAP_MS after its last dial — so a
- * lead Bec tried at 9am comes back to whoever is free from 11am.
+ * lead Bec tried at 9am comes back to whoever is free from 12pm.
  */
 export function isDueToday(h: CallHistory, now: Date): boolean {
   if (h.todayAttempts === 0) return true;

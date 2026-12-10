@@ -1560,7 +1560,7 @@ function SalesCallWorkspace({ practiceMode = false, testLeadId, storagePrefix }:
   }, [leads, ringBackIds, setMissedCallQueue]);
 
   // Build the ordered session queue. The rules live in ./sales-call/queue.ts
-  // (pure, unit tested): new → fresh leads (up to 3 rounds a day, 2 h apart)
+  // (pure, unit tested): new → new leads' first 3 days (up to 3 rounds a day, 3 h apart)
   // → old leads once a day. Scheduled callbacks are
   // served separately at their time — see the callback watcher below.
   const buildSessionQueue = useCallback(

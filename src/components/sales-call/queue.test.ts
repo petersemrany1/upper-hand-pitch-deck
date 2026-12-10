@@ -82,10 +82,10 @@ describe("once a day, up to three rounds for young leads", () => {
   test("never called today → due", () => {
     expect(isDueToday(hist(), MORNING)).toBe(true);
   });
-  test("young lead called at 9 → due again from 11, not before", () => {
+  test("new lead called at 9 → due again from 12, not before", () => {
     const h = hist({ attempts: 1, firstCallAt: iso(TODAY, "09:00"), todayAttempts: 1, todayFirstAttemptAt: iso(TODAY, "09:00") });
-    expect(isDueToday(h, at(TODAY, "10:59"))).toBe(false);
-    expect(isDueToday(h, at(TODAY, "11:00"))).toBe(true);
+    expect(isDueToday(h, at(TODAY, "11:59"))).toBe(false);
+    expect(isDueToday(h, at(TODAY, "12:00"))).toBe(true);
     expect(isDueToday(h, AFTERNOON)).toBe(true);
   });
   test("a double dial is one round", () => {
@@ -96,8 +96,8 @@ describe("once a day, up to three rounds for young leads", () => {
   test("two rounds done → a third after the gap; three rounds → finished for the day", () => {
     const two = hist({ attempts: 4, firstCallAt: iso(TODAY, "09:00"), todayAttempts: 4, todayRounds: 2,
       todayFirstAttemptAt: iso(TODAY, "09:00"), todayLastAttemptAt: iso(TODAY, "12:01") });
-    expect(isDueToday(two, at(TODAY, "13:30"))).toBe(false);
-    expect(isDueToday(two, at(TODAY, "14:01"))).toBe(true);
+    expect(isDueToday(two, at(TODAY, "14:30"))).toBe(false);
+    expect(isDueToday(two, at(TODAY, "15:01"))).toBe(true);
     const three = { ...two, attempts: 6, todayAttempts: 6, todayRounds: 3, todayLastAttemptAt: iso(TODAY, "14:05") };
     expect(isDueToday(three, at(TODAY, "17:00"))).toBe(false);
   });
@@ -111,9 +111,9 @@ describe("once a day, up to three rounds for young leads", () => {
     expect(isYoungLead(h, AFTERNOON)).toBe(false);
     expect(isDueToday(h, AFTERNOON)).toBe(false);
   });
-  test("day 14 is still young, day 15 is not", () => {
-    expect(isYoungLead(hist({ firstCallAt: iso("2026-08-25", "09:00") }), MORNING)).toBe(true);
-    expect(isYoungLead(hist({ firstCallAt: iso("2026-08-24", "09:00") }), MORNING)).toBe(false);
+  test("day 3 is still a new lead, day 4 is a no-answer", () => {
+    expect(isYoungLead(hist({ firstCallAt: iso("2026-09-05", "09:00") }), MORNING)).toBe(true);
+    expect(isYoungLead(hist({ firstCallAt: iso("2026-09-04", "09:00") }), MORNING)).toBe(false);
   });
 });
 
@@ -155,7 +155,7 @@ describe("callbacks", () => {
 });
 
 describe("buildQueue order", () => {
-  test("new → newest no answers → rest, regardless of lifetime attempts", () => {
+  test("new → new leads' next rounds → newest no answers → rest, regardless of lifetime attempts", () => {
     const leads = [
       lead({ id: "new-old", status: "new", created_at: iso("2026-09-01", "09:00") }),
       lead({ id: "new-fresh", status: "new", created_at: iso(TODAY, "08:00") }),
@@ -171,8 +171,24 @@ describe("buildQueue order", () => {
       "uncategorised-called": hist({ attempts: 2, firstCallAt: iso("2026-09-03", "09:00"), lastAttemptAt: iso("2026-09-04", "09:00") }),
     };
     const q = buildQueue({ leads, history, now: MORNING });
-    expect(q.order).toEqual(["new-fresh", "new-old", "na-3", "uncategorised-called", "na-1", "chase"]);
+    // na-1 was first called 2 days ago (still a new lead); na-3 and
+    // uncategorised-called are past day 3, so they are no-answers, newest first.
+    expect(q.order).toEqual(["new-fresh", "new-old", "na-1", "chase", "na-3", "uncategorised-called"]);
     expect(q.group["uncategorised-called"]).toBe("no_answer");
+  });
+
+  test("a new lead's 3-hourly round beats a 5-day-old no-answer's first call today", () => {
+    const leads = [
+      lead({ id: "five-days", status: "no_answer", created_at: iso("2026-09-02", "08:00") }),
+      lead({ id: "today", status: "no_answer", created_at: iso(TODAY, "07:00") }),
+    ];
+    const history = {
+      "five-days": hist({ attempts: 12, firstCallAt: iso("2026-09-02", "09:00"), lastAttemptAt: iso("2026-09-06", "15:00") }),
+      today: hist({ attempts: 2, firstCallAt: iso(TODAY, "08:00"), lastAttemptAt: iso(TODAY, "08:01"), todayAttempts: 2, todayRounds: 1,
+        todayFirstAttemptAt: iso(TODAY, "08:00"), todayLastAttemptAt: iso(TODAY, "08:01") }),
+    };
+    expect(buildQueue({ leads, history, now: at(TODAY, "10:30") }).order).toEqual(["five-days"]);
+    expect(buildQueue({ leads, history, now: at(TODAY, "11:05") }).order).toEqual(["today", "five-days"]);
   });
 
   test("recency beats time-of-day rotation and city priority", () => {
