@@ -10,7 +10,7 @@ import { getSmsSender } from "@/utils/sms-sender.server";
 import { PATIENT_SMS_FROM } from "@/lib/booking-confirmation-sms";
 import { appointmentReminderSms, clinicSmsAddress } from "../../supabase/functions/_shared/patient-sms";
 import { localClock, shiftDate } from "../../supabase/functions/_shared/appointment-confirmation";
-import { RUBY_DAILY_CAP, RUBY_MAX_ATTEMPTS, nextRubyAttempt, offerableTimes, rubyMayCallNow, rubyVariables, spokenDay, spokenFullDate, spokenTime, zonedTime, type RubyBooking, type RubyCallRow } from "./ruby-calls";
+import { RUBY_DAILY_CAP, RUBY_MAX_ATTEMPTS, looksLikeYes, nextRubyAttempt, offerableTimes, rubyMayCallNow, rubyVariables, spokenDay, spokenFullDate, spokenTime, zonedTime, type RubyBooking, type RubyCallRow } from "./ruby-calls";
 
 // deno-lint-ignore no-explicit-any
 const db = () => supabaseAdmin as any;
@@ -63,6 +63,19 @@ export async function runRubyCalls(now = new Date()) {
   if (!candidates.length) return { started: 0 };
   const { data: callRows, error: callError } = await db().from("appointment_ai_calls").select("reminder_id,revision,attempt,status,created_at,callback_at").in("reminder_id", candidates.map(r => r.id));
   if (callError) throw callError;
+  // A patient who already texted us a yes (to any of our numbers, even before the
+  // confirmation text went out) is not rung: that's what annoyed Dler on 10 Dec.
+  const phones = [...new Set(candidates.map(r => formatAUPhone(r.patient_phone)).filter((p): p is string => Boolean(p)))];
+  const earliest = candidates.reduce((t, r) => Math.min(t, Date.parse(r.schedule_changed_at || r.created_at || "") || Infinity), Infinity);
+  const textedYes = new Map<string, number>();
+  if (phones.length && Number.isFinite(earliest)) {
+    const { data: inbound, error: inboundError } = await db().from("sms_messages").select("from_number,body,created_at")
+      .eq("direction", "inbound").in("from_number", phones).gte("created_at", new Date(earliest).toISOString());
+    if (inboundError) throw inboundError;
+    for (const m of (inbound ?? []) as Array<{ from_number: string; body: string | null; created_at: string }>) {
+      if (looksLikeYes(m.body)) textedYes.set(m.from_number, Math.max(textedYes.get(m.from_number) ?? 0, Date.parse(m.created_at)));
+    }
+  }
   // Daily cap across every clinic: lots of calls from one number gets it labelled "Spam likely".
   const dayStart = zonedTime(localClock(now, "Australia/Sydney").date, "00:00", "Australia/Sydney").toISOString();
   const { count: todayCount } = await db().from("appointment_ai_calls").select("id", { count: "exact", head: true }).gte("created_at", dayStart);
@@ -81,6 +94,8 @@ export async function runRubyCalls(now = new Date()) {
     const attempt = nextRubyAttempt(row, calls, timezone, clinic?.state ?? null, now);
     if (!attempt) continue;
     const to = formatAUPhone(row.patient_phone);
+    const yesAt = to ? textedYes.get(to) : undefined;
+    if (yesAt && yesAt >= Date.parse(row.schedule_changed_at || row.created_at || "")) { results.push({ id: row.id, skipped: "Patient already texted yes" }); continue; }
     if (!to || !clinic) { results.push({ id: row.id, error: "No valid phone number or clinic" }); continue; }
     // Testing guard: while RETELL_RUBY_TEST_ONLY_TO is set, Ruby calls nobody but that number.
     const testOnly = process.env.RETELL_RUBY_TEST_ONLY_TO?.trim();

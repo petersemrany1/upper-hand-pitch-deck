@@ -3,9 +3,10 @@
 import { isPublicHoliday } from "@/data/au-public-holidays";
 import { aiConfirmationDay, localClock, shiftDate, minutes, type ConfirmationFields } from "../../supabase/functions/_shared/appointment-confirmation";
 
-export const RUBY_MAX_ATTEMPTS = 4;
-/** A patient-requested callback can add calls beyond the usual four, up to this many in total. */
-export const RUBY_MAX_WITH_CALLBACKS = 6;
+/** Two tries, on two different days: more than that annoys people who simply missed the texts. */
+export const RUBY_MAX_ATTEMPTS = 2;
+/** A patient-requested callback can add calls beyond the usual two, up to this many in total. */
+export const RUBY_MAX_WITH_CALLBACKS = 4;
 /** Minimum gap between two calls to the same patient. */
 export const RUBY_GAP_MINUTES = 90;
 /** A fresh booking (or one just moved) is left alone this long. */
@@ -36,15 +37,15 @@ export function rubyMayCallNow(date: string, minute: number, state: string | nul
 }
 
 /**
- * Up to four slots: confirmation day 3pm + 5pm (Saturday 3pm + 4:30pm), then
- * 10am + 2pm on each later day before the booking. Slots on days we never call
- * are dropped. Attempt n waits for slot n.
+ * Up to two slots: 3pm on the confirmation day, then 10am on the next calling
+ * day before the booking. Slots on days we never call are dropped. Attempt n
+ * waits for slot n.
  */
 export function rubySlots(bookingDate: string, state: string | null): Array<{ date: string; minute: number }> {
   const first = aiConfirmationDay(bookingDate);
   const slots: Array<{ date: string; minute: number }> = [];
   for (let date = first; date < bookingDate; date = shiftDate(date, 1)) {
-    const times = date === first ? (dow(date) === 6 ? [15 * 60, 16 * 60 + 30] : [15 * 60, 17 * 60]) : [10 * 60, 14 * 60];
+    const times = date === first ? [15 * 60] : [10 * 60];
     for (const minute of times) if (rubyMayCallNow(date, minute, state)) slots.push({ date, minute });
   }
   return slots.slice(0, RUBY_MAX_ATTEMPTS);
@@ -52,7 +53,7 @@ export function rubySlots(bookingDate: string, state: string | null): Array<{ da
 
 const REASONS_THAT_ALLOW_CALLS = new Set([null, "no_reply", "short_notice", "delivery_failed", "opt_out"]);
 
-/** Which attempt (1-4) is due right now, or null. The database claim re-checks all of this. */
+/** Which attempt (1-2) is due right now, or null. The database claim re-checks all of this. */
 export function nextRubyAttempt(row: RubyBooking, calls: RubyCallRow[], timezone: string, state: string | null, now: Date): number | null {
   if (row.status !== "confirmed" || !row.booking_date || !row.booking_time) return null;
   if (row.confirmation_state === "confirmed" || !REASONS_THAT_ALLOW_CALLS.has(row.confirmation_reason)) return null;
@@ -80,6 +81,15 @@ export function nextRubyAttempt(row: RubyBooking, calls: RubyCallRow[], timezone
   const slot = today[callsToday];
   if (!slot) return null;
   return local.date === slot.date && local.minute >= slot.minute ? attempt : null;
+}
+
+/** A text from the patient that reads as a yes ("Yes", "yep see you then", "confirmed"), not a no or a question. */
+export function looksLikeYes(body: string | null | undefined): boolean {
+  const text = (body ?? "").toLowerCase().replace(/[^a-z' ]+/g, " ").replace(/\s+/g, " ").trim();
+  if (!text || text.length > 160) return false;
+  if (/\b(no|nope|not|can't|cant|cannot|won't|wont|unable|cancel|reschedule|change|move|sorry|stop)\b/.test(text)) return false;
+  return /^(yes|yep|yeah|yea|ya|yup|y|ok|okay|sure|confirm|confirmed|absolutely|definitely|of course)\b/.test(text)
+    || /\b(see you (then|there|tomorrow|soon)|i'?ll be there|will be there|i'?m coming|still coming|all good|confirmed)\b/.test(text);
 }
 
 /** "10 am", "2:30 pm" — how a person says it. */

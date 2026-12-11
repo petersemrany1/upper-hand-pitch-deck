@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { nextRubyAttempt, rubySlots, rubyMayCallNow, spokenTime, spokenDay, spreadTimes, consultantTitle, zonedTime, speakableFirstName, rubyVariables, offerableTimes, type RubyBooking } from "./ruby-calls";
+import { looksLikeYes, nextRubyAttempt, rubySlots, rubyMayCallNow, spokenTime, spokenDay, spreadTimes, consultantTitle, zonedTime, speakableFirstName, rubyVariables, offerableTimes, type RubyBooking } from "./ruby-calls";
 import { nextReminderAction, type ReminderSettings } from "../../supabase/functions/_shared/appointment-confirmation";
 import { wasAnswered } from "./ruby-calls.server";
 
@@ -13,15 +13,15 @@ function booking(patch: Partial<RubyBooking> = {}): RubyBooking {
     confirmation_last_reply: null, confirmation_last_reply_at: null, confirmation_call_result: null, confirmation_last_call_at: null, ...patch };
 }
 
-test("Thursday booking: calls Tue 3pm + 5pm, Wed 10am + 2pm", () => {
-  expect(rubySlots("2026-12-10", "NSW")).toEqual([
-    { date: "2026-12-08", minute: 900 }, { date: "2026-12-08", minute: 1020 }, { date: "2026-12-09", minute: 600 }, { date: "2026-12-09", minute: 840 },
-  ]);
+test("Thursday booking: two calls, Tue 3pm then Wed 10am", () => {
+  expect(rubySlots("2026-12-10", "NSW")).toEqual([{ date: "2026-12-08", minute: 900 }, { date: "2026-12-09", minute: 600 }]);
 });
-test("Tuesday booking: confirmation day moves off Sunday to Saturday (3pm + 4:30pm), Monday 10am + 2pm", () => {
-  expect(rubySlots("2026-12-15", "NSW")).toEqual([
-    { date: "2026-12-12", minute: 900 }, { date: "2026-12-12", minute: 990 }, { date: "2026-12-14", minute: 600 }, { date: "2026-12-14", minute: 840 },
-  ]);
+test("Tuesday booking: confirmation day moves off Sunday to Saturday 3pm, then Monday 10am", () => {
+  expect(rubySlots("2026-12-15", "NSW")).toEqual([{ date: "2026-12-12", minute: 900 }, { date: "2026-12-14", minute: 600 }]);
+});
+test("a text that reads as yes", () => {
+  for (const yes of ["Yes", "yes!", "Yep see you then", "Yeah I'll be there", "Confirmed thanks", "ok", "Still coming tomorrow 9am"]) expect(looksLikeYes(yes)).toBe(true);
+  for (const no of ["No", "Yes but can I move it?", "Sorry can't make it", "Where is the clinic?", "Cancel", "", null]) expect(looksLikeYes(no)).toBe(false);
 });
 test("never calls on a public holiday or outside calling hours", () => {
   expect(rubyMayCallNow("2026-12-25", 600, "NSW")).toBe(false);
@@ -35,14 +35,15 @@ test("attempts follow the slots, with gaps, and stop on confirmation or a reply"
   expect(nextRubyAttempt(booking(), [], TZ, "NSW", at("2026-12-08T14:59"))).toBeNull();
   expect(nextRubyAttempt(booking(), [], TZ, "NSW", at("2026-12-08T15:00"))).toBe(1);
   const first = [{ attempt: 1, status: "ended", created_at: at("2026-12-08T15:00").toISOString() }];
-  expect(nextRubyAttempt(booking(), first, TZ, "NSW", at("2026-12-08T16:00"))).toBeNull();
-  expect(nextRubyAttempt(booking(), first, TZ, "NSW", at("2026-12-08T17:00"))).toBe(2);
-  expect(nextRubyAttempt(booking(), [{ ...first[0], status: "ongoing" }], TZ, "NSW", at("2026-12-08T17:00"))).toBeNull();
+  expect(nextRubyAttempt(booking(), first, TZ, "NSW", at("2026-12-08T17:00"))).toBeNull(); // no second call the same day
+  expect(nextRubyAttempt(booking(), first, TZ, "NSW", at("2026-12-09T09:59"))).toBeNull();
+  expect(nextRubyAttempt(booking(), first, TZ, "NSW", at("2026-12-09T10:00"))).toBe(2);
+  expect(nextRubyAttempt(booking(), [{ ...first[0], status: "ongoing" }], TZ, "NSW", at("2026-12-09T10:00"))).toBeNull();
   expect(nextRubyAttempt(booking({ confirmation_state: "confirmed" }), [], TZ, "NSW", at("2026-12-08T15:00"))).toBeNull();
   expect(nextRubyAttempt(booking({ confirmation_state: "needs_call", confirmation_reason: "patient_reply" }), [], TZ, "NSW", at("2026-12-08T15:00"))).toBeNull();
   expect(nextRubyAttempt(booking({ confirmation_state: "needs_call", confirmation_reason: "ai_follow_up" }), [], TZ, "NSW", at("2026-12-08T15:00"))).toBeNull();
-  const four = [1, 2, 3, 4].map(attempt => ({ attempt, status: "ended", created_at: "2026-12-08T00:00:00Z" }));
-  expect(nextRubyAttempt(booking(), four, TZ, "NSW", at("2026-12-09T18:00"))).toBeNull();
+  const two = [1, 2].map(attempt => ({ attempt, status: "ended", created_at: "2026-12-08T00:00:00Z" }));
+  expect(nextRubyAttempt(booking(), two, TZ, "NSW", at("2026-12-09T14:00"))).toBeNull();
 });
 test("no calls on the consultation day, or within two hours of a booking being made or moved", () => {
   expect(nextRubyAttempt(booking(), [], TZ, "NSW", at("2026-12-10T09:00"))).toBeNull();
@@ -76,13 +77,16 @@ test("answered means a person spoke, not voicemail", () => {
   expect(wasAnswered({ call_id: "x", transcript: "Agent: Hi", disconnection_reason: "user_hangup" })).toBe(false);
 });
 
-test("a requested callback overrides the slots and the gap, and allows calls past four", () => {
+test("a requested callback overrides the slots and the gap, and allows calls past two", () => {
   const cb = [{ attempt: 1, status: "ended", created_at: at("2026-12-08T15:00").toISOString(), callback_at: at("2026-12-08T15:40").toISOString() }];
   expect(nextRubyAttempt(booking(), cb, TZ, "NSW", at("2026-12-08T15:30"))).toBeNull();
   expect(nextRubyAttempt(booking(), cb, TZ, "NSW", at("2026-12-08T15:40"))).toBe(2);
-  const four = [1, 2, 3].map(attempt => ({ attempt, status: "ended", created_at: at("2026-12-08T15:00").toISOString() }))
+  const two = [{ attempt: 1, status: "ended", created_at: at("2026-12-08T15:00").toISOString() }]
+    .concat([{ attempt: 2, status: "ended", created_at: at("2026-12-09T10:00").toISOString(), callback_at: at("2026-12-09T17:00").toISOString() } as never]);
+  expect(nextRubyAttempt(booking(), two, TZ, "NSW", at("2026-12-09T17:01"))).toBe(3);
+  const capped = [1, 2, 3].map(attempt => ({ attempt, status: "ended", created_at: at("2026-12-08T15:00").toISOString() }))
     .concat([{ attempt: 4, status: "ended", created_at: at("2026-12-09T14:00").toISOString(), callback_at: at("2026-12-09T17:00").toISOString() } as never]);
-  expect(nextRubyAttempt(booking(), four, TZ, "NSW", at("2026-12-09T17:01"))).toBe(5);
+  expect(nextRubyAttempt(booking(), capped, TZ, "NSW", at("2026-12-09T17:01"))).toBeNull();
 });
 test("doctor only when the consultant is one", () => {
   expect(consultantTitle("Dr Sam Lee")).toBe("the doctor");
@@ -111,11 +115,11 @@ test("offered times carry the full date so Ruby can repeat it back", () => {
 });
 
 test("switched on late: missed earlier-day slots are skipped, not stacked into one day", () => {
-  // Tuesday 8 Dec booking: its Saturday slots passed before Ruby was on. Monday gets only 10am and 2pm.
+  // Tuesday 8 Dec booking: its Saturday slot passed before Ruby was on. Monday gets only its 10am call.
   const tue = booking({ booking_date: "2026-12-08", confirmation_state: "not_requested", confirmation_requested_at: null, confirmation_followup_at: null });
   expect(nextRubyAttempt(tue, [], TZ, "NSW", at("2026-12-07T09:05"))).toBeNull();
   expect(nextRubyAttempt(tue, [], TZ, "NSW", at("2026-12-07T10:00"))).toBe(1);
   const one = [{ attempt: 1, status: "ended", created_at: at("2026-12-07T10:00").toISOString() }];
   expect(nextRubyAttempt(tue, one, TZ, "NSW", at("2026-12-07T12:00"))).toBeNull();
-  expect(nextRubyAttempt(tue, one, TZ, "NSW", at("2026-12-07T14:00"))).toBe(2);
+  expect(nextRubyAttempt(tue, one, TZ, "NSW", at("2026-12-07T14:00"))).toBeNull();
 });
