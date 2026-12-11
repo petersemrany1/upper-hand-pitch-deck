@@ -7243,6 +7243,12 @@ function RightPanel({
   const [showSkip, setShowSkip] = useState(false);
   const [showJourney, setShowJourney] = useState(false);
   useEffect(() => { setShowSkip(false); }, [active.id]);
+  // "Drop lead" works at any time, not only in the after-call outcome box:
+  // someone texts back "stop calling me" after the rep has already logged an
+  // outcome, and the rep must still be able to take them off the list.
+  const [showDrop, setShowDrop] = useState(false);
+  const [dropBusy, setDropBusy] = useState(false);
+  useEffect(() => { setShowDrop(false); setDropBusy(false); }, [active.id]);
   const journey = useCustomerJourney(active.id, active.phone, !practiceMode && (showJourney || showSms));
   const smsHistory = journey.data?.messages ?? [];
 
@@ -7577,7 +7583,7 @@ function RightPanel({
       && (!automatic || (revision === automaticDialRevision.current && dialPermission.current.autoDialEnabled
         && document.visibilityState === "visible"));
     console.log("[callNow] click", { phone: active.phone, leadId: active.id, deviceStatus });
-    if (inCall || preparingCallRef.current || savingHoldRef.current || showSkip) return;
+    if (inCall || preparingCallRef.current || savingHoldRef.current || showSkip || showDrop) return;
     if (!practiceMode && !permitted()) { toast.info("Check the queue and clinic availability before calling."); return; }
     if (onHoldRef.current) { toast.error("This client is on hold and cannot be called."); return; }
     if (!active.phone) { toast.error("No phone number"); return; }
@@ -7670,6 +7676,27 @@ function RightPanel({
     setAutoDialWaiting(false);
     if (reason) setAutoDialNote(reason);
   }, []);
+  const confirmDrop = async () => {
+    if (dropBusy) return;
+    if (inCall || preparingCallRef.current) { toast.error("End the call first"); return; }
+    setDropBusy(true);
+    try {
+      const r = await updateLeadStatus({ data: { leadId: active.id, status: "dropped" } });
+      if (!r?.success) { toast.error(r?.error ?? "Couldn't drop this lead"); return; }
+      onLocalLeadUpdate?.(active.id, { status: "dropped" } as Partial<Lead>);
+      cancelAutoDial("Auto-dial paused");
+      setOutcomePending(false);
+      setOutcomeRequired(false);
+      onOutcomeRequiredChange?.(false);
+      onOutcomePendingChange?.(false);
+      onLeadSkipped(active.id);
+      setShowDrop(false);
+      toast.success("Lead dropped — they won't be called again");
+      onChangeLead();
+    } finally {
+      setDropBusy(false);
+    }
+  };
   const putOnHold = async () => {
     if (onHold || savingHoldRef.current || inCall || outcomePending || outcomeRequired) return;
     savingHoldRef.current = true;
@@ -7805,6 +7832,19 @@ function RightPanel({
       {/* Lead navigation — top of right column */}
       {!practiceMode && (
       <div style={{ padding: "12px 18px 0", display: "flex", justifyContent: "flex-end", gap: 12 }}>
+        {!leadHasBookedSale(active) && (
+        <button
+          onClick={() => {
+            if (inCall || preparingCallRef.current) { toast.error("End the call first"); return; }
+            cancelAutoDial("Auto-dial paused");
+            setShowDrop(true);
+          }}
+          title="Take this person off the call list for good"
+          style={{ fontSize: 13, fontWeight: 600, color: "#6b7280", background: "transparent" }}
+        >
+          Drop lead
+        </button>
+        )}
         {!handoverBlocksNextLead && (
         <button
           onClick={() => {
@@ -7855,6 +7895,55 @@ function RightPanel({
         </button>
         )}
       </div>
+      )}
+
+      {showDrop && (
+        <div
+          onClick={() => { if (!dropBusy) setShowDrop(false); }}
+          style={{
+            position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)",
+            zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center",
+            padding: 16,
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              background: "#fff", borderRadius: 14, padding: 24, maxWidth: 400, width: "100%",
+              boxShadow: "0 20px 60px rgba(0,0,0,0.3)",
+            }}
+          >
+            <div style={{ fontSize: 18, fontWeight: 700, color: "#111", marginBottom: 8 }}>
+              Drop {[active.first_name, active.last_name].filter(Boolean).join(" ") || "this lead"}?
+            </div>
+            <div style={{ fontSize: 14, color: "#555", marginBottom: 20, lineHeight: 1.5 }}>
+              They come off the call list and won't be called again. Use this when someone asks not to be called.
+            </div>
+            <div style={{ display: "flex", gap: 8 }}>
+              <button
+                onClick={() => setShowDrop(false)}
+                disabled={dropBusy}
+                style={{
+                  flex: 1, background: "#fff", color: "#111", border: "1.5px solid #e5e7eb",
+                  padding: "10px 16px", borderRadius: 8, fontWeight: 600, fontSize: 14, cursor: "pointer",
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                onClick={() => { void confirmDrop(); }}
+                disabled={dropBusy}
+                style={{
+                  flex: 1, background: "#111", color: "#fff", border: "none",
+                  padding: "10px 16px", borderRadius: 8, fontWeight: 600, fontSize: 14,
+                  cursor: dropBusy ? "default" : "pointer", opacity: dropBusy ? 0.6 : 1,
+                }}
+              >
+                {dropBusy ? "Dropping…" : "Drop lead"}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {showHandoverRequired && (
