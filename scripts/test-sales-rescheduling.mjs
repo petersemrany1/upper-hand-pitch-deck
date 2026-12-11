@@ -102,8 +102,37 @@ assert.deepEqual(await reminderSlot(), [{ booking_date: '2026-12-08', booking_ti
 await actor(2,'a@fixture.test');
 await db.query('insert into clinic_appointments(id,clinic_id,booking_rep_id,patient_name,appointment_date,appointment_time) values($1,$2,$3,$4,$5,$6)',[uid(60),uid(10),uid(3),'New Fixture','2026-12-10','09:00']);
 assert.equal((await db.query('select booking_rep_id from clinic_appointments where id=$1',[uid(60)])).rows[0].booking_rep_id,uid(2));
+// Clinic rescheduling uses the same atomic outbox, without sales permissions.
+await db.exec('RESET ROLE');
+const clinicMigration='20261207053532_clinic_reschedule_sms.sql';
+await db.exec(sql(clinicMigration));await db.exec(sql(clinicMigration));
+const clinicCommit=async(appt,req,who,role,version,date='2099-12-02',time='11:00')=>db.query('select commit_clinic_reschedule($1,$2,$3,$4,$5,$6,$7,$8,$9)',[uid(appt),uid(req),uid(who),role,version,date,time,'Updated patient text','+61400000000']);
+const clinicVersion=async(appt)=>(await db.query('select clinic_reschedule_version($1) d',[uid(appt)])).rows[0].d.version;
+await actor(5,'clinic@fixture.test');
+await assert.rejects(db.query('select clinic_reschedule_version($1)',[uid(30)]),/permission denied/);
+await assert.rejects(clinicCommit(30,95,5,'clinic','unused'),/permission denied/);
+await actor(1,'admin@fixture.test','service_role');
+const cv=await clinicVersion(30);
+await assert.rejects(clinicCommit(30,95,3,'admin',cv),/access/);
+await assert.rejects(clinicCommit(32,95,5,'clinic',await clinicVersion(32)),/access/);
+await assert.rejects(clinicCommit(30,95,5,'clinic',cv,'2000-01-01'),/future/);
+await clinicCommit(30,95,5,'clinic',cv);
+await clinicCommit(30,95,5,'clinic',cv); // identical retry is a read, not another move/message
+assert.equal(await count('appointment_reschedules'),3);
+const ce=(await db.query('select * from appointment_reschedules where id=$1',[uid(95)])).rows[0];
+assert.equal(ce.actor_id,uid(5));assert.equal(ce.actor_role,'clinic');assert.equal(ce.actor_name,'Fixture Clinic');assert.equal(ce.sms_status,'pending');
+const ca=(await db.query('select * from clinic_appointments where id=$1',[uid(30)])).rows[0];
+assert.equal(new Date(ca.appointment_date).toISOString().slice(0,10),'2099-12-02');assert.equal(ca.booking_rep_id,uid(2));assert.equal(ca.deposit_amount,'75');
+assert.equal((await db.query('select booking_date::text from appointment_reminders where appointment_id=$1',[uid(30)])).rows[0].booking_date,'2099-12-02');
+assert.equal((await db.query('select booking_date::text from meta_leads where id=$1',[uid(40)])).rows[0].booking_date,'2099-12-02');
+await assert.rejects(clinicCommit(30,96,5,'clinic',cv,'2099-12-03'),/changed/);
+await assert.rejects(clinicCommit(30,95,5,'clinic',cv,'2099-12-03'),/Request already used/);
+await assert.rejects(clinicCommit(31,96,5,'clinic',await clinicVersion(31)),/active confirmed/);
+await clinicCommit(30,96,1,'admin',await clinicVersion(30),'2099-12-03');
+await assert.rejects(clinicCommit(30,95,5,'clinic',cv),/changed again/);
+await actor(5,'clinic@fixture.test');assert.equal(await count('appointment_reschedules'),0);assert.equal(await count('appointment_reminders'),0);
 await actor(1,'admin@fixture.test','service_role');
 await db.query('delete from clinic_appointments where id=$1',[uid(30)]);
-assert.equal(await count('appointment_reschedules'),2);
+assert.equal(await count('appointment_reschedules'),4);
 assert.ok((await db.query('select appointment_id from appointment_reschedules')).rows.every(row => row.appointment_id === null));
 console.log('PASS: rep A/B isolation, admin visibility, clinic-only portal data, caller denial, direct API denial, frozen ownership, slot conflicts, stale updates, atomic reschedule/reminder/lead sync, preserved deposit, single outbox event, retry idempotency and audit visibility.');await db.close();

@@ -3,6 +3,7 @@ import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { deliverRescheduleOnce } from "@/lib/reschedule-delivery";
 import { sendSms } from "../../supabase/functions/send-appointment-reminders/twilio";
 import { PATIENT_SMS_FROM } from "@/lib/booking-confirmation-sms";
+import { formatAUPhone } from "../../supabase/functions/send-appointment-reminders/reminders";
 const admin=()=>supabaseAdmin as any;
 
 // Used by staff reschedules and by Ruby (AI confirmation calls).
@@ -14,17 +15,18 @@ export async function deliverRescheduleSms(eventId:string) {
   async claim(){const {data,error}=await db.from("appointment_reschedules").update({sms_status:"sending",sms_error:null}).eq("id",eventId).in("sms_status",["pending","failed"]).select("*").maybeSingle();if(error)throw error;return data;},
   async existing(){const {data,error}=await db.from("appointment_reschedules").select("sms_status,sms_error").eq("id",eventId).single();if(error)throw error;return {status:data.sms_status,error:data.sms_error};},
   async send(event) {
+    const account = process.env.TWILIO_ACCOUNT_SID, token = process.env.TWILIO_AUTH_TOKEN;
+    if (!account || !token) return { ok: false, error: "SMS service is not configured" };
+    const sender = await getSmsSender(PATIENT_SMS_FROM);
     const { data: booking, error } = await db.from("clinic_appointments")
-      .select("appointment_date,appointment_time,outcome,disqualified_at")
+      .select("appointment_date,appointment_time,patient_phone,outcome,disqualified_at")
       .eq("id", event.appointment_id).maybeSingle();
     if (error) return { ok: false, error: "Could not verify the current appointment." };
     if (!booking || booking.outcome || booking.disqualified_at || booking.appointment_date !== event.new_date ||
-        booking.appointment_time.slice(0, 5) !== event.new_time.slice(0, 5)) {
+        booking.appointment_time.slice(0, 5) !== event.new_time.slice(0, 5) || formatAUPhone(booking.patient_phone) !== event.sms_phone) {
       return { ok: false, error: "The appointment has changed again. This text is out of date." };
     }
-    const account = process.env.TWILIO_ACCOUNT_SID, token = process.env.TWILIO_AUTH_TOKEN;
-    if (!account || !token) return { ok: false, error: "SMS service is not configured" };
-    return sendSms(account, token, event.sms_phone, event.sms_body, await getSmsSender(PATIENT_SMS_FROM));
+    return sendSms(account, token, event.sms_phone, event.sms_body, sender);
   },
   async finish(status,result){const {error}=await db.from("appointment_reschedules").update({sms_status:status,sms_sid:result.sid??null,sms_error:result.error??null}).eq("id",eventId);if(error)throw error;},
   async log(event,result){
