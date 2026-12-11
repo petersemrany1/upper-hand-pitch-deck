@@ -2,7 +2,7 @@
 // Creates or updates Ruby (the AI confirmation caller) in Retell.
 //   RETELL_API_KEY=... APP_URL=https://<portal domain> node scripts/ruby/setup-retell.mjs
 // Optional: RETELL_RUBY_LLM_ID / RETELL_RUBY_AGENT_ID to update in place,
-// RETELL_VOICE_ID to pick a voice, RUBY_MODEL (default claude-5.5-sonnet).
+// RETELL_VOICE_ID to pick a voice, RUBY_MODEL (default gpt-4.1: Claude sometimes spoke its own notes aloud).
 // Prints the ids to save as RETELL_RUBY_AGENT_ID in the app's secrets.
 import { readFile } from "node:fs/promises";
 
@@ -20,7 +20,7 @@ const prompt = await readFile(new URL("./ruby-prompt.md", import.meta.url), "utf
 const toolUrl = `${appUrl}/api/public/hooks/retell-tools`;
 const tool = (name, description, parameters, extra = {}) => ({ type: "custom", name, description, url: toolUrl, parameters, timeout_ms: 20000, speak_after_execution: true, ...extra });
 const llmBody = {
-  model: process.env.RUBY_MODEL || "claude-5.5-sonnet",
+  model: process.env.RUBY_MODEL || "gpt-4.1",
   // The patient says hello first; Ruby's opening lines are in the prompt.
   start_speaker: "user",
   begin_message: null,
@@ -102,6 +102,8 @@ const agentBody = {
   // Line noise right after "hello" was cutting off her first words and restarting them.
   // Peter (2026-12-06): still too jumpy on the third test (stray noise got "what did you say?").
   interruption_sensitivity: 0.4,
+  // Ruby was ~20 dB quieter than patients on recordings at the default (1).
+  volume: 2,
   denoising_mode: "noise-and-background-speech-cancellation",
   // Phones that screen unknown callers get a clear who-and-why.
   call_screening_option: { agent_identity: "Ruby, an AI assistant calling on behalf of the hair transplant clinic", call_purpose: "about your upcoming hair transplant consultation" },
