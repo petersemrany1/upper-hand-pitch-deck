@@ -10,12 +10,12 @@ import { formatSydney } from "@/lib/timezone";
 
 export const Route = createFileRoute("/_dashboard/my-recordings")({
   component: RecordingLibrary,
-  // ?view=learn opens "Learn from Nina" straight away (a link to send a rep).
+  // ?view=learn opens "Past 15 successful calls" straight away (a link to send a rep).
   validateSearch: (search: Record<string, unknown>): { view?: "learn" } =>
     search.view === "learn" ? { view: "learn" } : {},
 });
 
-const LEARN_VIEW = "Learn from Nina";
+const LEARN_VIEW = "Past 15 successful calls";
 
 const FONT = `"DM Sans", system-ui, -apple-system, sans-serif`;
 

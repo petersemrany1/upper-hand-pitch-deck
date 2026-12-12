@@ -3,7 +3,7 @@ import { CheckCircle2, GraduationCap, Pause, Play } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { SectionShell } from "@/components/settings/SectionShell";
 import { listModelCalls, markModelCallListened, type LearnProgress } from "@/lib/learn-calls.functions";
-import { MODEL_REP_NAME, isListened, type ModelCall } from "@/lib/learn-calls";
+import { isListened, type ModelCall } from "@/lib/learn-calls";
 
 const SPEEDS = [1, 1.25, 1.5];
 
@@ -73,8 +73,8 @@ export function LearnFromNina() {
   return (
     <SectionShell
       icon={<GraduationCap className="w-5 h-5" />}
-      title={`Learn from ${MODEL_REP_NAME}`}
-      subtitle={`${MODEL_REP_NAME}'s last ${calls.length || 15} calls that ended in a booking. Listen all the way through — each one ticks off when you've heard it.`}
+      title="Past 15 successful calls"
+      subtitle="The last 15 calls that ended in a booking. Listen all the way through — each one ticks off when you've heard it."
     >
       {progress && (
         <div className="mb-5 rounded-lg border border-border p-3">
