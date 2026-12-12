@@ -28,11 +28,12 @@ function LoginPage() {
     } else if (userType === "caller") {
       navigate({ to: "/clinics", replace: true });
     } else {
-      if(next?.startsWith("/crm?")){
-        const target=new URL(next,window.location.origin);
-        navigate({to:"/crm",search:Object.fromEntries(target.searchParams),replace:true});
+      // Back to the page they opened, keeping its ?query (e.g. /my-recordings?view=learn).
+      const target = next && next.startsWith("/") && !next.startsWith("//") ? new URL(next, window.location.origin) : null;
+      if (target && target.pathname !== "/login") {
+        navigate({ to: target.pathname as never, search: Object.fromEntries(target.searchParams) as never, replace: true });
       } else {
-        navigate({ to: next && next.startsWith("/") && !next.startsWith("//") && next!=="/login" ? next : "/", replace: true });
+        navigate({ to: "/", replace: true });
       }
     }
   }, [loading, ready, session, userType, navigate, location.searchStr]);

@@ -46,8 +46,14 @@ function DashboardLayout() {
   const blocked = !hairAllowed && !legalAllowed;
 
   // Redirect unauthenticated users once the session check has resolved.
+  // Only once, and never from /login itself: while the login page loads this
+  // layout is still mounted and sees the new /login address, and redirecting
+  // again nested "?redirect=/login?redirect=…" until the tab ran out of memory.
+  const sentToLogin = useRef(false);
   useEffect(() => {
-    if (ready && !session) {
+    if (session) sentToLogin.current = false;
+    if (ready && !session && !sentToLogin.current && location.pathname !== "/login") {
+      sentToLogin.current = true;
       navigate({
         to: "/login",
         search: { redirect: location.pathname+location.searchStr } as never,
