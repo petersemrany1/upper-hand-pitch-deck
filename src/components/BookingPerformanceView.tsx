@@ -120,20 +120,22 @@ export function BookingPerformanceView({ report, isAdmin, loading, error, onRetr
                     <CartesianGrid vertical={false} stroke="#ecedf0" strokeDasharray="3 5" />
                     <XAxis dataKey="date" tickFormatter={value => dateLabel(value, grouping === "month")} tick={{ fontSize: 11, fill: "#858994" }} axisLine={false} tickLine={false} minTickGap={34} dy={8} />
                     <YAxis allowDecimals={false} domain={[0, (max: number) => Math.max(1, max)]} tick={{ fontSize: 11, fill: "#858994" }} axisLine={false} tickLine={false} />
-                    <Tooltip labelFormatter={(_, payload) => { const point = payload[0]?.payload; return point ? grouping === "month" ? monthLabel(point.date) : point.date === point.end ? dateLabel(point.date) : `${dateLabel(point.date)} – ${dateLabel(point.end)}` : ""; }} formatter={value => [value, "Bookings"]} contentStyle={{ borderRadius: 12, padding: "10px 14px", fontSize: 12, border: "1px solid #e9eaee", boxShadow: "0 8px 24px #1d243014" }} />
+                    <Tooltip labelFormatter={(_, payload) => { const point = payload[0]?.payload; return point ? grouping === "month" ? monthLabel(point.date) : point.date === point.end ? dateLabel(point.date) : `${dateLabel(point.date)} – ${dateLabel(point.end)}` : ""; }} formatter={(value, name) => [value, name]} contentStyle={{ borderRadius: 12, padding: "10px 14px", fontSize: 12, border: "1px solid #e9eaee", boxShadow: "0 8px 24px #1d243014" }} />
                     <Area type="linear" dataKey="bookings" fill={`url(#${gradientId})`} stroke="none" tooltipType="none" isAnimationActive={false} />
                     <Line type="linear" dataKey="bookings" name="Bookings" stroke="#e9613e" strokeWidth={2.5} dot={points.length <= 35 ? { r: 3, fill: "#fff", strokeWidth: 2 } : false} activeDot={{ r: 5, strokeWidth: 3, stroke: "#fff" }} isAnimationActive={false} />
+                    <Line type="linear" dataKey="shows" name="Shows" stroke="#2f7d5b" strokeWidth={2.5} dot={points.length <= 35 ? { r: 3, fill: "#fff", strokeWidth: 2 } : false} activeDot={{ r: 5, strokeWidth: 3, stroke: "#fff" }} isAnimationActive={false} />
                   </ComposedChart>
                 </ResponsiveContainer>
               </div> : <p className="booking-empty">No recorded work activity in this period.</p>}
-              <div className="booking-chart-caption"><span><i />Bookings per {grouping}{grouping === "month" ? " · all months" : " · active workdays only"}</span><span>{selectedBookings === 0 ? "No bookings in this period" : `Current ${grouping} may be incomplete`}</span></div>
+              <div className="booking-chart-caption"><span><i />Bookings <i className="shows" />Shows (by appointment day) per {grouping}{grouping === "month" ? " · all months" : " · active workdays only"}</span><span>{selectedBookings === 0 ? "No bookings in this period" : `Current ${grouping} may be incomplete`}</span></div>
               {grouping === "month" && points.length > 0 && <div className="booking-monthly-totals">
                 <div className="booking-table-scroll" tabIndex={0} role="region" aria-label="Monthly booking totals">
                   <table><caption>Monthly booking totals{period === "all" ? " · since tracking began" : ""}</caption>
-                    <thead><tr><th scope="col">Month</th><th scope="col">Bookings</th></tr></thead>
+                    <thead><tr><th scope="col">Month</th><th scope="col">Bookings</th><th scope="col">Shows</th></tr></thead>
                     <tbody>{[...points].reverse().map(point => <tr key={point.date}>
                       <th scope="row">{monthLabel(point.date)}{point.date.slice(0, 7) === currentMonth ? <span>This month · to date</span> : point.date.slice(0, 7) === lastMonth ? <span>Last month</span> : null}</th>
                       <td>{number(point.bookings)}</td>
+                      <td>{number(point.shows)}</td>
                     </tr>)}</tbody>
                   </table>
                 </div>
@@ -151,7 +153,7 @@ export function BookingPerformanceView({ report, isAdmin, loading, error, onRetr
           </div>
           {(isAdmin || grouping !== "month") && <details className="booking-details"><summary>{grouping === "month" ? "View counts by rep" : "View booking counts"} <ChevronRight size={14} /></summary>
             {isAdmin && <table><caption>Bookings by rep · {rangeLabel}</caption><thead><tr><th>Rep</th><th>Bookings</th></tr></thead><tbody>{report.reps.map(rep => <tr key={rep.id}><td>{rep.name}</td><td>{number(rep.bookings)}</td></tr>)}</tbody></table>}
-            {grouping !== "month" && <div className="booking-table-scroll"><table><caption>{selectedRep?.name ?? (isAdmin ? "All reps" : "Your bookings")} · per {grouping}</caption><thead><tr><th>Date</th><th>Bookings</th></tr></thead><tbody>{points.map(point => <tr key={point.date}><td>{point.date}{point.end !== point.date ? ` – ${point.end}` : ""}</td><td>{number(point.bookings)}</td></tr>)}</tbody></table></div>}
+            {grouping !== "month" && <div className="booking-table-scroll"><table><caption>{selectedRep?.name ?? (isAdmin ? "All reps" : "Your bookings")} · per {grouping}</caption><thead><tr><th>Date</th><th>Bookings</th><th>Shows</th></tr></thead><tbody>{points.map(point => <tr key={point.date}><td>{point.date}{point.end !== point.date ? ` – ${point.end}` : ""}</td><td>{number(point.bookings)}</td><td>{number(point.shows)}</td></tr>)}</tbody></table></div>}
           </details>}
         </> : conversion ? <div className="booking-conversion">
           <div className="booking-conversion-main">

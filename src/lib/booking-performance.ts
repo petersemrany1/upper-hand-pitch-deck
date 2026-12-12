@@ -27,7 +27,11 @@ export type PerformanceCall = {
   duration_seconds?: number | null;
   outcome?: string | null;
 };
-export type BookingDay = { date: string; total: number; byRep: Record<string, number>; workedByRep: Record<string, true> };
+export type BookingDay = { date: string; total: number; byRep: Record<string, number>; workedByRep: Record<string, true>;
+  /** Consults on this day the clinic marked attended ("show"/"proceeded"), by the rep who booked them. */
+  shows?: number; showsByRep?: Record<string, number> };
+/** A consult that showed up, dated by its appointment day. */
+export type PerformanceShow = { id: string; appointment_date: string | null; booking_rep_id: string | null; patient_name: string };
 export type BookingGrouping = "day" | "week" | "month";
 
 // Keep the dashboard's existing test/demo exclusion consistent in every count.
@@ -142,14 +146,14 @@ export function connectedBookingConversion(calls: PerformanceCall[], bookings: P
 /** Count appointment IDs once, by when booked and the recorded booking rep.
  * Appointment dates, reschedules, reminder rows and revenue never enter this metric.
  */
-export function bookingPerformance(bookings: PerformanceBooking[], reps: PerformanceRep[], start: string, end: string, now = new Date(), calls: PerformanceCall[] = []) {
+export function bookingPerformance(bookings: PerformanceBooking[], reps: PerformanceRep[], start: string, end: string, now = new Date(), calls: PerformanceCall[] = [], shows: PerformanceShow[] = []) {
   const today = sydneyTodayISO(now);
   const monday = addDays(today, -((new Date(`${today}T12:00:00Z`).getUTCDay() + 6) % 7));
   const yesterday = addDays(today, -1);
   const monthStart = `${today.slice(0, 7)}-01`;
   const days = new Map<string, BookingDay>();
   for (let date = start; date <= end && date <= today; date = addDays(date, 1)) {
-    days.set(date, { date, total: 0, byRep: {}, workedByRep: {} });
+    days.set(date, { date, total: 0, byRep: {}, workedByRep: {}, shows: 0, showsByRep: {} });
   }
   const summary = { today: 0, yesterday: 0, week: 0, month: 0 };
   const counts = new Map<string, number>();
@@ -180,6 +184,15 @@ export function bookingPerformance(bookings: PerformanceBooking[], reps: Perform
     const day = days.get(sydneyTodayISO(time));
     if (day) day.workedByRep[call.rep_id] = true;
   }
+  const seenShows = new Set<string>();
+  for (const show of shows) {
+    const day = days.get(show.appointment_date?.slice(0, 10) ?? "");
+    if (!day || seenShows.has(show.id) || isExampleBooking(show.patient_name)) continue;
+    seenShows.add(show.id);
+    const repId = show.booking_rep_id || UNASSIGNED_REP;
+    day.shows = (day.shows ?? 0) + 1;
+    day.showsByRep![repId] = (day.showsByRep![repId] ?? 0) + 1;
+  }
   const rows = reps.filter(rep => (rep.role === "rep" && rep.is_active) || counts.has(rep.id))
     .map(rep => ({ id: rep.id, name: rep.name, bookings: counts.get(rep.id) ?? 0 }));
   const known = new Set(rows.map(rep => rep.id));
@@ -191,15 +204,16 @@ export function bookingPerformance(bookings: PerformanceBooking[], reps: Perform
 }
 
 export function groupBookingDays(days: BookingDay[], grouping: BookingGrouping, repId = "") {
-  const buckets = new Map<string, { date: string; end: string; bookings: number }>();
+  const buckets = new Map<string, { date: string; end: string; bookings: number; shows: number }>();
   for (const day of days) {
     // Monthly history includes quiet months; daily/weekly trends retain workday filtering.
     if (grouping !== "month" && (repId ? !day.workedByRep[repId] : !Object.keys(day.workedByRep).length)) continue;
     const key = grouping === "month" ? `${day.date.slice(0, 7)}-01`
       : grouping === "week" ? addDays(day.date, -((new Date(`${day.date}T12:00:00Z`).getUTCDay() + 6) % 7)) : day.date;
-    const bucket = buckets.get(key) ?? { date: day.date, end: day.date, bookings: 0 };
+    const bucket = buckets.get(key) ?? { date: day.date, end: day.date, bookings: 0, shows: 0 };
     bucket.end = day.date;
     bucket.bookings += repId ? day.byRep[repId] ?? 0 : day.total;
+    bucket.shows += repId ? day.showsByRep?.[repId] ?? 0 : day.shows ?? 0;
     buckets.set(key, bucket);
   }
   return [...buckets.values()];

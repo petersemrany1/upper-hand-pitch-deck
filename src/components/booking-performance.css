@@ -55,6 +55,7 @@
 .booking-chart-caption { font-size:11px; color:#7c8591; margin-top:12px; gap:8px; }
 .booking-chart-caption>span:first-child { display:flex; gap:6px; align-items:center; color:#7f848f; }
 .booking-chart-caption i { width:6px; height:6px; background:#e9613e; border-radius:50%; }
+.booking-chart-caption i.shows { background:#2f7d5b; margin-left:6px; }
 .booking-by-rep { border-left:1px solid #eeeff2; padding:28px 24px 20px; min-width:0; display:flex; flex-direction:column; }
 .booking-rep-heading>svg { color:#b1b5be; }
 .booking-rep-scroll { max-height:330px; overflow-y:auto; margin-top:20px; flex:1; }
