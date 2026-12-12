@@ -4,7 +4,7 @@ import { bookingActor } from "./booking-access.server";
 import { addDays, periodDates, sydneyMidnight, type ReportingPeriod } from "@/lib/reporting-period";
 import { sydneyTodayISO } from "@/lib/timezone";
 import { mapChunks, readAllPages } from "@/lib/parallel-reads";
-import { bookingPerformance, connectedBookingConversion, isExampleBooking, type PerformanceBooking, type PerformanceCall, type PerformanceRep, type PerformanceShow } from "@/lib/booking-performance";
+import { bookingPerformance, connectedBookingConversion, isExampleBooking, type PerformanceBooking, type PerformanceCall, type PerformanceRep } from "@/lib/booking-performance";
 
 export type BookingPerformanceInput = { period: ReportingPeriod; start?: string; end?: string };
 const PAGE = 500;
@@ -40,20 +40,6 @@ export async function loadBookingPerformance(db: SupabaseClient<Database>, input
       return query;
     }, PAGE);
   }
-  const showFrom = dates.start;
-  // Shows: consults the clinic marked attended, by appointment day (the headline strip's rule).
-  async function loadShows() {
-    return readAllPages<PerformanceShow>((from, toRow) => {
-      let query = db.from("clinic_appointments")
-        .select("id, appointment_date, booking_rep_id, patient_name")
-        .in("outcome", ["show", "proceeded"])
-        .not("patient_name", "ilike", "%test%").not("patient_name", "ilike", "%demo%")
-        .lte("appointment_date", end).order("appointment_date").order("id").range(from, toRow);
-      if (showFrom) query = query.gte("appointment_date", showFrom);
-      if (!isAdmin) query = query.eq("booking_rep_id", actor.id);
-      return query;
-    }, PAGE);
-  }
   const callFrom = dates.start ? sydneyMidnight(dates.start) : null;
   async function loadCalls() {
     return readAllPages<PerformanceCall>((from, toRow) => {
@@ -66,7 +52,7 @@ export async function loadBookingPerformance(db: SupabaseClient<Database>, input
       return query;
     }, PAGE);
   }
-  const [reps, bookings, calls, shows] = await Promise.all([loadReps(), loadBookings(), loadCalls(), loadShows()]);
+  const [reps, bookings, calls] = await Promise.all([loadReps(), loadBookings(), loadCalls()]);
   const nina = reps.filter(rep => (rep.first_name?.trim() || rep.name.trim().split(/\s+/)[0]).toLowerCase() === "nina")
     .sort((a, b) => Number(b.is_active) - Number(a.is_active) || a.id.localeCompare(b.id))[0];
   const conversionRep = isAdmin ? nina : reps.find(rep => rep.id === actor.id);
@@ -93,7 +79,7 @@ export async function loadBookingPerformance(db: SupabaseClient<Database>, input
   const actualCalls = calls.filter(call => !call.lead_id || !excludedLeads.has(call.lead_id));
   const firstActivity = [bookings[0]?.booked_at, actualCalls[0]?.called_at].filter((date): date is string => !!date).sort()[0];
   const start = dates.start ?? (firstActivity ? sydneyTodayISO(new Date(firstActivity)) : today);
-  const report = bookingPerformance(bookings, reps, start, end, now, actualCalls, shows);
+  const report = bookingPerformance(bookings, reps, start, end, now, actualCalls);
   let conversion = null;
   if (conversionRep) {
     // Include earlier bookings to exclude service calls, and later bookings to measure

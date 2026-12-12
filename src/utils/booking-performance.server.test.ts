@@ -27,9 +27,8 @@ function database(actor: { id: string; role: string } | null, overrides: Record<
           eq: (key: string, value: unknown) => { filters.push([key, value]); rows = rows.filter(r => r[key] === value); return query; },
           gte: (key: string, value: string) => { rows = rows.filter(r => typeof r[key] === "string" && r[key] >= value); return query; },
           lt: (key: string, value: string) => { rows = rows.filter(r => typeof r[key] === "string" && r[key] < value); return query; },
-          lte: (key: string, value: string) => { rows = rows.filter(r => typeof r[key] === "string" && r[key] <= value); return query; },
           not: (key: string, _op: string, value: string) => { rows = rows.filter(r => !String(r[key]).toLowerCase().includes(value.replace(/%/g, ""))); return query; },
-          in: (key: string, values: string[]) => { filters.push([key, values]); rows = rows.filter(r => typeof r[key] === "string" && values.includes(r[key])); return query; },
+          in: (key: string, values: string[]) => { rows = rows.filter(r => typeof r[key] === "string" && values.includes(r[key])); return query; },
           or: () => { rows = rows.filter(r => r.clinic_id == null || r.lead_id != null); return query; },
           order: (key: string) => { orders.push(key); return query; },
           range: (start: number, end: number) => { low = start; high = end; return query; },
@@ -73,7 +72,7 @@ describe("booking report data access", () => {
     const report = await loadBookingPerformance(test.db, { period: "day" }, now);
     expect(report.total).toBe(1101);
     expect(report.conversion?.connectedPeople).toBe(1102);
-    expect(test.reads.filter(r => r.table === "clinic_appointments" && !r.filters.some(([key]) => key === "booking_rep_id" || key === "outcome")).map(r => r.offset)).toEqual([0, 500, 1000, 1500, 2000, 2500]);
+    expect(test.reads.filter(r => r.table === "clinic_appointments" && !r.filters.some(([key]) => key === "booking_rep_id")).map(r => r.offset)).toEqual([0, 500, 1000, 1500, 2000, 2500]);
     expect(test.reads.filter(r => r.table === "call_records").map(r => r.offset)).toEqual([0, 500, 1000, 1500, 2000, 2500]);
   });
   it("does not turn a failed later page into a plausible partial count", async () => {

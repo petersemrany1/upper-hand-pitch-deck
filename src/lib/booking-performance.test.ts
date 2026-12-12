@@ -36,11 +36,11 @@ describe("booking performance", () => {
   });
   it("aggregates workdays weekly and includes every calendar month by rep", () => {
     const result = bookingPerformance([booking("a", "2026-09-30T23:00:00Z"), booking("b", "2026-10-04T23:00:00Z"), booking("c", "2026-10-05T23:00:00Z", { booking_rep_id: "other" })], reps, "2026-09-30", "2026-10-06", now);
-    expect(groupBookingDays(result.days, "week")).toEqual([{ date: "2026-10-01", end: "2026-10-01", bookings: 1, shows: 0 }, { date: "2026-10-05", end: "2026-10-06", bookings: 2, shows: 0 }]);
-    expect(groupBookingDays(result.days, "month", "nina")).toEqual([{ date: "2026-09-30", end: "2026-09-30", bookings: 0, shows: 0 }, { date: "2026-10-01", end: "2026-10-06", bookings: 2, shows: 0 }]);
+    expect(groupBookingDays(result.days, "week")).toEqual([{ date: "2026-10-01", end: "2026-10-01", bookings: 1 }, { date: "2026-10-05", end: "2026-10-06", bookings: 2 }]);
+    expect(groupBookingDays(result.days, "month", "nina")).toEqual([{ date: "2026-09-30", end: "2026-09-30", bookings: 0 }, { date: "2026-10-01", end: "2026-10-06", bookings: 2 }]);
   });
   it("returns true zero results and no future chart points", () => {
-    expect(bookingPerformance([], reps, "2026-10-27", "2026-10-31", now).days).toEqual([{ date: "2026-10-27", total: 0, byRep: {}, workedByRep: {}, shows: 0, showsByRep: {} }]);
+    expect(bookingPerformance([], reps, "2026-10-27", "2026-10-31", now).days).toEqual([{ date: "2026-10-27", total: 0, byRep: {}, workedByRep: {} }]);
     expect(bookingPerformance([], reps, "2026-11-01", "2026-11-05", now).days).toEqual([]);
   });
   it("handles yesterday across daylight saving and year boundaries", () => {
@@ -119,32 +119,13 @@ describe("workday booking charts", () => {
   it("omits days off, keeps zero-booking workdays and filters activity by rep", () => {
     const calls = [call("worked", "2026-10-09T00:00:00Z"), call("other", "2026-10-10T00:00:00Z", { rep_id: "other" })];
     const data = bookingPerformance([booking("booked", "2026-10-11T00:00:00Z")], reps, "2026-10-08", "2026-10-12", now, calls);
-    expect(groupBookingDays(data.days, "day", "nina")).toEqual([{ date: "2026-10-09", end: "2026-10-09", bookings: 0, shows: 0 }, { date: "2026-10-11", end: "2026-10-11", bookings: 1, shows: 0 }]);
+    expect(groupBookingDays(data.days, "day", "nina")).toEqual([{ date: "2026-10-09", end: "2026-10-09", bookings: 0 }, { date: "2026-10-11", end: "2026-10-11", bookings: 1 }]);
     expect(groupBookingDays(data.days, "day").map(day => day.date)).toEqual(["2026-10-09", "2026-10-10", "2026-10-11"]);
-    expect(groupBookingDays(data.days, "week", "nina")).toEqual([{ date: "2026-10-09", end: "2026-10-11", bookings: 1, shows: 0 }]);
+    expect(groupBookingDays(data.days, "week", "nina")).toEqual([{ date: "2026-10-09", end: "2026-10-11", bookings: 1 }]);
     expect(data.total).toBe(1);
   });
   it("uses Sydney activity dates and excludes pending/prospecting calls", () => {
     const data = bookingPerformance([], reps, "2026-10-08", "2026-10-10", now, [call("active", "2026-10-08T13:00:00Z"), call("queued", "2026-10-10T00:00:00Z", { status: "queued" }), call("prospect", "2026-10-10T00:00:00Z", { clinic_id: "c", lead_id: null })]);
-    expect(groupBookingDays(data.days, "day", "nina")).toEqual([{ date: "2026-10-09", end: "2026-10-09", bookings: 0, shows: 0 }]);
-  });
-});
-
-describe("shows on the booking trend (Peter, 2026-12-13)", () => {
-  it("counts shows by appointment day and rolls them up per month and per rep", async () => {
-    const { bookingPerformance, groupBookingDays } = await import("./booking-performance");
-    const now = new Date("2026-12-13T02:00:00Z");
-    const shows = [
-      { id: "s1", appointment_date: "2026-11-03", booking_rep_id: "nina", patient_name: "Sam" },
-      { id: "s2", appointment_date: "2026-11-20", booking_rep_id: "bec", patient_name: "Jo" },
-      { id: "s2", appointment_date: "2026-11-20", booking_rep_id: "bec", patient_name: "Jo" },
-      { id: "s3", appointment_date: "2026-12-02", booking_rep_id: "nina", patient_name: "Al" },
-      { id: "s4", appointment_date: "2026-12-02", booking_rep_id: "nina", patient_name: "Test Person" },
-      { id: "s5", appointment_date: "2026-10-30", booking_rep_id: "nina", patient_name: "Before" },
-    ];
-    const report = bookingPerformance([], [], "2026-11-01", "2026-12-13", now, [], shows);
-    const months = groupBookingDays(report.days, "month");
-    expect(months.map(m => [m.date.slice(0, 7), m.shows])).toEqual([["2026-11", 2], ["2026-12", 1]]);
-    expect(groupBookingDays(report.days, "month", "nina").map(m => m.shows)).toEqual([1, 1]);
+    expect(groupBookingDays(data.days, "day", "nina")).toEqual([{ date: "2026-10-09", end: "2026-10-09", bookings: 0 }]);
   });
 });
