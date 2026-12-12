@@ -31,7 +31,7 @@ import { NotificationBell } from "@/components/NotificationBell";
 import { paidSessionBookings } from "./sales-call/session-bookings";
 import { useAuth } from "@/hooks/useAuth";
 import { useTwilioDevice } from "@/hooks/useTwilioDevice";
-import { CALLBACK_WINDOW_MS, buildQueue, callbackWindow, dueCallbackIds, hasUnansweredTextReply, historyFor, type HistoryMap } from "./sales-call/queue";
+import { CALLBACK_WINDOW_MS, buildQueue, callbackWindow, dueCallbackIds, hasUnansweredTextReply, historyFor, isMissedCallback, type HistoryMap } from "./sales-call/queue";
 import { callAttemptsLabel, createCallHistoryLoader } from "./sales-call/call-history";
 import { retryAssignment, retryAssignmentsFor, type RetryAssignment } from "./sales-call/retry-assignments";
 import { finishSessionPosition, nextSessionIndexFromActive, reorderSessionQueue, sessionQueueIndex } from "./sales-call/session-queue";
@@ -1560,7 +1560,7 @@ function SalesCallWorkspace({ practiceMode = false, testLeadId, storagePrefix }:
   }, [leads, ringBackIds, setMissedCallQueue]);
 
   // Build the ordered session queue. The rules live in ./sales-call/queue.ts
-  // (pure, unit tested): new → new leads' first 3 days (up to 5 rounds a day, 2 h apart)
+  // (pure, unit tested): missed callbacks → new → new leads' first 3 days (up to 5 rounds a day, 2 h apart)
   // → old leads once a day. Scheduled callbacks are
   // served separately at their time — see the callback watcher below.
   const buildSessionQueue = useCallback(
@@ -2225,6 +2225,17 @@ function SalesCallWorkspace({ practiceMode = false, testLeadId, storagePrefix }:
           >
             Replied to text — call now
             {active.auto_text_replied_at ? ` · ${new Date(active.auto_text_replied_at).toLocaleTimeString("en-AU", { hour: "numeric", minute: "2-digit" })}` : ""}
+          </div>
+        )}
+        {/* A callback nobody made: it is owed a call before anything else. */}
+        {active && !hasUnansweredTextReply(active, historyFor(callHistory, active.id))
+          && isMissedCallback(active, historyFor(callHistory, active.id), new Date()) && (
+          <div
+            className="px-3 py-2 text-[12px] font-semibold"
+            style={{ background: "#fee2e2", color: "#991b1b", borderBottom: `0.5px solid ${COLORS.line}` }}
+          >
+            Missed callback — they were expecting our call
+            {active.callback_scheduled_at ? ` · ${new Date(active.callback_scheduled_at).toLocaleString("en-AU", { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}` : ""}
           </div>
         )}
         <RightPanel

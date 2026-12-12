@@ -6,9 +6,13 @@ import { retryAssignment, type RetryProgress } from "./retry-assignments";
 //
 // Order: REPLIED (answered an automatic text since their last dial, first
 //        reply first — "Replied to text — call now", ahead of everything)
+//      → MISSED CALLBACKS (a callback whose day passed with no dial at or
+//        after its time; missed in the last MISSED_CALLBACK_PRIORITY_DAYS,
+//        longest-waiting first — the next call for whoever is online)
 //      → NEW (never called, newest first)
 //      → NEW LEADS' NEXT ROUNDS (first YOUNG_LEAD_DAYS = 3 days) fewest rounds
 //        today first, then newest enquiry — every 2 hours, ahead of no-answers
+//      → OLDER MISSED CALLBACKS (missed longer ago; most recent first)
 //      → NO-ANSWERS (older leads; newest enquiry first, down the list)
 //
 // Older leads get one round a day. New leads get up to ROUNDS_PER_DAY
@@ -163,7 +167,28 @@ export function dueCallbackIds<L extends QueueLead>(leads: L[], history: History
     .map((l) => l.id);
 }
 
-export type QueueGroup = "replied" | "new" | "retry" | "no_answer" | "rest";
+export type QueueGroup = "replied" | "callback" | "new" | "retry" | "no_answer" | "rest";
+
+/** A dial this soon before the callback time counts as making the callback. */
+export const CALLBACK_EARLY_MS = 15 * 60 * 1000;
+/** Missed callbacks this recent go straight to the top; older ones after new leads' rounds. */
+export const MISSED_CALLBACK_PRIORITY_DAYS = 14;
+
+/**
+ * A callback nobody made: its live window (the rest of its day) is over and
+ * there has been no dial at or after its time. Before this rule such a lead
+ * fell to the very bottom of the queue, behind every old no-answer, and was
+ * never called (Peter, 2026-12-13: callbacks made on time book 23%, missed 4%).
+ */
+export function isMissedCallback(l: QueueLead, h: CallHistory, now: Date): boolean {
+  const t = ms(l.callback_scheduled_at);
+  if (!Number.isFinite(t)) return false;
+  if (callbackWindow(l, now) !== "expired") return false;
+  const s = normaliseStatus(l.status, l);
+  if (s !== "callback_scheduled" && s !== "had_convo_chase_up") return false;
+  const last = ms(h.lastAttemptAt);
+  return !(Number.isFinite(last) && last >= t - CALLBACK_EARLY_MS);
+}
 
 /**
  * The lead replied to an automatic text and nobody has dialled them since.
@@ -231,6 +256,8 @@ export function buildQueue<L extends QueueLead>(input: {
     // A scheduled callback that hasn't expired is served by dueCallbackIds().
     const w = callbackWindow(l, now);
     if (w === "future" || w === "live") return false;
+    // A missed callback is owed a call: it never waits for its daily turn.
+    if (isMissedCallback(l, historyFor(history, l.id), now)) return true;
     return hasPendingRetry(l, historyFor(history, l.id), input.repId) || isDueToday(historyFor(history, l.id), now);
   });
 
@@ -239,11 +266,13 @@ export function buildQueue<L extends QueueLead>(input: {
   const newest = (a: L, b: L) => created(b) - created(a)
     || Number(isPriority(b)) - Number(isPriority(a)) || a.id.localeCompare(b.id);
 
-  const groups: Record<QueueGroup, L[]> = { replied: [], new: [], retry: [], no_answer: [], rest: [] };
+  const groups: Record<QueueGroup, L[]> = { replied: [], callback: [], new: [], retry: [], no_answer: [], rest: [] };
   const group: Record<string, QueueGroup> = {};
   for (const l of eligible) {
     const h = historyFor(history, l.id);
-    const g = hasUnansweredTextReply(l, h, now) ? "replied" : hasPendingRetry(l, h, input.repId) ? "retry" : groupFor(l, h);
+    const g = hasUnansweredTextReply(l, h, now) ? "replied"
+      : isMissedCallback(l, h, now) ? "callback"
+      : hasPendingRetry(l, h, input.repId) ? "retry" : groupFor(l, h);
     groups[g].push(l);
     group[l.id] = g;
   }
@@ -262,7 +291,15 @@ export function buildQueue<L extends QueueLead>(input: {
     .sort((a, b) => roundsToday(historyFor(history, a.id)) - roundsToday(historyFor(history, b.id))
       || Number(group[a.id] === "rest") - Number(group[b.id] === "rest") || newest(a, b));
   const old = followUps.filter((l) => !isYoungLead(historyFor(history, l.id), now));
-  const order = [...groups.replied, ...groups.new, ...groups.retry, ...young, ...old].map(l => l.id);
+  // Missed callbacks: recent ones longest-waiting first at the top; older
+  // ones (the backlog) most recent first, after the new leads' rounds.
+  const cbAt = (l: L) => ms(l.callback_scheduled_at);
+  const recentCutoff = now.getTime() - MISSED_CALLBACK_PRIORITY_DAYS * 86400000;
+  const recentMissed = groups.callback.filter((l) => cbAt(l) >= recentCutoff)
+    .sort((a, b) => cbAt(a) - cbAt(b) || a.id.localeCompare(b.id));
+  const olderMissed = groups.callback.filter((l) => cbAt(l) < recentCutoff)
+    .sort((a, b) => cbAt(b) - cbAt(a) || a.id.localeCompare(b.id));
+  const order = [...groups.replied, ...recentMissed, ...groups.new, ...groups.retry, ...young, ...olderMissed, ...old].map(l => l.id);
   return { order, group };
 }
 

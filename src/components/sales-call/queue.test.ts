@@ -7,6 +7,7 @@ import {
   hasUnansweredTextReply,
   isDueToday,
   isExcluded,
+  isMissedCallback,
   isYoungLead,
   type CallHistory,
   type QueueLead,
@@ -146,7 +147,7 @@ describe("callbacks", () => {
     const history = { done: hist({ attempts: 1, lastAttemptAt: iso(TODAY, "14:05") }) };
     expect(dueCallbackIds(leads, history, at(TODAY, "14:30"))).toEqual(["a", "b"]);
   });
-  test("future and live callbacks stay out of the general queue; expired ones fall to the rest", () => {
+  test("future and live callbacks stay out of the general queue; a missed one is owed a call", () => {
     const leads = [
       lead({ id: "future", status: "callback_scheduled", callback_scheduled_at: iso(TODAY, "16:00") }),
       lead({ id: "live", status: "callback_scheduled", callback_scheduled_at: iso(TODAY, "09:00") }),
@@ -154,7 +155,7 @@ describe("callbacks", () => {
     ];
     const q = buildQueue({ leads, history: {}, now: AFTERNOON });
     expect(q.order).toEqual(["expired"]);
-    expect(q.group.expired).toBe("rest");
+    expect(q.group.expired).toBe("callback");
   });
 });
 
@@ -408,5 +409,89 @@ describe("replied to an automatic text", () => {
 
   test("unknown history is still not served when history is required", () => {
     expect(buildQueue({ leads: [replied({ id: "x" })], history: {}, now: MORNING, requireHistory: true }).order).toEqual([]);
+  });
+});
+
+describe("missed callbacks (Peter, 2026-12-13)", () => {
+  // Callback yesterday at 3pm; nobody rang. Last talk was the day before.
+  const talked = iso("2026-09-05", "14:00");
+  const missed = lead({ id: "missed", status: "callback_scheduled", created_at: iso("2026-08-20", "10:00"),
+    callback_scheduled_at: iso("2026-09-06", "15:00") });
+  const missedHist = hist({ attempts: 3, firstCallAt: iso("2026-08-20", "11:00"), lastAttemptAt: talked });
+
+  test("a callback whose day passed with no dial after it is missed", () => {
+    expect(isMissedCallback(missed, missedHist, MORNING)).toBe(true);
+  });
+  test("still live on its own day → not missed yet (the live callback watcher serves it)", () => {
+    expect(isMissedCallback(missed, missedHist, at("2026-09-06", "20:00"))).toBe(false);
+  });
+  test("dialled at (or just before) the callback time → made, not missed", () => {
+    expect(isMissedCallback(missed, hist({ ...missedHist, lastAttemptAt: iso("2026-09-06", "15:02") }), MORNING)).toBe(false);
+    expect(isMissedCallback(missed, hist({ ...missedHist, lastAttemptAt: iso("2026-09-06", "14:50") }), MORNING)).toBe(false);
+    expect(isMissedCallback(missed, hist({ ...missedHist, lastAttemptAt: iso("2026-09-06", "13:00") }), MORNING)).toBe(true);
+  });
+  test("booked / not interested / on hold leads are never chased as missed callbacks", () => {
+    for (const status of ["booked_deposit_paid", "not_interested", "on_hold", "no_answer"]) {
+      expect(isMissedCallback({ ...missed, status }, missedHist, MORNING)).toBe(false);
+    }
+  });
+  test("a chase-up with a missed callback time counts", () => {
+    expect(isMissedCallback({ ...missed, status: "had_convo_chase_up" }, missedHist, MORNING)).toBe(true);
+  });
+
+  test("goes to the top for whoever is online — ahead of brand-new leads and every no-answer", () => {
+    const fresh = lead({ id: "fresh", status: "new", created_at: iso(TODAY, "08:00") });
+    const oldNa = lead({ id: "old-na", status: "no_answer", created_at: iso("2026-08-01", "10:00") });
+    const q = buildQueue({ leads: [oldNa, fresh, missed], now: MORNING, history: {
+      missed: missedHist,
+      "old-na": hist({ attempts: 9, firstCallAt: iso("2026-08-01", "11:00"), lastAttemptAt: iso("2026-09-05", "15:00") }),
+    } });
+    expect(q.order).toEqual(["missed", "fresh", "old-na"]);
+    expect(q.group.missed).toBe("callback");
+  });
+
+  test("a text reply still comes first", () => {
+    const replied = lead({ id: "replied", status: "no_answer", auto_text_replied_at: iso(TODAY, "09:00") });
+    const q = buildQueue({ leads: [missed, replied], now: MORNING, history: { missed: missedHist,
+      replied: hist({ attempts: 2, firstCallAt: iso("2026-09-06", "11:00"), lastAttemptAt: iso("2026-09-06", "11:01") }) } });
+    expect(q.order).toEqual(["replied", "missed"]);
+  });
+
+  test("already dialled earlier today (before it was missed) does not hold it back", () => {
+    const h = hist({ ...missedHist, todayAttempts: 0 });
+    expect(buildQueue({ leads: [missed], history: { missed: h }, now: AFTERNOON }).order).toEqual(["missed"]);
+  });
+
+  test("once the callback is made it drops back to a normal chase-up", () => {
+    const made = hist({ ...missedHist, attempts: 4, lastAttemptAt: iso(TODAY, "09:00"), todayAttempts: 1,
+      todayFirstAttemptAt: iso(TODAY, "09:00"), todayLastAttemptAt: iso(TODAY, "09:00") });
+    const q = buildQueue({ leads: [missed], history: { missed: made }, now: AFTERNOON });
+    expect(q.group.missed).not.toBe("callback");
+    expect(q.order).toEqual([]);
+  });
+
+  test("several recent misses: longest waiting first", () => {
+    const a = { ...missed, id: "a", callback_scheduled_at: iso("2026-09-04", "15:00") };
+    const b = { ...missed, id: "b", callback_scheduled_at: iso("2026-09-06", "13:00") };
+    const early = hist({ ...missedHist, lastAttemptAt: iso("2026-09-03", "14:00") });
+    expect(buildQueue({ leads: [b, a], history: { a: early, b: early }, now: MORNING }).order).toEqual(["a", "b"]);
+  });
+
+  test("the old backlog (missed over 2 weeks ago) comes after new leads' rounds but before old no-answers", () => {
+    const backlog = { ...missed, id: "backlog", callback_scheduled_at: iso("2026-08-10", "15:00") };
+    const fresh = lead({ id: "fresh", status: "new", created_at: iso(TODAY, "08:00") });
+    const young = lead({ id: "young", status: "no_answer", created_at: iso("2026-09-06", "10:00") });
+    const oldNa = lead({ id: "old-na", status: "no_answer", created_at: iso("2026-08-01", "10:00") });
+    const q = buildQueue({ leads: [oldNa, backlog, young, fresh, missed], now: MORNING, history: {
+      missed: missedHist,
+      backlog: hist({ attempts: 3, firstCallAt: iso("2026-08-01", "11:00"), lastAttemptAt: iso("2026-08-09", "14:00") }),
+      young: hist({ attempts: 2, firstCallAt: iso("2026-09-06", "11:00"), lastAttemptAt: iso("2026-09-06", "11:01") }),
+      "old-na": hist({ attempts: 9, firstCallAt: iso("2026-08-01", "11:00"), lastAttemptAt: iso("2026-09-05", "15:00") }),
+    } });
+    expect(q.order).toEqual(["missed", "fresh", "young", "backlog", "old-na"]);
+  });
+
+  test("a city that is paused or full keeps the callback out", () => {
+    expect(buildQueue({ leads: [missed], history: { missed: missedHist }, now: MORNING, isPaused: () => true }).order).toEqual([]);
   });
 });
