@@ -6,6 +6,7 @@ import { groupBookingDays, type BookingGrouping } from "@/lib/booking-performanc
 import { APP_TIMEZONE, sydneyTodayISO } from "@/lib/timezone";
 import { addDays, type ReportingPeriod } from "@/lib/reporting-period";
 import { ReportingPeriodSelect } from "./ReportingPeriodSelect";
+import { ShowsByMonth } from "./ShowsByMonth";
 import "./booking-performance.css";
 
 const number = (value: number) => value.toLocaleString("en-AU");
@@ -14,7 +15,7 @@ const dateLabel = (date: string, monthOnly = false) => new Date(`${date}T12:00:0
 const monthLabel = (date: string) => new Date(`${date}T12:00:00Z`).toLocaleDateString("en-AU", { month: "long", year: "numeric", timeZone: "UTC" });
 const initials = (name: string) => name.trim().split(/\s+/).slice(0, 2).map(part => part[0]).join("").toUpperCase();
 
-export type BookingPerformanceTab = "bookings" | "conversion";
+export type BookingPerformanceTab = "bookings" | "conversion" | "shows";
 
 type ViewProps = {
   tab: BookingPerformanceTab;
@@ -50,6 +51,7 @@ export function BookingPerformanceView({ report, isAdmin, loading, error, onRetr
   const selectedRep = report?.reps.find(rep => rep.id === repId);
   const points = useMemo(() => groupBookingDays(report?.days ?? [], grouping, selectedRep?.id), [report?.days, grouping, selectedRep?.id]);
   const conversion = report?.conversion;
+  const tabKeys: BookingPerformanceTab[] = isAdmin ? ["bookings", "shows", "conversion"] : ["bookings", "conversion"];
   const conversionName = isAdmin ? "Nina" : conversion?.repName.split(/\s+/)[0] || "My";
   const conversionTitle = conversionName === "My" ? "My calls to bookings" : `${conversionName}'s calls to bookings`;
   const summaryCards = [
@@ -81,28 +83,30 @@ export function BookingPerformanceView({ report, isAdmin, loading, error, onRetr
     <div className="booking-report">
       <div className="booking-report-header">
         <div className="booking-report-intro"><span className="booking-section-icon"><TrendingUp size={18} /></span><div><h2>Booking performance</h2><p>A clear view of the work turning into bookings.</p></div></div>
-        <div className="booking-period-control"><CalendarDays size={15} /><ReportingPeriodSelect value={period} onChange={changePeriod} start={start} end={end} onStart={onStart} onEnd={onEnd} /></div>
+        {tab !== "shows" && <div className="booking-period-control"><CalendarDays size={15} /><ReportingPeriodSelect value={period} onChange={changePeriod} start={start} end={end} onStart={onStart} onEnd={onEnd} /></div>}
       </div>
       <div className="booking-tab-bar">
         <div className="booking-tabs" role="tablist" aria-label="Booking reports">
-          {(["bookings", "conversion"] as const).map((key, index) => <button type="button" key={key}
+          {tabKeys.map((key, index) => <button type="button" key={key}
             id={`booking-tab-${key}`} role="tab" aria-selected={tab === key} aria-controls={`booking-panel-${key}`} tabIndex={tab === key ? 0 : -1}
             onClick={() => onTab(key)} onKeyDown={event => {
               if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
               event.preventDefault();
-              const next = event.key === "Home" ? "bookings" : event.key === "End" ? "conversion" : index === 0 ? "conversion" : "bookings";
+              const last = tabKeys.length - 1;
+              const next = tabKeys[event.key === "Home" ? 0 : event.key === "End" ? last : event.key === "ArrowRight" ? (index + 1) % tabKeys.length : (index + last) % tabKeys.length];
               onTab(next); document.getElementById(`booking-tab-${next}`)?.focus();
             }}>
-            {key === "bookings" ? <TrendingUp size={15} /> : <PhoneOutgoing size={15} />}
-            {key === "bookings" ? "Booking overview" : conversionTitle}
-            <span className="booking-tab-count">{key === "bookings" ? report ? number(report.total) : "—" : percent(conversion?.percentage)}</span>
+            {key === "bookings" ? <TrendingUp size={15} /> : key === "shows" ? <Check size={15} /> : <PhoneOutgoing size={15} />}
+            {key === "bookings" ? "Booking overview" : key === "shows" ? "Shows per month" : conversionTitle}
+            {key !== "shows" && <span className="booking-tab-count">{key === "bookings" ? report ? number(report.total) : "—" : percent(conversion?.percentage)}</span>}
           </button>)}
         </div>
         <span className={`booking-freshness ${error ? "stale" : ""}`}>{report && !error ? <><span />Updated {new Date(report.asOf).toLocaleTimeString("en-AU", { timeZone: APP_TIMEZONE, hour: "numeric", minute: "2-digit" })}</> : error ? "Update unavailable" : "Updating…"}</span>
       </div>
-      {error && <div role="status" className="booking-notice">{report ? "Could not refresh. Showing the last loaded figures." : "Could not load booking performance. Check the selected dates and try again."} <button onClick={onRetry}>Retry</button></div>}
-      {loading && <div role="status" className="booking-loading"><div className="booking-chart-skeleton" /><span>Loading booking performance…</span></div>}
-      {report && <div role="tabpanel" id={`booking-panel-${tab}`} aria-labelledby={`booking-tab-${tab}`} tabIndex={0}>
+      {tab !== "shows" && error && <div role="status" className="booking-notice">{report ? "Could not refresh. Showing the last loaded figures." : "Could not load booking performance. Check the selected dates and try again."} <button onClick={onRetry}>Retry</button></div>}
+      {tab !== "shows" && loading && <div role="status" className="booking-loading"><div className="booking-chart-skeleton" /><span>Loading booking performance…</span></div>}
+      {tab === "shows" && isAdmin ? <div role="tabpanel" id="booking-panel-shows" aria-labelledby="booking-tab-shows" tabIndex={0}><ShowsByMonth /></div>
+      : report && <div role="tabpanel" id={`booking-panel-${tab}`} aria-labelledby={`booking-tab-${tab}`} tabIndex={0}>
         {tab === "bookings" ? <>
           <div className={`booking-charts ${!isAdmin ? "personal" : ""}`}>
             <div className="booking-trend">
