@@ -1,5 +1,6 @@
 import { useAuth } from "@/hooks/useAuth";
 import { PracticeRecordingsSection, RepBookingsSection } from "@/components/RecordingReviews";
+import { LearnFromNina } from "@/components/LearnFromNina";
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { FileAudio, Loader2, Search } from "lucide-react";
@@ -9,7 +10,12 @@ import { formatSydney } from "@/lib/timezone";
 
 export const Route = createFileRoute("/_dashboard/my-recordings")({
   component: RecordingLibrary,
+  // ?view=learn opens "Learn from Nina" straight away (a link to send a rep).
+  validateSearch: (search: Record<string, unknown>): { view?: "learn" } =>
+    search.view === "learn" ? { view: "learn" } : {},
 });
+
+const LEARN_VIEW = "Learn from Nina";
 
 const FONT = `"DM Sans", system-ui, -apple-system, sans-serif`;
 
@@ -34,13 +40,14 @@ function formatDuration(seconds: number | null | undefined): string {
 
 function RecordingLibrary() {
   const { role } = useAuth();
-  const [view, setView] = useState("My calls");
-  const views = ["My calls", "Practice calls", ...(role === "admin" ? ["Team bookings"] : [])];
+  const search = Route.useSearch();
+  const [view, setView] = useState(search.view === "learn" ? LEARN_VIEW : "My calls");
+  const views = ["My calls", LEARN_VIEW, "Practice calls", ...(role === "admin" ? ["Team bookings"] : [])];
   return <div className="min-h-0 flex-1 overflow-auto">
     <nav aria-label="Recording type" className="flex flex-wrap gap-2 px-5 pt-4">
       {views.map(item => <button key={item} aria-pressed={view === item} onClick={() => setView(item)} className="rounded-md border px-3 py-2 text-sm aria-pressed:bg-slate-800 aria-pressed:text-white">{item}</button>)}
     </nav>
-    {view === "My calls" ? <MyRecordingsPage /> : <div className="mx-auto max-w-5xl p-4">{view === "Practice calls" ? <PracticeRecordingsSection /> : role === "admin" && <RepBookingsSection />}</div>}
+    {view === "My calls" ? <MyRecordingsPage /> : <div className="mx-auto max-w-5xl p-4">{view === LEARN_VIEW ? <LearnFromNina /> : view === "Practice calls" ? <PracticeRecordingsSection /> : role === "admin" && <RepBookingsSection />}</div>}
   </div>;
 }
 
