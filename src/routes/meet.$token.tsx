@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
 import { useEffect, useRef } from "react";
 import { z } from "zod";
-import { videoEmbed } from "@/legal/lib/firm-meetings";
+import { videoEmbed, zoneLabel } from "@/legal/lib/firm-meetings";
 
 // The page a law firm opens from a meeting reminder text: the time, a big
 // "Join Google Meet" button and Peter's intro video at full quality.
@@ -27,7 +27,7 @@ export const Route = createFileRoute("/meet/$token")({
   loader: ({ params }) =>
     /^[0-9a-f]{32}$/.test(params.token) ? loadMeeting({ data: { token: params.token } }) : null,
   head: ({ loaderData }) => {
-    const title = loaderData ? `Our Google Meet — ${whenLong(loaderData.startsAt, loaderData.zone)}` : "Bold — your meeting";
+    const title = loaderData ? `Our Google Meet — ${whenLong(loaderData.startsAt, loaderData.zone)} ${zoneLabel(loaderData.zone)}` : "Bold — your meeting";
     const description = loaderData?.videoUrl
       ? `Watch ${loaderData.host.split(" ")[0]}'s quick video before we meet, and join from here.`
       : "Your meeting details and join link.";
@@ -54,13 +54,6 @@ function whenLong(at: string, zone: string) {
     hour: "numeric",
     minute: "2-digit",
   }).format(new Date(at));
-}
-function zoneName(at: string, zone: string) {
-  return (
-    new Intl.DateTimeFormat("en-AU", { timeZone: zone, timeZoneName: "long" })
-      .formatToParts(new Date(at))
-      .find((p) => p.type === "timeZoneName")?.value ?? zone
-  );
 }
 function calendarLink(m: { title: string; startsAt: string; endsAt: string; meetUrl: string | null }) {
   const f = (iso: string) => iso.replace(/[-:]/g, "").replace(/\.\d{3}/, "");
@@ -114,11 +107,11 @@ function MeetPage() {
           </p>
           <h1 className="mt-2 text-[28px] leading-tight font-semibold sm:text-4xl">
             {first ? `Hi ${first}, ` : ""}
-            {cancelled ? "this meeting was cancelled." : `we're meeting ${whenLong(m.startsAt, m.zone)}.`}
+            {cancelled ? "this meeting was cancelled." : `we're meeting ${whenLong(m.startsAt, m.zone)} ${zoneLabel(m.zone)}.`}
           </h1>
           {!cancelled && (
             <p className="mt-2 text-base text-white/60">
-              {zoneName(m.startsAt, m.zone)} · with {m.host}
+              with {m.host}
               {m.firmName ? ` · ${m.firmName}` : ""}
             </p>
           )}

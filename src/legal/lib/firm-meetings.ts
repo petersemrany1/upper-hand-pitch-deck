@@ -2,6 +2,7 @@
 // schedule and wording. Pure, so it can be tested without a database.
 import { localClock } from "../../../supabase/functions/_shared/appointment-confirmation";
 import { localInstant } from "./appointment-reminders";
+import { CRM_ZONES } from "./firm-deal";
 
 export type FirmMeetingReminderKind = "booked" | "day_before" | "nudge" | "morning" | "hour" | "ten";
 export type FirmMeetingStatus = "scheduled" | "cancelled" | "completed";
@@ -105,6 +106,14 @@ export function firstName(name: string | null | undefined) {
   return (name ?? "").trim().split(/\s+/)[0] || "there";
 }
 
+/** The plain-English name of a meeting's time zone, said in every text so a
+ *  firm in another state never has to guess ("Queensland time", "Perth time"). */
+export function zoneLabel(zone: string) {
+  if (zone === "Australia/Brisbane") return "Queensland time";
+  const city = CRM_ZONES[zone];
+  return city ? `${city} time` : zone;
+}
+
 function clock(at: string, zone: string) {
   return new Intl.DateTimeFormat("en-AU", { timeZone: zone, hour: "numeric", minute: "2-digit" })
     .format(new Date(at))
@@ -138,7 +147,7 @@ export function firmMeetingText(
   },
 ): string {
   const hi = firstName(input.contactName);
-  const when = whenPhrase(input.startsAt, input.zone, input.now);
+  const when = `${whenPhrase(input.startsAt, input.zone, input.now)} ${zoneLabel(input.zone)}`;
   const join = input.meetUrl ?? input.pageUrl;
   const host = firstName(input.hostName);
   const watch = input.hasVideo
@@ -154,7 +163,7 @@ export function firmMeetingText(
     case "morning":
       return `Morning ${hi}, we're on ${when} (Google Meet). Join here: ${join} - ${host}`;
     case "hour":
-      return `Hi ${hi}, see you in an hour (${clock(input.startsAt, input.zone)}). Join here: ${join}`;
+      return `Hi ${hi}, see you in an hour (${clock(input.startsAt, input.zone)} ${zoneLabel(input.zone)}). Join here: ${join}`;
     case "ten":
       return `Starting in 10 min, ${hi}. Join the Google Meet here: ${join}`;
   }

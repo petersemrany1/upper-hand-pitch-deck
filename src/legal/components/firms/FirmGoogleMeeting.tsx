@@ -398,9 +398,27 @@ export function MeetingDetails({
   );
 }
 
+/** "That's 11:30am Sydney for you" — so a time said for the firm's state is booked right. */
+function YourTime({ local, zone }: { local: string; zone: string }) {
+  if (!zone) return <p className="text-xs font-medium text-amber-600">Pick the firm's time zone: the time you type is their time.</p>;
+  let at: string;
+  try {
+    at = crmInstant(local, zone);
+  } catch {
+    return null;
+  }
+  const theirs = dealTime(at, zone);
+  if (zone === SYDNEY) return <p className="text-xs text-muted-foreground">Texts will say: {theirs.replace(/ Sydney$/, "")} Sydney time.</p>;
+  return (
+    <p className="text-xs text-muted-foreground">
+      Their time: {theirs}. <span className="font-semibold text-foreground">Yours: {dealTime(at, SYDNEY, false)}.</span>
+    </p>
+  );
+}
+
 function roundedNext(zone: string) {
   const at = new Date(Date.now() + 24 * 3_600_000);
-  const local = wallTime(at.toISOString(), zone);
+  const local = wallTime(at.toISOString(), zone || SYDNEY);
   return `${local.slice(0, 11)}10:00`;
 }
 
@@ -420,7 +438,7 @@ export function BookMeetingDialog({
   const client = useQueryClient();
   const book = useServerFn(bookFirmMeeting);
   const connect = useConnectGoogle();
-  const [zone, setZone] = useState(app.crm_meeting_zone && CRM_ZONES[app.crm_meeting_zone] ? app.crm_meeting_zone : SYDNEY);
+  const [zone, setZone] = useState(app.crm_meeting_zone && CRM_ZONES[app.crm_meeting_zone] ? app.crm_meeting_zone : "");
   const [title, setTitle] = useState(defaultMeetingTitle(app.firm_name, hostName));
   const [local, setLocal] = useState(roundedNext(zone));
   const [minutes, setMinutes] = useState(30);
@@ -497,7 +515,10 @@ export function BookMeetingDialog({
               </label>
               <label className="block space-y-1">
                 <span className="text-xs font-medium text-muted-foreground">Their time zone</span>
-                <select className={field} value={zone} onChange={(e) => setZone(e.target.value)}>
+                <select className={field} value={zone} onChange={(e) => setZone(e.target.value)} required>
+                  <option value="" disabled>
+                    Pick…
+                  </option>
                   {Object.entries(CRM_ZONES).map(([k, v]) => (
                     <option key={k} value={k}>
                       {v}
@@ -516,6 +537,7 @@ export function BookMeetingDialog({
                 </select>
               </label>
             </div>
+            <YourTime local={local} zone={zone} />
             <label className="block space-y-1">
               <span className="text-xs font-medium text-muted-foreground">Their email for the invite and confirmation</span>
               <input className={field} type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@firm.com.au" />
@@ -594,6 +616,7 @@ export function MoveMeetingDialog({ meeting, onClose }: { meeting: MeetingWithRe
               ))}
             </select>
           </div>
+          <YourTime local={local} zone={zone} />
           <p className="text-xs text-muted-foreground">They get a "locked in for the new time" text, then the usual reminders.</p>
           <div className="flex justify-end gap-2">
             <button type="button" className="rounded-md border border-border px-3 py-2" onClick={onClose}>

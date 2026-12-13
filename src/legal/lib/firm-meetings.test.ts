@@ -71,7 +71,7 @@ test("texts are short, personal and carry the right link", () => {
     now: Date.parse("2026-12-03T00:00:00Z"),
   };
   expect(firmMeetingText("booked", base)).toBe(
-    "Hi Sarah, Peter from Bold here. Our Google Meet is locked in for tomorrow at 2pm. I've recorded a quick video so you know exactly what we'll cover: https://theboldportal.com/meet/abc",
+    "Hi Sarah, Peter from Bold here. Our Google Meet is locked in for tomorrow at 2pm Sydney time. I've recorded a quick video so you know exactly what we'll cover: https://theboldportal.com/meet/abc",
   );
   expect(firmMeetingText("day_before", base)).toContain("Reply YES to confirm");
   expect(firmMeetingText("ten", { ...base, now: Date.parse("2026-12-04T02:50:00Z") })).toBe(
@@ -79,6 +79,26 @@ test("texts are short, personal and carry the right link", () => {
   );
   for (const k of ["booked", "day_before", "nudge", "morning", "hour", "ten"] as const)
     expect(firmMeetingText(k, base).length).toBeLessThan(320);
+});
+
+test("a Queensland firm is told the time in Queensland time", () => {
+  // Travis (Pradian): 10:30am Brisbane = 11:30am Sydney in summer.
+  const qld = {
+    contactName: "Travis Terracall",
+    hostName: "Peter Semrany",
+    startsAt: "2026-12-14T00:30:00Z",
+    zone: "Australia/Brisbane",
+    pageUrl: "https://theboldportal.com/meet/abc",
+    meetUrl: "https://meet.google.com/abc-defg-hij",
+    hasVideo: false,
+    now: Date.parse("2026-12-13T23:30:00Z"),
+  };
+  expect(firmMeetingText("hour", qld)).toBe(
+    "Hi Travis, see you in an hour (10:30am Queensland time). Join here: https://meet.google.com/abc-defg-hij",
+  );
+  expect(firmMeetingText("morning", qld)).toContain("today at 10:30am Queensland time");
+  const plan = planFirmMeetingReminders({ startsAt: qld.startsAt, zone: qld.zone, bookedAt: "2026-12-10T00:45:00Z" });
+  expect(plan.find((p) => p.kind === "hour")?.due_at).toBe("2026-12-13T23:30:00.000Z");
 });
 
 test("YES detection", () => {
