@@ -5,7 +5,7 @@ import { sydneyTodayISO } from "@/lib/timezone";
 
 const monthLabel = (month: string) => new Date(`${month}-01T12:00:00Z`).toLocaleDateString("en-AU", { month: "long", year: "numeric", timeZone: "UTC" });
 
-/** Shows per month, counted by the month they were booked, against the 35 floor. */
+/** Shows per appointment month, against the 35 floor. */
 export function ShowsByMonth() {
   const [months, setMonths] = useState<ShowsMonth[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -16,10 +16,10 @@ export function ShowsByMonth() {
   if (!months) return <div role="status" className="booking-loading"><span>Loading shows…</span></div>;
   const thisMonth = sydneyTodayISO().slice(0, 7);
   return <div className="booking-shows">
-    <p className="booking-shows-intro">Booked = bookings made between the 1st and the last day of that month (whatever day the appointment is for). Shows = how many of those people turned up. Target: <strong>{SHOWS_TARGET} shows</strong> a month.</p>
+    <p className="booking-shows-intro">Appointments = consults scheduled between the 1st and the last day of that month. Shows = how many of those people turned up. Target: <strong>{SHOWS_TARGET} shows</strong> a month.</p>
     <div className="booking-table-scroll" tabIndex={0} role="region" aria-label="Shows per month">
       <table>
-        <thead><tr><th scope="col">Month booked</th><th scope="col">Shows</th><th scope="col">Booked</th><th scope="col">Show rate</th><th scope="col">No-show / cancelled</th><th scope="col">No outcome yet</th></tr></thead>
+        <thead><tr><th scope="col">Month</th><th scope="col">Shows</th><th scope="col">Appointments</th><th scope="col">Show rate</th><th scope="col">No-show / cancelled</th><th scope="col">No outcome yet</th></tr></thead>
         <tbody>{months.map((m) => {
           const hit = m.showed >= SHOWS_TARGET;
           const inProgress = m.month === thisMonth;
