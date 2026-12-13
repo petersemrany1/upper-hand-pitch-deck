@@ -22,3 +22,31 @@ describe("shows per month (Peter, 2026-12-13)", () => {
     ]);
   });
 });
+
+describe("why a month missed 35 (Peter, 2026-12-13)", () => {
+  const m = (booked: number, showed: number, noShow: number, pending = 0) => ({ month: "2026-08", booked, showed, noShow, pending });
+  it("needs 47 appointments at a 75% show rate", async () => {
+    const { APPOINTMENTS_NEEDED } = await import("./shows-by-month");
+    expect(APPOINTMENTS_NEEDED).toBe(47);
+  });
+  it("blames appointments when the show rate was fine", async () => {
+    const { judgeMonth } = await import("./shows-by-month");
+    const v = judgeMonth(m(28, 22, 6), false);
+    expect(v.status).toBe("missed");
+    expect(v.reason).toBe("Not enough appointments (28 of 47 needed)");
+  });
+  it("blames the show rate when there were enough appointments", async () => {
+    const { judgeMonth } = await import("./shows-by-month");
+    expect(judgeMonth(m(50, 30, 20), false).reason).toBe("Show rate too low (60%, goal 75%)");
+  });
+  it("names both, and calls a hit a hit", async () => {
+    const { judgeMonth } = await import("./shows-by-month");
+    expect(judgeMonth(m(20, 10, 10), false).reason).toBe("Not enough appointments (20 of 47 needed) and show rate too low (50%, goal 75%)");
+    expect(judgeMonth(m(44, 37, 7), false)).toMatchObject({ status: "hit", reason: null });
+  });
+  it("projects open consults and marks the current month in progress", async () => {
+    const { judgeMonth } = await import("./shows-by-month");
+    expect(judgeMonth(m(53, 34, 14, 5), false)).toMatchObject({ status: "awaiting", projected: 38 });
+    expect(judgeMonth(m(44, 15, 7, 22), true)).toMatchObject({ status: "in_progress", reason: null });
+  });
+});
