@@ -9,7 +9,7 @@ test("confirmation names the invitee and gives the Sydney local time and direct 
   const mail = bookingEmail(meeting, "alex@example.com", "sender@example.com", "host@example.com");
   expect(mail?.text).toStartWith("Hi Alex,");
   expect(mail?.text).toMatch(/Tuesday.*8 December 2026.*7:00\s*pm/i);
-  expect(mail?.text).toContain("7:00 pm Sydney time");
+  expect(mail?.text).toContain("7:00 pm.");
   expect(mail?.text).toContain(meeting.meet_url);
   expect(mail?.replyTo).toBe("host@example.com");
 });

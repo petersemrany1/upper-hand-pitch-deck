@@ -1,4 +1,3 @@
-import { zoneLabel } from "./firm-meetings";
 type Meeting = {
   contact_email: string | null;
   contact_name: string | null;
@@ -19,7 +18,7 @@ export function bookingEmail(meeting: Meeting, recipient: string, sender: string
     from: sender, to: [recipient], replyTo, subject: `Meeting confirmation — ${meeting.title}`,
     text: [
       name ? `Hi ${name},` : "Hi,",
-      `Your Google Meet with BOLD is booked for ${when} ${zoneLabel(meeting.zone)}.`,
+      `Your Google Meet with BOLD is booked for ${when}.`,
       `Join the meeting here: ${meeting.meet_url}`,
       "If you need to change the time, just reply to this email.",
       "BOLD",

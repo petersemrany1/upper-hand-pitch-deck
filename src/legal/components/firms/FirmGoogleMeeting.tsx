@@ -408,7 +408,7 @@ function YourTime({ local, zone }: { local: string; zone: string }) {
     return null;
   }
   const theirs = dealTime(at, zone);
-  if (zone === SYDNEY) return <p className="text-xs text-muted-foreground">Texts will say: {theirs.replace(/ Sydney$/, "")} Sydney time.</p>;
+  if (zone === SYDNEY) return <p className="text-xs text-muted-foreground">Their time and yours: {theirs}.</p>;
   return (
     <p className="text-xs text-muted-foreground">
       Their time: {theirs}. <span className="font-semibold text-foreground">Yours: {dealTime(at, SYDNEY, false)}.</span>

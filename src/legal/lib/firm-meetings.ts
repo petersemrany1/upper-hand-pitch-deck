@@ -106,8 +106,8 @@ export function firstName(name: string | null | undefined) {
   return (name ?? "").trim().split(/\s+/)[0] || "there";
 }
 
-/** The plain-English name of a meeting's time zone, said in every text so a
- *  firm in another state never has to guess ("Queensland time", "Perth time"). */
+/** Plain-English name of a meeting's time zone ("Queensland time"). Firm-facing
+ *  wording does NOT use it: Peter wants just their own local time. */
 export function zoneLabel(zone: string) {
   if (zone === "Australia/Brisbane") return "Queensland time";
   const city = CRM_ZONES[zone];
@@ -147,7 +147,7 @@ export function firmMeetingText(
   },
 ): string {
   const hi = firstName(input.contactName);
-  const when = `${whenPhrase(input.startsAt, input.zone, input.now)} ${zoneLabel(input.zone)}`;
+  const when = whenPhrase(input.startsAt, input.zone, input.now);
   const join = input.meetUrl ?? input.pageUrl;
   const host = firstName(input.hostName);
   const watch = input.hasVideo
@@ -163,7 +163,7 @@ export function firmMeetingText(
     case "morning":
       return `Morning ${hi}, we're on ${when} (Google Meet). Join here: ${join} - ${host}`;
     case "hour":
-      return `Hi ${hi}, see you in an hour (${clock(input.startsAt, input.zone)} ${zoneLabel(input.zone)}). Join here: ${join}`;
+      return `Hi ${hi}, see you in an hour (${clock(input.startsAt, input.zone)}). Join here: ${join}`;
     case "ten":
       return `Starting in 10 min, ${hi}. Join the Google Meet here: ${join}`;
   }
