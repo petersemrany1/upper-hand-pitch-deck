@@ -121,3 +121,4 @@
 .booking-shows thead th { font-size:11px; color:#7d8490; font-weight:600; }
 .booking-shows .shows-hit { color:#2f7d5b; }
 .booking-shows .shows-miss { color:#c2410c; }
+.booking-shows .shows-progress { margin-left:8px; font-size:11px; font-weight:600; color:#b45309; background:#fef3c7; border-radius:999px; padding:2px 8px; }
