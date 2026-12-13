@@ -20,7 +20,7 @@ export function ShowsByMonth() {
     <div className="booking-table-scroll" tabIndex={0} role="region" aria-label="Shows per month">
       <table>
         <thead><tr><th scope="col">Month</th><th scope="col">Shows</th><th scope="col">Appointments</th><th scope="col">Show rate</th><th scope="col">No-show / cancelled</th><th scope="col">No outcome yet</th></tr></thead>
-        <tbody>{months.map((m) => {
+        <tbody>{months.filter((m) => m.month <= thisMonth).map((m) => {
           const hit = m.showed >= SHOWS_TARGET;
           const inProgress = m.month === thisMonth;
           const decided = m.showed + m.noShow;
