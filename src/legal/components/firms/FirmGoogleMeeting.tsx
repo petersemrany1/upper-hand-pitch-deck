@@ -4,12 +4,12 @@
 import { useMemo, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { CalendarPlus, Check, ChevronDown, ChevronUp, Copy, ExternalLink, Pause, Play, Video, X } from "lucide-react";
+import { CalendarPlus, Check, ChevronDown, ChevronUp, Copy, ExternalLink, Pause, Phone, Play, Video, X } from "lucide-react";
 import { toast } from "sonner";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/legal/components/ui/dialog";
 import type { FirmApplication } from "@/legal/lib/firm-applications";
 import { CRM_ZONES, SYDNEY, crmInstant, dealTime, wallTime } from "@/legal/lib/firm-deal";
-import { MEETING_LENGTHS, REMINDER_LABELS, defaultMeetingTitle } from "@/legal/lib/firm-meetings";
+import { MEETING_LENGTHS, REMINDER_LABELS, defaultMeetingTitle, type FirmCallType } from "@/legal/lib/firm-meetings";
 import {
   bookFirmMeeting,
   cancelFirmMeeting,
@@ -67,8 +67,12 @@ export function FirmGoogleMeeting({ app, compact = false }: { app: FirmApplicati
   return (
     <div className={`${collapsed ? "my-1 px-3 py-2" : "my-2 p-3"} rounded-lg border border-border bg-card text-sm`}>
       <div className="flex items-center gap-2">
-        <Video className="h-4 w-4 shrink-0 text-emerald-600" aria-hidden />
-        <strong className="shrink-0 font-semibold">Google Meet</strong>
+        {next?.call_type === "phone" ? (
+          <Phone className="h-4 w-4 shrink-0 text-emerald-600" aria-hidden />
+        ) : (
+          <Video className="h-4 w-4 shrink-0 text-emerald-600" aria-hidden />
+        )}
+        <strong className="shrink-0 font-semibold">{next?.call_type === "phone" ? "Phone call" : next ? "Google Meet" : "Meeting"}</strong>
         {collapsed && next && (
           <span className="min-w-0 truncate text-xs text-muted-foreground">
             {dealTime(next.starts_at, next.zone)}
@@ -101,7 +105,7 @@ export function FirmGoogleMeeting({ app, compact = false }: { app: FirmApplicati
             className="ml-auto inline-flex items-center gap-1 rounded-md bg-primary px-2.5 py-1.5 text-xs font-semibold text-primary-foreground"
             onClick={() => setBooking(true)}
           >
-            <CalendarPlus className="h-3.5 w-3.5" /> Book a Google Meet
+            <CalendarPlus className="h-3.5 w-3.5" /> Book a call
           </button>
         )}
       </div>
@@ -112,7 +116,7 @@ export function FirmGoogleMeeting({ app, compact = false }: { app: FirmApplicati
       ) : (
         !meetings.isLoading && (
           <p className="mt-1 text-xs text-muted-foreground">
-            No Google Meet booked. Booking one sends a calendar invite, a confirmation email and reminder texts.
+            No call booked. Book a Google Meet or a phone call: either way they get a calendar invite, a confirmation email and reminder texts.
           </p>
         )
       )}
@@ -324,6 +328,7 @@ export function MeetingDetails({
       {meeting.zone !== SYDNEY && <p className="text-xs text-muted-foreground">{dealTime(meeting.starts_at, SYDNEY, false)}</p>}
       <p className="mt-0.5 truncate text-xs text-muted-foreground" title={meeting.title}>
         {meeting.title}
+        {meeting.call_type === "phone" ? ` · you call ${meeting.call_phone ?? "their mobile"}` : ""}
         {meeting.contact_email ? ` · ${meeting.contact_email}` : ""}
         {meeting.source === "google" ? " · from Google Calendar" : ""}
       </p>
@@ -374,7 +379,7 @@ export function MeetingDetails({
           className="inline-flex items-center gap-1 rounded-md border border-destructive/40 px-2 py-1.5 text-xs text-destructive"
           disabled={cancelling.isPending}
           onClick={() => {
-            if (window.confirm("Cancel this Google Meet? Google will email the guests and the reminder texts stop.")) cancelling.mutate();
+            if (window.confirm("Cancel this call? Google will email the guests and the reminder texts stop.")) cancelling.mutate();
           }}
         >
           <X className="h-3.5 w-3.5" /> Cancel
@@ -439,7 +444,13 @@ export function BookMeetingDialog({
   const book = useServerFn(bookFirmMeeting);
   const connect = useConnectGoogle();
   const [zone, setZone] = useState(app.crm_meeting_zone && CRM_ZONES[app.crm_meeting_zone] ? app.crm_meeting_zone : "");
+  const [callType, setCallType] = useState<FirmCallType>("meet");
   const [title, setTitle] = useState(defaultMeetingTitle(app.firm_name, hostName));
+  const [titleEdited, setTitleEdited] = useState(false);
+  const pickType = (type: FirmCallType) => {
+    setCallType(type);
+    if (!titleEdited) setTitle(defaultMeetingTitle(app.firm_name, hostName, type));
+  };
   const [local, setLocal] = useState(roundedNext(zone));
   const [minutes, setMinutes] = useState(30);
   const [requestId] = useState(() => crypto.randomUUID());
@@ -464,6 +475,7 @@ export function BookMeetingDialog({
             .map((e) => e.trim())
             .filter(Boolean),
           agenda,
+          callType,
         },
       }),
     onSuccess: (m) => {
@@ -485,7 +497,7 @@ export function BookMeetingDialog({
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="legal-scope max-w-lg">
         <DialogHeader>
-          <DialogTitle>Book a Google Meet</DialogTitle>
+          <DialogTitle>Book a call</DialogTitle>
         </DialogHeader>
         {!connected ? (
           <div className="space-y-3 text-sm">
@@ -504,9 +516,44 @@ export function BookMeetingDialog({
           </div>
         ) : (
           <form className="space-y-3 text-sm" onSubmit={submit}>
+            <div className="grid grid-cols-2 gap-1 rounded-md border border-border p-1" role="radiogroup" aria-label="How you'll talk">
+              {([
+                ["meet", "Google Meet", Video],
+                ["phone", "Phone call", Phone],
+              ] as const).map(([type, label, Icon]) => (
+                <button
+                  key={type}
+                  type="button"
+                  role="radio"
+                  aria-checked={callType === type}
+                  onClick={() => pickType(type)}
+                  className={`inline-flex items-center justify-center gap-1.5 rounded px-2 py-1.5 text-xs font-semibold ${
+                    callType === type ? "bg-primary text-primary-foreground" : "text-muted-foreground"
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5" /> {label}
+                </button>
+              ))}
+            </div>
+            {callType === "phone" && (
+              <p className={`text-xs ${app.phone ? "text-muted-foreground" : "text-amber-600"}`}>
+                {app.phone
+                  ? `You call them on ${app.phone}. The invite and texts say you'll call that number. No Meet link.`
+                  : "Add their mobile number to the firm first: that's the number you'll call and where the texts go."}
+              </p>
+            )}
             <label className="block space-y-1">
               <span className="text-xs font-medium text-muted-foreground">Meeting name (what they see in their calendar)</span>
-              <input className={field} value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} required />
+              <input
+                className={field}
+                value={title}
+                onChange={(e) => {
+                  setTitle(e.target.value);
+                  setTitleEdited(true);
+                }}
+                maxLength={200}
+                required
+              />
             </label>
             <div className="grid grid-cols-2 gap-2">
               <label className="col-span-2 block space-y-1 sm:col-span-1">
@@ -558,7 +605,7 @@ export function BookMeetingDialog({
               <button type="button" className="rounded-md border border-border px-3 py-2" onClick={onClose}>
                 Cancel
               </button>
-              <button type="submit" disabled={save.isPending} className="inline-flex items-center gap-1 rounded-md bg-primary px-3 py-2 font-semibold text-primary-foreground disabled:opacity-50">
+              <button type="submit" disabled={save.isPending || (callType === "phone" && !app.phone)} className="inline-flex items-center gap-1 rounded-md bg-primary px-3 py-2 font-semibold text-primary-foreground disabled:opacity-50">
                 <Check className="h-4 w-4" /> {save.isPending ? "Booking…" : "Book and send invite"}
               </button>
             </div>
@@ -590,7 +637,7 @@ export function MoveMeetingDialog({ meeting, onClose }: { meeting: MeetingWithRe
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="legal-scope max-w-md">
         <DialogHeader>
-          <DialogTitle>Move the Google Meet</DialogTitle>
+          <DialogTitle>Move the call</DialogTitle>
         </DialogHeader>
         <form
           className="space-y-3 text-sm"

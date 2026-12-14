@@ -144,3 +144,27 @@ test("matches by email, work domain, firm name or person", () => {
   // A shared free-mail domain never links a stranger to a firm.
   expect(matchFirm("Intro", [{ email: "stranger@gmail.com" }], firms)).toBeNull();
 });
+
+test("phone calls: texts say you'll ring them, never a Meet link", () => {
+  const base = {
+    contactName: "Travis Smith",
+    hostName: "Peter Semrany",
+    startsAt: "2027-01-04T23:00:00Z", // 9am Tue 5 Jan, Queensland
+    zone: "Australia/Brisbane",
+    pageUrl: "https://theboldportal.com/meet/abc",
+    meetUrl: null,
+    hasVideo: false,
+    now: Date.parse("2026-12-14T00:00:00Z"),
+    callType: "phone" as const,
+  };
+  expect(firmMeetingText("booked", base)).toBe(
+    "Hi Travis, Peter from Bold here. Our phone call is locked in for Tue, 5 Jan at 9am. I'll call you on this number. The details: https://theboldportal.com/meet/abc",
+  );
+  expect(firmMeetingText("day_before", base)).toContain("Reply YES to confirm");
+  for (const k of ["booked", "day_before", "nudge", "morning", "hour", "ten"] as const) {
+    const text = firmMeetingText(k, base);
+    expect(text).not.toContain("Google Meet");
+    expect(text.length).toBeLessThan(320);
+  }
+  expect(defaultMeetingTitle("Pradian", "Peter Semrany", "phone")).toBe("Pradian × Bold — Peter (Phone call)");
+});

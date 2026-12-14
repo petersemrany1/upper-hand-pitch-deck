@@ -191,9 +191,22 @@ export function meetLink(event: GoogleEvent): string | null {
 
 export async function createMeetEvent(
   conn: GoogleConnection,
-  input: { title: string; startsAt: string; endsAt: string; zone: string; attendees: string[]; description: string; requestId: string },
+  input: {
+    title: string;
+    startsAt: string;
+    endsAt: string;
+    zone: string;
+    attendees: string[];
+    description: string;
+    requestId: string;
+    /** Set for a phone call: the invite shows where the call happens and gets no Meet link. */
+    phoneLocation?: string;
+  },
 ): Promise<GoogleEvent> {
   const eventId = input.requestId.replace(/-/g, "");
+  const how = input.phoneLocation
+    ? { location: input.phoneLocation }
+    : { conferenceData: { createRequest: { requestId: input.requestId, conferenceSolutionKey: { type: "hangoutsMeet" } } } };
   return calendar<GoogleEvent>(conn, "/events", {
     method: "POST",
     query: { conferenceDataVersion: "1", sendUpdates: "all" },
@@ -204,7 +217,7 @@ export async function createMeetEvent(
       start: { dateTime: input.startsAt, timeZone: input.zone },
       end: { dateTime: input.endsAt, timeZone: input.zone },
       attendees: input.attendees.map((email) => ({ email })),
-      conferenceData: { createRequest: { requestId: input.requestId, conferenceSolutionKey: { type: "hangoutsMeet" } } },
+      ...how,
       reminders: { useDefault: true },
       guestsCanModify: false,
     }),

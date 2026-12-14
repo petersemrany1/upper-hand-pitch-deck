@@ -89,7 +89,7 @@ export const listFirmMeetings = createServerFn({ method: "POST" })
 export const bookFirmMeeting = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator(
-    (d: { requestId?: string; applicationId: string; title: string; startsAt: string; minutes: number; zone: string; email: string | null; extraEmails: string[]; agenda: string }) =>
+    (d: { requestId?: string; applicationId: string; title: string; startsAt: string; minutes: number; zone: string; email: string | null; extraEmails: string[]; agenda: string; callType?: "meet" | "phone" }) =>
       z
         .object({
           requestId: uuid.optional(),
@@ -101,6 +101,7 @@ export const bookFirmMeeting = createServerFn({ method: "POST" })
           email: z.string().trim().email("Enter their email address to book the meeting."),
           extraEmails: z.array(z.string().trim().email()).max(10),
           agenda: z.string().max(2000),
+          callType: z.enum(["meet", "phone"]).default("meet"),
         })
         .parse(d),
   )

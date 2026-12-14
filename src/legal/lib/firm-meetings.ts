@@ -6,6 +6,8 @@ import { CRM_ZONES } from "./firm-deal";
 
 export type FirmMeetingReminderKind = "booked" | "day_before" | "nudge" | "morning" | "hour" | "ten";
 export type FirmMeetingStatus = "scheduled" | "cancelled" | "completed";
+/** How the meeting happens: a Google Meet video call, or Peter rings their mobile. */
+export type FirmCallType = "meet" | "phone";
 
 export const REMINDER_LABELS: Record<FirmMeetingReminderKind, string> = {
   booked: "Booking text + video",
@@ -144,12 +146,32 @@ export function firmMeetingText(
     meetUrl: string | null;
     hasVideo: boolean;
     now: number;
+    callType?: FirmCallType;
   },
 ): string {
   const hi = firstName(input.contactName);
   const when = whenPhrase(input.startsAt, input.zone, input.now);
   const join = input.meetUrl ?? input.pageUrl;
   const host = firstName(input.hostName);
+  if (input.callType === "phone") {
+    const details = input.hasVideo
+      ? `I've recorded a quick video so you know exactly what we'll cover: ${input.pageUrl}`
+      : `The details: ${input.pageUrl}`;
+    switch (kind) {
+      case "booked":
+        return `Hi ${hi}, ${host} from Bold here. Our phone call is locked in for ${when}. I'll call you on this number. ${details}`;
+      case "day_before":
+        return `Hi ${hi}, looking forward to our call ${when}. I'll ring you on this number. ${input.hasVideo ? `Worth a 2-minute watch before we chat: ${input.pageUrl} ` : ""}Reply YES to confirm, or let me know if another time suits better. - ${host}`;
+      case "nudge":
+        return `Hi ${hi}, just checking you're still good for our call ${when}? A quick YES is all I need. - ${host}`;
+      case "morning":
+        return `Morning ${hi}, I'll give you a call ${when}. - ${host}`;
+      case "hour":
+        return `Hi ${hi}, I'll call you in an hour (${clock(input.startsAt, input.zone)}). - ${host}`;
+      case "ten":
+        return `Calling you in 10 min, ${hi}. - ${host}`;
+    }
+  }
   const watch = input.hasVideo
     ? `I've recorded a quick video so you know exactly what we'll cover: ${input.pageUrl}`
     : `Your join link and details: ${input.pageUrl}`;
@@ -178,9 +200,16 @@ export function isConfirmation(body: string) {
     /^(👍|✅|👌)/u.test(t) || /\byes\b/.test(t);
 }
 
-export function defaultMeetingTitle(firmName: string | null | undefined, hostName: string) {
+export function defaultMeetingTitle(firmName: string | null | undefined, hostName: string, callType: FirmCallType = "meet") {
   const firm = (firmName ?? "").trim();
-  return firm ? `${firm} × Bold — ${firstName(hostName)} (Google Meet)` : `Bold — ${firstName(hostName)} (Google Meet)`;
+  const how = callType === "phone" ? "Phone call" : "Google Meet";
+  return firm ? `${firm} × Bold — ${firstName(hostName)} (${how})` : `Bold — ${firstName(hostName)} (${how})`;
+}
+
+/** Where the calendar invite says the call happens. */
+export function phoneCallLocation(hostName: string, phone: string | null | undefined) {
+  const number = (phone ?? "").trim();
+  return number ? `Phone call: ${firstName(hostName)} will call you on ${number}` : `Phone call: ${firstName(hostName)} will call you`;
 }
 
 export const MEETING_LENGTHS = [15, 20, 30, 45, 60] as const;

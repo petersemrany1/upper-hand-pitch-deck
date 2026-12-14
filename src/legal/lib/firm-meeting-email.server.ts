@@ -7,12 +7,12 @@ export type EmailStatus = { meeting_id: string; recipient: string; starts_at: st
 type EmailJob = EmailStatus & {
   id: string; attempts: number; first_attempt_at: string | null; next_attempt_at: string; mail: Mail | null;
   meeting: { contact_email: string | null; contact_name: string | null; title: string; starts_at: string; status: string;
-    meet_url: string | null; zone: string; owner_user_id: string };
+    meet_url: string | null; zone: string; owner_user_id: string; call_type?: "meet" | "phone" | null; call_phone?: string | null };
 };
 const TABLE = "legal_firm_meeting_emails";
 export async function sendMeetingEmails(admin: SupabaseClient, meetingId?: string) {
   const now = new Date().toISOString();
-  let q = admin.from(TABLE).select("*,meeting:legal_firm_meetings!inner(contact_email,contact_name,title,starts_at,status,meet_url,zone,owner_user_id)")
+  let q = admin.from(TABLE).select("*,meeting:legal_firm_meetings!inner(*)")
     .in("state", ["queued", "sending"]).lte("next_attempt_at", now).order("next_attempt_at").limit(meetingId ? 11 : 25);
   if (meetingId) q = q.eq("meeting_id", meetingId);
   const { data, error } = await q;

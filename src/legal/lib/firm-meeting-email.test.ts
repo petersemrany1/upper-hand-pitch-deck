@@ -23,3 +23,10 @@ test("waits until there is a real Meet link", () => {
   for (const link of [null, "", "https://example.com/test", "https://meet.google.com.example.org/fake"])
     expect(bookingEmail({ ...meeting, meet_url: link }, "alex@example.com", "from", "host")).toBeNull();
 });
+
+test("a phone call confirmation gives the number you'll ring, with no Meet link", () => {
+  const mail = bookingEmail({ ...meeting, meet_url: null, call_type: "phone", call_phone: "0412 345 678" }, "alex@example.com", "from", "host");
+  expect(mail?.text).toContain("Your phone call with BOLD is booked for");
+  expect(mail?.text).toContain("We'll call you on 0412 345 678.");
+  expect(mail?.text).not.toContain("meet.google.com");
+});

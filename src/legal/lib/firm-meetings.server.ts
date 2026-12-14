@@ -11,7 +11,9 @@ import {
   isConfirmation,
   firmMeetingText,
   planFirmMeetingReminders,
+  phoneCallLocation,
   reminderStillUseful,
+  type FirmCallType,
   type FirmMeetingReminderKind,
 } from "./firm-meetings";
 import {
@@ -41,6 +43,9 @@ export type FirmMeetingRow = {
   contact_name: string | null;
   contact_email: string | null;
   meet_url: string | null;
+  /** Missing until the 20261214 migration runs: treat as "meet". */
+  call_type?: FirmCallType | null;
+  call_phone?: string | null;
   status: "scheduled" | "cancelled" | "completed";
   version: number;
   version_changed_at: string;
@@ -198,6 +203,7 @@ export async function bookMeeting(input: {
   email: string | null;
   extraEmails: string[];
   agenda: string;
+  callType?: FirmCallType;
 }) {
   const conn = await getConnection(input.userId);
   if (!conn) throw new Error("Connect your Google Calendar first (Meetings tab).");
@@ -210,17 +216,23 @@ export async function bookMeeting(input: {
   const attendees = [...new Set([input.email, ...input.extraEmails].map((e) => e?.trim().toLowerCase()).filter(Boolean) as string[])];
   const contactName = [app.first_name, app.last_name].filter(Boolean).join(" ").trim() || null;
   if (!input.email?.trim()) throw new Error("Enter their email address to book the meeting.");
+  const phoneCall = input.callType === "phone";
+  const callPhone = app.phone?.trim() || null;
+  if (phoneCall && !callPhone) throw new Error("Add their mobile number first, so you know where to call and the texts can go out.");
   const admin = await db();
-  const seed = JSON.stringify([input.userId, app.id, input.requestId ?? randomUUID(), new Date(start).toISOString(), input.minutes, input.zone, input.title, attendees, input.agenda]);
+  const seed = JSON.stringify([input.userId, app.id, input.requestId ?? randomUUID(), new Date(start).toISOString(), input.minutes, input.zone, input.title, attendees, input.agenda, phoneCall ? "phone" : "meet"]);
   const digest = (purpose: string) => createHash("sha256").update(purpose + seed).digest("hex").slice(0, 32);
   const hex = digest("event");
   const id = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20)}`;
   const token = digest("page");
   const existing = must(await admin.from("legal_firm_meetings").select("id").eq("owner_user_id", input.userId).eq("source", "portal").eq("google_event_id", id.replace(/-/g, "")).maybeSingle());
   if (existing) return (await withReminders([await loadMeeting(existing.id)]))[0];
+  const host = await hostName(input.userId);
   const description = [
     input.agenda.trim(),
-    `Join and watch the quick intro video: ${meetingPageUrl(token)}`,
+    phoneCall
+      ? `${phoneCallLocation(host, callPhone)}.\n\nThe details and a quick intro video: ${meetingPageUrl(token)}`
+      : `Join and watch the quick intro video: ${meetingPageUrl(token)}`,
   ]
     .filter(Boolean)
     .join("\n\n");
@@ -232,6 +244,7 @@ export async function bookMeeting(input: {
     attendees,
     description,
     requestId: id,
+    ...(phoneCall ? { phoneLocation: phoneCallLocation(host, callPhone) } : {}),
   });
   const row = {
     id,
@@ -246,8 +259,10 @@ export async function bookMeeting(input: {
     contact_name: contactName,
     contact_email: attendees[0],
     booking_email_guests: attendees,
-    meet_url: meetLink(event),
+    meet_url: phoneCall ? null : meetLink(event),
     page_token: token,
+    // Only written for phone calls, so Meet bookings still work before the column exists.
+    ...(phoneCall ? { call_type: "phone", call_phone: callPhone } : {}),
   };
   const { error } = await admin.from("legal_firm_meetings").upsert(row, { onConflict: "id", ignoreDuplicates: true });
   if (error?.code === "23505") {
@@ -517,7 +532,7 @@ export async function syncCalendar(conn: GoogleConnection) {
     }
     const patch: Record<string, unknown> = {};
     if ((event.summary ?? m.title) !== m.title) patch.title = (event.summary ?? m.title).slice(0, 200);
-    if (link && link !== m.meet_url) patch.meet_url = link;
+    if (link && link !== m.meet_url && m.call_type !== "phone") patch.meet_url = link;
     if (Object.keys(patch).length)
       must(await admin.from("legal_firm_meetings").update({ ...patch, updated_at: new Date().toISOString() }).eq("id", m.id));
     if (Date.parse(startsAt) !== Date.parse(m.starts_at) || Date.parse(endsAt) !== Date.parse(m.ends_at) || m.status === "cancelled") {
@@ -714,6 +729,7 @@ export async function sendDueReminders(filter: { meetingId?: string } = {}) {
         meetUrl: m.meet_url,
         hasVideo: !!(m.video_url || defaultVideo),
         now,
+        callType: m.call_type === "phone" ? "phone" : "meet",
       });
       const messageId = randomUUID();
       const result = (await sendFirmText({ applicationId: m.application_id!, id: messageId, body, userId: m.owner_user_id })) as {
@@ -753,7 +769,9 @@ export async function meetingPage(token: string) {
     startsAt: m.starts_at,
     endsAt: m.ends_at,
     zone: m.zone,
-    meetUrl: m.meet_url,
+    meetUrl: m.call_type === "phone" ? null : m.meet_url,
+    callType: (m.call_type === "phone" ? "phone" : "meet") as FirmCallType,
+    callPhone: m.call_type === "phone" ? m.call_phone ?? null : null,
     firmName: app?.firm_name ?? null,
     contactName: m.contact_name,
     host: await hostName(m.owner_user_id),

@@ -27,10 +27,14 @@ export const Route = createFileRoute("/meet/$token")({
   loader: ({ params }) =>
     /^[0-9a-f]{32}$/.test(params.token) ? loadMeeting({ data: { token: params.token } }) : null,
   head: ({ loaderData }) => {
-    const title = loaderData ? `Our Google Meet — ${whenLong(loaderData.startsAt, loaderData.zone)}` : "Bold — your meeting";
+    const title = loaderData
+      ? `${loaderData.callType === "phone" ? "Our phone call" : "Our Google Meet"} — ${whenLong(loaderData.startsAt, loaderData.zone)}`
+      : "Bold — your meeting";
     const description = loaderData?.videoUrl
-      ? `Watch ${loaderData.host.split(" ")[0]}'s quick video before we meet, and join from here.`
-      : "Your meeting details and join link.";
+      ? `Watch ${loaderData.host.split(" ")[0]}'s quick video before we ${loaderData.callType === "phone" ? "talk" : "meet, and join from here"}.`
+      : loaderData?.callType === "phone"
+        ? "Your call details."
+        : "Your meeting details and join link.";
     return {
       meta: [
         { title },
@@ -55,13 +59,13 @@ function whenLong(at: string, zone: string) {
     minute: "2-digit",
   }).format(new Date(at));
 }
-function calendarLink(m: { title: string; startsAt: string; endsAt: string; meetUrl: string | null }) {
+function calendarLink(m: { title: string; startsAt: string; endsAt: string; meetUrl: string | null; callType?: string; callPhone?: string | null; host: string }) {
   const f = (iso: string) => iso.replace(/[-:]/g, "").replace(/\.\d{3}/, "");
   const q = new URLSearchParams({
     action: "TEMPLATE",
     text: m.title,
     dates: `${f(m.startsAt)}/${f(m.endsAt)}`,
-    details: m.meetUrl ? `Join: ${m.meetUrl}` : "",
+    details: m.callType === "phone" ? `${m.host.split(" ")[0]} will call you${m.callPhone ? ` on ${m.callPhone}` : ""}.` : m.meetUrl ? `Join: ${m.meetUrl}` : "",
   });
   return `https://calendar.google.com/calendar/render?${q}`;
 }
@@ -92,6 +96,7 @@ function MeetPage() {
   const live = Date.now() > Date.parse(m.startsAt) - 15 * 60_000 && Date.now() < Date.parse(m.endsAt);
   const over = m.status === "completed" || Date.now() > Date.parse(m.endsAt);
   const cancelled = m.status === "cancelled";
+  const phone = m.callType === "phone";
 
   return (
     <main className="min-h-screen bg-[#0b0b0c] text-white">
@@ -103,15 +108,19 @@ function MeetPage() {
 
         <section>
           <p className="text-sm font-medium uppercase tracking-[0.14em] text-emerald-400">
-            {cancelled ? "Meeting cancelled" : over ? "Meeting finished" : live ? "Happening now" : "Google Meet booked"}
+            {cancelled ? "Meeting cancelled" : over ? "Meeting finished" : live ? "Happening now" : phone ? "Phone call booked" : "Google Meet booked"}
           </p>
           <h1 className="mt-2 text-[28px] leading-tight font-semibold sm:text-4xl">
             {first ? `Hi ${first}, ` : ""}
-            {cancelled ? "this meeting was cancelled." : `we're meeting ${whenLong(m.startsAt, m.zone)}.`}
+            {cancelled
+              ? "this meeting was cancelled."
+              : phone
+                ? `I'll call you ${whenLong(m.startsAt, m.zone)}.`
+                : `we're meeting ${whenLong(m.startsAt, m.zone)}.`}
           </h1>
           {!cancelled && (
             <p className="mt-2 text-base text-white/60">
-              with {m.host}
+              {phone ? `${host} will call you${m.callPhone ? ` on ${m.callPhone}` : ""}` : `with ${m.host}`}
               {m.firmName ? ` · ${m.firmName}` : ""}
             </p>
           )}
@@ -144,7 +153,7 @@ function MeetPage() {
           </section>
         )}
 
-        {!cancelled && !over && m.meetUrl && (
+        {!cancelled && !over && !phone && m.meetUrl && (
           <a
             href={m.meetUrl}
             className="flex h-16 items-center justify-center rounded-2xl bg-emerald-500 text-lg font-semibold text-black shadow-lg shadow-emerald-500/20 active:scale-[0.99]"
