@@ -1,11 +1,16 @@
 // Ported from the Legal app (family-law-floater/src/components/pitch/ROICalculator.tsx). Re-run the port script to refresh.
 import { motion } from "framer-motion";
-import { useState } from "react";
+import { Calculator } from "lucide-react";
+import { useRef, useState } from "react";
 
 import { CONVERSION_OPTIONS, conversionValue, formatCurrency } from "./deck-utils";
+import { MatterValueModal } from "./MatterValueModal";
 import { ChapterLabel, Slide, SlideHeading, item } from "./SlideShell";
 
 const PACK_SIZES = [10, 20, 50, 100, 150];
+const MATTER_MIN = 5000;
+const MATTER_MAX = 90000;
+const MATTER_STEP = 2500;
 
 function labelForSignPerTen(signPerTen: number): string {
   const target = signPerTen / 10;
@@ -59,6 +64,10 @@ export function ROICalculator({
 }) {
   const signPerTen = signPerTenFromLabel(conversionLabel);
   const [packSize, setPackSize] = useState(10);
+  const [calculatorOpen, setCalculatorOpen] = useState(false);
+  const calculatorButtonRef = useRef<HTMLButtonElement>(null);
+  // A worked-out average can sit above the usual range; stretch the slider to fit it.
+  const matterMax = Math.max(MATTER_MAX, Math.ceil(matterValue / MATTER_STEP) * MATTER_STEP);
 
   const cost = packSize * pricePerShow;
   const clientsWhoSign = packSize * (signPerTen / 10);
@@ -87,13 +96,23 @@ export function ROICalculator({
               <input
                 id="roi-matter"
                 type="range"
-                min={5000}
-                max={90000}
-                step={2500}
-                value={Math.min(90000, Math.max(5000, matterValue))}
+                min={MATTER_MIN}
+                max={matterMax}
+                step={MATTER_STEP}
+                value={Math.min(matterMax, Math.max(MATTER_MIN, matterValue))}
                 onChange={(e) => onChange({ matterValue: Number(e.target.value) })}
                 className="deck-range"
               />
+              <button
+                ref={calculatorButtonRef}
+                type="button"
+                className="deck-roi-work-out"
+                aria-haspopup="dialog"
+                onClick={() => setCalculatorOpen(true)}
+              >
+                <Calculator aria-hidden="true" />
+                Not sure? Work it out together
+              </button>
             </div>
 
             <div className="deck-roi-control">
@@ -111,7 +130,9 @@ export function ROICalculator({
                 step={1}
                 value={signPerTen}
                 onChange={(e) =>
-                  onChange({ conversionLabel: labelForSignPerTen(Number(e.target.value)) })
+                  onChange({
+                    conversionLabel: labelForSignPerTen(Number(e.target.value)),
+                  })
                 }
                 className="deck-range"
               />
@@ -166,6 +187,15 @@ export function ROICalculator({
           </div>
         </motion.div>
       </div>
+
+      <MatterValueModal
+        open={calculatorOpen}
+        container={
+          calculatorButtonRef.current?.closest<HTMLElement>(".legal-pitch-deck-root") ?? null
+        }
+        onClose={() => setCalculatorOpen(false)}
+        onApply={(average) => onChange({ matterValue: average })}
+      />
     </Slide>
   );
 }
