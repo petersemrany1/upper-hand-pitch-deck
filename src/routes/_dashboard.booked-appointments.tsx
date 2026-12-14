@@ -167,10 +167,12 @@ export function BookedAppointmentsPage() {
   const twilio = useTwilioDevice(true);
   const myRepId = useCurrentRepId();
   const [repNames, setRepNames] = useState<Record<string, string>>({});
-  // Every rep sees every booking (Peter, 2026-12-10); only the rep who booked
-  // it, or an admin, can change it — the database enforces the same rule.
+  // Every rep sees every booking (Peter, 2026-12-10) and can reschedule any of
+  // them (Peter, 2026-12-14; the booker keeps the credit). Other changes stay
+  // with the rep who booked it, or an admin — the database enforces the same.
   const ownerProps = (r: Reminder) => ({
     canManage: role === "admin" || (!!myRepId && r.booking_rep_id === myRepId),
+    canReschedule: role === "admin" || !!myRepId,
     ownerName: r.booking_rep_id ? repNames[r.booking_rep_id]?.split(" ")[0] || null : null,
   });
 
@@ -544,10 +546,11 @@ function Section({ title, rows, renderCard }: { title: string; rows: Reminder[];
 }
 
 function Card({
-  r, today, onCall, onCancel, onNoShow, onShowedUp, onEditHandover, onReschedule, onRetrySms, busy, reminderSettings, deliveries, aiCalls, onRecordCall, canManage, ownerName,
+  r, today, onCall, onCancel, onNoShow, onShowedUp, onEditHandover, onReschedule, onRetrySms, busy, reminderSettings, deliveries, aiCalls, onRecordCall, canManage, canReschedule, ownerName,
 }: {
   r: Reminder;
   canManage: boolean;
+  canReschedule: boolean;
   ownerName: string | null;
   reminderSettings?: ClinicReminderSettings;
   deliveries: ReminderDelivery[];
@@ -676,8 +679,8 @@ function Card({
             </button>
           )}
 
-          {!canManage && <div style={{ fontSize: 11, color: COLOR.grey, textAlign: "right" }}>{ownerName ? `${ownerName}'s booking` : "Another rep's booking"} · view only</div>}
-          {canManage && !isFinalised && r.appointment_id && <button onClick={onReschedule} disabled={busy} style={{fontSize:12,fontWeight:600,color:COLOR.coral,background:COLOR.coralBg,border:`1px solid ${COLOR.coral}`,borderRadius:8,padding:"8px 14px"}}>Reschedule</button>}
+          {!canManage && <div style={{ fontSize: 11, color: COLOR.grey, textAlign: "right" }}>{ownerName ? `${ownerName}'s booking` : "Another rep's booking"}{canReschedule && !isFinalised ? "" : " · view only"}</div>}
+          {canReschedule && !isFinalised && r.appointment_id && <button onClick={onReschedule} disabled={busy} style={{fontSize:12,fontWeight:600,color:COLOR.coral,background:COLOR.coralBg,border:`1px solid ${COLOR.coral}`,borderRadius:8,padding:"8px 14px"}}>Reschedule</button>}
           {!canManage ? null : showOutcomeButtons ? (
             <div style={{ display: "flex", gap: 6 }}>
               <button
@@ -734,12 +737,12 @@ function Card({
       {emailEvent?.email_status && <div style={{fontSize:12,marginTop:12,padding:10,background:COLOR.greyBg,borderRadius:8}}>
         Clinic email to {emailEvent.email_to}: {emailEvent.email_status === "accepted" ? "accepted for sending" : emailEvent.email_status === "sending" ? "sending — check delivery if this persists" : emailEvent.email_status}.
         {emailEvent.email_error && <span> {emailEvent.email_error}</span>}
-        {canManage && ["pending","failed"].includes(emailEvent.email_status) && r.status === "confirmed" && r.booking_date === emailEvent.new_date && r.booking_time?.slice(0,5) === emailEvent.new_time.slice(0,5) && <button disabled={emailBusy} onClick={async()=>{if(emailBusy||!emailEvent)return;setEmailBusy(true);try{const result=await retryRescheduleEmail({data:{eventId:emailEvent.id}});setEmailResult(result);result.status==="accepted"?toast.success("Clinic email accepted for sending"):toast.warning(result.error||"Check email delivery");}catch(e){toast.error(e instanceof Error?e.message:"Could not send clinic email");}finally{setEmailBusy(false);}}} style={{marginLeft:8,textDecoration:"underline"}}>{emailBusy?"Sending…":"Send clinic email"}</button>}
+        {canReschedule && ["pending","failed"].includes(emailEvent.email_status) && r.status === "confirmed" && r.booking_date === emailEvent.new_date && r.booking_time?.slice(0,5) === emailEvent.new_time.slice(0,5) && <button disabled={emailBusy} onClick={async()=>{if(emailBusy||!emailEvent)return;setEmailBusy(true);try{const result=await retryRescheduleEmail({data:{eventId:emailEvent.id}});setEmailResult(result);result.status==="accepted"?toast.success("Clinic email accepted for sending"):toast.warning(result.error||"Check email delivery");}catch(e){toast.error(e instanceof Error?e.message:"Could not send clinic email");}finally{setEmailBusy(false);}}} style={{marginLeft:8,textDecoration:"underline"}}>{emailBusy?"Sending…":"Send clinic email"}</button>}
       </div>}
       {r.reschedule_event && <div style={{fontSize:12,marginTop:12,padding:10,background:COLOR.greyBg,borderRadius:8}}>
         Rescheduled by {r.reschedule_event.actor_name} · Patient text: {r.reschedule_event.sms_status === "accepted" ? "accepted for sending" : r.reschedule_event.sms_status === "sending" ? "sending — check the inbox if this persists" : r.reschedule_event.sms_status}.
         {r.reschedule_event.sms_error && <span> {r.reschedule_event.sms_error}</span>}
-        {canManage && ["pending","failed"].includes(r.reschedule_event.sms_status) && r.booking_date === r.reschedule_event.new_date && r.booking_time?.slice(0,5) === r.reschedule_event.new_time.slice(0,5) && <button onClick={onRetrySms} style={{marginLeft:8,textDecoration:"underline"}}>Send confirmation</button>}
+        {canReschedule && ["pending","failed"].includes(r.reschedule_event.sms_status) && r.booking_date === r.reschedule_event.new_date && r.booking_time?.slice(0,5) === r.reschedule_event.new_time.slice(0,5) && <button onClick={onRetrySms} style={{marginLeft:8,textDecoration:"underline"}}>Send confirmation</button>}
       </div>}
       {/* Footer */}
       <div style={{
