@@ -190,6 +190,8 @@ export type Offer = {
   company: Company;
   templateVersion: string;
   templateDigest: string;
+  /** "sans": cover heading lines are redrawn in Helvetica to match the firm name. Older offers keep their original bytes. */
+  coverStyle?: "sans";
   proposal: "draft" | "sent" | "withdrawn" | "revision_requested" | "declined";
   signature: "not_started" | "pending" | "awaiting_peter" | "executed";
   details?: FirmDetails;

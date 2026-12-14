@@ -117,6 +117,18 @@ export async function generateDocument(o: Offer) {
   }
   const regular = await pdf.embedFont(StandardFonts.Helvetica),
     bold = await pdf.embedFont(StandardFonts.HelveticaBold);
+  // The cover template set "Family Law Marketing Proposal" and "Created for" in a fallback serif,
+  // while the firm name is stamped in Helvetica. New offers redraw those lines so the cover matches.
+  if (revised && o.coverStyle === "sans") {
+    const cover = pdf.getPage(0);
+    const h = cover.getHeight();
+    const white = rgb(1, 1, 1);
+    const ink = rgb(0x25 / 255, 0x25 / 255, 0x25 / 255);
+    cover.drawRectangle({ x: 40, y: h - 296, width: 420, height: 40, color: white });
+    cover.drawRectangle({ x: 40, y: h - 530, width: 60, height: 16, color: white });
+    cover.drawText("Family Law Marketing Proposal", { x: 44, y: h - 260 - 29, size: 29, font: bold, color: ink });
+    cover.drawText("Created for", { x: 44, y: h - 517.4 - 10, size: 10, font: regular, color: ink });
+  }
   for (const f of mergeFields) {
     if (revised && f.page === 0 && f.pattern === "{{preparedBy}}") continue;
     const text = f.pattern.replace(

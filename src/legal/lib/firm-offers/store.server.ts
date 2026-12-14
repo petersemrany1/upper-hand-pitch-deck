@@ -111,6 +111,7 @@ export async function createDraft(raw: OfferDraft, upload?: import("./uploaded-a
     timezone: draft.timezone ?? "Australia/Sydney",
     reminderOwner: "bold_offer_v1",
     activity: [{ at: new Date().toISOString(), kind: "Draft saved" }],
+    coverStyle: "sans",
   };
   // Validate all PDF text fits before persisting a new revision.
   if (upload) {
