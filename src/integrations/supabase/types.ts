@@ -5746,6 +5746,8 @@ export type Database = {
         Row: {
           application_id: string | null
           booking_email_guests: string[] | null
+          call_phone: string | null
+          call_type: string
           confirmed_at: string | null
           contact_email: string | null
           contact_name: string | null
@@ -5780,6 +5782,8 @@ export type Database = {
         Insert: {
           application_id?: string | null
           booking_email_guests?: string[] | null
+          call_phone?: string | null
+          call_type?: string
           confirmed_at?: string | null
           contact_email?: string | null
           contact_name?: string | null
@@ -5813,6 +5817,8 @@ export type Database = {
         Update: {
           application_id?: string | null
           booking_email_guests?: string[] | null
+          call_phone?: string | null
+          call_type?: string
           confirmed_at?: string | null
           contact_email?: string | null
           contact_name?: string | null

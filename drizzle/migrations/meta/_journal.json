@@ -379,6 +379,13 @@
       "when": 1796875200001,
       "tag": "0053_apply_pending_migrations",
       "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "7",
+      "when": 1797209928460,
+      "tag": "0054_firm_meeting_phone_calls",
+      "breakpoints": true
     }
   ]
 }
