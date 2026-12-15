@@ -129,8 +129,12 @@ export function FirmCallSheet({
           </Script>
           <p className="crm-coach-note">Pause and let them answer.</p>
           <Script>
-            Good, thanks. Thanks for submitting a form on our ad about vetted family law clients.
-            You’re looking for some more family law clients, are you?
+            Good, thanks. The reason I’m calling is that you made a Facebook enquiry about family
+            law clients, and the purpose of this call is to learn more about your firm, see if
+            you’re a good fit, and answer your questions. But just to be transparent, we do
+            currently have a waitlist and we’re quite selective with who we partner with. We just
+            want to make sure it’s all going to make sense. So maybe tell me a bit about what the
+            situation is at the moment, and we can go from there.
           </Script>
         </Section>
         <Section number={3} title="Discovery" active={tab === 2} idBase={tabsId}>
