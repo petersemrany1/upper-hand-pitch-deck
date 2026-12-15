@@ -451,3 +451,10 @@ export async function saveSetterLine(input: { number: string; name: string }) {
   );
   return setterLineSetup();
 }
+
+/** Buys a new Australian mobile in Twilio and makes it the setter line (admin, with a confirm in the UI). */
+export async function buySetterLine(name: string) {
+  const { buyAuMobileNumber } = await import("./phone-numbers.server");
+  const bought = await buyAuMobileNumber(`Bold-SetterLine-${Date.now()}`);
+  return saveSetterLine({ number: bought.number, name });
+}

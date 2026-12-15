@@ -247,3 +247,13 @@ export const setSetterLine = createServerFn({ method: "POST" })
     const { saveSetterLine } = await import("./firm-setter-texts.server");
     return saveSetterLine(data);
   });
+
+export const buyNewSetterLine = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: { name: string }) => z.object({ name: z.string().trim().min(2).max(30) }).parse(d))
+  .handler(async ({ context, data }) => {
+    await assertFirmPipelineAccess(context.supabase);
+    await assertAdmin(context.supabase as unknown as import("@supabase/supabase-js").SupabaseClient);
+    const { buySetterLine } = await import("./firm-setter-texts.server");
+    return buySetterLine(data.name);
+  });

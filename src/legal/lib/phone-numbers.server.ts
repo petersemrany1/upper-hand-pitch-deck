@@ -75,7 +75,9 @@ type AvailableNumber = {
   capabilities?: Record<string, boolean>;
 };
 
-export async function buyAuMobileNumber(): Promise<{ number: string; sid: string; friendlyName: string }> {
+export async function buyAuMobileNumber(
+  label = `LegalGroup-Pool-${Date.now()}`,
+): Promise<{ number: string; sid: string; friendlyName: string }> {
   const { accountSid } = twilioEnv();
 
   // 1. Search AU mobile inventory with all capabilities.
@@ -172,7 +174,7 @@ export async function buyAuMobileNumber(): Promise<{ number: string; sid: string
 
   // 4. Purchase, wired to this project's inbound webhooks.
   const base = publicBaseUrl();
-  const friendlyName = `LegalGroup-Pool-${Date.now()}`;
+  const friendlyName = label;
   const purchase = await twilioRequest(`${API_BASE}/Accounts/${accountSid}/IncomingPhoneNumbers.json`, {
     method: "POST",
     body: {

@@ -7,7 +7,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { MessageSquare } from "lucide-react";
 import { toast } from "sonner";
-import { getSetterLineSetup, setSetterLine } from "@/legal/lib/firm-meetings.functions";
+import { buyNewSetterLine, getSetterLineSetup, setSetterLine } from "@/legal/lib/firm-meetings.functions";
 
 export function SetterLineSetting() {
   const get = useServerFn(getSetterLineSetup);
@@ -26,6 +26,16 @@ export function SetterLineSetting() {
     mutationFn: () => save({ data: { number, name } }),
     onSuccess: () => {
       toast.success("Setter line saved");
+      void client.invalidateQueries({ queryKey: ["setter-line-setup"] });
+      void client.invalidateQueries({ queryKey: ["firm-conversation"] });
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+  const buy = useServerFn(buyNewSetterLine);
+  const buying = useMutation({
+    mutationFn: () => buy({ data: { name } }),
+    onSuccess: (r) => {
+      toast.success(`New setter line ${r.line?.number ?? ""} is ready`);
       void client.invalidateQueries({ queryKey: ["setter-line-setup"] });
       void client.invalidateQueries({ queryKey: ["firm-conversation"] });
     },
@@ -92,10 +102,26 @@ export function SetterLineSetting() {
               {mutation.isPending ? "Saving…" : "Save"}
             </button>
           </div>
-          {!free.length && (
-            <p className="mt-2 text-xs text-amber-700">
-              No spare Bold mobile in Twilio. Every number is already a Sales Call, Legal pool or direct number.
-            </p>
+          {!line && (
+            <div className="mt-2 text-xs">
+              {!free.length && (
+                <p className="text-amber-700">
+                  No spare Bold mobile in Twilio. Every number is already a Sales Call, Legal pool or direct number.
+                </p>
+              )}
+              <button
+                type="button"
+                className="mt-1 font-semibold underline disabled:opacity-50"
+                disabled={buying.isPending || name.trim().length < 2}
+                onClick={() =>
+                  window.confirm(
+                    `Buy a new Australian mobile from Twilio for the setter line (texts signed "${name.trim()}")? It adds a monthly number fee to the Twilio bill.`,
+                  ) && buying.mutate()
+                }
+              >
+                {buying.isPending ? "Buying…" : "Buy a new number for the setter line"}
+              </button>
+            </div>
           )}
         </>
       )}
