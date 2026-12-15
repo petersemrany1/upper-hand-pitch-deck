@@ -33,8 +33,8 @@ const INCLUDED = [
   },
   {
     Icon: BadgeCheck,
-    title: "Every client is checked",
-    copy: "$750k+ in net assets, or $50k savings plus a parenting matter. Or eligible for JustFund.",
+    title: "Every client can afford a lawyer",
+    copy: "They have $750k+ in net assets, or $50k+ in savings plus a parenting matter. Or they’re eligible for JustFund.",
   },
   {
     Icon: CalendarCheck,

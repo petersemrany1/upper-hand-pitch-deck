@@ -298,8 +298,8 @@ export function FirmCallSheet({
             </li>
             <li>
               <p>
-                We check every client: $750k in net assets, or $50k in savings plus a parenting
-                matter. Or they’re eligible for JustFund.
+                We check every client can afford a lawyer: $750k+ in net assets, or $50k+ in savings
+                plus a parenting matter. Or they’re eligible for JustFund.
               </p>
             </li>
             <li>
