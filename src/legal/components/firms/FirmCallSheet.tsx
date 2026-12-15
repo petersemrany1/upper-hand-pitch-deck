@@ -160,34 +160,52 @@ export function FirmCallSheet({
           </ol>
         </Section>
         <Section number={4} title="Our offer" active={tab === 3} idBase={tabsId}>
+          <p className="crm-coach-note">
+            <strong>Only if they ask</strong> how it started:
+          </p>
           <Script>
             We started as a traditional marketing company. We were generating thousands of leads,
-            but firms still weren’t getting the quality they needed. So we niched down to family law
-            and built a pay-per-show model.
+            but the problem was you still had to call them, vet them, and get through all the people
+            who can’t afford it or don’t answer their phone. So we niched down to family law and
+            built a pay-per-show model.
           </Script>
-          <Script>
-            The missing step was qualification. We run our own ads, with our own in-house actors and
-            studio. Then our Australian sales team spends 40 minutes to an hour on the phone doing a
-            deep discovery.
-          </Script>
-          <div className="crm-offer-checks">
-            <p>We check three things:</p>
-            <ol>
-              <li>
-                <strong>They can afford a lawyer.</strong>
-              </li>
-              <li>
-                <strong>They know how they’ll fund it.</strong>
-              </li>
-              <li>
-                <strong>They know your price.</strong> We tell them upfront what you charge.
-              </li>
-            </ol>
-          </div>
-          <Script>
-            They also need to be ready to act now. We ask for a $75 booking fee to make sure they’re
-            serious, then book them into your calendar. You only pay when they show up.
-          </Script>
+          <p className="crm-coach-note">Then, to put it simply:</p>
+          <ol className="crm-readalong-questions">
+            <li>
+              <p>
+                We create and film all the ads, on a regular basis. You don’t need to send us
+                anything.
+              </p>
+            </li>
+            <li>
+              <p>
+                We run them under our own brand, and we pay for all the advertising: Facebook,
+                Instagram and Google. That risk is on us.
+              </p>
+            </li>
+            <li>
+              <p>Every client has a proper phone call with our team before they’re booked.</p>
+            </li>
+            <li>
+              <p>
+                We check every client has at least $750k in net assets, or $50k in savings plus a
+                parenting matter. So they either have the money to afford you, or they’re eligible
+                for JustFund.
+              </p>
+            </li>
+            <li>
+              <p>
+                They pay a deposit to book, so they’re serious about turning up. And we tell them
+                your price, so they know what it costs before they meet you.
+              </p>
+            </li>
+            <li>
+              <p>We call them before the appointment, not just a text to confirm.</p>
+            </li>
+            <li>
+              <p>The smallest start is 10 clients. No lock-in past that.</p>
+            </li>
+          </ol>
         </Section>
         <Section number={5} title="Next step" active={tab === 4} idBase={tabsId}>
           <p className="crm-coach-note">Only confirm capacity once it’s been checked.</p>
