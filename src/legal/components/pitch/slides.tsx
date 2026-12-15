@@ -50,7 +50,6 @@ const INCLUDED = [
 export function OfferSlide({ pricePerShow }: { pricePerShow: number }) {
   return (
     <Slide>
-      <ChapterLabel>The Offer</ChapterLabel>
       <motion.div variants={item} className="deck-offer-price">
         <p className="deck-offer-lead">Each vetted client costs</p>
         <p className="deck-offer-figure">
@@ -74,12 +73,6 @@ export function OfferSlide({ pricePerShow }: { pricePerShow: number }) {
             </li>
           ))}
         </ul>
-        <p className="deck-offer-start">
-          <ShieldCheck aria-hidden="true" />
-          <span>
-            <strong>Start with 10 clients.</strong> No lock-in past that.
-          </span>
-        </p>
       </motion.div>
     </Slide>
   );
