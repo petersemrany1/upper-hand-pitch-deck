@@ -6543,6 +6543,83 @@ export type Database = {
           },
         ]
       }
+      legal_firm_setter_texts: {
+        Row: {
+          application_id: string
+          body: string | null
+          created_at: string
+          due_at: string
+          error: string | null
+          event_key: string
+          host_name: string | null
+          how: Json | null
+          id: string
+          kind: string
+          message_id: string | null
+          sent_at: string | null
+          starts_at: string | null
+          state: string
+          zone: string
+        }
+        ComputedFields: never
+        Insert: {
+          application_id: string
+          body?: string | null
+          created_at?: string
+          due_at: string
+          error?: string | null
+          event_key: string
+          host_name?: string | null
+          how?: Json | null
+          id?: string
+          kind: string
+          message_id?: string | null
+          sent_at?: string | null
+          starts_at?: string | null
+          state?: string
+          zone?: string
+        }
+        Update: {
+          application_id?: string
+          body?: string | null
+          created_at?: string
+          due_at?: string
+          error?: string | null
+          event_key?: string
+          host_name?: string | null
+          how?: Json | null
+          id?: string
+          kind?: string
+          message_id?: string | null
+          sent_at?: string | null
+          starts_at?: string | null
+          state?: string
+          zone?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "legal_firm_setter_texts_application_id_fkey"
+            columns: ["application_id"]
+            isOneToOne: false
+            referencedRelation: "legal_crm_firm_overview"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "legal_firm_setter_texts_application_id_fkey"
+            columns: ["application_id"]
+            isOneToOne: false
+            referencedRelation: "legal_firm_applications"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "legal_firm_setter_texts_application_id_fkey"
+            columns: ["application_id"]
+            isOneToOne: false
+            referencedRelation: "legal_firm_video_preparation"
+            referencedColumns: ["application_id"]
+          },
+        ]
+      }
       legal_firm_trading_hours: {
         Row: {
           close_time: string | null
@@ -11587,6 +11664,7 @@ export type Database = {
         Args: { p_order?: string }
         Returns: Json
       }
+      legal_claim_firm_setter_text: { Args: { p_id: string }; Returns: boolean }
       legal_claim_firm_wa: {
         Args: { p_job: string; p_variant: string }
         Returns: string
