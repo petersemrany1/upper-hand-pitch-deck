@@ -208,23 +208,34 @@ export function FirmCallSheet({
           </ol>
         </Section>
         <Section number={5} title="Next step" active={tab === 4} idBase={tabsId}>
-          <p className="crm-coach-note">Only confirm capacity once it’s been checked.</p>
+          <p className="crm-coach-note">Say why you can’t say yes on the spot:</p>
           <Script>
-            We’ve had an enormous influx of lawyers responding to our ads. So I guess the goal today
-            is to understand your firm and what you’re trying to achieve.
+            The main thing for us is, when we take on a new firm, we go through everything they
+            offer, which is what we’ve just covered. Then we look at our existing firms and the
+            numbers we’ve promised them, how many shows we’re delivering each month. And then we
+            make sure we can actually hit the number you need.
           </Script>
-          <Script>I’ll take this back to the team and go through it with them.</Script>
+          <p className="crm-coach-note">Confirm their number:</p>
           <Script>
-            In the meantime, let’s book a Zoom so you can meet Peter, who I report to. He’s the best
-            person to answer any final questions and discuss possible next steps.
+            So from what you were saying, ideally you’d be looking for about [X] consults a month, is
+            that right?
           </Script>
-          <Script>We’ll prepare a proposal for that meeting.</Script>
-          <Script>Will you be making the decision, or should anyone else join us?</Script>
-          <Script>Let me check Peter’s availability. What time works best for you?</Script>
-          <p className="crm-coach-note">
-            Before booking: confirm all decision makers can attend. Record the time and next
-            actions, then send the invite.
-          </p>
+          <p className="crm-coach-note">Take it to the team and book the next call:</p>
+          <Script>
+            Great. I’m going to take all this to our team and go through it with them. Then let’s
+            find a time to meet so I can go through our thoughts with you. What are your movements
+            looking like next week?
+          </Script>
+          <p className="crm-coach-note">Lock in the time:</p>
+          <Script>
+            How about [day] at [time]? Great. I’ll send through a calendar invitation for [day] at
+            [time].
+          </Script>
+          <p className="crm-coach-note">Say why there’s a gap:</p>
+          <Script>
+            That gives me a couple of days to go through everything, come back with any questions,
+            and then we can talk about what the options are when we meet.
+          </Script>
         </Section>
         <Section number={6} title="Price" active={tab === 5} idBase={tabsId}>
           <Script>
