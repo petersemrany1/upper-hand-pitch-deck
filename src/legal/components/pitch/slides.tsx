@@ -2,159 +2,84 @@
 import { motion } from "framer-motion";
 import {
   ArrowRight,
+  BadgeCheck,
   CalendarCheck,
-  Check,
+  Clapperboard,
   Megaphone,
   Phone,
+  PhoneCall,
   ShieldCheck,
-  Wallet,
-  X,
 } from "lucide-react";
 
-import {
-  DERISK_ILLUSTRATIVE,
-  conversionValue,
-  formatCurrency,
-  roundToThousand,
-} from "./deck-utils";
+import { DERISK_ILLUSTRATIVE, formatCurrency } from "./deck-utils";
 import { ChapterLabel, Slide, SlideHeading, item } from "./SlideShell";
 
-export function CoverSlide() {
-  return (
-    <Slide>
-      <motion.h1 variants={item} className="deck-cover-title">
-        Guarantee a client
-        <br />
-        who shows up at your firm
-        <br />
-        and can afford you!
-      </motion.h1>
-    </Slide>
-  );
-}
-
-const STEPS = [
-  { Icon: Megaphone, title: "We Run The Ads", copy: "Our brand, our studio, our ad spend." },
-  { Icon: Phone, title: "We Call Every Enquiry", copy: "Selling them on YOUR firm." },
+const INCLUDED = [
   {
-    Icon: Wallet,
-    title: "We Check They Can Fund It",
-    copy: "Cash, family, payment plan or litigation lending.",
+    Icon: Clapperboard,
+    title: "We create and film all the ads",
+    copy: "On a regular basis. You don’t need to send us anything.",
   },
-  { Icon: CalendarCheck, title: "Deposit & Booked", copy: "In your diary, ready to attend." },
+  {
+    Icon: Megaphone,
+    title: "Our brand, our ad spend",
+    copy: "Facebook, Instagram and Google. That risk is on us.",
+  },
+  {
+    Icon: Phone,
+    title: "A proper phone call first",
+    copy: "Every client speaks with our team before they’re booked.",
+  },
+  {
+    Icon: BadgeCheck,
+    title: "Every client is checked",
+    copy: "$750k+ in net assets, or $50k savings plus a parenting matter. Or eligible for JustFund.",
+  },
+  {
+    Icon: CalendarCheck,
+    title: "Deposit paid to book",
+    copy: "So they’re serious about turning up. And they know your price before they meet you.",
+  },
+  {
+    Icon: PhoneCall,
+    title: "We call before the appointment",
+    copy: "Not just a text to confirm.",
+  },
 ];
 
-export function HowItWorksSlide() {
+export function OfferSlide({ pricePerShow }: { pricePerShow: number }) {
   return (
     <Slide>
-      <ChapterLabel>How It Works</ChapterLabel>
-      <SlideHeading>The Client Journey</SlideHeading>
-      <motion.ol variants={item} className="deck-journey deck-section-gap">
-        {STEPS.map(({ Icon, title, copy }, i) => (
-          <li key={title} className="deck-step">
-            <div className="deck-step-icon">
-              <Icon aria-hidden="true" />
-            </div>
-            <div>
-              <p className="deck-label text-primary">Step {i + 1}</p>
-              <h3 className="deck-subheading">{title}</h3>
-              <p className="deck-copy">{copy}</p>
-            </div>
-          </li>
-        ))}
-      </motion.ol>
-    </Slide>
-  );
-}
-
-const NOW_BULLETS = ["Not ready", "Ringing four firms", "No idea what you cost", "No asset pool"];
-const WE_BULLETS = [
-  "A reason to act now",
-  "Pre-sold on you",
-  "Knows your rate already",
-  "Funding already found",
-];
-
-export function WhoWeSendSlide() {
-  return (
-    <Slide>
-      <ChapterLabel>The Client</ChapterLabel>
-      <SlideHeading>You already know who's ringing you.</SlideHeading>
-      <div className="deck-comparison deck-section-gap">
-        <div className="deck-comparison-card">
-          <h3 className="deck-label">Who rings you now</h3>
-          <ul className="deck-bullets">
-            {NOW_BULLETS.map((b) => (
-              <li key={b}>
-                <X className="deck-negative" aria-hidden="true" />
-                <span>{b}</span>
-              </li>
-            ))}
-          </ul>
-          <p className="deck-card-note deck-negative">Forty minutes. Gone.</p>
-        </div>
-        <div className="deck-comparison-card deck-comparison-positive">
-          <h3 className="deck-label text-primary">Who we send</h3>
-          <ul className="deck-bullets">
-            {WE_BULLETS.map((b) => (
-              <li key={b}>
-                <Check className="text-primary" aria-hidden="true" />
-                <span>{b}</span>
-              </li>
-            ))}
-          </ul>
-          <p className="deck-card-note text-primary">Deposit paid. Sat down.</p>
-        </div>
-      </div>
-      <p className="deck-takeaway">
-        We have the conversation on the left. You only ever see the right.
-      </p>
-    </Slide>
-  );
-}
-
-const PACKS = [
-  { name: "Demo", shows: 10 },
-  { name: "Starter", shows: 20 },
-  { name: "Scale", shows: 50 },
-];
-
-export function PackagesSlide({
-  matterValue,
-  pricePerShow,
-  conversionLabel,
-}: {
-  matterValue: number;
-  pricePerShow: number;
-  conversionLabel: string;
-}) {
-  const rate = conversionValue(conversionLabel);
-  return (
-    <Slide>
-      <div className="text-center">
-        <SlideHeading>Packages</SlideHeading>
-      </div>
-      <motion.div variants={item} className="deck-packages deck-section-gap">
-        {PACKS.map((p) => (
-          <div key={p.name} className="deck-package">
-            <h3 className="deck-package-name">{p.name}</h3>
-            <p className="deck-copy">{p.shows} showed appointments</p>
-            <p className="deck-copy">{formatCurrency(pricePerShow)} per appointment</p>
-            <div className="deck-package-figures">
-              <div>
-                <p className="deck-label">Est. fees generated</p>
-                <p className="deck-package-fees">
-                  {formatCurrency(roundToThousand(p.shows * rate * matterValue))}
-                </p>
+      <ChapterLabel>The Offer</ChapterLabel>
+      <motion.div variants={item} className="deck-offer-price">
+        <p className="deck-offer-lead">Each vetted client costs</p>
+        <p className="deck-offer-figure">
+          {formatCurrency(pricePerShow)}
+          <span className="deck-offer-gst">+ GST</span>
+        </p>
+        <p className="deck-offer-note">You only pay for the ones who show up.</p>
+      </motion.div>
+      <motion.div variants={item} className="deck-section-gap">
+        <p className="deck-label">What’s included</p>
+        <ul className="deck-offer-grid">
+          {INCLUDED.map(({ Icon, title, copy }) => (
+            <li key={title} className="deck-offer-item">
+              <div className="deck-offer-icon">
+                <Icon aria-hidden="true" />
               </div>
               <div>
-                <p className="deck-label">Your investment</p>
-                <p className="deck-package-cost">{formatCurrency(p.shows * pricePerShow)}</p>
-                <p className="deck-copy">+ GST</p>
+                <h3 className="deck-offer-item-title">{title}</h3>
+                <p className="deck-offer-item-copy">{copy}</p>
               </div>
-            </div>
-          </div>
-        ))}
+            </li>
+          ))}
+        </ul>
+        <p className="deck-offer-start">
+          <ShieldCheck aria-hidden="true" />
+          <span>
+            <strong>Start with 10 clients.</strong> No lock-in past that.
+          </span>
+        </p>
       </motion.div>
     </Slide>
   );
@@ -190,7 +115,7 @@ export function DeRiskSlide({ matterValue }: { matterValue: number }) {
         </p>
         <p className="deck-guarantee-note">
           <ShieldCheck aria-hidden="true" />
-          One-time offer — available on your first pack only.
+          One-time offer — available on your first 10 clients only.
         </p>
       </motion.div>
     </Slide>
@@ -198,7 +123,7 @@ export function DeRiskSlide({ matterValue }: { matterValue: number }) {
 }
 
 const FAQ = [
-  ["What if a client doesn't show?", "You don't pay. It doesn't come off your pack."],
+  ["What if a client doesn't show?", "You don't pay. It doesn't count towards your clients."],
   [
     "Is this a referral fee?",
     "No. You're paying for an appointment, not a signed client. We take no share of your fees.",

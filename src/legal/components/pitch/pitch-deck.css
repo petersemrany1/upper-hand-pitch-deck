@@ -852,6 +852,102 @@
   }
 }
 
+/* Offer slide: the price first, then what's included. */
+.deck-offer-lead {
+  font-size: var(--deck-subheading);
+  font-weight: 700;
+  line-height: 1.2;
+}
+.deck-offer-figure {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0 0.3em;
+  margin-top: 4px;
+  font-size: clamp(3.5rem, 7.4cqw, 8rem);
+  font-weight: 900;
+  line-height: 1;
+  color: var(--primary);
+  font-variant-numeric: tabular-nums;
+}
+.deck-offer-gst {
+  font-size: 0.4em;
+  font-weight: 800;
+}
+.deck-offer-note {
+  margin-top: 12px;
+  font-size: var(--deck-body);
+  font-weight: 600;
+  color: var(--deck-green);
+}
+.deck-offer-grid {
+  display: grid;
+  gap: 16px;
+  margin-top: 14px;
+}
+.deck-offer-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  min-width: 0;
+  padding: 18px 20px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--card);
+}
+.deck-offer-icon {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+.deck-offer-icon svg {
+  width: 26px;
+  height: 26px;
+}
+.deck-offer-item-title {
+  font-size: var(--deck-label);
+  font-weight: 750;
+  line-height: 1.25;
+}
+.deck-offer-item-copy {
+  margin-top: 4px;
+  font-size: clamp(1.25rem, 1.45cqw, 1.5rem);
+  line-height: 1.35;
+  color: var(--muted-foreground);
+}
+.deck-offer-start {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 16px;
+  padding: 16px 20px;
+  border-radius: 16px;
+  border-left: 4px solid var(--primary);
+  background: color-mix(in srgb, var(--primary) 7%, var(--background));
+  font-size: var(--deck-label);
+}
+.deck-offer-start svg {
+  width: 30px;
+  height: 30px;
+  flex-shrink: 0;
+  color: var(--primary);
+}
+@container pitch (min-width: 760px) {
+  .deck-offer-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@container pitch (min-width: 1200px) {
+  .deck-offer-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
 @container pitch (min-width: 900px) {
   .deck-journey,
   .deck-comparison,

@@ -13,14 +13,7 @@ import {
   type DeckSettings,
 } from "@/legal/components/pitch/deck-utils";
 import { fetchCloudSettings, saveCloudSettings } from "@/legal/lib/deck-settings";
-import {
-  CoverSlide,
-  DeRiskSlide,
-  FaqSlide,
-  HowItWorksSlide,
-  PackagesSlide,
-  WhoWeSendSlide,
-} from "@/legal/components/pitch/slides";
+import { DeRiskSlide, FaqSlide, OfferSlide } from "@/legal/components/pitch/slides";
 
 // Rendered inside the Upper Hand portal when Legal is selected.
 import { legalRoute } from "@/legal/bridge/route";
@@ -76,15 +69,7 @@ function PitchDeckPage() {
   }, []);
 
   const slides = [
-    <CoverSlide key="cover" />,
-    <HowItWorksSlide key="how" />,
-    <WhoWeSendSlide key="who" />,
-    <PackagesSlide
-      key="packages"
-      matterValue={settings.matterValue}
-      pricePerShow={settings.pricePerShow}
-      conversionLabel={settings.conversionLabel}
-    />,
+    <OfferSlide key="offer" pricePerShow={settings.pricePerShow} />,
     ...(settings.includeRiskSlide
       ? [<DeRiskSlide key="derisk" matterValue={settings.matterValue} />]
       : []),

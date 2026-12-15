@@ -7,7 +7,15 @@ import { saveFirmCallSheet, type getFirmCallWorkspace } from "@/legal/lib/firm-c
 import { useFirmAutosave, firmSaveLabel } from "@/legal/hooks/use-firm-autosave";
 import { FirmAutosavedNotes } from "./FirmAutosavedNotes";
 
-const tabs = ["Prepare", "Opener", "Discovery", "Our offer", "Next step", "Price"] as const;
+const tabs = [
+  "Prepare",
+  "Opener",
+  "Discovery",
+  "Our offer",
+  "Next step",
+  "Price",
+  "Closer process",
+] as const;
 
 export function FirmCallSheet({
   applicationId,
@@ -258,6 +266,108 @@ export function FirmCallSheet({
               </li>
             </ul>
           </div>
+        </Section>
+        <Section number={7} title="Closer process" active={tab === 6} idBase={tabsId}>
+          <p className="crm-coach-note">
+            <strong>GOAL:</strong> state the offer plainly, answer their questions, leave it with
+            them. No selling. The offer is the offer.
+          </p>
+          <p className="crm-coach-note">1. Play it back. Wait for the yes.</p>
+          <Script>
+            Last time you said [their problem], and you want about [X] new clients a month. Is that
+            still right?
+          </Script>
+          <p className="crm-coach-note">2. Share the pitch deck. Slide 1, the price:</p>
+          <Script>
+            So I went through everything with the team, and I want to show you what we’ve put
+            together. Each vetted client is $1,850 plus GST, and you only pay for the ones who show
+            up. Here’s what’s included.
+          </Script>
+          <ol className="crm-readalong-questions">
+            <li>
+              <p>We create and film all the ads. You don’t need to send us anything.</p>
+            </li>
+            <li>
+              <p>
+                We run them under our own brand and pay for all the advertising. That risk is on
+                us.
+              </p>
+            </li>
+            <li>
+              <p>Every client has a proper phone call with our team before they’re booked.</p>
+            </li>
+            <li>
+              <p>
+                We check every client: $750k in net assets, or $50k in savings plus a parenting
+                matter. Or they’re eligible for JustFund.
+              </p>
+            </li>
+            <li>
+              <p>They pay a deposit to book, and they know your price before they meet you.</p>
+            </li>
+            <li>
+              <p>We call them before the appointment, not just a text.</p>
+            </li>
+            <li>
+              <p>The smallest start is 10 clients. No lock-in past that.</p>
+            </li>
+          </ol>
+          <p className="crm-coach-note">
+            3. Slide 2, the calculator. Put in their numbers from discovery:
+          </p>
+          <Script>
+            Most cases are worth between $40k and $200k. Let’s be conservative and call it $40k. Not
+            everyone will qualify for funding, so say only 1 in 3 signs. That’s 3 clients through
+            the door, about $5,550, for a case worth $40k.
+          </Script>
+          <p className="crm-coach-note">Then stop talking. Let it sink in. Silence is fine.</p>
+          <p className="crm-coach-note">4. Start dates:</p>
+          <Script>
+            So we have 2 dates available to start. Unfortunately, because of our waitlist, we can’t
+            get started any earlier than [date 1]. But we also have [date 2] if that doesn’t work
+            for you.
+          </Script>
+          <p className="crm-coach-note">5. Proposal and onboarding:</p>
+          <Script>
+            I’ll send you the proposal, and once you sign it, I can onboard you on our software and
+            get you going. We want to sound like we’re sitting at your front desk, so if people ask
+            about parking and things like that, we don’t get caught out. The onboarding covers all
+            of that.
+          </Script>
+          <p className="crm-coach-note">6. Leave it with them:</p>
+          <Script>
+            So I’ll leave it with you. That’s everything. If you’re interested, just let me know.
+          </Script>
+          <p className="crm-coach-note">Then stop. No pushing. End on something friendly.</p>
+          <div className="crm-offer-checks">
+            <p>
+              <strong>If they ask</strong>
+            </p>
+            <ul>
+              <li>
+                <strong>Discount?</strong> “Unfortunately I can’t, there’s a lot of demand.” Say it
+                friendly.
+              </li>
+              <li>
+                <strong>Too expensive?</strong> “No worries.”
+              </li>
+            </ul>
+          </div>
+          <div className="crm-offer-checks">
+            <p>
+              <strong>Don’t</strong>
+            </p>
+            <ul>
+              <li>Ask “what’s a client worth to you?”</li>
+              <li>Push to get their partner on the call.</li>
+              <li>Say “pack”. Say “10 clients”.</li>
+              <li>Chase, hype or pressure.</li>
+            </ul>
+          </div>
+          <p className="crm-coach-note">
+            <strong>No-show?</strong> Send one text: “Looks like today got away from you. Here’s a
+            link to rebook if you’d still like to chat.” Then leave it.
+          </p>
         </Section>
         {tab === 0 && earlier.length > 0 && (
           <details className="crm-prep-reference crm-previous-answers">

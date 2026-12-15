@@ -1417,6 +1417,10 @@
 .crm-offer-checks li {
   padding: 4px 0 4px 6px;
 }
+.crm-offer-checks ul:not(.crm-next-step-checklist) {
+  list-style: disc;
+  padding-left: 22px;
+}
 .crm-next-step-checklist {
   list-style: none;
   margin: 0;

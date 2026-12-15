@@ -3,23 +3,14 @@ import { motion } from "framer-motion";
 import { Calculator } from "lucide-react";
 import { useRef, useState } from "react";
 
-import { CONVERSION_OPTIONS, conversionValue, formatCurrency } from "./deck-utils";
+import { conversionValue, formatCurrency } from "./deck-utils";
 import { MatterValueModal } from "./MatterValueModal";
 import { ChapterLabel, Slide, SlideHeading, item } from "./SlideShell";
 
-const PACK_SIZES = [10, 20, 50, 100, 150];
+const CLIENT_COUNTS = [10, 20, 50, 100, 150];
 const MATTER_MIN = 5000;
 const MATTER_MAX = 90000;
 const MATTER_STEP = 2500;
-
-function labelForSignPerTen(signPerTen: number): string {
-  const target = signPerTen / 10;
-  let best = CONVERSION_OPTIONS[0]!;
-  for (const o of CONVERSION_OPTIONS) {
-    if (Math.abs(o.value - target) < Math.abs(best.value - target)) best = o;
-  }
-  return best.label;
-}
 
 function signPerTenFromLabel(label: string): number {
   return Math.min(10, Math.max(1, Math.round(conversionValue(label) * 10)));
@@ -60,17 +51,19 @@ export function ROICalculator({
   matterValue: number;
   pricePerShow: number;
   conversionLabel: string;
-  onChange: (next: { matterValue?: number; conversionLabel?: string }) => void;
+  onChange: (next: { matterValue?: number }) => void;
 }) {
-  const signPerTen = signPerTenFromLabel(conversionLabel);
-  const [packSize, setPackSize] = useState(10);
+  // Kept on the slide so every whole number from 1 to 10 can be picked; the saved
+  // "1 in N" setting only gives the starting point.
+  const [signPerTen, setSignPerTen] = useState(() => signPerTenFromLabel(conversionLabel));
+  const [clientCount, setClientCount] = useState(10);
   const [calculatorOpen, setCalculatorOpen] = useState(false);
   const calculatorButtonRef = useRef<HTMLButtonElement>(null);
   // A worked-out average can sit above the usual range; stretch the slider to fit it.
   const matterMax = Math.max(MATTER_MAX, Math.ceil(matterValue / MATTER_STEP) * MATTER_STEP);
 
-  const cost = packSize * pricePerShow;
-  const clientsWhoSign = packSize * (signPerTen / 10);
+  const cost = clientCount * pricePerShow;
+  const clientsWhoSign = clientCount * (signPerTen / 10);
   const costPerClient = clientsWhoSign > 0 ? cost / clientsWhoSign : 0;
   const fees = clientsWhoSign * matterValue;
   const multiple = cost > 0 ? fees / cost : 0;
@@ -129,26 +122,22 @@ export function ROICalculator({
                 max={10}
                 step={1}
                 value={signPerTen}
-                onChange={(e) =>
-                  onChange({
-                    conversionLabel: labelForSignPerTen(Number(e.target.value)),
-                  })
-                }
+                onChange={(e) => setSignPerTen(Number(e.target.value))}
                 className="deck-range"
               />
             </div>
 
             <div className="deck-roi-control">
-              <p className="deck-copy">Pack size</p>
+              <p className="deck-copy">Number of clients</p>
               <div className="deck-pack-options">
-                {PACK_SIZES.map((size) => {
-                  const selected = size === packSize;
+                {CLIENT_COUNTS.map((size) => {
+                  const selected = size === clientCount;
                   return (
                     <button
                       key={size}
                       type="button"
                       aria-pressed={selected}
-                      onClick={() => setPackSize(size)}
+                      onClick={() => setClientCount(size)}
                       className="deck-pack-option"
                     >
                       {size}
@@ -164,7 +153,7 @@ export function ROICalculator({
             <p className="deck-label">Estimate</p>
 
             <div className="deck-roi-rows">
-              <Row label="Cost of pack" suffix="(ex GST)">
+              <Row label={`Cost of ${clientCount} clients`} suffix="(ex GST)">
                 <span className="deck-roi-value text-primary">{formatCurrency(cost)}</span>
               </Row>
               <Row label="Clients who sign">
