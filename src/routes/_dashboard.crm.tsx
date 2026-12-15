@@ -28,6 +28,7 @@ import { LegalConnectCard, useLegalSession } from "@/components/business/LegalCo
 import { BUSINESS_COLOR, rememberView, rememberedView, type Business, type BusinessView } from "@/lib/business";
 import {
   HALF_DONE_COLUMN,
+  HALF_DONE_COUNTS_AS_SIGNED,
   HALF_DONE_LABEL,
   HIDDEN_STAGES,
   PHASES,
@@ -334,8 +335,10 @@ function PipelineView({ firms, hairOnly = false }: { firms?: FirmPipelineProps; 
   const columns = useMemo(() => {
     // Law firms that signed but haven't paid (or paid but haven't signed) get
     // their own column, just before Signed, instead of their usual stage.
-    const half = (r: CrmRecord) => r.business === "legal" && !!halfDone[r.id];
-    const rest = all.filter((r) => !half(r));
+    // Signed + GoCardless set up counts as Signed: it sits in Signed, still tagged "charge when ready".
+    const asSigned = (r: CrmRecord) => r.business === "legal" && !!halfDone[r.id] && HALF_DONE_COUNTS_AS_SIGNED.has(halfDone[r.id]);
+    const half = (r: CrmRecord) => r.business === "legal" && !!halfDone[r.id] && !asSigned(r);
+    const rest = all.filter((r) => !half(r)).map((r) => (asSigned(r) && r.stage !== "signed" ? { ...r, stage: "signed" } : r));
     const cols: { key: string; label: string; phase: Phase; rows: CrmRecord[] }[] = single
       ? STAGES_BY_BUSINESS[single]
           .filter((s) => showLost || s.phase !== "lost")

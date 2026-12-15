@@ -141,6 +141,9 @@ export const HALF_DONE_LABEL: Record<HalfDone, string> = {
   countersign: "They signed · your turn to countersign",
 };
 
+/** Signed and the bank is connected (or the charge is on its way): counts as Signed (Peter, 2026-12-16). */
+export const HALF_DONE_COUNTS_AS_SIGNED: ReadonlySet<HalfDone> = new Set(["bank_connected", "payment_processing"]);
+
 /** Needs a person to do something (shown louder than the rest). */
 export const HALF_DONE_URGENT: ReadonlySet<HalfDone> = new Set(["countersign", "payment_failed", "payment_link_opened", "bank_connected"]);
 
