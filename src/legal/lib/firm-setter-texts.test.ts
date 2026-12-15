@@ -67,10 +67,10 @@ test("no setter text ever names Peter", () => {
 test("reminder wording says how the call happens", () => {
   const base = { contactName: "Sarah Jones", senderName: "Sophie", startsAt: "2026-12-18T03:00:00Z", zone: SYD, now: Date.parse("2026-12-17T00:00:00Z") };
   expect(setterReminderText("day_before", { ...base, how: { type: "we_call" } })).toBe(
-    "Hi Sarah, Sophie from Bold. Looking forward to your discovery call tomorrow at 2pm. We'll call you on this number. Reply YES to confirm, or let me know if another time suits better.",
+    "Hi Sarah,\nLooking forward to your discovery call tomorrow at 2pm. We'll call you on this number. Reply YES to confirm, or let me know if another time suits better.\nSophie\nBOLD",
   );
   expect(setterReminderText("thirty", { ...base, now: Date.parse("2026-12-18T02:30:00Z"), how: { type: "link", url: "https://zoom.us/j/1" } })).toBe(
-    "Hi Sarah, your discovery call with Bold starts in 30 minutes (2pm). Join here: https://zoom.us/j/1 - Sophie",
+    "Hi Sarah,\nYour discovery call starts in 30 minutes (2pm). Join here: https://zoom.us/j/1\nSophie\nBOLD",
   );
 });
 
@@ -89,14 +89,14 @@ test("enquiry message: 5 minutes after, never after an hour; link prefilled", ()
   const link = bookingLink({ firstName: "Sarah", lastName: "Jones", email: "Sarah@Firm.com.au" });
   expect(link).toBe("https://calendly.com/paypershowcall/discovery-call?name=Sarah+Jones&email=sarah%40firm.com.au");
   const text = enquiryText({ firstName: "Sarah", senderName: "Sophie", link });
-  expect(text.startsWith("Hi Sarah, Sophie from Bold here.")).toBe(true);
+  expect(text).toBe(`Hi Sarah,\nThanks for your enquiry about vetted family law clients for your firm. Our discovery calls are by appointment only, so the next step is to pick a time that suits you here: ${link}\nSophie\nBOLD`);
   expect(text).toContain("by appointment only");
   expect(text).toContain(link);
   expect(text).not.toMatch(/won'?t call|will not call|don'?t call/i);
   const mail = enquiryEmail({ firstName: "Sarah", firmName: "Jones Family Law", senderName: "Sophie", link });
-  expect(mail.text).toContain("Sophie\nBold");
+  expect(mail.text).toContain("Sophie\nBOLD");
   expect(mail.text).not.toContain("Peter");
-  expect(enquiryEmail({ firstName: null, firmName: null, senderName: "", link }).text).toContain("The Bold team");
-  expect(mail.text).toContain("for Jones Family Law");
+  expect(enquiryEmail({ firstName: null, firmName: null, senderName: "", link }).text).toContain("The team\nBOLD");
+  expect(mail.text).toContain("vetted family law clients for Jones Family Law");
   expect(mail.html).toContain('href="https://calendly.com/paypershowcall/discovery-call?name=Sarah+Jones&amp;email=sarah%40firm.com.au"');
 });

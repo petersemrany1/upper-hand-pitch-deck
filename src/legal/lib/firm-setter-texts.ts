@@ -114,29 +114,36 @@ function howLine(how: SetterCallHow) {
 }
 
 /**
- * Sent from the setter line under the setter's name (not Peter's, 2026-12-15),
- * so it talks about the call with "us" rather than naming who rings.
+ * Peter's format (2026-12-15): "Hi <name>," / the message / setter's name / BOLD.
+ * Sent from the setter line under the setter's name (never Peter's), so it talks
+ * about the call with "us" rather than naming who rings.
  */
+export function signed(contactName: string | null, message: string, senderName: string) {
+  const me = senderName.trim() ? firstName(senderName) : "The team";
+  return `Hi ${firstName(contactName)},\n${message}\n${me}\nBOLD`;
+}
+
 export function setterReminderText(
   kind: SetterReminderKind,
   input: { contactName: string | null; senderName: string; startsAt: string; zone: string; how: SetterCallHow; now: number },
 ): string {
-  const hi = firstName(input.contactName);
-  const me = firstName(input.senderName);
   const when = whenPhrase(input.startsAt, input.zone, input.now);
   const how = howLine(input.how);
-  switch (kind) {
-    case "three_days":
-      return `Hi ${hi}, ${me} from Bold here. Just a heads-up that your discovery call with us is booked for ${when}. ${how} Looking forward to it.`;
-    case "day_before":
-      return `Hi ${hi}, ${me} from Bold. Looking forward to your discovery call ${when}. ${how} Reply YES to confirm, or let me know if another time suits better.`;
-    case "nudge":
-      return `Hi ${hi}, just checking you're still good for your call with us ${when}? A quick YES is all I need. - ${me}`;
-    case "morning":
-      return `Morning ${hi}, just a reminder your discovery call with Bold is ${when}. ${how} - ${me}`;
-    case "thirty":
-      return `Hi ${hi}, your discovery call with Bold starts in 30 minutes (${clock(input.startsAt, input.zone)}). ${how} - ${me}`;
-  }
+  const message = (() => {
+    switch (kind) {
+      case "three_days":
+        return `Just a heads-up that your discovery call with us is booked for ${when}. ${how}`;
+      case "day_before":
+        return `Looking forward to your discovery call ${when}. ${how} Reply YES to confirm, or let me know if another time suits better.`;
+      case "nudge":
+        return `Just checking you're still good for your discovery call ${when}? A quick YES is all I need.`;
+      case "morning":
+        return `Just a reminder your discovery call is ${when}. ${how}`;
+      case "thirty":
+        return `Your discovery call starts in 30 minutes (${clock(input.startsAt, input.zone)}). ${how}`;
+    }
+  })();
+  return signed(input.contactName, message, input.senderName);
 }
 
 /** The Calendly link, with their name and email filled in so the booking matches their card. */
@@ -152,12 +159,14 @@ export function bookingLink(input: { firstName?: string | null; lastName?: strin
  * Sent 5 minutes after an enquiry with no Calendly booking. Friendly, and makes
  * the Calendly link the way in ("by appointment only") without saying we won't call.
  */
+export const ENQUIRY_MESSAGE =
+  "Thanks for your enquiry about vetted family law clients for your firm. Our discovery calls are by appointment only, so the next step is to pick a time that suits you here:";
+
 export function enquiryText(input: { firstName: string | null; senderName: string; link: string }) {
-  const hi = firstName(input.firstName);
-  const me = firstName(input.senderName);
-  return `Hi ${hi}, ${me} from Bold here. Thanks for your enquiry about pay-per-show for your firm. Our discovery calls are by appointment only, so the next step is to pick a time that suits you here: ${input.link}`;
+  return signed(input.firstName, `${ENQUIRY_MESSAGE} ${input.link}`, input.senderName);
 }
 
+/** The same message by email, same shape: Hi / message + booking button / name / BOLD. */
 export function enquiryEmail(input: {
   firstName: string | null;
   firmName: string | null;
@@ -165,31 +174,21 @@ export function enquiryEmail(input: {
   link: string;
 }) {
   const hi = input.firstName?.trim().split(/\s+/)[0];
-  // No setter line yet: signed by the team rather than a person.
-  const sign = input.senderName.trim() ? [firstName(input.senderName), "Bold"] : ["The Bold team"];
+  const me = input.senderName.trim() ? firstName(input.senderName) : "The team";
   const firm = input.firmName?.trim();
-  const subject = "Next step: book your discovery call with Bold";
-  const lines = [
-    hi ? `Hi ${hi},` : "Hi,",
-    `Thanks for your enquiry about pay-per-show marketing${firm ? ` for ${firm}` : " for your firm"}.`,
-    "The next step is a short discovery call with our team, where we'll look at your practice and whether pay-per-show is a good fit. Our discovery calls are by appointment only, so we can give each firm our full attention.",
-    "Choose a time that suits you here:",
-    input.link,
-    "It takes less than a minute to book, and you'll get a reminder before we speak.",
-    "Kind regards,",
-    sign.join("\n"),
-  ];
+  const subject = "Next step: book your discovery call";
+  const message = `Thanks for your enquiry about vetted family law clients for ${firm || "your firm"}. Our discovery calls are by appointment only, so the next step is to pick a time that suits you here:`;
+  const greeting = hi ? `Hi ${hi},` : "Hi,";
+  const text = [greeting, message, input.link, `${me}\nBOLD`].join("\n\n");
   const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   const html = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.55;color:#1a1a1a;max-width:560px">
-<p>${esc(lines[0])}</p>
-<p>${esc(lines[1])}</p>
-<p>${esc(lines[2])}</p>
-<p style="margin:24px 0"><a href="${esc(input.link)}" style="background:#111;color:#fff;text-decoration:none;padding:12px 22px;border-radius:6px;font-weight:bold;display:inline-block">Book my discovery call</a></p>
+<p>${esc(greeting)}</p>
+<p>${esc(message)}</p>
+<p style="margin:20px 0"><a href="${esc(input.link)}" style="background:#111;color:#fff;text-decoration:none;padding:12px 22px;border-radius:6px;font-weight:bold;display:inline-block">Book my discovery call</a></p>
 <p style="font-size:13px;color:#555">Or copy this link: <a href="${esc(input.link)}">${esc(input.link)}</a></p>
-<p>${esc(lines[5])}</p>
-<p>${esc(lines[6])}<br>${sign.map(esc).join("<br>")}</p>
+<p>${esc(me)}<br>BOLD</p>
 </div>`;
-  return { subject, text: lines.join("\n\n"), html };
+  return { subject, text, html };
 }
 
 /** Calendly's event location → how the call happens. */
