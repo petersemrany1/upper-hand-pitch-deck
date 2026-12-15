@@ -6,8 +6,6 @@ import { useServerFn } from "@tanstack/react-start";
 import { saveFirmCallSheet, type getFirmCallWorkspace } from "@/legal/lib/firm-calling.functions";
 import { useFirmAutosave, firmSaveLabel } from "@/legal/hooks/use-firm-autosave";
 import { FirmAutosavedNotes } from "./FirmAutosavedNotes";
-import { FirmMatterValueCalculator } from "./FirmMatterValueCalculator";
-import { matterValuePatch, readMatterValueInputs } from "@/legal/lib/firm-matter-value";
 
 const tabs = ["Prepare", "Opener", "Discovery", "Our offer", "Next step", "Price"] as const;
 
@@ -65,7 +63,6 @@ export function FirmCallSheet({
     },
     saveAnswers,
   );
-  const savedCalculation = readMatterValueInputs(notes.answers["matter_value_calculation"]);
   useEffect(() => {
     onSavingChange(!previous.protected || !notes.protected);
   }, [previous.protected, notes.protected, onSavingChange]);
@@ -138,47 +135,29 @@ export function FirmCallSheet({
           </Script>
         </Section>
         <Section number={3} title="Discovery" active={tab === 2} idBase={tabsId}>
-          <QuestionGroup title="Current setup" start={1}>
-            <Question hint="If referrals: “Word of mouth is great. The tricky part is being able to dial it up when you need more work.”">
-              What are you currently doing to get new clients?
+          <p className="crm-coach-note">
+            <strong>GOAL:</strong> find out what their problem is and if you could actually help
+            them.
+          </p>
+          <ol className="crm-readalong-questions">
+            <Question>How many are you seeing per month?</Question>
+            <Question>How many would you like to see per month?</Question>
+            <Question>
+              Out of 10 that you see who can actually afford you, how many do you think you would
+              sign?
             </Question>
-            <Question hint="“Do they initially meet with you? And then what happens?”">
-              When an enquiry comes in, what’s the process?
+            <Question>
+              Walk me through what happens when a new client books in. Who sees them, and for how
+              long roughly?
             </Question>
-            <Question>In person or Zoom?</Question>
-            <Question>What do you charge for the first meeting?</Question>
-            <Question>How long have you been doing this?</Question>
-          </QuestionGroup>
-          <QuestionGroup title="Their numbers" start={6}>
-            <Question>How many family law matters come through each month?</Question>
-            <Question
-              hint="Exclude consent orders / BFAs that only formalise an agreed deal. Use the calculator if unsure."
-              action={
-                <FirmMatterValueCalculator
-                  saved={savedCalculation}
-                  onApply={(inputs) => {
-                    const patch = matterValuePatch(
-                      notes.answers["team_notes"] ?? "",
-                      inputs,
-                      savedCalculation,
-                    );
-                    notes.changeMany(patch);
-                    void notes.flush();
-                  }}
-                />
-              }
-            >
-              For negotiation, mediation or court matters, what’s the average matter worth?
+            <Question>Do you charge for the first meeting?</Question>
+            <Question>Do you offer litigation funding?</Question>
+            <Question>What do you find is the most popular way people pay for it?</Question>
+            <Question>
+              Do you ever offer deferred fees, if litigation funding does not go ahead?
             </Question>
-            <Question>Out of 10 people who can afford you, how many sign?</Question>
-            <Question>Do you offer litigation funding, like JustFund?</Question>
-            <Question>How many additional matters would you like each month?</Question>
-          </QuestionGroup>
-          <QuestionGroup title="Why they’re looking" start={11}>
-            <Question hint="“You’ve been running for [X time]. What’s got you looking into this now?”">
-              Why now?
-            </Question>
-          </QuestionGroup>
+            <Question>What is your price per hour? And what increments do you charge?</Question>
+          </ol>
         </Section>
         <Section number={4} title="Our offer" active={tab === 3} idBase={tabsId}>
           <Script>
@@ -353,25 +332,6 @@ function Question({
       {hint && <p className="crm-question-hint">{hint}</p>}
       {action}
     </li>
-  );
-}
-function QuestionGroup({
-  title,
-  start,
-  children,
-}: {
-  title: string;
-  start: number;
-  children: ReactNode;
-}) {
-  const id = useId();
-  return (
-    <section className="crm-discovery-group" aria-labelledby={id}>
-      <h4 id={id}>{title}</h4>
-      <ol className="crm-readalong-questions" start={start}>
-        {children}
-      </ol>
-    </section>
   );
 }
 function Script({ children }: { children: ReactNode }) {
