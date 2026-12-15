@@ -458,3 +458,25 @@ export async function buySetterLine(name: string) {
   const bought = await buyAuMobileNumber(`Bold-SetterLine-${Date.now()}`);
   return saveSetterLine({ number: bought.number, name });
 }
+
+/**
+ * Sends the real 5-minute enquiry email (same wording, sender and email path) to
+ * one staff address, with "[Test]" on the subject. Admin only, from the Setter line card.
+ */
+export async function sendSetterTestEmail(to: string, firstName: string) {
+  const { setterLine } = await import("./firm-conversations.server");
+  const { HANDOVER_FROM, INTERNAL_ALERT_TO, sendFirmHandover } = await import("./email.server");
+  const line = await setterLine();
+  const link = bookingLink({ firstName, email: to });
+  const mail = enquiryEmail({ firstName, firmName: null, senderName: line?.name ?? "", link });
+  const result = await sendFirmHandover({
+    from: HANDOVER_FROM,
+    to: [to],
+    replyTo: INTERNAL_ALERT_TO,
+    subject: `[Test] ${mail.subject}`,
+    text: mail.text,
+    html: mail.html,
+    idempotencyKey: `firm-setter-test/${randomUUID()}`,
+  });
+  return { ok: result.ok, error: result.error ?? null, receipt: result.receipt ?? null, from: HANDOVER_FROM, replyTo: INTERNAL_ALERT_TO };
+}
