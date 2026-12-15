@@ -311,6 +311,12 @@ export function FirmCallSheet({
             <li>
               <p>The smallest start is 10 clients. No lock-in past that.</p>
             </li>
+            <li>
+              <p>
+                And a bonus: if someone only needs a divorce, consent orders or a BFA, we still
+                book them in, but you’re not charged for them.
+              </p>
+            </li>
           </ol>
           <p className="crm-coach-note">
             3. Slide 2, the calculator. Put in their numbers from discovery:

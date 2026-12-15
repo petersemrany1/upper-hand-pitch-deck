@@ -5,6 +5,7 @@ import {
   BadgeCheck,
   CalendarCheck,
   Clapperboard,
+  Gift,
   Megaphone,
   Phone,
   PhoneCall,
@@ -73,6 +74,13 @@ export function OfferSlide({ pricePerShow }: { pricePerShow: number }) {
             </li>
           ))}
         </ul>
+        <p className="deck-offer-bonus">
+          <Gift aria-hidden="true" />
+          <span>
+            <strong>Bonus: uncontested matters are free.</strong> If someone only needs a divorce,
+            consent orders or a BFA, we still book them in, but you’re not charged for them.
+          </span>
+        </p>
       </motion.div>
     </Slide>
   );
