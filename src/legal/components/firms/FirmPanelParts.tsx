@@ -34,6 +34,7 @@ import {
   useMeetingSetup,
   type MeetingWithReminders,
 } from "./FirmGoogleMeeting";
+import { FirmSetterTexts } from "./FirmSetterTexts";
 
 export function useFirmMeetings(applicationId: string) {
   const list = useServerFn(listFirmMeetings);
@@ -105,6 +106,7 @@ export function MeetingBox({
         <Dialog open onOpenChange={(o) => !o && setOpen(false)}>
           <DialogContent className="legal-scope max-h-[90dvh] max-w-xl overflow-y-auto">
             <DialogTitle>Closer calls with {app.firm_name || app.first_name || "this firm"}</DialogTitle>
+            <FirmSetterTexts applicationId={app.id} />
             <FirmGoogleMeeting app={app} />
           </DialogContent>
         </Dialog>

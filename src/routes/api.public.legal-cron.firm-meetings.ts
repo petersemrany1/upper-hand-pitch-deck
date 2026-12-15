@@ -3,7 +3,7 @@ import { authenticateCronRequest } from "@/integrations/supabase/cron-auth";
 
 // Rung every minute by Lovable's scheduler: reads each connected Google
 // Calendar for firm Google Meets (new, moved, cancelled), then sends any firm
-// meeting reminder texts that are due.
+// meeting reminder texts that are due, plus the Calendly setter-call texts.
 export const Route = createFileRoute("/api/public/legal-cron/firm-meetings")({
   server: {
     handlers: {
@@ -18,7 +18,13 @@ export const Route = createFileRoute("/api/public/legal-cron/firm-meetings")({
         const emails = await sendMeetingEmails(supabaseAdmin).catch(() => ({ error: "Email queue unavailable" }));
         const calendars = minute % 5 === 0 ? await syncAllCalendars() : "skipped";
         const reminders = await sendDueReminders();
-        return Response.json({ calendars, reminders, emails });
+        // Calendly setter calls: the 5-minute "book a time" text + email and the reminder texts.
+        const { runSetterTexts } = await import("@/legal/lib/firm-setter-texts.server");
+        const setter = await runSetterTexts().catch((e) => {
+          console.error("[firm-setter-texts] run failed", e);
+          return { error: (e as Error).message };
+        });
+        return Response.json({ calendars, reminders, emails, setter });
       },
     },
   },

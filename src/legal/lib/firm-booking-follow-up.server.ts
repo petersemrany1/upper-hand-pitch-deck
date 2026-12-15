@@ -66,6 +66,8 @@ export async function authenticatedLeadTrigger(request: Request): Promise<boolea
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
+const REPLACED_BY_SETTER_TEXTS: boolean = true;
+
 function enabled(): boolean {
   return legalEnv["FIRM_BOOKING_SMS_ENABLED"] === "true";
 }
@@ -73,6 +75,9 @@ function enabled(): boolean {
 /** Called only after an authenticated lead delivery has been saved. Retrying the
  * same delivery repairs a failed enqueue without resending either SMS. */
 export async function enqueueFirmBookingFollowUps(externalLeadId: string | null) {
+  // Replaced 2026-12-15 by firm-setter-texts.server.ts (every enquiry, any ad set:
+  // one text + one email 5 minutes after). Enrolling here too would double-text.
+  if (REPLACED_BY_SETTER_TEXTS) return { status: "replaced_by_setter_texts" };
   if (!enabled()) return { status: "disabled" };
   if (!externalLeadId) return { status: "missing_lead_id" };
   const { data: app, error } = await db

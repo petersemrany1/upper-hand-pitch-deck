@@ -211,3 +211,13 @@ export const setFirmMeetingOutcome = createServerFn({ method: "POST" })
     await setMeetingOutcome({ ...data, userId: context.userId });
     return { ok: true };
   });
+
+/** The Calendly setter-call texts for one firm (5-minute booking message + reminders). */
+export const listSetterTexts = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: { applicationId: string }) => z.object({ applicationId: uuid }).parse(d))
+  .handler(async ({ context, data }) => {
+    await assertFirmPipelineAccess(context.supabase);
+    const { setterTextsFor } = await import("./firm-setter-texts.server");
+    return setterTextsFor(data.applicationId);
+  });

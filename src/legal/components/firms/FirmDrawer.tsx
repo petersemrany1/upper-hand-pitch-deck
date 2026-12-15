@@ -53,6 +53,7 @@ import { FirmCallSheet } from "./FirmCallSheet";
 import { FirmCallControls } from "./FirmCallControls";
 import { StageDot } from "./firm-ui";
 import { FirmCalendlyBooking } from "./FirmCalendlyBooking";
+import { FirmSetterTexts } from "./FirmSetterTexts";
 import { FirmGoogleMeeting } from "./FirmGoogleMeeting";
 import { FirmDuplicateNotice } from "./FirmDuplicateNotice";
 import { FirmPortalSetupButton } from "./FirmPortalSetupButton";
@@ -449,6 +450,7 @@ export function FirmDrawer({
                   <section>
                     <h3>Closer calls</h3>
                     <FirmCalendlyBooking app={app} />
+                    <FirmSetterTexts applicationId={app.id} />
                     <FirmGoogleMeeting app={app} />
                   </section>
                   <section>
