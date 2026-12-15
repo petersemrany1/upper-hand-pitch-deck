@@ -41,8 +41,28 @@ export function firmSender() {
 let verified: { key: string; until: number } | undefined;
 export class FirmSenderConnectionError extends Error {}
 
-export async function verifyFirmSender(options: { repair?: boolean; fresh?: boolean } = {}) {
-  const from = firmSender();
+/** The setter line: a separate number + name that the automatic setter-call texts
+ *  come from (Peter, 2026-12-15). Replies to it are answered from it. */
+export type SetterLine = { number: string; name: string };
+export const SETTER_LINE_SETTING = "firm_setter_line";
+export async function setterLine(): Promise<SetterLine | null> {
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const { data } = await (supabaseAdmin as unknown as SupabaseClient)
+    .from("legal_app_settings")
+    .select("value")
+    .eq("key", SETTER_LINE_SETTING)
+    .maybeSingle();
+  const v = (data?.value ?? null) as Partial<SetterLine> | null;
+  const number = toAuE164(v?.number ?? null);
+  const name = v?.name?.trim();
+  return number?.startsWith("+614") && name ? { number, name } : null;
+}
+
+export async function verifyFirmSender(
+  options: { repair?: boolean; fresh?: boolean } = {},
+  sendingNumber?: string,
+): Promise<string> {
+  const from = sendingNumber ?? firmSender();
   const { accountSid, authToken } = twilioEnv();
   const base = publicBaseUrl();
   const key = `${accountSid}:${from}:${base}`;
@@ -115,7 +135,7 @@ export async function verifyFirmSender(options: { repair?: boolean; fresh?: bool
         `Could not reconnect your Bold number (Twilio ${updated.status}). Check account permissions and try again.`,
       );
     // A successful write alone is not proof that the routing is now correct.
-    return verifyFirmSender({ fresh: true });
+    return verifyFirmSender({ fresh: true }, sendingNumber);
   }
   verified = { key, until: Date.now() + 60_000 };
   return from;
@@ -147,8 +167,9 @@ export async function sendFirmText(input: {
   id: string;
   body: string;
   userId: string;
-  /** WhatsApp: a free reply inside the 24 hours after the firm's last WhatsApp message. */
-  channel?: "sms" | "whatsapp";
+  /** WhatsApp: a free reply inside the 24 hours after the firm's last WhatsApp message.
+   *  setter: a text from the setter line (the automatic setter-call number). */
+  channel?: "sms" | "whatsapp" | "setter";
 }) {
   const whatsapp = input.channel === "whatsapp";
   const { data: existing, error: readError } = await db
@@ -217,6 +238,10 @@ export async function sendFirmText(input: {
           "WhatsApp only allows a free reply within 24 hours of their last WhatsApp message. Send a video from the WhatsApp tab, or send a text instead.",
         );
       from = WA_FROM;
+    } else if (input.channel === "setter") {
+      const line = await setterLine();
+      if (!line) throw new Error("The setter line isn't set up yet (Law Firms → Meetings → Setter line).");
+      from = await verifyFirmSender({}, line.number);
     } else from = await verifyFirmSender();
   } catch (error) {
     return {
@@ -311,6 +336,8 @@ export async function receiveFirmCallback(params: Record<string, string>) {
   } catch {
     /* legacy pool check below */
   }
+  // A firm ringing back the setter line rings the team like the Bold number does.
+  if (!known) known = to === (await setterLine().catch(() => null))?.number;
   if (!known) {
     const { data, error } = await db
       .from("firm_application_calls")

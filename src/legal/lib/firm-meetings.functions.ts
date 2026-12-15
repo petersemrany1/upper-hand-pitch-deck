@@ -221,3 +221,29 @@ export const listSetterTexts = createServerFn({ method: "POST" })
     const { setterTextsFor } = await import("./firm-setter-texts.server");
     return setterTextsFor(data.applicationId);
   });
+
+async function assertAdmin(db: import("@supabase/supabase-js").SupabaseClient) {
+  const { data, error } = await db.rpc("is_admin_user");
+  if (error || data !== true) throw new Error("Admins only");
+}
+
+/** The setter line: the number + name the automatic setter-call texts come from. */
+export const getSetterLineSetup = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await assertFirmPipelineAccess(context.supabase);
+    const { setterLineSetup } = await import("./firm-setter-texts.server");
+    return setterLineSetup();
+  });
+
+export const setSetterLine = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: { number: string; name: string }) =>
+    z.object({ number: z.string().regex(/^\+614\d{8}$/), name: z.string().trim().min(2).max(30) }).parse(d),
+  )
+  .handler(async ({ context, data }) => {
+    await assertFirmPipelineAccess(context.supabase);
+    await assertAdmin(context.supabase as unknown as import("@supabase/supabase-js").SupabaseClient);
+    const { saveSetterLine } = await import("./firm-setter-texts.server");
+    return saveSetterLine(data);
+  });

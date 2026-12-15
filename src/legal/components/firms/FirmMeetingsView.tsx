@@ -18,6 +18,7 @@ import {
   syncMyCalendar,
   updateFirmMeeting,
 } from "@/legal/lib/firm-meetings.functions";
+import { SetterLineSetting } from "./SetterLineSetting";
 import { MeetingDetails, MoveMeetingDialog, OutcomeButtons, useConnectGoogle, useMeetingSetup, type MeetingWithReminders } from "./FirmGoogleMeeting";
 
 type Upcoming = Awaited<ReturnType<typeof listUpcomingMeetings>>[number];
@@ -134,6 +135,7 @@ export function FirmMeetingsView({ onOpenFirm }: { onOpenFirm?: (applicationId: 
           )}
         </div>
         <VideoSetting current={setup.data?.video?.url ?? null} />
+        <SetterLineSetting />
       </section>
 
       {attention.length > 0 && (

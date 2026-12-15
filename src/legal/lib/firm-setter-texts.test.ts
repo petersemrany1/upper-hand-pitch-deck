@@ -57,13 +57,20 @@ test("a late run never sends a stale reminder", () => {
   expect(setterReminderStillUseful("thirty", "2026-12-18T02:30:00Z", start, Date.parse(start) + 60_000)).toBe(false);
 });
 
+test("no setter text ever names Peter", () => {
+  const kinds = ["three_days", "day_before", "nudge", "morning", "thirty"] as const;
+  for (const k of kinds)
+    for (const how of [{ type: "we_call" }, { type: "unknown" }] as const)
+      expect(setterReminderText(k, { contactName: "Sarah", senderName: "Sophie", startsAt: "2026-12-18T03:00:00Z", zone: SYD, how, now: Date.parse("2026-12-15T00:00:00Z") })).not.toContain("Peter");
+});
+
 test("reminder wording says how the call happens", () => {
-  const base = { contactName: "Sarah Jones", hostName: "Peter Semrany", startsAt: "2026-12-18T03:00:00Z", zone: SYD, now: Date.parse("2026-12-17T00:00:00Z") };
+  const base = { contactName: "Sarah Jones", senderName: "Sophie", startsAt: "2026-12-18T03:00:00Z", zone: SYD, now: Date.parse("2026-12-17T00:00:00Z") };
   expect(setterReminderText("day_before", { ...base, how: { type: "we_call" } })).toBe(
-    "Hi Sarah, looking forward to our discovery call tomorrow at 2pm. I'll call you on this number. Reply YES to confirm, or let me know if another time suits better. - Peter",
+    "Hi Sarah, Sophie from Bold. Looking forward to your discovery call tomorrow at 2pm. We'll call you on this number. Reply YES to confirm, or let me know if another time suits better.",
   );
   expect(setterReminderText("thirty", { ...base, now: Date.parse("2026-12-18T02:30:00Z"), how: { type: "link", url: "https://zoom.us/j/1" } })).toBe(
-    "Hi Sarah, our call starts in 30 minutes (2pm). Join here: https://zoom.us/j/1 - Peter",
+    "Hi Sarah, your discovery call with Bold starts in 30 minutes (2pm). Join here: https://zoom.us/j/1 - Sophie",
   );
 });
 
@@ -81,11 +88,15 @@ test("enquiry message: 5 minutes after, never after an hour; link prefilled", ()
   expect(enquiryDue(created, Date.parse(created) + 61 * 60_000)).toBe(false);
   const link = bookingLink({ firstName: "Sarah", lastName: "Jones", email: "Sarah@Firm.com.au" });
   expect(link).toBe("https://calendly.com/paypershowcall/discovery-call?name=Sarah+Jones&email=sarah%40firm.com.au");
-  const text = enquiryText({ firstName: "Sarah", hostName: "Peter", link });
+  const text = enquiryText({ firstName: "Sarah", senderName: "Sophie", link });
+  expect(text.startsWith("Hi Sarah, Sophie from Bold here.")).toBe(true);
   expect(text).toContain("by appointment only");
   expect(text).toContain(link);
   expect(text).not.toMatch(/won'?t call|will not call|don'?t call/i);
-  const mail = enquiryEmail({ firstName: "Sarah", firmName: "Jones Family Law", hostName: "Peter", link });
+  const mail = enquiryEmail({ firstName: "Sarah", firmName: "Jones Family Law", senderName: "Sophie", link });
+  expect(mail.text).toContain("Sophie\nBold");
+  expect(mail.text).not.toContain("Peter");
+  expect(enquiryEmail({ firstName: null, firmName: null, senderName: "", link }).text).toContain("The Bold team");
   expect(mail.text).toContain("for Jones Family Law");
   expect(mail.html).toContain('href="https://calendly.com/paypershowcall/discovery-call?name=Sarah+Jones&amp;email=sarah%40firm.com.au"');
 });

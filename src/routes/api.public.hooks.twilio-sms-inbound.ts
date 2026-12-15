@@ -39,6 +39,25 @@ export const Route = createFileRoute("/api/public/hooks/twilio-sms-inbound")({
           optOut: params["OptOutType"] ?? "",
         });
 
+        // Law firm threads: remember which of our numbers they texted (the Bold
+        // number or the setter line), so the reply box answers from that same number.
+        try {
+          const { toAuE164 } = await import("@/legal/lib/twilio.server");
+          const to = toAuE164(params["To"] ?? "");
+          if (to && sid) {
+            const { supabaseAdmin: portalAdmin } = await import("@/integrations/supabase/client.server");
+            const { error: tagError } = await (portalAdmin as unknown as import("@supabase/supabase-js").SupabaseClient)
+              .from("legal_firm_application_messages")
+              .update({ local_number: to })
+              .eq("twilio_sid", sid)
+              .eq("direction", "inbound")
+              .is("local_number", null);
+            if (tagError) console.error("[sms-inbound] firm number tag failed", tagError.message);
+          }
+        } catch (err) {
+          console.error("[sms-inbound] firm number tag failed", err);
+        }
+
         // A reply to an automatic lead text: "call now" at the top of the Legal
         // queue, or never text again on NO/STOP. Idempotent per MessageSid;
         // a failure never blocks the stored message.

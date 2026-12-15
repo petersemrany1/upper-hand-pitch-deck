@@ -58,7 +58,6 @@ const APP_COLUMNS =
 const TABLE = "legal_firm_setter_texts";
 const ENQUIRY_KEY = "enquiry";
 const ENQUIRY_STAGES = ["new", "no_answer"];
-const DEFAULT_HOST = "Peter";
 
 async function db(): Promise<SupabaseClient> {
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
@@ -153,7 +152,6 @@ async function planEnquiries(admin: SupabaseClient, now: number) {
         event_key: ENQUIRY_KEY,
         due_at: new Date(Date.parse(app.created_at) + 5 * 60_000).toISOString(),
         zone: SYDNEY,
-        host_name: DEFAULT_HOST,
       })),
       { onConflict: "application_id,event_key,kind", ignoreDuplicates: true },
     );
@@ -211,7 +209,7 @@ async function planBookings(admin: SupabaseClient, now: number) {
         starts_at: app.calendly_start_at,
         zone,
         how: details.how,
-        host_name: details.host ?? DEFAULT_HOST,
+        host_name: details.host,
       })),
       { onConflict: "application_id,event_key,kind", ignoreDuplicates: true },
     );
@@ -286,7 +284,18 @@ export async function runSetterTexts() {
     failed = 0,
     held = 0;
   let sender: string | null = null;
+  const { setterLine } = await import("./firm-conversations.server");
+  const line = due.length ? await setterLine() : null;
   for (const row of due) {
+    // Texts only ever go from the setter line; until it's set up they wait. Once it
+    // is, anything that went stale meanwhile is skipped by the normal checks.
+    if (!line && row.kind !== "enquiry_email") {
+      await admin.from(TABLE)
+        .update({ due_at: new Date(now + 2 * 60_000).toISOString(), error: "Waiting: setter line not set up" })
+        .eq("id", row.id).eq("state", "pending");
+      held++;
+      continue;
+    }
     const claimed = must(await admin.rpc("legal_claim_firm_setter_text", { p_id: row.id }));
     if (claimed !== true) continue;
     const finish = (patch: Partial<SetterTextRow>) =>
@@ -312,11 +321,11 @@ export async function runSetterTexts() {
       continue;
     }
     try {
-      const host = row.host_name || DEFAULT_HOST;
+      const name = line?.name ?? "";
       if (row.kind === "enquiry_email") {
         const { HANDOVER_FROM, INTERNAL_ALERT_TO, sendFirmHandover } = await import("./email.server");
         const link = bookingLink({ firstName: app.first_name, lastName: app.last_name, email: app.email });
-        const mail = enquiryEmail({ firstName: app.first_name, firmName: app.firm_name, hostName: host, link });
+        const mail = enquiryEmail({ firstName: app.first_name, firmName: app.firm_name, senderName: name, link });
         const result = await sendFirmHandover({
           from: HANDOVER_FROM,
           to: [app.email!.trim()],
@@ -337,10 +346,10 @@ export async function runSetterTexts() {
       }
       const body =
         row.kind === "enquiry_text"
-          ? enquiryText({ firstName: app.first_name, hostName: host, link: bookingLink({ firstName: app.first_name, lastName: app.last_name, email: app.email }) })
+          ? enquiryText({ firstName: app.first_name, senderName: name, link: bookingLink({ firstName: app.first_name, lastName: app.last_name, email: app.email }) })
           : setterReminderText(row.kind as SetterReminderKind, {
               contactName: app.first_name,
-              hostName: host,
+              senderName: name,
               startsAt: row.starts_at!,
               zone: row.zone,
               how: row.how ?? { type: "unknown" },
@@ -349,7 +358,7 @@ export async function runSetterTexts() {
       sender ??= await senderUserId(admin);
       const messageId = randomUUID();
       const { sendFirmText } = await import("./firm-conversations.server");
-      const result = (await sendFirmText({ applicationId: app.id, id: messageId, body, userId: sender })) as {
+      const result = (await sendFirmText({ applicationId: app.id, id: messageId, body, userId: sender, channel: "setter" })) as {
         status?: string;
         rejectionReason?: string;
       };
@@ -379,4 +388,66 @@ export async function setterTextsFor(applicationId: string) {
       .eq("application_id", applicationId)
       .order("due_at"),
   ) as Pick<SetterTextRow, "id" | "event_key" | "kind" | "due_at" | "starts_at" | "zone" | "state" | "body" | "sent_at" | "error" | "created_at">[];
+}
+
+// ---------- the setter line (settings) ----------
+
+type TwilioNumber = { phone_number: string; friendly_name?: string; capabilities?: { sms?: boolean } };
+
+/** The current setter line, and the Bold mobiles in Twilio that could be it. */
+export async function setterLineSetup() {
+  const { setterLine, firmSender } = await import("./firm-conversations.server");
+  const { twilioEnv } = await import("./twilio.server");
+  const { FIRM_WHATSAPP_FROM } = await import("./firm-conversations");
+  const { accountSid, authToken } = twilioEnv();
+  const res = await fetch(
+    `https://api.twilio.com/2010-04-01/Accounts/${accountSid}/IncomingPhoneNumbers.json?PageSize=200`,
+    {
+      headers: { Authorization: `Basic ${Buffer.from(`${accountSid}:${authToken}`).toString("base64")}` },
+      signal: AbortSignal.timeout(10_000),
+    },
+  );
+  if (!res.ok) throw new Error(`Could not read the Twilio numbers (${res.status})`);
+  const all = ((await res.json()).incoming_phone_numbers ?? []) as TwilioNumber[];
+  const admin = await db();
+  const { supabaseAdmin: legalAdmin } = await import("@/legal/integrations/supabase/client.server");
+  const [hairPool, legalPool, personal] = await Promise.all([
+    admin.from("phone_numbers").select("number"),
+    (legalAdmin as unknown as SupabaseClient).from("phone_numbers").select("number"),
+    admin.from("personal_phone_lines").select("number"),
+  ]);
+  const used = new Map<string, string>();
+  for (const r of (hairPool.data ?? []) as { number: string }[]) used.set(r.number, "Sales Call pool");
+  for (const r of (legalPool.data ?? []) as { number: string }[]) used.set(r.number, "Legal call pool");
+  for (const r of (personal.data ?? []) as { number: string }[]) used.set(r.number, "Someone's direct number");
+  try {
+    used.set(firmSender(), "Your Bold number");
+  } catch {
+    /* not configured */
+  }
+  used.set(FIRM_WHATSAPP_FROM.replace("whatsapp:", ""), "WhatsApp number");
+  const line = await setterLine();
+  return {
+    line,
+    numbers: all
+      .filter((n) => n.phone_number.startsWith("+614") && n.capabilities?.sms)
+      .map((n) => ({ number: n.phone_number, inUse: n.phone_number === line?.number ? null : (used.get(n.phone_number) ?? null) })),
+  };
+}
+
+export async function saveSetterLine(input: { number: string; name: string }) {
+  const { verifyFirmSender, SETTER_LINE_SETTING } = await import("./firm-conversations.server");
+  const setup = await setterLineSetup();
+  const pick = setup.numbers.find((n) => n.number === input.number);
+  if (!pick) throw new Error("That number isn't a Bold mobile in Twilio.");
+  if (pick.inUse) throw new Error(`That number is already used as: ${pick.inUse}.`);
+  // Points its texts and calls at the portal, so replies land in the firm's thread.
+  await verifyFirmSender({ repair: true }, input.number);
+  const admin = await db();
+  must(
+    await admin
+      .from("legal_app_settings")
+      .upsert({ key: SETTER_LINE_SETTING, value: { number: input.number, name: input.name.trim() } }, { onConflict: "key" }),
+  );
+  return setterLineSetup();
 }

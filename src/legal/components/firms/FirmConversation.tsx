@@ -106,10 +106,29 @@ export function FirmConversation({
   const lastInbound = [...messages]
     .filter((m) => m.direction === "inbound")
     .sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
-  const [channelChoice, setChannel] = useState<"sms" | "whatsapp" | null>(null);
-  const channel: "sms" | "whatsapp" = whatsAppOpen
-    ? (channelChoice ?? (lastInbound && isFirmWhatsApp(lastInbound) ? "whatsapp" : "sms"))
-    : "sms";
+  const [channelChoice, setChannel] = useState<"sms" | "whatsapp" | "setter" | null>(null);
+  // The setter line (automatic setter-call texts). A thread that has used it can
+  // answer from it; a reply that came in on it is answered from it by default.
+  const setterLine = query.data?.setterLine ?? null;
+  const onSetterLine = (m: { local_number: string | null }) => !!setterLine && m.local_number === setterLine.number;
+  const setterOpen = !!setterLine && messages.some(onSetterLine);
+  const defaultChannel: "sms" | "whatsapp" | "setter" =
+    lastInbound && isFirmWhatsApp(lastInbound) && whatsAppOpen
+      ? "whatsapp"
+      : lastInbound && onSetterLine(lastInbound) && setterOpen
+        ? "setter"
+        : "sms";
+  const chosen = channelChoice ?? defaultChannel;
+  const channel: "sms" | "whatsapp" | "setter" =
+    (chosen === "whatsapp" && !whatsAppOpen) || (chosen === "setter" && !setterOpen) ? "sms" : chosen;
+  const fromLabel =
+    channel === "setter" && setterLine
+      ? `Sending from ${setterLine.name}'s setter line ${setterLine.number}`
+      : channel === "whatsapp"
+        ? "Sending by WhatsApp"
+        : query.data?.sender
+          ? `Sending from your Bold number ${query.data.sender}`
+          : null;
   const feedRef = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
   const [readCheck, setReadCheck] = useState(0);
@@ -419,6 +438,11 @@ export function FirmConversation({
               <p>{message.body}</p>
               <div className="firm-event-meta">
                 {isFirmWhatsApp(message) && <span className="firm-channel-tag">WhatsApp</span>}
+                {onSetterLine(message) && setterLine && (
+                  <span className="firm-channel-tag setter">
+                    {message.direction === "inbound" ? `To ${setterLine.name}'s line` : `${setterLine.name}'s line`}
+                  </span>
+                )}
                 <span>{formatDateTime(date)}</span>
                 <span>
                   {message.direction === "inbound"
@@ -565,27 +589,45 @@ export function FirmConversation({
             Use callback introduction
           </button>
         </div>
-        {whatsAppOpen && (
-          <div className="firm-channel-switch" role="radiogroup" aria-label="Reply by">
-            <span>Reply by</span>
+        {(whatsAppOpen || setterOpen) && (
+          <div className="firm-channel-switch" role="radiogroup" aria-label="Reply from">
+            <span>Reply from</span>
             <button
               type="button"
               role="radio"
               aria-checked={channel === "sms"}
               onClick={() => setChannel("sms")}
             >
-              Text
+              My number
             </button>
-            <button
-              type="button"
-              role="radio"
-              aria-checked={channel === "whatsapp"}
-              className="wa"
-              onClick={() => setChannel("whatsapp")}
-            >
-              WhatsApp
-            </button>
+            {setterOpen && setterLine && (
+              <button
+                type="button"
+                role="radio"
+                aria-checked={channel === "setter"}
+                onClick={() => setChannel("setter")}
+              >
+                {setterLine.name}'s line
+              </button>
+            )}
+            {whatsAppOpen && (
+              <button
+                type="button"
+                role="radio"
+                aria-checked={channel === "whatsapp"}
+                className="wa"
+                onClick={() => setChannel("whatsapp")}
+              >
+                WhatsApp
+              </button>
+            )}
           </div>
+        )}
+        {fromLabel && (
+          <p className={channel === "setter" ? "firm-from-line setter" : "firm-from-line"} role="status">
+            {fromLabel}
+            {channel === "setter" && setterLine ? ` — sign it as ${setterLine.name}, not Peter` : ""}
+          </p>
         )}
         <SmsVideoPicker
           applicationId={app.id}
@@ -631,7 +673,9 @@ export function FirmConversation({
                 ? "Check send"
                 : channel === "whatsapp"
                   ? "Send WhatsApp"
-                  : "Send text"}
+                  : channel === "setter" && setterLine
+                    ? `Send as ${setterLine.name}`
+                    : "Send text"}
           </button>
         </div>
         {!attempt && draft && (

@@ -943,6 +943,22 @@
   font-weight: 700;
   color: #128c4a;
 }
+.firm-channel-tag.setter {
+  color: #7c3aed;
+}
+.firm-from-line {
+  margin: 6px 0 2px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--crm-muted);
+}
+.firm-from-line.setter {
+  color: #6d28d9;
+  background: #f5f3ff;
+  border: 1px solid #ddd6fe;
+  border-radius: 6px;
+  padding: 5px 8px;
+}
 .firm-channel-switch {
   display: flex;
   align-items: center;

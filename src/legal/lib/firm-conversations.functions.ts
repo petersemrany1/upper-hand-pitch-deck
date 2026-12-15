@@ -37,7 +37,7 @@ export const getFirmConversation = createServerFn({ method: "POST" })
     if (data.before) query = query.lt("created_at", data.before);
     const { data: messages, error } = await query;
     if (error) throw new Error(error.message);
-    const { firmSender, verifyFirmSender, firmTextBlocked, FirmSenderConnectionError } =
+    const { firmSender, verifyFirmSender, firmTextBlocked, FirmSenderConnectionError, setterLine } =
       await import("./firm-conversations.server");
     const { toAuE164 } = await import("./twilio.server");
     const { data: app, error: appError } = await db
@@ -64,6 +64,7 @@ export const getFirmConversation = createServerFn({ method: "POST" })
       configurationError,
       canReconnect: canReconnect && (await db.rpc("is_admin_user")).data === true,
       optedOut,
+      setterLine: await setterLine().catch(() => null),
       hasMore: messages.length === 100,
     };
   });
@@ -180,13 +181,13 @@ export const getMissedFirmCalls = createServerFn({ method: "POST" })
 export const sendFirmMessage = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator(
-    (data: { applicationId: string; id: string; body: string; channel?: "sms" | "whatsapp" }) =>
+    (data: { applicationId: string; id: string; body: string; channel?: "sms" | "whatsapp" | "setter" }) =>
     z
       .object({
         applicationId: z.string().uuid(),
         id: z.string().uuid(),
         body: z.string().trim().min(1).max(1600),
-        channel: z.enum(["sms", "whatsapp"]).optional(),
+        channel: z.enum(["sms", "whatsapp", "setter"]).optional(),
       })
       .parse(data),
   )
