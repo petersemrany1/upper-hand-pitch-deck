@@ -261,13 +261,8 @@ async function holdReason(admin: SupabaseClient, row: SetterTextRow, app: App, n
   if (app.stage !== "calendly_booked" || !app.calendly_start_at || bookingKey(app) !== row.event_key)
     return app.stage !== "calendly_booked" ? "No longer at Setter call booked" : "Setter call moved or rebooked";
   if (!setterReminderStillUseful(row.kind as SetterReminderKind, row.due_at, row.starts_at!, now)) return "Too late to send";
-  if (row.kind === "nudge") {
-    const dayBefore = must(
-      await admin.from(TABLE).select("sent_at").eq("application_id", app.id).eq("event_key", row.event_key).eq("kind", "day_before").maybeSingle(),
-    ) as { sent_at: string | null } | null;
-    if (!dayBefore?.sent_at) return "Day-before text wasn't sent";
-    if (await hasInbound(admin, app.id, dayBefore.sent_at)) return "They already replied";
-  }
+  // Setter calls no longer ask for YES or send a follow-up (2026-12-15).
+  if (row.kind === "nudge") return "Setter calls have no YES follow-up";
   return null;
 }
 

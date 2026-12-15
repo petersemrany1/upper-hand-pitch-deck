@@ -20,8 +20,8 @@ const local = (iso: string, zone = SYD) =>
 test("a setter call booked a week out gets 3 days, day before, follow-up, morning and 30 min", () => {
   // Booked Mon 14 Dec 9am Sydney for Fri 18 Dec 2pm.
   const plan = planSetterReminders({ startsAt: "2026-12-18T03:00:00Z", zone: SYD, bookedAt: "2026-12-13T22:00:00Z" });
-  expect(kinds(plan)).toEqual(["three_days", "day_before", "nudge", "morning", "thirty"]);
-  expect(plan.map((p) => local(p.due_at))).toEqual(["Tue 15, 10:00", "Thu 17, 10:00", "Thu 17, 15:00", "Fri 18, 08:30", "Fri 18, 13:30"]);
+  expect(kinds(plan)).toEqual(["three_days", "day_before", "morning", "thirty"]);
+  expect(plan.map((p) => local(p.due_at))).toEqual(["Tue 15, 10:00", "Thu 17, 10:00", "Fri 18, 08:30", "Fri 18, 13:30"]);
 });
 
 test("3 days before a Wednesday call is a Sunday, so it moves to Friday", () => {
@@ -33,7 +33,7 @@ test("3 days before a Wednesday call is a Sunday, so it moves to Friday", () => 
 
 test("a Monday call: 3 days before and day before are both Friday, so only the day-before text goes", () => {
   const plan = planSetterReminders({ startsAt: "2026-12-21T03:00:00Z", zone: SYD, bookedAt: "2026-12-14T22:00:00Z" });
-  expect(kinds(plan)).toEqual(["day_before", "nudge", "morning", "thirty"]);
+  expect(kinds(plan)).toEqual(["day_before", "morning", "thirty"]);
   expect(local(plan[0].due_at)).toBe("Fri 18, 10:00");
 });
 
@@ -57,8 +57,13 @@ test("a late run never sends a stale reminder", () => {
   expect(setterReminderStillUseful("thirty", "2026-12-18T02:30:00Z", start, Date.parse(start) + 60_000)).toBe(false);
 });
 
+test("setter texts never ask for YES", () => {
+  for (const k of ["three_days", "day_before", "morning", "thirty"] as const)
+    expect(setterReminderText(k, { contactName: "Sarah", senderName: "Sophie", startsAt: "2026-12-18T03:00:00Z", zone: SYD, how: { type: "we_call" }, now: Date.parse("2026-12-15T00:00:00Z") })).not.toMatch(/YES|another time/);
+});
+
 test("no setter text ever names Peter", () => {
-  const kinds = ["three_days", "day_before", "nudge", "morning", "thirty"] as const;
+  const kinds = ["three_days", "day_before", "morning", "thirty"] as const;
   for (const k of kinds)
     for (const how of [{ type: "we_call" }, { type: "unknown" }] as const)
       expect(setterReminderText(k, { contactName: "Sarah", senderName: "Sophie", startsAt: "2026-12-18T03:00:00Z", zone: SYD, how, now: Date.parse("2026-12-15T00:00:00Z") })).not.toContain("Peter");
@@ -67,7 +72,7 @@ test("no setter text ever names Peter", () => {
 test("reminder wording says how the call happens", () => {
   const base = { contactName: "Sarah Jones", senderName: "Sophie", startsAt: "2026-12-18T03:00:00Z", zone: SYD, now: Date.parse("2026-12-17T00:00:00Z") };
   expect(setterReminderText("day_before", { ...base, how: { type: "we_call" } })).toBe(
-    "Hi Sarah,\nLooking forward to your discovery call tomorrow at 2pm. We'll call you on this number. Reply YES to confirm, or let me know if another time suits better.\nSophie\nBOLD",
+    "Hi Sarah,\nLooking forward to your discovery call tomorrow at 2pm. We'll call you on this number.\nSophie\nBOLD",
   );
   expect(setterReminderText("thirty", { ...base, now: Date.parse("2026-12-18T02:30:00Z"), how: { type: "link", url: "https://zoom.us/j/1" } })).toBe(
     "Hi Sarah,\nYour discovery call starts in 30 minutes (2pm). Join here: https://zoom.us/j/1\nSophie\nBOLD",

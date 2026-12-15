@@ -14,8 +14,8 @@ export const SETTER_TEXT_LABELS: Record<SetterTextKind, string> = {
   enquiry_text: "5 min after enquiry: book here (text)",
   enquiry_email: "5 min after enquiry: book here (email)",
   three_days: "3 days before",
-  day_before: "Day before (reply YES)",
-  nudge: "Follow-up if no YES",
+  day_before: "Day before",
+  nudge: "Follow-up (no longer sent)",
   morning: "Morning of",
   thirty: "30 minutes before",
 };
@@ -67,11 +67,8 @@ export function planSetterReminders(input: { startsAt: string; zone: string; boo
   if (three < before && threeAt >= booked + 3 * 60 * MIN) push("three_days", threeAt);
 
   const dayBeforeAt = at(before, "10:00");
-  if (dayBeforeAt >= booked + 3 * 60 * MIN && dayBeforeAt < start) {
-    push("day_before", dayBeforeAt);
-    const nudgeAt = at(before, "15:00");
-    if (nudgeAt < start - 3 * 60 * MIN) push("nudge", nudgeAt);
-  }
+  // No "reply YES" and no follow-up for setter calls (Peter, 2026-12-15): closer call only.
+  if (dayBeforeAt >= booked + 3 * 60 * MIN && dayBeforeAt < start) push("day_before", dayBeforeAt);
 
   if (day.minute >= 11 * 60) {
     const morningAt = at(day.date, "08:30");
@@ -134,7 +131,7 @@ export function setterReminderText(
       case "three_days":
         return `Just a heads-up that your discovery call with us is booked for ${when}. ${how}`;
       case "day_before":
-        return `Looking forward to your discovery call ${when}. ${how} Reply YES to confirm, or let me know if another time suits better.`;
+        return `Looking forward to your discovery call ${when}. ${how}`;
       case "nudge":
         return `Just checking you're still good for your discovery call ${when}? A quick YES is all I need.`;
       case "morning":
