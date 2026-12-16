@@ -134,7 +134,10 @@ export const sendConfirmationText = createServerFn({ method: "POST" }).middlewar
         return { status: saved.sms_status, error: saved.sms_error };
       },
       async send(e) {
-        return sendSms(account, token, e.sms_phone, e.sms_body, await getSmsSender(PATIENT_SMS_FROM), async (url, init) => {
+        const sender = await getSmsSender(PATIENT_SMS_FROM);
+        try { await currentBooking(context.supabase, data.appointmentId, data.version); }
+        catch { return { ok: false, error: "The appointment changed. This text was not sent. Refresh to review the new time." }; }
+        return sendSms(account, token, e.sms_phone, e.sms_body, sender, async (url, init) => {
           const body = new URLSearchParams(init?.body as URLSearchParams);
           body.set("StatusCallback", "https://hairtransplantgroup.lovable.app/api/public/hooks/twilio-message-status");
           return fetch(url, { ...init, body, signal: AbortSignal.timeout(15000) });
