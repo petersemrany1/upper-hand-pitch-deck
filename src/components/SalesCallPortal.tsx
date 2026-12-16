@@ -3242,7 +3242,7 @@ function DiscoveryStep({
 
 
 📋 HISTORY
-👉 Timeline — "How long's this been going on?" (push for exact — when you first noticed → when it sped up. You'll reuse this number at Q4 and in the amplification.)
+👉 Timeline — "How long's this been going on?" (push for exact — when you first noticed → when it sped up. You'll reuse this number at Q6 (Why now) and in the amplification.)
 
 
 
@@ -3257,27 +3257,32 @@ Transition to donor — explicit: "Now let's have a close look at the back and s
 
 
 
-After you map the head, you're only halfway. Before you send the density image, you need five more questions in this order:
+After you map the head, you're only halfway. Before you send the density image, you need these questions in this order:
 
 
 
-👉 "Of the hair you've still got up top, do you feel like it's holding steady, or are you still losing it? And the back and sides — how's that holding up?"
+👉 1. "Of the hair you've still got up top, do you feel like it's holding steady, or are you still losing it? And the back and sides — how's that holding up?"
 
-👉 "What do you think is driving it — hereditary, who's it come from? Or stress, health stuff, just age?"
+👉 2. "At the rate it's going, how many years do you reckon you've got left before you get to the point where you'd just shave it?"
 
-👉 "Have you looked into sorting it before — any clinics, Turkey, stuff online? What did they say?" If yes: "What stopped you going ahead at that point?"
+👉 3. "What do you think is driving it — hereditary, who's it come from? Or stress, health stuff, just age?"
 
-`}<strong>👉 4. Why now?</strong>{` "So you've been dealing with this for [use their own number] years — what's got you looking into it now? Why now do you think?"
+👉 4. "Have you looked into sorting it before — any clinics, Turkey, stuff online? What did they say?" If yes: "What stopped you going ahead at that point?"
+
+👉 5. "And how long have you been thinking about actually doing something about it?" (Note their answer — you use it in the next question.)
+
+`}<strong>👉 6. Why now?</strong>{` "So you've been dealing with this for [use their own number] years, and thinking about it for [their answer to Q5] — what's got you looking into it now? Why now do you think?"
 
 If they give a surface answer, dig deeper:
 "That makes sense. I speak to people about this every day and everyone's different - but what is it specifically about YOUR situation that's made you say enough is enough?"
 
 
 
-👉 5. Impact — ask these as three SEPARATE questions, not one:
+👉 7. Impact — ask these as four SEPARATE questions, not one:
 "Day to day, what are you doing to manage it at the moment — how you're styling it, any products, fibres, caps, that sort of thing?" [Wait for answer]
 "And appearance-wise — in photos, or meeting someone the first time — how's it sitting for you?" [Wait for answer]
 "Any sensitivity up top — scalp catching the sun, getting tender, anything like that?" [Wait for answer]
+"Does anyone else in your life ever comment on your hair? Do you have a partner — what do they say about it?" [Wait for answer]
 `}
       </div>
 
