@@ -1,0 +1,603 @@
+import { supabaseAdmin as db } from "@/integrations/supabase/client.server";
+import { addDays, sydneyMidnight } from "@/lib/reporting-period";
+import { sydneyTodayISO } from "@/lib/timezone";
+import {
+  canReview,
+  matureCases,
+  compareWindows,
+  cues,
+  overview,
+  reached,
+  repNames,
+  reviewedOutcome,
+  status,
+  story,
+  type Business,
+  type Rep,
+  type Call,
+  type Lead,
+  type Target,
+  type Topic,
+  type Qualification,
+  implementation,
+  type FollowCheck,
+} from "./evidence";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { legalEnv } from "@/legal/runtime/env";
+
+export type Filter = {
+  biz: Business;
+  rep: Rep;
+  days: number;
+  target: Target;
+  yesterday?: boolean;
+};
+export type Note = {
+  business: Business;
+  rep_id: string;
+  call_id: string;
+  lead_id: string;
+  created_at: string;
+  skill: Topic;
+  action:
+    | "approve"
+    | "reject"
+    | "correct"
+    | "coached"
+    | "applied"
+    | "missed"
+    | "no_opportunity"
+    | "unclear"
+    | "qualify"
+    | "exclude"
+    | "reset";
+  note: string;
+};
+const pageSize = 400;
+async function paged<T>(
+  page: (
+    a: number,
+    b: number,
+  ) => PromiseLike<{ data: T[] | null; error: unknown }>,
+) {
+  const out: T[] = [];
+  for (let start = 0; ; ) {
+    const { data, error } = await page(start, start + pageSize - 1);
+    if (error || !data)
+      throw new Error(
+        "The portal could not verify all records. No partial figures shown.",
+      );
+    out.push(...data);
+    if (!data.length || data.length < pageSize) break;
+    start += data.length;
+  }
+  return out;
+}
+const date = (s: string | null) => (s ? Date.parse(s) : null);
+// Do not trust user-supplied email, role, rep names, or model-generated IDs.
+export async function authorize(id: string, token: string) {
+  if (!canReview(id, "admin")) throw new Error("Private review only");
+  const { data, error } = await db.auth.getUser(token);
+  if (error || data.user?.id !== id || !data.user?.email)
+    throw new Error("Session expired");
+  const me = await db
+    .from("sales_reps")
+    .select("role,is_active")
+    .eq("email", data.user.email)
+    .single();
+  if (me.error || !me.data?.is_active || !canReview(id, me.data.role))
+    throw new Error("Private review only");
+}
+export async function repId(biz: Business, rep: Rep) {
+  const row = await db
+    .from(biz === "hair" ? "sales_reps" : "legal_sales_reps")
+    .select("id")
+    .eq("name", biz === "legal" && rep === "Peter" ? "Peter" : repNames[rep])
+    .single();
+  if (row.error || !row.data)
+    throw new Error("Could not verify this rep in this business");
+  return row.data.id;
+}
+async function calls(
+  biz: Business,
+  from: string,
+  to: string,
+  rep: string,
+  lead?: string | string[],
+): Promise<Call[]> {
+  if (biz === "hair") {
+    const q = () =>
+      db
+        .from("call_records")
+        .select(
+          "id,lead_id,rep_id,called_at,duration_seconds,duration,status,outcome,direction,recording_sid,recording_url",
+        )
+        .not("lead_id", "is", null)
+        .gte("called_at", from)
+        .lt("called_at", to)
+        .order("called_at")
+        .order("id");
+    const rows = await paged((a, b) =>
+      (lead
+        ? q().in("lead_id", typeof lead === "string" ? [lead] : lead)
+        : q().eq("rep_id", rep)
+      ).range(a, b),
+    );
+    return rows.map((c) => ({
+      id: c.id,
+      lead: c.lead_id!,
+      rep: c.rep_id ?? "",
+      at: Date.parse(c.called_at),
+      secs: c.duration_seconds ?? c.duration ?? 0,
+      status: c.status ?? "",
+      outcome: c.outcome ?? "",
+      outbound: c.direction === "outbound",
+      recorded: !!(c.recording_sid || c.recording_url),
+    }));
+  }
+  const q = () =>
+    db
+      .from("legal_call_records")
+      .select(
+        "id,lead_id,rep_id,created_at,duration_seconds,call_status,direction,recording_sid,recording_url",
+      )
+      .not("lead_id", "is", null)
+      .gte("created_at", from)
+      .lt("created_at", to)
+      .order("created_at")
+      .order("id");
+  const rows = await paged((a, b) =>
+    (lead
+      ? q().in("lead_id", typeof lead === "string" ? [lead] : lead)
+      : q().eq("rep_id", rep)
+    ).range(a, b),
+  );
+  return rows.map((c) => ({
+    id: c.id,
+    lead: c.lead_id!,
+    rep: c.rep_id ?? "",
+    at: Date.parse(c.created_at),
+    secs: c.duration_seconds ?? 0,
+    status: c.call_status ?? "",
+    outcome: "",
+    outbound: c.direction === "outbound",
+    recorded: !!(c.recording_sid || c.recording_url),
+  }));
+}
+async function leads(biz: Business, ids: string[], notes: Note[]) {
+  const out: Lead[] = [];
+  for (let i = 0; i < ids.length; i += 90) {
+    const batch = ids.slice(i, i + 90);
+    const [people, appointments] = await Promise.all([
+      paged((a, b) =>
+        db
+          .from(biz === "hair" ? "meta_leads" : "legal_client_leads")
+          .select(
+            "id,first_name,last_name,created_at,status,ad_name,rep_id,deposit_paid_at,callback_scheduled_at",
+          )
+          .in("id", batch)
+          .order("id")
+          .range(a, b),
+      ),
+      biz === "hair"
+        ? paged((a, b) =>
+            db
+              .from("clinic_appointments")
+              .select(
+                "id,lead_id,booking_rep_id,booked_at,outcome,disqualified_at",
+              )
+              .in("lead_id", batch)
+              .order("booked_at")
+              .order("id")
+              .range(a, b),
+          )
+        : paged((a, b) =>
+            db
+              .from("legal_firm_appointments")
+              .select(
+                "id,lead_id,booking_rep_id,created_at,status,outcome,disqualified_at",
+              )
+              .in("lead_id", batch)
+              .order("created_at")
+              .order("id")
+              .range(a, b),
+          ),
+    ]);
+    for (const l of people) {
+      if (
+        /\b(test|demo)\b/i.test([l.first_name, l.last_name].join(" ")) ||
+        l.status === "already_booked"
+      )
+        continue;
+      const ap = appointments.find((a) => a.lead_id === l.id);
+      const result =
+        ap && "status" in ap && ap.status === "cancelled"
+          ? "cancelled"
+          : ap?.disqualified_at
+            ? "disqualified"
+            : (ap?.outcome ?? (ap && "status" in ap ? ap.status : null));
+      const manual = notes.find(
+        (n) =>
+          n.lead_id === l.id &&
+          ["qualify", "exclude", "reset"].includes(n.action),
+      );
+      const qualified: Qualification =
+        manual?.action === "qualify"
+          ? "yes"
+          : manual?.action === "exclude" ||
+              (!manual &&
+                (l.status === "did_not_qualify" || result === "disqualified"))
+            ? "no"
+            : "unknown";
+      out.push({
+        id: l.id,
+        status: l.status,
+        assigned: l.rep_id,
+        created: Date.parse(l.created_at),
+        due: date(l.callback_scheduled_at),
+        paid: date(l.deposit_paid_at),
+        source: l.ad_name,
+        booked: ap
+          ? date("booked_at" in ap ? ap.booked_at : ap.created_at)
+          : null,
+        bookedBy: ap?.booking_rep_id ?? null,
+        attendance: result,
+        qualified,
+      });
+    }
+  }
+  return out;
+}
+const journal = () =>
+  (db as unknown as SupabaseClient).from("sales_director_reviews");
+async function memory(biz: Business, id: string) {
+  const { error } = await journal().select("call_id").limit(0);
+  if (error && ["42P01", "PGRST205"].includes(error.code)) return null;
+  if (error) throw new Error("Private notes unavailable");
+  return paged<Note>((a, b) =>
+    journal()
+      .select("business,rep_id,call_id,lead_id,created_at,skill,action,note")
+      .eq("business", biz)
+      .eq("rep_id", id)
+      .order("created_at", { ascending: false })
+      .order("id")
+      .range(a, b),
+  );
+}
+async function loadRows(filter: Filter) {
+  const { biz, rep, days } = filter,
+    id = await repId(biz, rep),
+    now = new Date();
+  const today = sydneyTodayISO(now);
+  const from = sydneyMidnight(addDays(today, filter.yesterday ? -1 : 1 - days));
+  const [history, stored] = await Promise.all([
+    calls(biz, from, now.toISOString(), id),
+    memory(biz, id),
+  ]);
+  const end = filter.yesterday ? Date.parse(sydneyMidnight(today)) : +now;
+  const cohort = history.filter((c) => c.at < end);
+  const notes = stored ?? [],
+    people = await leads(biz, [...new Set(cohort.map((c) => c.lead))], notes);
+  const index = new Map<string, Call[]>();
+  for (const c of history) {
+    const list = index.get(c.lead) ?? [];
+    list.push(c);
+    index.set(c.lead, list);
+  }
+  // Look for another rep's return call before flagging a dropped next step.
+  const needsTrail = people
+    .filter(
+      (l) =>
+        l.due ||
+        l.status === "had_convo_chase_up" ||
+        l.status === "callback_scheduled",
+    )
+    .map((l) => l.id);
+  for (let i = 0; i < needsTrail.length; i += 80) {
+    const rows = await calls(
+      biz,
+      from,
+      now.toISOString(),
+      id,
+      needsTrail.slice(i, i + 80),
+    );
+    for (const c of rows) if (c.rep !== id) index.get(c.lead)?.push(c);
+  }
+  const rows = people.map((l) => {
+    const full = story(l, index.get(l.id) ?? [], id, +now);
+    return {
+      ...full,
+      mine: full.mine.filter((c) => c.at < end),
+      conversations: full.conversations.filter((c) => c.at < end),
+    };
+  });
+  return { rows, id, now, from, notes, cohort, stored };
+}
+export async function compare(filter: Filter) {
+  const { rows, id, now } = await loadRows(filter);
+  const cases = matureCases(rows, +now);
+  const text = new Map<string, string>();
+  for (let i = 0; i < cases.length; i += 25) {
+    const ids = cases.slice(i, i + 25).map((c) => c.callId);
+    const result =
+      filter.biz === "hair"
+        ? await db
+            .from("call_records")
+            .select("id,call_analysis")
+            .eq("rep_id", id)
+            .in("id", ids)
+        : await db
+            .from("legal_call_records")
+            .select("id,transcript")
+            .eq("rep_id", id)
+            .in("id", ids);
+    if (result.error || !result.data)
+      throw new Error("Cannot compare transcripts");
+    for (const c of result.data) {
+      const t =
+        "transcript" in c
+          ? c.transcript
+          : (c.call_analysis as { transcript?: string } | null)?.transcript;
+      if (typeof t === "string") text.set(c.id, t);
+    }
+  }
+  return compareWindows(cases, text);
+}
+export async function report(filter: Filter) {
+  const { biz, target } = filter;
+  const { rows, id, now, from, notes, cohort, stored } = await loadRows(filter);
+  const stats = overview(rows, target);
+  const focus = notes.find((n) => n.action === "coached");
+  const allChecks = notes
+    .filter((n) =>
+      ["applied", "missed", "unclear", "no_opportunity"].includes(n.action),
+    )
+    .reverse();
+  const checks: FollowCheck[] = allChecks.flatMap((n) => {
+    const c = cohort.find((c) => c.id === n.call_id);
+    return c && reached(c)
+      ? [
+          {
+            id: c.id,
+            rep: id,
+            at: c.at,
+            biz,
+            skill: n.skill,
+            result: n.action as FollowCheck["result"],
+          },
+        ]
+      : [];
+  });
+  const progress = focus
+    ? implementation(
+        { at: Date.parse(focus.created_at), rep: id, biz, skill: focus.skill },
+        checks,
+      )
+    : null;
+  const queue = rows
+    .flatMap((row) =>
+      row.conversations.map((c) => {
+        const last = row.last?.id === c.id;
+        const clue =
+          last && row.overdue
+            ? "Check overdue callback"
+            : last && row.missingTime
+              ? "Check next step"
+              : row.l.attendance === "noshow" || row.l.attendance === "no_show"
+                ? "Review no-show"
+                : row.l.attendance === "disqualified"
+                  ? "Check qualification"
+                  : row.l.paid && row.l.booked
+                    ? row.credited
+                      ? "Converted"
+                      : "Check attribution"
+                    : last && row.missed
+                      ? "Review call"
+                      : "Context";
+        return {
+          id: c.id,
+          at: c.at,
+          secs: c.secs,
+          recorded: c.recorded,
+          won: row.paid,
+          clue,
+          outcome: reviewedOutcome(row.l, c, +now),
+          follow: !!focus && c.at > Date.parse(focus.created_at),
+          saved: notes.find((n) => n.call_id === c.id)?.action ?? null,
+        };
+      }),
+    )
+    .sort((a, b) => b.at - a.at);
+  const ads = [
+    ...new Set(
+      rows
+        .filter((r) => r.mine.length)
+        .map((r) => r.l.source || "Unattributed"),
+    ),
+  ]
+    .map((source) => {
+      const same = rows.filter(
+        (r) => (r.l.source || "Unattributed") === source && r.mine.length,
+      );
+      return {
+        source,
+        leads: same.length,
+        unreached: same.filter((r) => !r.mine.some(reached)).length,
+        paid: same.filter((r) => r.paid).length,
+      };
+    })
+    .sort((a, b) => b.leads - a.leads);
+  return {
+    stats,
+    queue,
+    ads,
+    from,
+    asOf: +now,
+    enabled: !!(biz === "hair" ? process.env : legalEnv).OPENAI_API_KEY,
+    focus: focus
+      ? {
+          skill: focus.skill,
+          note: focus.note,
+          at: Date.parse(focus.created_at),
+        }
+      : null,
+    progress,
+    notesReady: !!stored,
+  };
+}
+async function fetchCall(biz: Business, rep: Rep, callId: string) {
+  const id = await repId(biz, rep);
+  const row =
+    biz === "hair"
+      ? await db
+          .from("call_records")
+          .select("call_analysis,lead_id,recording_sid,recording_url")
+          .eq("rep_id", id)
+          .eq("id", callId)
+          .single()
+      : await db
+          .from("legal_call_records")
+          .select("transcript,lead_id,recording_sid,recording_url")
+          .eq("rep_id", id)
+          .eq("id", callId)
+          .single();
+  if (row.error || !row.data?.lead_id) throw new Error("Call unavailable");
+  const item = row.data;
+  const text =
+    "transcript" in item
+      ? item.transcript
+      : (item.call_analysis as { transcript?: string } | null)?.transcript;
+  return {
+    id,
+    lead: row.data.lead_id,
+    transcript: typeof text === "string" ? text : "",
+    sid:
+      item.recording_sid ??
+      item.recording_url?.match(/\/Recordings\/(RE[a-f0-9]{32})/i)?.[1],
+  };
+}
+export type Selection = Pick<Filter, "biz" | "rep"> & { callId: string };
+export async function detail(sel: Selection) {
+  const { biz, rep, callId } = sel;
+  const { id, lead, transcript } = await fetchCall(biz, rep, callId);
+  const now = new Date();
+  const [history, store] = await Promise.all([
+    calls(biz, "1970-01-01", now.toISOString(), id, lead),
+    memory(biz, id),
+  ]);
+  const notes = store ?? [],
+    [l] = await leads(biz, [lead], notes);
+  const call = history.find((c) => c.id === callId);
+  if (!l || !call || !reached(call) || call.secs < 120)
+    throw new Error("Not an eligible sales call");
+  const r = story(l, history, id, +now);
+  if (!r.conversations.some((c) => c.id === callId))
+    throw new Error("Excluded service call");
+  const passages = cues(transcript, call.secs);
+  const trail = r.all.map((c) => ({
+    sameRep: c.rep === id,
+    id: c.id,
+    at: c.at,
+    secs: c.secs,
+    outbound: c.outbound,
+    answered: reached(c),
+    recorded: c.recorded,
+  }));
+  const focus = notes.find(
+    (n) => n.action === "coached" && Date.parse(n.created_at) < call.at,
+  );
+  return {
+    call,
+    trail,
+    passages,
+    hasText: !!transcript.trim(),
+    outcome: reviewedOutcome(l, call, +now),
+    state: status(l),
+    due: l.due,
+    paid: l.paid,
+    booked: l.booked,
+    qualified: l.qualified,
+    assignedElsewhere: r.reassigned,
+    overdue: r.overdue,
+    missingTime: r.missingTime,
+    focus: focus?.skill ?? null,
+    allowDraft:
+      r.missed &&
+      l.status === "had_convo_chase_up" &&
+      !!l.assigned &&
+      l.qualified === "yes" &&
+      r.last?.id === call.id &&
+      r.all.at(-1)?.id === call.id,
+    feedback: notes
+      .filter((n) => n.call_id === callId)
+      .map((n) => ({
+        note: n.note,
+        action: n.action,
+        at: n.created_at,
+        skill: n.skill,
+      })),
+  };
+}
+export async function remember(
+  sel: Selection,
+  action: Note["action"],
+  skill: Topic,
+  note: string,
+) {
+  const d = await detail(sel);
+  if (["correct", "coached"].includes(action) && !note.trim())
+    throw new Error("Add the exact change you want to remember");
+  if (
+    ["applied", "missed", "no_opportunity", "unclear"].includes(action) &&
+    skill !== d.focus
+  )
+    throw new Error("Select the skill previously coached");
+  const { error } = await journal().insert({
+    business: sel.biz,
+    rep_id: d.call.rep,
+    lead_id: d.call.lead,
+    call_id: d.call.id,
+    action,
+    skill,
+    note: note.trim(),
+  });
+  if (error) throw new Error("Could not save your private review");
+  return { saved: true };
+}
+export async function audio(sel: Selection) {
+  await detail(sel);
+  const { sid } = await fetchCall(sel.biz, sel.rep, sel.callId);
+  const env = sel.biz === "hair" ? process.env : legalEnv;
+  const account = env.TWILIO_ACCOUNT_SID,
+    token = env.TWILIO_AUTH_TOKEN;
+  if (
+    !account ||
+    !/^AC[a-f0-9]{32}$/i.test(account) ||
+    !token ||
+    !sid ||
+    !/^RE[a-f0-9]{32}$/i.test(sid)
+  )
+    throw new Error("No verified recording available");
+  const res = await fetch(
+    "https://api.twilio.com/2010-04-01/Accounts/" +
+      account +
+      "/Recordings/" +
+      sid +
+      ".mp3",
+    {
+      headers: { Authorization: "Basic " + btoa(account + ":" + token) },
+      signal: AbortSignal.timeout(25000),
+    },
+  );
+  if (!res.ok || !res.headers.get("Content-Type")?.includes("audio/"))
+    throw new Error("The recording could not be opened");
+  return new Response(res.body, {
+    headers: {
+      "Content-Type": "audio/mpeg",
+      "Cache-Control": "private, no-store",
+      "X-Content-Type-Options": "nosniff",
+    },
+  });
+}
+export type Report = Awaited<ReturnType<typeof report>>;
+export type Detail = Awaited<ReturnType<typeof detail>>;

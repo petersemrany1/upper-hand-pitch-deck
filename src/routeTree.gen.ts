@@ -65,6 +65,7 @@ import { Route as DashboardReclassificationsRouteImport } from './routes/_dashbo
 import { Route as DashboardRepHoursRouteImport } from './routes/_dashboard.rep-hours'
 import { Route as DashboardSalesCallRouteImport } from './routes/_dashboard.sales-call'
 import { Route as DashboardSalesCallTestRouteImport } from './routes/_dashboard.sales-call-test'
+import { Route as DashboardSalesDirectorRouteImport } from './routes/_dashboard.sales-director'
 import { Route as DashboardSalesTestLeadsRouteImport } from './routes/_dashboard.sales-test-leads'
 import { Route as DashboardSentLinksRouteImport } from './routes/_dashboard.sent-links'
 import { Route as DashboardSettingsRouteImport } from './routes/_dashboard.settings'
@@ -453,6 +454,11 @@ const DashboardSalesCallTestRoute = DashboardSalesCallTestRouteImport.update({
 } as any).lazy(() =>
   import('./routes/_dashboard.sales-call-test.lazy').then((d) => d.Route),
 )
+const DashboardSalesDirectorRoute = DashboardSalesDirectorRouteImport.update({
+  id: '/sales-director',
+  path: '/sales-director',
+  getParentRoute: () => DashboardRoute,
+} as any)
 const DashboardSalesTestLeadsRoute = DashboardSalesTestLeadsRouteImport.update({
   id: '/sales-test-leads',
   path: '/sales-test-leads',
@@ -1025,6 +1031,7 @@ export interface FileRoutesByFullPath {
   '/rep-hours': typeof DashboardRepHoursRoute
   '/sales-call': typeof DashboardSalesCallRoute
   '/sales-call-test': typeof DashboardSalesCallTestRoute
+  '/sales-director': typeof DashboardSalesDirectorRoute
   '/sales-test-leads': typeof DashboardSalesTestLeadsRoute
   '/sent-links': typeof DashboardSentLinksRoute
   '/settings': typeof DashboardSettingsRoute
@@ -1171,6 +1178,7 @@ export interface FileRoutesByTo {
   '/rep-hours': typeof DashboardRepHoursRoute
   '/sales-call': typeof DashboardSalesCallRoute
   '/sales-call-test': typeof DashboardSalesCallTestRoute
+  '/sales-director': typeof DashboardSalesDirectorRoute
   '/sales-test-leads': typeof DashboardSalesTestLeadsRoute
   '/sent-links': typeof DashboardSentLinksRoute
   '/settings': typeof DashboardSettingsRoute
@@ -1319,6 +1327,7 @@ export interface FileRoutesById {
   '/_dashboard/rep-hours': typeof DashboardRepHoursRoute
   '/_dashboard/sales-call': typeof DashboardSalesCallRoute
   '/_dashboard/sales-call-test': typeof DashboardSalesCallTestRoute
+  '/_dashboard/sales-director': typeof DashboardSalesDirectorRoute
   '/_dashboard/sales-test-leads': typeof DashboardSalesTestLeadsRoute
   '/_dashboard/sent-links': typeof DashboardSentLinksRoute
   '/_dashboard/settings': typeof DashboardSettingsRoute
@@ -1469,6 +1478,7 @@ export interface FileRouteTypes {
     | '/rep-hours'
     | '/sales-call'
     | '/sales-call-test'
+    | '/sales-director'
     | '/sales-test-leads'
     | '/sent-links'
     | '/settings'
@@ -1615,6 +1625,7 @@ export interface FileRouteTypes {
     | '/rep-hours'
     | '/sales-call'
     | '/sales-call-test'
+    | '/sales-director'
     | '/sales-test-leads'
     | '/sent-links'
     | '/settings'
@@ -1762,6 +1773,7 @@ export interface FileRouteTypes {
     | '/_dashboard/rep-hours'
     | '/_dashboard/sales-call'
     | '/_dashboard/sales-call-test'
+    | '/_dashboard/sales-director'
     | '/_dashboard/sales-test-leads'
     | '/_dashboard/sent-links'
     | '/_dashboard/settings'
@@ -2351,6 +2363,13 @@ declare module '@tanstack/react-router' {
       path: '/sales-call-test'
       fullPath: '/sales-call-test'
       preLoaderRoute: typeof DashboardSalesCallTestRouteImport
+      parentRoute: typeof DashboardRoute
+    }
+    '/_dashboard/sales-director': {
+      id: '/_dashboard/sales-director'
+      path: '/sales-director'
+      fullPath: '/sales-director'
+      preLoaderRoute: typeof DashboardSalesDirectorRouteImport
       parentRoute: typeof DashboardRoute
     }
     '/_dashboard/sales-test-leads': {
@@ -3050,6 +3069,7 @@ interface DashboardRouteChildren {
   DashboardRepHoursRoute: typeof DashboardRepHoursRoute
   DashboardSalesCallRoute: typeof DashboardSalesCallRoute
   DashboardSalesCallTestRoute: typeof DashboardSalesCallTestRoute
+  DashboardSalesDirectorRoute: typeof DashboardSalesDirectorRoute
   DashboardSalesTestLeadsRoute: typeof DashboardSalesTestLeadsRoute
   DashboardSentLinksRoute: typeof DashboardSentLinksRoute
   DashboardSettingsRoute: typeof DashboardSettingsRoute
@@ -3086,6 +3106,7 @@ const DashboardRouteChildren: DashboardRouteChildren = {
   DashboardRepHoursRoute: DashboardRepHoursRoute,
   DashboardSalesCallRoute: DashboardSalesCallRoute,
   DashboardSalesCallTestRoute: DashboardSalesCallTestRoute,
+  DashboardSalesDirectorRoute: DashboardSalesDirectorRoute,
   DashboardSalesTestLeadsRoute: DashboardSalesTestLeadsRoute,
   DashboardSentLinksRoute: DashboardSentLinksRoute,
   DashboardSettingsRoute: DashboardSettingsRoute,

@@ -16,6 +16,7 @@ import {
   useSidebar,
 } from "@/components/ui/sidebar";
 
+import { canReview } from "@/lib/sales-director/evidence";
 import { useAuth } from "@/hooks/useAuth";
 import { PORTAL_BRAND } from "@/lib/legal-host";
 import { useNotifications } from "@/hooks/useNotifications";
@@ -146,6 +147,12 @@ export function AppSidebar() {
         .map((i) => (role === "caller" && i.url === "/crm" ? { ...i, url: "/clinics" } : i)),
     }))
     .filter((f) => f.items.length > 0);
+
+  if (canReview(user?.id, role)) {
+    folders.find(folder => folder.title === "Sales Team")?.items.unshift({
+      title: "AI Sales Director", url: "/sales-director", icon: Headphones, tab: "recordings",
+    });
+  }
 
   if (role !== "caller" && legalRole && roleMayOpen(legalRole, "/firm-cold-calling")) {
     const coldCalling: NavItem = { title: "Firm Cold Calling", url: "/legal/firm-cold-calling", icon: Phone, tab: "clinics" };

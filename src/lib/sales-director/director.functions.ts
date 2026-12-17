@@ -1,0 +1,82 @@
+import { createServerFn, createMiddleware } from "@tanstack/react-start";
+import { getRequest, setResponseHeader } from "@tanstack/react-start/server";
+import { z } from "zod";
+import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { topics } from "./evidence";
+
+const privateOnly = createMiddleware({ type: "function" })
+  .middleware([requireSupabaseAuth])
+  .server(async ({ next, context }) => {
+    setResponseHeader("Cache-Control", "private, no-store");
+    const { authorize } = await import("./review.server");
+    await authorize(
+      context.userId,
+      getRequest().headers.get("authorization")?.slice(7) ?? "",
+    );
+    return next();
+  });
+const base = z.object({
+  biz: z.enum(["hair", "legal"]),
+  rep: z.enum(["Bec", "Nina", "Peter"]),
+});
+const one = base.extend({ callId: z.string().uuid() });
+const filter = base.extend({
+  days: z.number().int().min(1).max(60),
+  yesterday: z.boolean().optional(),
+  target: z.enum(["paid", "booked", "attended"]),
+});
+const note = one.extend({
+  skill: z.enum(topics),
+  action: z.enum([
+    "approve",
+    "reject",
+    "correct",
+    "coached",
+    "applied",
+    "missed",
+    "no_opportunity",
+    "unclear",
+    "qualify",
+    "exclude",
+    "reset",
+  ]),
+  note: z.string().trim().max(1600),
+});
+const question = one.extend({
+  questions: z.array(z.string().trim().min(1).max(550)).min(1).max(5),
+});
+
+export const directorReport = createServerFn({ method: "POST" })
+  .middleware([privateOnly])
+  .validator((v: unknown) => filter.parse(v))
+  .handler(async ({ data }) => (await import("./review.server")).report(data));
+export const directorCall = createServerFn({ method: "POST" })
+  .middleware([privateOnly])
+  .validator((v: unknown) => one.parse(v))
+  .handler(async ({ data }) => (await import("./review.server")).detail(data));
+export const directorAudio = createServerFn({ method: "POST" })
+  .middleware([privateOnly])
+  .validator((v: unknown) => one.parse(v))
+  .handler(async ({ data }) => (await import("./review.server")).audio(data));
+export const directorNote = createServerFn({ method: "POST" })
+  .middleware([privateOnly])
+  .validator((v: unknown) => note.parse(v))
+  .handler(async ({ data }) =>
+    (await import("./review.server")).remember(
+      data,
+      data.action,
+      data.skill,
+      data.note,
+    ),
+  );
+export const directorCoach = createServerFn({ method: "POST" })
+  .middleware([privateOnly])
+  .validator((v: unknown) => question.parse(v))
+  .handler(async ({ data }) =>
+    (await import("./coach.server")).coach(data, data.questions),
+  );
+
+export const directorCompare = createServerFn({ method: "POST" })
+  .middleware([privateOnly])
+  .validator((v: unknown) => filter.parse(v))
+  .handler(async ({ data }) => (await import("./review.server")).compare(data));
