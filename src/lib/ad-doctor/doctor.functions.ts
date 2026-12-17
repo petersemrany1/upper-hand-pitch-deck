@@ -1,0 +1,151 @@
+import { createMiddleware, createServerFn } from "@tanstack/react-start";
+import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { z } from "zod";
+
+const business = z.enum(["hair", "legal", "partners"]);
+const admin = createMiddleware({ type: "function" })
+  .middleware([requireSupabaseAuth])
+  .server(async ({ context, next }) => {
+    const { data, error } = await context.supabase.rpc("is_admin_user");
+    if (error || data !== true)
+      throw Error("Ad Doctor requires administrator access.");
+    return next();
+  });
+export const getDoctorFeed = createServerFn({ method: "POST" })
+  .middleware([admin])
+  .inputValidator(z.object({ business }))
+  .handler(async ({ data, context }) => {
+    const { checkArea } = await import("./advisor.server");
+    await checkArea(context.supabase, data.business);
+    const { loadFeed } = await import("./feeds.server");
+    return loadFeed(data.business);
+  });
+export const getDoctorVideo = createServerFn({ method: "POST" })
+  .middleware([admin])
+  .inputValidator(z.object({ business, id: z.string().regex(/^\d{1,30}$/) }))
+  .handler(async ({ data, context }) => {
+    const { checkArea } = await import("./advisor.server");
+    await checkArea(context.supabase, data.business);
+    const { source } = await import("./meta.server");
+    return source(data.business, data.id);
+  });
+export const reviewDoctorCall = createServerFn({ method: "POST" })
+  .middleware([admin])
+  .inputValidator(
+    z.object({
+      business,
+      id: z.string().uuid(),
+      lead: z.string().uuid(),
+      analyse: z.boolean(),
+    }),
+  )
+  .handler(async ({ data, context }) => {
+    const { checkArea, call } = await import("./advisor.server");
+    await checkArea(context.supabase, data.business);
+    const result = await call(data);
+    if (result.assessment) {
+      const { saveCall } = await import("./reviews.server");
+      await saveCall(data.business, data.id, result.assessment);
+    }
+    return result;
+  });
+export const askDoctor = createServerFn({ method: "POST" })
+  .middleware([admin])
+  .inputValidator(
+    z.object({
+      business,
+      id: z.string().min(1).max(500),
+      days: z.union([
+        z.literal(0),
+        z.literal(1),
+        z.literal(3),
+        z.literal(7),
+        z.literal(14),
+        z.literal(30),
+        z.literal(90),
+      ]),
+      goal: z.enum(["auto", "volume", "margin", "retention"]),
+      question: z.string().trim().min(1).max(2000),
+      notes: z.array(z.string().max(2200)).max(12),
+      script: z.boolean(),
+    }),
+  )
+  .handler(async ({ data, context }) => {
+    const { checkArea, advise } = await import("./advisor.server");
+    await checkArea(context.supabase, data.business);
+    return advise(data);
+  });
+export const analyseDoctorVideo = createServerFn({ method: "POST" })
+  .middleware([admin])
+  .inputValidator(
+    z.object({
+      business,
+      mime: z.enum(["video/mp4", "video/webm", "video/quicktime"]),
+      duration: z.number().positive().max(1800),
+      content: z
+        .string()
+        .regex(/^[a-zA-Z0-9+/]+={0,2}$/)
+        .max(17500000),
+    }),
+  )
+  .handler(async ({ data, context }) => {
+    const { checkArea, watch } = await import("./advisor.server");
+    await checkArea(context.supabase, data.business);
+    return watch(data);
+  });
+
+import { approval } from "./approval";
+export const inspectAd = createServerFn({ method: "POST" })
+  .middleware([admin])
+  .inputValidator(z.object({ business, id: z.string().regex(/^\d{1,30}$/) }))
+  .handler(async ({ data, context }) => {
+    const { checkArea } = await import("./advisor.server");
+    await checkArea(context.supabase, data.business);
+    const { inspect } = await import("./meta.server");
+    return inspect(data.business, data.id);
+  });
+export const approveAd = createServerFn({ method: "POST" })
+  .middleware([admin])
+  .inputValidator(approval)
+  .handler(async ({ data, context }) => {
+    const { checkArea } = await import("./advisor.server");
+    await checkArea(context.supabase, data.business);
+    const { applyApproved } = await import("./meta.server");
+    return applyApproved(data);
+  });
+
+export const voiceTake = createServerFn({ method: "POST" })
+  .middleware([admin])
+  .inputValidator(
+    z.object({ business, copy: z.string().trim().min(1).max(1200) }),
+  )
+  .handler(async ({ data, context }) => {
+    const { checkArea } = await import("./advisor.server");
+    await checkArea(context.supabase, data.business);
+    const key = process.env.AD_DOCTOR_ELEVENLABS_KEY,
+      voice = process.env.AD_DOCTOR_APPROVED_VOICE_ID;
+    if (!key || !voice || !/^\w{5,64}$/.test(voice))
+      throw Error("Your approved voice has not been configured.");
+    const result = await fetch(
+      "https://api.elevenlabs.io/v1/text-to-speech/" +
+        voice +
+        "?output_format=mp3_44100_128",
+      {
+        method: "POST",
+        headers: { "xi-api-key": key, "content-type": "application/json" },
+        body: JSON.stringify({
+          text: data.copy,
+          model_id: "eleven_multilingual_v2",
+        }),
+        signal: AbortSignal.timeout(65000),
+      },
+    );
+    if (!result.ok || !result.headers.get("content-type")?.startsWith("audio/"))
+      throw Error(
+        "No audio was returned. Check the voice and provider balance.",
+      );
+    return (
+      "data:audio/mpeg;base64," +
+      Buffer.from(await result.arrayBuffer()).toString("base64")
+    );
+  });

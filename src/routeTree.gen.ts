@@ -39,6 +39,7 @@ import { Route as legalLinksHandoverCheckRouteImport } from './routes/(legal-lin
 import { Route as legalLinksTranscriptsRouteImport } from './routes/(legal-links)/transcripts'
 import { Route as DotwellKnownAppleDeveloperMerchantidDomainAssociationRouteImport } from './routes/[.]well-known.apple-developer-merchantid-domain-association'
 import { Route as DashboardIndexRouteImport } from './routes/_dashboard.index'
+import { Route as DashboardAdDoctorRouteImport } from './routes/_dashboard.ad-doctor'
 import { Route as DashboardAnalyticsRouteImport } from './routes/_dashboard.analytics'
 import { Route as DashboardBookedAppointmentsRouteImport } from './routes/_dashboard.booked-appointments'
 import { Route as DashboardChaseQueueRouteImport } from './routes/_dashboard.chase-queue'
@@ -102,6 +103,7 @@ import { Route as FunctionsV1LegalFirmLeadsRouteImport } from './routes/function
 import { Route as LovableEmailSuppressionRouteImport } from './routes/lovable/email/suppression'
 import { Route as DashboardTrainingSalesFrameworkIndexRouteImport } from './routes/_dashboard.training.sales-framework.index'
 import { Route as ApiPublicContactCardFileRouteImport } from './routes/api.public.contact-card.$file'
+import { Route as ApiPublicCronAdDoctorRouteImport } from './routes/api.public.cron.ad-doctor'
 import { Route as ApiPublicCronLeadAutoTextsRouteImport } from './routes/api.public.cron.lead-auto-texts'
 import { Route as ApiPublicCronMetaAdSpendRouteImport } from './routes/api.public.cron.meta-ad-spend'
 import { Route as ApiPublicCronRubyCallsRouteImport } from './routes/api.public.cron.ruby-calls'
@@ -303,6 +305,11 @@ const DotwellKnownAppleDeveloperMerchantidDomainAssociationRoute =
 const DashboardIndexRoute = DashboardIndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => DashboardRoute,
+} as any)
+const DashboardAdDoctorRoute = DashboardAdDoctorRouteImport.update({
+  id: '/ad-doctor',
+  path: '/ad-doctor',
   getParentRoute: () => DashboardRoute,
 } as any)
 const DashboardAnalyticsRoute = DashboardAnalyticsRouteImport.update({
@@ -654,6 +661,11 @@ const ApiPublicContactCardFileRoute =
     path: '/api/public/contact-card/$file',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPublicCronAdDoctorRoute = ApiPublicCronAdDoctorRouteImport.update({
+  id: '/api/public/cron/ad-doctor',
+  path: '/api/public/cron/ad-doctor',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicCronLeadAutoTextsRoute =
   ApiPublicCronLeadAutoTextsRouteImport.update({
     id: '/api/public/cron/lead-auto-texts',
@@ -987,6 +999,7 @@ export interface FileRoutesByFullPath {
   '/handover-check': typeof legalLinksHandoverCheckRoute
   '/transcripts': typeof legalLinksTranscriptsRoute
   '/.well-known/apple-developer-merchantid-domain-association': typeof DotwellKnownAppleDeveloperMerchantidDomainAssociationRoute
+  '/ad-doctor': typeof DashboardAdDoctorRoute
   '/analytics': typeof DashboardAnalyticsRoute
   '/booked-appointments': typeof DashboardBookedAppointmentsRoute
   '/chase-queue': typeof DashboardChaseQueueRoute
@@ -1049,6 +1062,7 @@ export interface FileRoutesByFullPath {
   '/lovable/email/suppression': typeof LovableEmailSuppressionRoute
   '/training/': typeof DashboardTrainingIndexRoute
   '/api/public/contact-card/$file': typeof ApiPublicContactCardFileRoute
+  '/api/public/cron/ad-doctor': typeof ApiPublicCronAdDoctorRoute
   '/api/public/cron/lead-auto-texts': typeof ApiPublicCronLeadAutoTextsRoute
   '/api/public/cron/meta-ad-spend': typeof ApiPublicCronMetaAdSpendRoute
   '/api/public/cron/ruby-calls': typeof ApiPublicCronRubyCallsRoute
@@ -1131,6 +1145,7 @@ export interface FileRoutesByTo {
   '/handover-check': typeof legalLinksHandoverCheckRoute
   '/transcripts': typeof legalLinksTranscriptsRoute
   '/.well-known/apple-developer-merchantid-domain-association': typeof DotwellKnownAppleDeveloperMerchantidDomainAssociationRoute
+  '/ad-doctor': typeof DashboardAdDoctorRoute
   '/analytics': typeof DashboardAnalyticsRoute
   '/booked-appointments': typeof DashboardBookedAppointmentsRoute
   '/chase-queue': typeof DashboardChaseQueueRoute
@@ -1193,6 +1208,7 @@ export interface FileRoutesByTo {
   '/lovable/email/suppression': typeof LovableEmailSuppressionRoute
   '/training': typeof DashboardTrainingIndexRoute
   '/api/public/contact-card/$file': typeof ApiPublicContactCardFileRoute
+  '/api/public/cron/ad-doctor': typeof ApiPublicCronAdDoctorRoute
   '/api/public/cron/lead-auto-texts': typeof ApiPublicCronLeadAutoTextsRoute
   '/api/public/cron/meta-ad-spend': typeof ApiPublicCronMetaAdSpendRoute
   '/api/public/cron/ruby-calls': typeof ApiPublicCronRubyCallsRoute
@@ -1277,6 +1293,7 @@ export interface FileRoutesById {
   '/(legal-links)/handover-check': typeof legalLinksHandoverCheckRoute
   '/(legal-links)/transcripts': typeof legalLinksTranscriptsRoute
   '/.well-known/apple-developer-merchantid-domain-association': typeof DotwellKnownAppleDeveloperMerchantidDomainAssociationRoute
+  '/_dashboard/ad-doctor': typeof DashboardAdDoctorRoute
   '/_dashboard/analytics': typeof DashboardAnalyticsRoute
   '/_dashboard/booked-appointments': typeof DashboardBookedAppointmentsRoute
   '/_dashboard/chase-queue': typeof DashboardChaseQueueRoute
@@ -1340,6 +1357,7 @@ export interface FileRoutesById {
   '/lovable/email/suppression': typeof LovableEmailSuppressionRoute
   '/_dashboard/training/': typeof DashboardTrainingIndexRoute
   '/api/public/contact-card/$file': typeof ApiPublicContactCardFileRoute
+  '/api/public/cron/ad-doctor': typeof ApiPublicCronAdDoctorRoute
   '/api/public/cron/lead-auto-texts': typeof ApiPublicCronLeadAutoTextsRoute
   '/api/public/cron/meta-ad-spend': typeof ApiPublicCronMetaAdSpendRoute
   '/api/public/cron/ruby-calls': typeof ApiPublicCronRubyCallsRoute
@@ -1425,6 +1443,7 @@ export interface FileRouteTypes {
     | '/handover-check'
     | '/transcripts'
     | '/.well-known/apple-developer-merchantid-domain-association'
+    | '/ad-doctor'
     | '/analytics'
     | '/booked-appointments'
     | '/chase-queue'
@@ -1487,6 +1506,7 @@ export interface FileRouteTypes {
     | '/lovable/email/suppression'
     | '/training/'
     | '/api/public/contact-card/$file'
+    | '/api/public/cron/ad-doctor'
     | '/api/public/cron/lead-auto-texts'
     | '/api/public/cron/meta-ad-spend'
     | '/api/public/cron/ruby-calls'
@@ -1569,6 +1589,7 @@ export interface FileRouteTypes {
     | '/handover-check'
     | '/transcripts'
     | '/.well-known/apple-developer-merchantid-domain-association'
+    | '/ad-doctor'
     | '/analytics'
     | '/booked-appointments'
     | '/chase-queue'
@@ -1631,6 +1652,7 @@ export interface FileRouteTypes {
     | '/lovable/email/suppression'
     | '/training'
     | '/api/public/contact-card/$file'
+    | '/api/public/cron/ad-doctor'
     | '/api/public/cron/lead-auto-texts'
     | '/api/public/cron/meta-ad-spend'
     | '/api/public/cron/ruby-calls'
@@ -1714,6 +1736,7 @@ export interface FileRouteTypes {
     | '/(legal-links)/handover-check'
     | '/(legal-links)/transcripts'
     | '/.well-known/apple-developer-merchantid-domain-association'
+    | '/_dashboard/ad-doctor'
     | '/_dashboard/analytics'
     | '/_dashboard/booked-appointments'
     | '/_dashboard/chase-queue'
@@ -1777,6 +1800,7 @@ export interface FileRouteTypes {
     | '/lovable/email/suppression'
     | '/_dashboard/training/'
     | '/api/public/contact-card/$file'
+    | '/api/public/cron/ad-doctor'
     | '/api/public/cron/lead-auto-texts'
     | '/api/public/cron/meta-ad-spend'
     | '/api/public/cron/ruby-calls'
@@ -1881,6 +1905,7 @@ export interface RootRouteChildren {
   FunctionsV1LegalFirmLeadsRoute: typeof FunctionsV1LegalFirmLeadsRoute
   LovableEmailSuppressionRoute: typeof LovableEmailSuppressionRoute
   ApiPublicContactCardFileRoute: typeof ApiPublicContactCardFileRoute
+  ApiPublicCronAdDoctorRoute: typeof ApiPublicCronAdDoctorRoute
   ApiPublicCronLeadAutoTextsRoute: typeof ApiPublicCronLeadAutoTextsRoute
   ApiPublicCronMetaAdSpendRoute: typeof ApiPublicCronMetaAdSpendRoute
   ApiPublicCronRubyCallsRoute: typeof ApiPublicCronRubyCallsRoute
@@ -2144,6 +2169,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof DashboardIndexRouteImport
+      parentRoute: typeof DashboardRoute
+    }
+    '/_dashboard/ad-doctor': {
+      id: '/_dashboard/ad-doctor'
+      path: '/ad-doctor'
+      fullPath: '/ad-doctor'
+      preLoaderRoute: typeof DashboardAdDoctorRouteImport
       parentRoute: typeof DashboardRoute
     }
     '/_dashboard/analytics': {
@@ -2587,6 +2619,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicContactCardFileRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/cron/ad-doctor': {
+      id: '/api/public/cron/ad-doctor'
+      path: '/api/public/cron/ad-doctor'
+      fullPath: '/api/public/cron/ad-doctor'
+      preLoaderRoute: typeof ApiPublicCronAdDoctorRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/cron/lead-auto-texts': {
       id: '/api/public/cron/lead-auto-texts'
       path: '/api/public/cron/lead-auto-texts'
@@ -2985,6 +3024,7 @@ const DashboardTrainingRouteWithChildren =
   DashboardTrainingRoute._addFileChildren(DashboardTrainingRouteChildren)
 
 interface DashboardRouteChildren {
+  DashboardAdDoctorRoute: typeof DashboardAdDoctorRoute
   DashboardAnalyticsRoute: typeof DashboardAnalyticsRoute
   DashboardBookedAppointmentsRoute: typeof DashboardBookedAppointmentsRoute
   DashboardChaseQueueRoute: typeof DashboardChaseQueueRoute
@@ -3020,6 +3060,7 @@ interface DashboardRouteChildren {
 }
 
 const DashboardRouteChildren: DashboardRouteChildren = {
+  DashboardAdDoctorRoute: DashboardAdDoctorRoute,
   DashboardAnalyticsRoute: DashboardAnalyticsRoute,
   DashboardBookedAppointmentsRoute: DashboardBookedAppointmentsRoute,
   DashboardChaseQueueRoute: DashboardChaseQueueRoute,
@@ -3109,6 +3150,7 @@ const rootRouteChildren: RootRouteChildren = {
   FunctionsV1LegalFirmLeadsRoute: FunctionsV1LegalFirmLeadsRoute,
   LovableEmailSuppressionRoute: LovableEmailSuppressionRoute,
   ApiPublicContactCardFileRoute: ApiPublicContactCardFileRoute,
+  ApiPublicCronAdDoctorRoute: ApiPublicCronAdDoctorRoute,
   ApiPublicCronLeadAutoTextsRoute: ApiPublicCronLeadAutoTextsRoute,
   ApiPublicCronMetaAdSpendRoute: ApiPublicCronMetaAdSpendRoute,
   ApiPublicCronRubyCallsRoute: ApiPublicCronRubyCallsRoute,

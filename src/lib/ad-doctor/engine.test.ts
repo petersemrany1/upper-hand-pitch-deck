@@ -1,0 +1,333 @@
+import { test, expect } from "bun:test";
+import {
+  afterAction,
+  tally,
+  compare,
+  diagnose,
+  interval,
+  investigate,
+  pairedName,
+  type Feed,
+  type Placement,
+} from "./engine";
+import {
+  matcher,
+  emptyEvent,
+  partnerMoney,
+  hairVisit,
+  legalVisit,
+  payloadId,
+  mentions,
+} from "./evidence";
+import { validate } from "@/components/ad-doctor/render";
+const today = "2026-12-17";
+const ad = (key: string, name = key): Placement => ({
+  key,
+  id: key,
+  campaign: "C",
+  name,
+  set: "A",
+  city: "Sydney",
+  live: true,
+});
+const lead = (key = "a", day = today) => ({
+  ...emptyEvent("1", day + "T12:00:00+11:00", key, "Sydney"),
+  labour: 4500,
+  calls: [
+    {
+      id: "c",
+      date: day,
+      recorded: true,
+      seconds: 300,
+      reviewed: true,
+      topics: ["Timing"],
+    },
+  ],
+});
+const spend = (key = "a", day = today, amount = 10000) => ({
+  key,
+  day,
+  spend: amount,
+  impressions: 1000,
+});
+const feed = (): Feed => ({
+  business: "hair",
+  today,
+  ads: [ad("a"), ad("b")],
+  start: "2026-03-01",
+  end: today,
+  gaps: [],
+  warnings: [],
+  delivery: [spend()],
+  events: [lead()],
+});
+const offer = (
+  status: string,
+  receivedCents?: number,
+  signature = "executed",
+) => ({
+  id: "1",
+  revision: 1,
+  proposal: "sent",
+  signature,
+  payments: [{ id: "x", status, receivedCents, amountCents: 1850000 }],
+});
+test("Mandate setup and processing do not mean payment", () => {
+  for (const s of ["awaiting_payment", "processing", "failed"]) {
+    const a = partnerMoney([offer(s)]);
+    expect(a.paid).toBe(false);
+    expect(a.amount).toBe(0);
+  }
+});
+test("Signature and cleared funds are independent", () => {
+  expect(partnerMoney([offer("paid", 1200000, "pending")])).toMatchObject({
+    signed: false,
+    paid: false,
+    amount: 1200000,
+  });
+  expect(partnerMoney([offer("partially_paid", 55000)])).toMatchObject({
+    paid: true,
+    amount: 55000,
+  });
+  expect(partnerMoney([offer("partially_paid")]).amount).toBeNull();
+});
+test("Duplicate offer snapshots cannot double count cleared funds", () => {
+  expect(partnerMoney([offer("paid"), offer("paid")]).amount).toBe(1850000);
+  expect(partnerMoney([offer("paid"), offer("disputed")]).amount).toBeNull();
+});
+const clinic = (outcome: string | null, date = "2026-12-13") => ({
+  id: date,
+  clinic_id: "x",
+  created_at: date,
+  appointment_date: date,
+  is_free_trial: false,
+  outcome,
+});
+const prices = new Map([["x", 800]]);
+test("Hair no show and future visit earn zero. A later attendance counts once", () => {
+  const missed = clinic("noshow");
+  const p = hairVisit(lead(), [missed, clinic(null, today)], prices, new Set());
+  expect(p).toMatchObject({
+    amount: 0,
+    showed: false,
+    pending: true,
+    missedDates: ["2026-12-13"],
+  });
+  const a = hairVisit(
+    lead(),
+    [missed, clinic("show", today)],
+    prices,
+    new Set(),
+  );
+  expect(a).toMatchObject({
+    amount: 80000,
+    showed: true,
+    sale: false,
+    missed: false,
+    missedDates: ["2026-12-13"],
+  });
+  expect(
+    hairVisit(lead(), [clinic("proceeded")], prices, new Set()).amount,
+  ).toBe(80000);
+});
+test("Trials and free pack slots are not fee income", () => {
+  expect(
+    hairVisit(
+      lead(),
+      [{ ...clinic("show"), is_free_trial: true }],
+      prices,
+      new Set(),
+    ).amount,
+  ).toBe(0);
+  expect(
+    hairVisit(lead(), [clinic("show")], prices, new Set(["2026-12-13"])).amount,
+  ).toBe(0);
+  expect(
+    hairVisit(lead(), [clinic("show")], new Map(), new Set()).amount,
+  ).toBeNull();
+  expect(
+    hairVisit(
+      lead(),
+      [clinic("show"), clinic("show", today)],
+      prices,
+      new Set(),
+    ).amount,
+  ).toBeNull();
+});
+const visit = {
+  created_at: today,
+  appointment_date: today,
+  disqualified_at: null,
+  status: "showed",
+  outcome: "show",
+  firm_id: "f",
+  offer_pack_id: "p",
+};
+const packs = [
+  {
+    id: "p",
+    firm_id: "f",
+    price_per_show: 1850,
+    price_per_show_cents: 185000,
+    pack_size: 10,
+    status: "active",
+  },
+];
+test("A later legal sale is quality evidence only", () => {
+  const e = legalVisit(lead(), [visit], packs),
+    s = legalVisit(lead(), [{ ...visit, outcome: "signed" }], packs);
+  expect(s.sale).toBe(true);
+  expect(e.sale).toBe(false);
+  expect(e.amount).toBe(185000);
+  expect(s.amount).toBe(e.amount);
+  expect(legalVisit(lead(), [visit], []).amount).toBeNull();
+  expect(
+    legalVisit(
+      lead(),
+      [{ ...visit, status: "no_show", outcome: "noshow" }],
+      packs,
+    ).amount,
+  ).toBe(0);
+  expect(
+    legalVisit(lead(), [{ ...visit, status: "cancelled" }], packs).amount,
+  ).toBe(0);
+});
+test("Contribution excludes repeat orders and missing costs are unknown", () => {
+  expect(
+    tally([spend()], [{ ...lead(), amount: 80000, renewal: 1500000 }])
+      .contribution,
+  ).toBe(80000 - 10000 - 4500);
+  expect(
+    tally([spend()], [{ ...lead(), labour: null }]).contribution,
+  ).toBeNull();
+});
+test("No guessing from a reused name or a conflicting explicit ID", () => {
+  const match = matcher([ad("1", "X"), ad("2", "X")]);
+  expect(match({ name: "X", campaign: "C" })).toBe("");
+  expect(match({ id: "3", name: "X", campaign: "C" })).toBe("");
+  expect(match({ id: "2", name: "older name" })).toBe("2");
+  expect(payloadId({ ad_id: Number.MAX_SAFE_INTEGER + 1 })).toBe("unsafe-id");
+  expect(pairedName("One – Copy (2)")).toBe("one");
+});
+test("No show review uses prior calls, never later explanations as predictors", () => {
+  const e = lead();
+  e.missedDates = [today];
+  e.calls.push({
+    ...e.calls[0],
+    id: "first",
+    date: "2026-12-15",
+    topics: ["Deposit"],
+    seconds: 60,
+  });
+  expect(investigate(e)).toMatchObject({
+    best: "first",
+    prior: 1,
+    after: 1,
+    topics: ["Deposit"],
+  });
+  expect(mentions("I thought it was free")).toContain("Expectations");
+});
+test("Sparse records and open appointments cannot trigger a pause", () => {
+  const a = tally([spend()], [lead()]);
+  const b = tally([spend("b")], [{ ...lead(), showed: true }]);
+  expect(interval(0, 1)[1]).toBeGreaterThan(0.7);
+  expect(diagnose("hair", a, a, b, a, "", "auto", true).action).toBe("Monitor");
+  expect(
+    diagnose("hair", { ...a, pending: 2 }, a, b, a, "", "auto", true).action,
+  ).toBe("Monitor");
+});
+test("Historical winner is found even outside selected date range", () => {
+  const f = feed();
+  f.ads[1].live = false;
+  const old = "2026-04-03";
+  f.delivery = [spend("a", today, 500000), spend("b", old, 150000)];
+  f.events = Array.from({ length: 100 }, (_, n) => [
+    { ...lead(), lead: "a" + n },
+    {
+      ...lead("b", old),
+      lead: "b" + n,
+      booked: true,
+      showed: true,
+      amount: 80000,
+    },
+  ]).flat();
+  const report = compare(f, 30, "Sydney", "auto");
+  expect(report.rows[0].move.action).toBe("Retest");
+  expect(report.rows[1].life.shows).toBe(100);
+  expect(report.totals.shows).toBe(0);
+  f.gaps = [today];
+  expect(compare(f, 30, "", "auto").rows[0].move.action).toBe("Check");
+});
+test("Creative identity remains distinct from a name match", () => {
+  const f = feed();
+  f.ads = [
+    { ...ad("a"), video: "v" },
+    { ...ad("b"), video: "v" },
+    ad("c", "a - Copy"),
+  ];
+  const r = compare(f, 0, "", "auto").rows.find((x) => x.key === "a")!;
+  expect(r.matches).toEqual(["b"]);
+  expect(r.similar).toEqual(["c"]);
+});
+test("Compare equal complete days, omitting change day and today", () => {
+  const f = feed();
+  f.delivery = [
+    spend("a", "2026-12-13"),
+    spend("a", "2026-12-14", 999),
+    spend("a", "2026-12-16", 5000),
+    spend(),
+  ];
+  const r = afterAction(f, "a", "2026-12-14");
+  expect(r?.days).toBe(2);
+  expect(r?.before.spend).toBe(10000);
+  expect(r?.after.spend).toBe(5000);
+  expect(afterAction(f, "a", today)).toBeNull();
+});
+test("Clip boundaries must exist and stay inside the original", () => {
+  expect(() => validate([{ url: "url", start: 4, end: 3 }], [5])).toThrow();
+  expect(() => validate([{ url: "url", start: 0, end: 4 }], [3])).toThrow();
+});
+
+import { changes } from "./approval";
+const a = {
+  id: "1",
+  account_id: "2",
+  name: "A",
+  effective_status: "ACTIVE" as const,
+  adset: { id: "3", name: "S", daily_budget: "10000" },
+  campaign: { id: "4", name: "C" },
+};
+const proposed = {
+  business: "hair" as const,
+  id: "1",
+  decision: "pause" as const,
+  expected: a,
+  approved: true as const,
+  inspectedAt: 100,
+  cents: 0,
+};
+test("Live approval is for a single reviewed, fresh, unchanged target", () => {
+  expect(changes(proposed, 101, a, 1)).toEqual({
+    target: "1",
+    field: "status",
+    value: "PAUSED",
+    check: "configured_status",
+  });
+  expect(() => changes(proposed, 101, { ...a, id: "5" }, 1)).toThrow();
+  expect(() => changes(proposed, 130000, a, 1)).toThrow();
+  expect(() =>
+    changes({ ...proposed, approved: false } as never, 101, a, 1),
+  ).toThrow();
+});
+test("Shared, campaign and unchanged budgets cannot be increased from a single ad", () => {
+  const d = { ...proposed, decision: "increase" as const, cents: 12000 };
+  expect(changes(d, 101, a, 1)).toMatchObject({
+    target: "3",
+    field: "daily_budget",
+    value: "12000",
+  });
+  expect(() => changes({ ...d, cents: 10000 }, 101, a, 1)).toThrow();
+  expect(() => changes(d, 101, a, 2)).toThrow();
+  const shared = { ...a, campaign: { ...a.campaign, daily_budget: "30000" } };
+  expect(() => changes({ ...d, expected: shared }, 101, shared, 1)).toThrow();
+});

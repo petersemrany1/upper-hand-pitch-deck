@@ -146,7 +146,7 @@ export function tabForPath(pathname: string): TabKey | null {
   if (pathname === "/sales-test-leads") return "sales_test_leads";
   if (pathname === "/numbers-game") return "numbers_game";
   if (pathname === "/numbers") return "numbers";
-  if (pathname.startsWith("/meta-ads")) return "meta_ads";
+  if (pathname.startsWith("/meta-ads") || pathname.startsWith("/ad-doctor")) return "meta_ads";
   if (pathname.startsWith("/invoices")) return "invoices";
   if (pathname === "/") return "dashboard";
   if (pathname.startsWith("/training")) return "training";
