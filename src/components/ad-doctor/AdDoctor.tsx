@@ -324,10 +324,13 @@ function Area({ owner, business: b }: { owner: string; business: Business }) {
                 " · Sydney"}
           </summary>
           <p>
-            Recorded delivery from {day(feed.start)} to {day(feed.end)}. Today
-            can change. The first import may be later than the first campaign.
-            Results follow the enquiry date, including later outcomes. Only
-            matched enquiries are counted.
+            Spend records from {day(feed.start)} through {day(feed.end)}.{" "}
+            {feed.lastDelivery && feed.lastDelivery !== feed.end && (
+              <>Last delivery was {day(feed.lastDelivery)}. </>
+            )}
+            Today can change. The first import may be later than the first
+            campaign. Results follow the enquiry date, including later outcomes.
+            Only matched enquiries are counted.
           </p>
           {report.warnings.slice(1).map((t) => (
             <p key={t}>{t}</p>
@@ -375,6 +378,16 @@ function Area({ owner, business: b }: { owner: string; business: Business }) {
               </div>
             ))}
           </div>
+          {!partner &&
+            total.labour === null &&
+            total.amount !== null &&
+            !report!.warnings.length && (
+              <p>
+                {money(total.amount)} show value − {money(total.spend)} ad spend
+                = <strong>{money(total.amount - total.spend)}</strong> before
+                labour, bonuses and overheads. Some staff costs are missing.
+              </p>
+            )}
           {r ? (
             <>
               <section className="dd-hero">
@@ -445,7 +458,13 @@ function Area({ owner, business: b }: { owner: string; business: Business }) {
             <p>No linked no-shows for the selected enquiries.</p>
           )}
           {noShows.map(({ a, e }) => (
-            <Case key={e.lead} event={e} b={b} name={a.name} />
+            <Case
+              key={e.lead}
+              event={e}
+              b={b}
+              name={a.name}
+              analysis={feed?.features?.calls}
+            />
           ))}
         </>
       )}
@@ -504,6 +523,7 @@ function Area({ owner, business: b }: { owner: string; business: Business }) {
                 )
                 .map((e) => (
                   <Case
+                    analysis={feed.features?.calls}
                     key={e.lead}
                     event={e}
                     b={b}
@@ -535,6 +555,7 @@ function Area({ owner, business: b }: { owner: string; business: Business }) {
       <div hidden={tab !== "Creative studio"}>
         {(tab === "Creative studio" || mountedStudio.current) && (
           <Studio
+            features={feed?.features}
             business={b}
             row={r}
             rows={rows}
@@ -862,10 +883,12 @@ function Evidence({
 }
 function Case({
   event: e,
+  analysis,
   b,
   name,
 }: {
   event: Event;
+  analysis?: boolean;
   b: Business;
   name: string;
 }) {
@@ -910,7 +933,7 @@ function Case({
                     Start here · longest recorded call before the missed date
                   </strong>
                 )}
-                <Recording c={c} lead={e.lead} b={b} />
+                <Recording analysis={analysis} c={c} lead={e.lead} b={b} />
               </div>
             ))}
         </>
@@ -918,7 +941,17 @@ function Case({
     </details>
   );
 }
-function Recording({ c, lead, b }: { c: Call; lead: string; b: Business }) {
+function Recording({
+  c,
+  lead,
+  b,
+  analysis,
+}: {
+  analysis?: boolean;
+  c: Call;
+  lead: string;
+  b: Business;
+}) {
   const get = useServerFn(reviewDoctorCall),
     audio = useRef<HTMLAudioElement>(null);
   const [src, setSrc] = useState(""),
@@ -957,9 +990,11 @@ function Recording({ c, lead, b }: { c: Call; lead: string; b: Business }) {
               Listen
             </button>
           )}
-          <button disabled={busy} onClick={() => run(true)}>
-            {busy ? "Working…" : "Analyse recording"}
-          </button>
+          {analysis && (
+            <button disabled={busy} onClick={() => run(true)}>
+              {busy ? "Working…" : "Analyse recording"}
+            </button>
+          )}
         </div>
       ) : (
         <small>No recording available</small>

@@ -84,6 +84,8 @@ export type Feed = {
   }[];
   liveActions?: boolean;
   reviewError?: boolean;
+  lastDelivery?: string | null;
+  features?: { video: boolean; voice: boolean; calls: boolean };
 };
 export type Goal = "auto" | "margin" | "volume" | "retention";
 export const goals: Record<Goal, string> = {

@@ -2,6 +2,7 @@ import { FIRM_AD_ACCOUNT } from "../firm-ads";
 import { LEGAL_AD_ACCOUNT } from "@/legal/lib/legal-spend-import";
 import { type Business, type Placement, type Feed, cents } from "./engine";
 import { z } from "zod";
+import { sydneyAccount } from "./evidence";
 const num = z.coerce.number().finite().nonnegative();
 const actions = z.array(z.object({ value: num })).optional();
 const daily = z.object({
@@ -114,7 +115,7 @@ async function connect(b: Business) {
       if (
         acct.id === "act_" + id &&
         acct.currency === "AUD" &&
-        acct.timezone_name === "Australia/Sydney"
+        sydneyAccount(acct.timezone_name)
       )
         return { token, id: "act_" + id };
     } catch {
@@ -123,33 +124,34 @@ async function connect(b: Business) {
   }
   throw Error("Unable to confirm the Meta account, currency and time zone.");
 }
-const filters = JSON.stringify([
-  {
-    field: "ad.effective_status",
-    operator: "IN",
-    value: [
-      "ACTIVE",
-      "PAUSED",
-      "DELETED",
-      "ARCHIVED",
-      "PENDING_REVIEW",
-      "DISAPPROVED",
-      "PREAPPROVED",
-      "PENDING_BILLING_INFO",
-      "CAMPAIGN_PAUSED",
-      "ADSET_PAUSED",
-      "IN_PROCESS",
-      "WITH_ISSUES",
-    ],
-  },
-]);
+const filters = (field = "ad.effective_status") =>
+  JSON.stringify([
+    {
+      field,
+      operator: "IN",
+      value: [
+        "ACTIVE",
+        "PAUSED",
+        "DELETED",
+        "ARCHIVED",
+        "PENDING_REVIEW",
+        "DISAPPROVED",
+        "PREAPPROVED",
+        "PENDING_BILLING_INFO",
+        "CAMPAIGN_PAUSED",
+        "ADSET_PAUSED",
+        "IN_PROCESS",
+        "WITH_ISSUES",
+      ],
+    },
+  ]);
 export async function inventory(b: Business) {
   const { id, token } = await connect(b);
   const ads = await pages(
     id + "/ads",
     {
       fields: "id,effective_status,creative{id,video_id,object_story_spec}",
-      filtering: filters,
+      filtering: filters("effective_status"),
     },
     token,
     asset,
@@ -171,7 +173,10 @@ export async function source(b: Business, ad: string, expectedVideo?: string) {
   const { id, token } = await connect(b);
   const result = await graph(
     ad,
-    { fields: "id,account_id,creative{id,video_id,object_story_spec}" },
+    {
+      fields:
+        "id,account_id,effective_status,creative{id,video_id,object_story_spec}",
+    },
     token,
   );
   const a = asset.parse(result),
@@ -208,7 +213,7 @@ export async function partnerDelivery(feed: Feed) {
       time_increment: "1",
       fields:
         "date_start,ad_id,ad_name,campaign_name,adset_name,spend,impressions,actions,video_thruplay_watched_actions",
-      filtering: filters,
+      filtering: filters(),
     },
     token,
     daily,
@@ -264,7 +269,7 @@ export async function inspect(b: Business, ad: string) {
     throw Error("That ad does not belong to this business.");
   const peers = await pages(
     a.adset.id + "/ads",
-    { fields: "id", filtering: filters },
+    { fields: "id", filtering: filters("effective_status") },
     token,
     z.object({ id: z.string() }),
   );

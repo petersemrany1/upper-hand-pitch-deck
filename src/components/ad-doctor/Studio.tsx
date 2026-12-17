@@ -6,7 +6,7 @@ import {
   askDoctor,
   getDoctorVideo,
 } from "@/lib/ad-doctor/doctor.functions";
-import type { Business, Row } from "@/lib/ad-doctor/engine";
+import type { Business, Row, Feed } from "@/lib/ad-doctor/engine";
 import { pct } from "@/lib/ad-doctor/engine";
 import { metadata, render, validate, type Clip } from "./render";
 import { Scissors, Download, Plus, Film } from "lucide-react";
@@ -62,6 +62,7 @@ function suggest(rows: Row[], b: Business) {
   );
 }
 export function Studio({
+  features,
   business,
   row,
   rows,
@@ -69,6 +70,7 @@ export function Studio({
   active,
   mounted,
 }: {
+  features?: Feed["features"];
   business: Business;
   row?: Row;
   rows: Row[];
@@ -271,40 +273,42 @@ export function Studio({
             <p className="dd-pre">{brief}</p>
           </>
         )}
-        <details>
-          <summary>Generate an approved voiceover</summary>
-          <p>
-            Use only the words you want spoken. This sends the text to
-            ElevenLabs and uses credits.
-          </p>
-          <textarea
-            aria-label="Voiceover words"
-            maxLength={1200}
-            value={spoken}
-            onChange={(e) => {
-              setSpoken(e.target.value);
-              setVoice("");
-            }}
-          />
-          <button
-            disabled={!!busy || !spoken.trim()}
-            onClick={() =>
-              run("Generating voiceover…", async () =>
-                setVoice(await speak({ data: { business, copy: spoken } })),
-              )
-            }
-          >
-            Generate voiceover
-          </button>
-          {voice && (
-            <div className="dd-actions">
-              <audio controls src={voice} />
-              <a href={voice} download="BOLD-voiceover.mp3">
-                Save MP3
-              </a>
-            </div>
-          )}
-        </details>
+        {features?.voice && (
+          <details>
+            <summary>Generate an approved voiceover</summary>
+            <p>
+              Use only the words you want spoken. This sends the text to
+              ElevenLabs and uses credits.
+            </p>
+            <textarea
+              aria-label="Voiceover words"
+              maxLength={1200}
+              value={spoken}
+              onChange={(e) => {
+                setSpoken(e.target.value);
+                setVoice("");
+              }}
+            />
+            <button
+              disabled={!!busy || !spoken.trim()}
+              onClick={() =>
+                run("Generating voiceover…", async () =>
+                  setVoice(await speak({ data: { business, copy: spoken } })),
+                )
+              }
+            >
+              Generate voiceover
+            </button>
+            {voice && (
+              <div className="dd-actions">
+                <audio controls src={voice} />
+                <a href={voice} download="BOLD-voiceover.mp3">
+                  Save MP3
+                </a>
+              </div>
+            )}
+          </details>
+        )}
         <details>
           <summary>Check competitors in Australia</summary>
           <p>
@@ -342,7 +346,10 @@ export function Studio({
         <h3>Footage</h3>
         <p>
           Select clips from your Mac or a synced Drive folder. Files stay on
-          this device unless you choose Analyse video.
+          this device
+          {features?.video
+            ? " unless you choose Analyse video."
+            : ". Automated video analysis is off."}
         </p>
         <div className="dd-actions">
           <label className="dd-file">
@@ -401,13 +408,15 @@ export function Studio({
                 className="dd-video"
               />
               <div>
-                <button
-                  className="dd-main"
-                  disabled={!!busy}
-                  onClick={() => watch(asset)}
-                >
-                  Analyse video
-                </button>
+                {features?.video && (
+                  <button
+                    className="dd-main"
+                    disabled={!!busy}
+                    onClick={() => watch(asset)}
+                  >
+                    Analyse video
+                  </button>
+                )}
                 {review && (
                   <>
                     <p>{review.delivery}</p>

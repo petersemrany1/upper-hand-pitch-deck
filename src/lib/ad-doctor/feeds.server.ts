@@ -17,6 +17,8 @@ import {
 } from "./engine";
 import {
   dayOf,
+  spendThrough,
+  sydneyAccount,
   matcher,
   emptyEvent,
   payloadId,
@@ -402,7 +404,7 @@ async function legal(f: Feed) {
   if (
     sync.error ||
     sync.data?.currency !== "AUD" ||
-    sync.data.timezone !== "Australia/Sydney" ||
+    !sydneyAccount(sync.data.timezone) ||
     sync.data.last_status === "error" ||
     !sync.data.last_synced_at
   )
@@ -434,6 +436,7 @@ async function legal(f: Feed) {
   }
   attach(f, calls, rates, bookings, corrections);
   const verified = new Set(coverage.map((c) => c.date));
+  f.end = spendThrough(null, [...verified], f.today);
   const from = [
     ...f.events.map((x) => x.day),
     ...f.delivery.map((x) => x.day),
@@ -564,7 +567,23 @@ export async function loadFeed(business: Business): Promise<Feed> {
   ]);
   const dates = feed.delivery.map((d) => d.day).sort();
   feed.start = dates[0] ?? null;
-  feed.end = dates.at(-1) ?? null;
+  feed.lastDelivery = dates.at(-1) ?? null;
+  feed.end = spendThrough(
+    feed.lastDelivery,
+    feed.end ? [feed.end] : [],
+    feed.today,
+  );
+  const video = !!(
+    process.env.AD_DOCTOR_GEMINI_KEY && process.env.AD_DOCTOR_GEMINI_MODEL
+  );
+  feed.features = {
+    video,
+    calls: video && process.env.AD_DOCTOR_REVIEW_CALLS === "true",
+    voice: !!(
+      process.env.AD_DOCTOR_ELEVENLABS_KEY &&
+      process.env.AD_DOCTOR_APPROVED_VOICE_ID
+    ),
+  };
   if (!feed.end || feed.end < addDays(feed.today, -1))
     feed.warnings.push("Latest spend may be incomplete. Refresh the import.");
   if (feed.start && feed.events.some((e) => e.day < feed.start!))

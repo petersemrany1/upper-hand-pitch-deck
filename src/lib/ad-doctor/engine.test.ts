@@ -18,6 +18,8 @@ import {
   legalVisit,
   payloadId,
   mentions,
+  sydneyAccount,
+  spendThrough,
 } from "./evidence";
 import { validate } from "@/components/ad-doctor/render";
 const today = "2026-12-17";
@@ -330,4 +332,27 @@ test("Shared, campaign and unchanged budgets cannot be increased from a single a
   expect(() => changes(d, 101, a, 2)).toThrow();
   const shared = { ...a, campaign: { ...a.campaign, daily_budget: "30000" } };
   expect(() => changes({ ...d, expected: shared }, 101, shared, 1)).toThrow();
+});
+
+test("The marketing account uses the NSW alias for Sydney, other clocks stay blocked", () => {
+  expect(sydneyAccount("Australia/NSW")).toBe(true);
+  expect(sydneyAccount("Australia/Sydney")).toBe(true);
+  expect(sydneyAccount("Australia/Brisbane")).toBe(false);
+  expect(sydneyAccount(null)).toBe(false);
+});
+test("Verified zero-spend imports count as coverage, future dates and missing days do not", () => {
+  expect(
+    spendThrough(
+      "2026-11-30",
+      ["2026-12-18", "2026-12-17", "2026-12-19"],
+      "2026-12-18",
+    ),
+  ).toBe("2026-12-18");
+  expect(spendThrough("2026-11-30", [], "2026-12-18")).toBe("2026-11-30");
+  expect(spendThrough(null, [], today)).toBeNull();
+  const f = feed();
+  f.gaps = ["2026-12-13"];
+  expect(compare(f, 30, "", "auto").warnings).toContain(
+    "1 unverified date(s), starting 2026-12-13.",
+  );
 });

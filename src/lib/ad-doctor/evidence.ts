@@ -1,5 +1,20 @@
 import { cents, type Placement, type Event, type Call } from "./engine";
 import { sydneyTodayISO } from "@/legal/lib/timezone";
+// Meta reports the legacy IANA alias for the BOLD Marketing account.
+export const sydneyAccount = (zone: unknown) =>
+  zone === "Australia/Sydney" || zone === "Australia/NSW";
+
+export function spendThrough(
+  lastDelivery: string | null,
+  coverage: string[],
+  today: string,
+) {
+  // An imported date with zero delivery is verified. Missing days stay in feed.gaps.
+  return coverage.reduce<string | null>(
+    (end, day) => (day <= today && (!end || day > end) ? day : end),
+    lastDelivery,
+  );
+}
 export const dayOf = (instant: string) => sydneyTodayISO(new Date(instant));
 export const norm = (x: string | null | undefined) =>
   (x ?? "").trim().replace(/\s+/g, " ").toLowerCase();
