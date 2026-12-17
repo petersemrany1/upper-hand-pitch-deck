@@ -34,7 +34,7 @@ export type QueueLead = {
   raw_payload?: unknown;
   /** Set when a newer enquiry from the same person replaced this record. */
   superseded_by_lead_id?: string | null;
-  /** Latest reply to an automatic text (meta_leads.auto_text_replied_at). */
+  /** Latest reply to an automatic text, or a ring-back that rang nobody (meta_leads.auto_text_replied_at). */
   auto_text_replied_at?: string | null;
 };
 

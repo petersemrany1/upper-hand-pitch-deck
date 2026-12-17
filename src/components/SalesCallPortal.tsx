@@ -2217,13 +2217,13 @@ function SalesCallWorkspace({ practiceMode = false, testLeadId, storagePrefix }:
             </div>
           );
         })()}
-        {/* They answered an automatic text and nobody has dialled them since. */}
+        {/* They texted or rang us back (nobody was rung) and nobody has dialled them since. */}
         {active && hasUnansweredTextReply(active, historyFor(callHistory, active.id)) && (
           <div
             className="px-3 py-2 text-[12px] font-semibold"
             style={{ background: "#ecfdf5", color: "#065f46", borderBottom: `0.5px solid ${COLORS.line}` }}
           >
-            Replied to text — call now
+            Got back to us (text or call) — call now
             {active.auto_text_replied_at ? ` · ${new Date(active.auto_text_replied_at).toLocaleTimeString("en-AU", { hour: "numeric", minute: "2-digit" })}` : ""}
           </div>
         )}
