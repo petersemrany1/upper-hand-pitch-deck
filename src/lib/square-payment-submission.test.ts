@@ -1,12 +1,13 @@
 import { describe, expect, mock, test } from "bun:test";
-import { createSquarePaymentSubmitter } from "./square-payment-submission";
+import { cardCheckFailedMessage, createSquarePaymentSubmitter } from "./square-payment-submission";
 import type { TokenResult } from "./square";
 
 function setup() {
   const charge = mock(async (_token: string, _verification?: string): Promise<boolean | null> => true);
   const onBusy = mock((_busy: boolean) => {});
   const onError = mock((_message: string | null) => {});
-  return { charge, onBusy, onError, ...createSquarePaymentSubmitter({ charge, onBusy, onError }) };
+  const onFailure = mock((_failure: unknown) => {});
+  return { charge, onBusy, onError, onFailure, ...createSquarePaymentSubmitter({ charge, onBusy, onError, onFailure }) };
 }
 
 function deferred<T>() {
@@ -73,7 +74,9 @@ describe("Square card and wallet submission", () => {
     const checkout = setup();
     await checkout.submit({ tokenize: () => { throw new Error("SDK failed"); } });
     expect(checkout.charge).not.toHaveBeenCalled();
-    expect(checkout.onError.mock.calls.at(-1)?.[0]).toContain("Please try again");
+    expect(checkout.onError.mock.calls.at(-1)?.[0]).toContain("press Pay again");
+    expect(checkout.onError.mock.calls.at(-1)?.[0]).not.toContain("pay with your card");
+    expect(checkout.onFailure).toHaveBeenCalledTimes(1);
     expect(checkout.onBusy.mock.calls.at(-1)).toEqual([false]);
     await checkout.submit({ tokenize: async () => ({ status: "OK", token: "retry" }) });
     expect(checkout.charge).toHaveBeenCalledTimes(1);
@@ -107,5 +110,53 @@ describe("Square card and wallet submission", () => {
     await checkout.submit(method);
     expect(method.tokenize).toHaveBeenCalledTimes(1);
     expect(checkout.charge.mock.calls).toEqual([["same-attempt", undefined], ["same-attempt", undefined]]);
+  });
+
+  test("retries a thrown card tokenisation once without charging twice", async () => {
+    const checkout = setup();
+    let calls = 0;
+    const card = {
+      tokenize: mock(async (): Promise<TokenResult> => {
+        calls += 1;
+        if (calls === 1) throw Object.assign(new Error("Tokenization has failed"), { name: "TokenizationError", errors: [] });
+        return { status: "OK", token: "second-try" };
+      }),
+    };
+    await checkout.submit(card, { retryOnThrow: true });
+    expect(card.tokenize).toHaveBeenCalledTimes(2);
+    expect(checkout.charge.mock.calls).toEqual([["second-try", undefined]]);
+    expect(checkout.onFailure).toHaveBeenCalledTimes(1);
+  });
+
+  test("shows and reports Square's own reason when tokenisation keeps failing", async () => {
+    const checkout = setup();
+    const error = Object.assign(new Error("Tokenization has failed"), {
+      name: "TokenizationError",
+      errors: [{ type: "CARD_DECLINED", message: "Card was declined by the issuer" }],
+    });
+    const card = { tokenize: mock(async (): Promise<TokenResult> => { throw error; }) };
+    await checkout.submit(card, { retryOnThrow: true });
+    expect(card.tokenize).toHaveBeenCalledTimes(2);
+    expect(checkout.charge).not.toHaveBeenCalled();
+    expect(checkout.onError.mock.calls.at(-1)?.[0]).toBe(
+      "Square couldn't check this card (Card was declined by the issuer). Please check the card details, then press Pay again.",
+    );
+    const reported = checkout.onFailure.mock.calls.at(-1)?.[0] as { name: string; squareErrors: unknown[]; attempts: number };
+    expect(reported.name).toBe("TokenizationError");
+    expect(reported.squareErrors).toEqual([{ type: "CARD_DECLINED", message: "Card was declined by the issuer" }]);
+    expect(reported.attempts).toBe(2);
+  });
+
+  test("never retries a wallet tokenisation", async () => {
+    const checkout = setup();
+    const wallet = { tokenize: mock(async (): Promise<TokenResult> => { throw new Error("sheet failed"); }) };
+    await checkout.submit(wallet);
+    expect(wallet.tokenize).toHaveBeenCalledTimes(1);
+  });
+
+  test("hides Square's generic wording", () => {
+    expect(cardCheckFailedMessage({ message: "Tokenization has failed", squareErrors: [] })).toBe(
+      "Square couldn't check this card. Please check the card number, expiry date and security code, then press Pay again.",
+    );
   });
 });

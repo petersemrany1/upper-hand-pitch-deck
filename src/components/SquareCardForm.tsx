@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { loadSquareSdk } from "@/lib/square";
 import { loadApplePaySdk } from "@/lib/apple-pay";
 import { createSquarePaymentSubmitter } from "@/lib/square-payment-submission";
+import { logFrontendError } from "@/utils/log-frontend-error";
 import type { CardMethod, DigitalWalletMethod } from "@/lib/square";
 import { getSquareConfig, type SquareConfig } from "@/utils/square-config.functions";
 import {
@@ -19,6 +20,8 @@ type Props = {
   onPaid?: (payment: { paymentId: string; amount: number }) => void;
   onConfig?: (config: SquareConfig) => void;
   onClinic?: (clinic: DepositClinicInfo | null) => void;
+  /** A rep is keying the card in the portal: add a fallback hint for them. */
+  staffAssisted?: boolean;
 };
 
 const CHECKOUT_STEP_TIMEOUT_MS = 12_000;
@@ -30,7 +33,7 @@ function withCheckoutTimeout<T>(promise: Promise<T>, message: string): Promise<T
   });
 }
 
-export function SquareCardForm({ reference, clinicId, onPaid, onConfig, onClinic }: Props) {
+export function SquareCardForm({ reference, clinicId, onPaid, onConfig, onClinic, staffAssisted }: Props) {
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const applePayRef = useRef<HTMLElement | null>(null);
@@ -70,7 +73,20 @@ export function SquareCardForm({ reference, clinicId, onPaid, onConfig, onClinic
     const submitter = createSquarePaymentSubmitter({
       charge,
       onBusy: setSubmitting,
-      onError: setError,
+      onError: (message) =>
+        setError(message && staffAssisted
+          ? `${message} If it keeps failing, send the patient a payment link instead.`
+          : message),
+      onFailure: (failure) => {
+        // Square's reason was previously swallowed; keep it in /logs.
+        void logFrontendError("square-checkout", `${failure.stage} failed: ${failure.name}: ${failure.message}`, {
+          leadRef: reference,
+          clinicId: clinicId ?? null,
+          staffAssisted: Boolean(staffAssisted),
+          squareErrors: failure.squareErrors,
+          attempts: failure.attempts,
+        });
+      },
     });
     submitRef.current = submitter;
     setLoading(true);
@@ -256,7 +272,7 @@ export function SquareCardForm({ reference, clinicId, onPaid, onConfig, onClinic
   }, [reference, clinicId]);
 
   function handleSubmit() {
-    if (cardRef.current) void submitRef.current?.submit(cardRef.current);
+    if (cardRef.current) void submitRef.current?.submit(cardRef.current, { retryOnThrow: true });
   }
 
   if (done) {

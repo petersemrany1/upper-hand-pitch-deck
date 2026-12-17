@@ -74,6 +74,7 @@ export function ChargeCardOverPhoneModal({
             <SquareCardForm
               reference={leadId}
               clinicId={clinicId}
+              staffAssisted
               onPaid={(payment) =>
                 onSuccess?.({ paymentIntentId: payment.paymentId, amount: payment.amount })
               }
