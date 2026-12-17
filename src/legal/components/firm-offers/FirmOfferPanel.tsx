@@ -91,12 +91,12 @@ export function FirmOfferPanel({ app, onClose }: { app: FirmApplication; onClose
       }
       if ("emailedTo" in r && typeof r.emailedTo === "string") {
         setLink(undefined);
-        setNotice(`Annature accepted the signing email for ${r.emailedTo}.`);
+        setNotice(`Signing email sent to ${r.emailedTo}.`);
       }
       if ("url" in r && typeof r.url === "string") {
         if (tab && !tab.closed) {
           tab.location.href = r.url;
-          setNotice("Annature is open in a new tab. Countersign there; this updates when you come back.");
+          setNotice("The signing page is open in a new tab. Countersign there; this updates when you come back.");
           // Pick up the countersignature as soon as Peter returns to this tab.
           const back = () => {
             window.removeEventListener("focus", back);
@@ -247,10 +247,10 @@ export function FirmOfferPanel({ app, onClose }: { app: FirmApplication; onClose
           <div className="screen">
             <section className="card">
               <h2>Your countersignature</h2>
-              <p>Open Annature to sign, then return here and refresh signing status.</p>
+              <p>Open the signing page to countersign, then return here.</p>
               <div className="actions">
                 <a className="button primary" href={countersign} target="_blank" rel="noreferrer">
-                  Open Annature to countersign
+                  Open signing page to countersign
                 </a>
                 <button onClick={() => setCountersign("")}>Dismiss</button>
               </div>

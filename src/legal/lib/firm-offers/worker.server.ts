@@ -333,10 +333,16 @@ export async function runWorker(now = new Date()) {
   for (const row of rows ?? [])
     try {
       if (!messagingEnabled && row.snapshot?.draft?.workflow !== "call_signing") continue;
-      const o = await reconcileOffer(row.id);
+      let o = await reconcileOffer(row.id);
+      // In-portal signing: finish a completion that was cut off (signed PDF, copies).
+      if (o.portalSigning?.firm && o.portalSigning.peter && (!o.signedPath || !o.portalSigning.copiesEmailedAt)) {
+        const { completeSigning } = await import("./portal-signing.server");
+        o = await completeSigning(o);
+      }
       if (!messagingEnabled || o.draft.workflow === "call_signing") {
-        // Proposals: still tell Peter as soon as the firm has signed.
-        if (o.draft.workflow === "call_signing" && o.signature === "awaiting_peter")
+        // Proposals: still tell Peter as soon as the firm has signed (the portal
+        // already emailed him a countersign link straight away).
+        if (o.draft.workflow === "call_signing" && o.signature === "awaiting_peter" && !o.portalSigning)
           await notify(o, "countersign", "internal", now);
         processed++;
         continue;

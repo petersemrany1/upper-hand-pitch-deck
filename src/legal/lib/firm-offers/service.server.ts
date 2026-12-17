@@ -14,6 +14,7 @@ import {
   type PaymentRequest,
 } from "./model";
 import { generateDocument } from "./documents.server";
+import * as portalSigning from "./portal-signing.server";
 import {
   annatureCall,
   assertSigningReady,
@@ -218,6 +219,7 @@ export async function signingLink(o: Offer, party: "firm" | "peter") {
   if (party === "peter" && o.signature !== "awaiting_peter")
     throw new Error("Firm signature must complete first");
   if (party === "firm" && o.signature !== "pending") throw new Error("Firm signing is not due");
+  if (o.portalSigning) return { url: portalSigning.signingUrl(o, party), expiresAt: "" };
   const id = party === "firm" ? o.firmRecipientId : o.peterRecipientId;
   if (!id) throw new Error("Signing session is preparing; refresh shortly");
   // Annature only issues a token once the envelope has finished processing
@@ -260,7 +262,9 @@ export async function prepareCallSigning(
     throw new Error("Save a new proposal using the preparation form first");
   if (!["draft", "sent"].includes(o.proposal) || o.paused)
     throw new Error("This proposal is on hold");
-  const blockers = signingConfigurationBlockers();
+  // Annature-era proposals keep their envelope; everything new signs in the portal.
+  const portal = !o.envelopeId;
+  const blockers = portal ? portalBlockers() : signingConfigurationBlockers();
   if (blockers.length) throw new Error(`Signing setup needed: ${blockers.join("; ")}`);
   const details = preparedFirmDetails(o.draft);
   if (
@@ -278,7 +282,11 @@ export async function prepareCallSigning(
     const result = await beginSigning(o, reviewedDigest);
     return { link: result!.url, expiresAt: result!.expiresAt };
   }
-  assertSigningReady(o);
+  if (o.portalSigning) {
+    if (o.signature !== "pending") throw new Error("The firm is no longer waiting to sign.");
+    return { link: portalSigning.signingUrl(o, "firm") };
+  }
+  if (!portal) assertSigningReady(o);
   if (legalEnv["BOLD_OFFERS_MODE"] === "sandbox") {
     const allowed = (legalEnv["BOLD_TEST_RECIPIENT_EMAILS"] ?? "")
       .toLowerCase()
@@ -305,11 +313,33 @@ export async function prepareCallSigning(
       "Signing link requested after PDF review",
     );
   }
+  if (portal) {
+    o = await portalSigning.startPortalSigning(await loadOffer(o.id));
+    return opts.emailSigner ? {} : { link: portalSigning.signingUrl(o, "firm") };
+  }
   const result = await beginSigning(o, reviewedDigest, opts);
   return result ? { link: result.url, expiresAt: result.expiresAt } : {};
 }
+
+/** In-portal signing needs no outside provider: just the company details and the template approval. */
+export function portalBlockers() {
+  const missing: string[] = [];
+  if (legalEnv["BOLD_COMPANY_APPROVED"] !== "true") missing.push("Confirm the saved Bold company details (BOLD_COMPANY_APPROVED)");
+  if (legalEnv["BOLD_TEMPLATE_APPROVED_VERSION"] !== TEMPLATE_VERSION)
+    missing.push(`Approve template ${TEMPLATE_VERSION} (BOLD_TEMPLATE_APPROVED_VERSION)`);
+  if (!legalEnv["BOLD_COUNTERSIGNER_USER_ID"]) missing.push("BOLD_COUNTERSIGNER_USER_ID");
+  return missing;
+}
 /** A repeat click on the same displayed invitation reuses its dispatch receipt. */
 export async function emailSigning(o: Offer, reviewedDigest: string, previousSend?: string) {
+  if (!o.envelopeId) {
+    if (!o.portalSigning) {
+      await prepareCallSigning(o, reviewedDigest, { emailSigner: true });
+      o = await loadOffer(o.id);
+    }
+    if (o.proposal !== "sent" || o.paused) throw new Error("This proposal is on hold.");
+    return portalSigning.emailInvite(o, previousSend);
+  }
   const creating = !o.envelopeId;
   if (creating) {
     await prepareCallSigning(o, reviewedDigest, { emailSigner: true });
@@ -477,7 +507,7 @@ export async function adminAction(
   if (action === "withdraw" || action === "revision") {
     if (o.signature === "executed" || o.signature === "awaiting_peter")
       throw new Error("Signed terms require a reviewed agreement-change process");
-    if (o.signature === "pending") {
+    if (o.signature === "pending" && !o.portalSigning) {
       if (!o.envelopeId)
         throw new Error("Resolve the uncertain envelope creation before withdrawing");
       const e = await annatureCall<Envelope>(`/v1/envelopes/${encodeURIComponent(o.envelopeId)}`);

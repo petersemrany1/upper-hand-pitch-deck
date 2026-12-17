@@ -38,7 +38,7 @@ export function proposalProgress(o: Offer): { headline: string; next: string; st
       state: "done",
     },
     emailed
-      ? { label: `Emailed to ${o.details?.signatoryEmail ?? o.draft.email} by Annature`, detail: when(emailed), state: "done" }
+      ? { label: `Emailed to ${o.details?.signatoryEmail ?? o.draft.email}${o.portalSigning ? "" : " by Annature"}`, detail: when(emailed), state: "done" }
       : linkMade
         ? {
             label: "Signing link created",
@@ -54,7 +54,9 @@ export function proposalProgress(o: Offer): { headline: string; next: string; st
       label: `${first} signs`,
       detail: firmSigned
         ? when(at(o, "Awaiting Peter’s countersignature", "Both signatures verified"))
-        : undefined,
+        : o.portalSigning?.firstViewedAt
+          ? `Opened it ${when(o.portalSigning.lastViewedAt ?? o.portalSigning.firstViewedAt)}, not signed yet`
+          : undefined,
       state: firmSigned ? "done" : bounced ? "todo" : "current",
     });
   if (emailed || linkMade)
@@ -111,7 +113,7 @@ export function proposalProgress(o: Offer): { headline: string; next: string; st
   const headline = withdrawn
     ? "Withdrawn"
     : declined
-      ? "Declined or voided in Annature"
+      ? o.portalSigning ? "Declined" : "Declined or voided in Annature"
       : done
         ? paid
           ? "Signed and paid"
@@ -152,7 +154,7 @@ export function proposalProgress(o: Offer): { headline: string; next: string; st
           : bounced
             ? "Fix their email, withdraw this one and prepare a new revision."
             : emailed
-              ? `Annature accepted the signing email. The next step is ${first}’s signature.`
+              ? `Signing email sent. The next step is ${first}’s signature.`
               : linkMade
                 ? `Share the link with ${first}, or choose “Email it” to send the signing email.`
                 : "Open the proposal and choose “Email it” or “Create signing link”.";

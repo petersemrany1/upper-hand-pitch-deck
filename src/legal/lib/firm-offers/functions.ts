@@ -19,8 +19,8 @@ export const offerWorkspaceFn = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     await admin(context);
     const { listOffers, db } = await import("./store.server");
-    const { signingConfigurationBlockers, configurationBlockers } =
-      await import("./providers.server");
+    const { configurationBlockers } = await import("./providers.server");
+    const { portalBlockers } = await import("./service.server");
     const firms = await db.from("firms").select("id,firm_name").order("firm_name");
     if (firms.error) throw new Error(firms.error.message);
     const offers = await listOffers(data.applicationId);
@@ -45,7 +45,7 @@ export const offerWorkspaceFn = createServerFn({ method: "POST" })
         updated_at: string;
       }[],
       offers,
-      blockers: signingConfigurationBlockers(),
+      blockers: portalBlockers(),
       legacyBlockers: configurationBlockers(),
       firms: firms.data as { id: string; firm_name: string }[],
     };

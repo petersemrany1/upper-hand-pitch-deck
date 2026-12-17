@@ -184,6 +184,31 @@ export type PaymentRequest = {
   version?: number;
   receivedCents?: number;
 };
+export type PortalSigner = {
+  name: string;
+  email: string;
+  signedAt: string;
+  ip: string;
+  userAgent: string;
+  /** Text fields they filled in, by field key. */
+  values: Record<string, string>;
+  signature: { kind: "drawn"; path: string } | { kind: "typed"; text: string };
+  consent: string;
+};
+export type PortalSigning = {
+  /** The document both parties sign (SHA-256 of the unsigned PDF). */
+  documentDigest: string;
+  startedAt: string;
+  firstViewedAt?: string;
+  lastViewedAt?: string;
+  viewIp?: string;
+  firm?: PortalSigner;
+  peter?: PortalSigner;
+  /** SHA-256 of the final signed PDF. */
+  signedDigest?: string;
+  completedAt?: string;
+  copiesEmailedAt?: string;
+};
 export type Offer = {
   id: string;
   revision: number;
@@ -207,6 +232,8 @@ export type Offer = {
   annatureEmailedAt?: string;
   /** Annature's last-known delivery state for the firm signer (sent / failed / completed …). */
   firmDelivery?: { status: string; sentAt?: string | null; muted?: boolean; checkedAt: string };
+  /** In-portal signing (replaced Annature 2026-12-17). Absent on Annature-era offers (they keep envelopeId). */
+  portalSigning?: PortalSigning;
   signedPath?: string;
   certificatePath?: string;
   payments: PaymentRequest[];

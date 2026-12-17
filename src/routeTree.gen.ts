@@ -28,6 +28,7 @@ import { Route as PortalGuideRouteImport } from './routes/portal-guide'
 import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as SetPasswordRouteImport } from './routes/set-password'
+import { Route as SignProposalRouteImport } from './routes/sign-proposal'
 import { Route as SquarepaymentRouteImport } from './routes/squarepayment'
 import { Route as ThankYouRouteImport } from './routes/thank-you'
 import { Route as legalLinksAdBriefingRouteImport } from './routes/(legal-links)/ad-briefing'
@@ -95,6 +96,7 @@ import { Route as ApiPublicLegalTransferKeyRouteImport } from './routes/api.publ
 import { Route as ApiPublicMetaAdSpendRouteImport } from './routes/api.public.meta-ad-spend'
 import { Route as ApiPublicMetaLeadsRouteImport } from './routes/api.public.meta-leads'
 import { Route as ApiPublicMetaSpendPushRouteImport } from './routes/api.public.meta-spend-push'
+import { Route as ApiPublicProposalSignRouteImport } from './routes/api.public.proposal-sign'
 import { Route as ApiPublicSamLeadsRouteImport } from './routes/api.public.sam-leads'
 import { Route as FunctionsV1LegalFirmLeadsRouteImport } from './routes/functions.v1.legal-firm-leads'
 import { Route as LovableEmailSuppressionRouteImport } from './routes/lovable/email/suppression'
@@ -244,6 +246,11 @@ const ResetPasswordRoute = ResetPasswordRouteImport.update({
 const SetPasswordRoute = SetPasswordRouteImport.update({
   id: '/set-password',
   path: '/set-password',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SignProposalRoute = SignProposalRouteImport.update({
+  id: '/sign-proposal',
+  path: '/sign-proposal',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SquarepaymentRoute = SquarepaymentRouteImport.update({
@@ -614,6 +621,11 @@ const ApiPublicMetaSpendPushRoute = ApiPublicMetaSpendPushRouteImport.update({
   path: '/api/public/meta-spend-push',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPublicProposalSignRoute = ApiPublicProposalSignRouteImport.update({
+  id: '/api/public/proposal-sign',
+  path: '/api/public/proposal-sign',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicSamLeadsRoute = ApiPublicSamLeadsRouteImport.update({
   id: '/api/public/sam-leads',
   path: '/api/public/sam-leads',
@@ -965,6 +977,7 @@ export interface FileRoutesByFullPath {
   '/privacy': typeof PrivacyRoute
   '/reset-password': typeof ResetPasswordRoute
   '/set-password': typeof SetPasswordRoute
+  '/sign-proposal': typeof SignProposalRoute
   '/squarepayment': typeof SquarepaymentRoute
   '/thank-you': typeof ThankYouRoute
   '/ad-briefing': typeof legalLinksAdBriefingRoute
@@ -1030,6 +1043,7 @@ export interface FileRoutesByFullPath {
   '/api/public/meta-ad-spend': typeof ApiPublicMetaAdSpendRoute
   '/api/public/meta-leads': typeof ApiPublicMetaLeadsRoute
   '/api/public/meta-spend-push': typeof ApiPublicMetaSpendPushRoute
+  '/api/public/proposal-sign': typeof ApiPublicProposalSignRoute
   '/api/public/sam-leads': typeof ApiPublicSamLeadsRoute
   '/functions/v1/legal-firm-leads': typeof FunctionsV1LegalFirmLeadsRoute
   '/lovable/email/suppression': typeof LovableEmailSuppressionRoute
@@ -1107,6 +1121,7 @@ export interface FileRoutesByTo {
   '/privacy': typeof PrivacyRoute
   '/reset-password': typeof ResetPasswordRoute
   '/set-password': typeof SetPasswordRoute
+  '/sign-proposal': typeof SignProposalRoute
   '/squarepayment': typeof SquarepaymentRoute
   '/thank-you': typeof ThankYouRoute
   '/ad-briefing': typeof legalLinksAdBriefingRoute
@@ -1172,6 +1187,7 @@ export interface FileRoutesByTo {
   '/api/public/meta-ad-spend': typeof ApiPublicMetaAdSpendRoute
   '/api/public/meta-leads': typeof ApiPublicMetaLeadsRoute
   '/api/public/meta-spend-push': typeof ApiPublicMetaSpendPushRoute
+  '/api/public/proposal-sign': typeof ApiPublicProposalSignRoute
   '/api/public/sam-leads': typeof ApiPublicSamLeadsRoute
   '/functions/v1/legal-firm-leads': typeof FunctionsV1LegalFirmLeadsRoute
   '/lovable/email/suppression': typeof LovableEmailSuppressionRoute
@@ -1251,6 +1267,7 @@ export interface FileRoutesById {
   '/privacy': typeof PrivacyRoute
   '/reset-password': typeof ResetPasswordRoute
   '/set-password': typeof SetPasswordRoute
+  '/sign-proposal': typeof SignProposalRoute
   '/squarepayment': typeof SquarepaymentRoute
   '/thank-you': typeof ThankYouRoute
   '/(legal-links)/ad-briefing': typeof legalLinksAdBriefingRoute
@@ -1317,6 +1334,7 @@ export interface FileRoutesById {
   '/api/public/meta-ad-spend': typeof ApiPublicMetaAdSpendRoute
   '/api/public/meta-leads': typeof ApiPublicMetaLeadsRoute
   '/api/public/meta-spend-push': typeof ApiPublicMetaSpendPushRoute
+  '/api/public/proposal-sign': typeof ApiPublicProposalSignRoute
   '/api/public/sam-leads': typeof ApiPublicSamLeadsRoute
   '/functions/v1/legal-firm-leads': typeof FunctionsV1LegalFirmLeadsRoute
   '/lovable/email/suppression': typeof LovableEmailSuppressionRoute
@@ -1397,6 +1415,7 @@ export interface FileRouteTypes {
     | '/privacy'
     | '/reset-password'
     | '/set-password'
+    | '/sign-proposal'
     | '/squarepayment'
     | '/thank-you'
     | '/ad-briefing'
@@ -1462,6 +1481,7 @@ export interface FileRouteTypes {
     | '/api/public/meta-ad-spend'
     | '/api/public/meta-leads'
     | '/api/public/meta-spend-push'
+    | '/api/public/proposal-sign'
     | '/api/public/sam-leads'
     | '/functions/v1/legal-firm-leads'
     | '/lovable/email/suppression'
@@ -1539,6 +1559,7 @@ export interface FileRouteTypes {
     | '/privacy'
     | '/reset-password'
     | '/set-password'
+    | '/sign-proposal'
     | '/squarepayment'
     | '/thank-you'
     | '/ad-briefing'
@@ -1604,6 +1625,7 @@ export interface FileRouteTypes {
     | '/api/public/meta-ad-spend'
     | '/api/public/meta-leads'
     | '/api/public/meta-spend-push'
+    | '/api/public/proposal-sign'
     | '/api/public/sam-leads'
     | '/functions/v1/legal-firm-leads'
     | '/lovable/email/suppression'
@@ -1682,6 +1704,7 @@ export interface FileRouteTypes {
     | '/privacy'
     | '/reset-password'
     | '/set-password'
+    | '/sign-proposal'
     | '/squarepayment'
     | '/thank-you'
     | '/(legal-links)/ad-briefing'
@@ -1748,6 +1771,7 @@ export interface FileRouteTypes {
     | '/api/public/meta-ad-spend'
     | '/api/public/meta-leads'
     | '/api/public/meta-spend-push'
+    | '/api/public/proposal-sign'
     | '/api/public/sam-leads'
     | '/functions/v1/legal-firm-leads'
     | '/lovable/email/suppression'
@@ -1827,6 +1851,7 @@ export interface RootRouteChildren {
   PrivacyRoute: typeof PrivacyRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
   SetPasswordRoute: typeof SetPasswordRoute
+  SignProposalRoute: typeof SignProposalRoute
   SquarepaymentRoute: typeof SquarepaymentRoute
   ThankYouRoute: typeof ThankYouRoute
   legalLinksAdBriefingRoute: typeof legalLinksAdBriefingRoute
@@ -1851,6 +1876,7 @@ export interface RootRouteChildren {
   ApiPublicMetaAdSpendRoute: typeof ApiPublicMetaAdSpendRoute
   ApiPublicMetaLeadsRoute: typeof ApiPublicMetaLeadsRoute
   ApiPublicMetaSpendPushRoute: typeof ApiPublicMetaSpendPushRoute
+  ApiPublicProposalSignRoute: typeof ApiPublicProposalSignRoute
   ApiPublicSamLeadsRoute: typeof ApiPublicSamLeadsRoute
   FunctionsV1LegalFirmLeadsRoute: typeof FunctionsV1LegalFirmLeadsRoute
   LovableEmailSuppressionRoute: typeof LovableEmailSuppressionRoute
@@ -2041,6 +2067,13 @@ declare module '@tanstack/react-router' {
       path: '/set-password'
       fullPath: '/set-password'
       preLoaderRoute: typeof SetPasswordRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/sign-proposal': {
+      id: '/sign-proposal'
+      path: '/sign-proposal'
+      fullPath: '/sign-proposal'
+      preLoaderRoute: typeof SignProposalRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/squarepayment': {
@@ -2510,6 +2543,13 @@ declare module '@tanstack/react-router' {
       path: '/api/public/meta-spend-push'
       fullPath: '/api/public/meta-spend-push'
       preLoaderRoute: typeof ApiPublicMetaSpendPushRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/proposal-sign': {
+      id: '/api/public/proposal-sign'
+      path: '/api/public/proposal-sign'
+      fullPath: '/api/public/proposal-sign'
+      preLoaderRoute: typeof ApiPublicProposalSignRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/public/sam-leads': {
@@ -3038,6 +3078,7 @@ const rootRouteChildren: RootRouteChildren = {
   PrivacyRoute: PrivacyRoute,
   ResetPasswordRoute: ResetPasswordRoute,
   SetPasswordRoute: SetPasswordRoute,
+  SignProposalRoute: SignProposalRoute,
   SquarepaymentRoute: SquarepaymentRoute,
   ThankYouRoute: ThankYouRoute,
   legalLinksAdBriefingRoute: legalLinksAdBriefingRoute,
@@ -3063,6 +3104,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPublicMetaAdSpendRoute: ApiPublicMetaAdSpendRoute,
   ApiPublicMetaLeadsRoute: ApiPublicMetaLeadsRoute,
   ApiPublicMetaSpendPushRoute: ApiPublicMetaSpendPushRoute,
+  ApiPublicProposalSignRoute: ApiPublicProposalSignRoute,
   ApiPublicSamLeadsRoute: ApiPublicSamLeadsRoute,
   FunctionsV1LegalFirmLeadsRoute: FunctionsV1LegalFirmLeadsRoute,
   LovableEmailSuppressionRoute: LovableEmailSuppressionRoute,

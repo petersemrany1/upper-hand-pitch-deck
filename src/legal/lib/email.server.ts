@@ -15,6 +15,8 @@ type EmailInput = {
   replyTo?: string;
   redactErrors?: boolean;
   idempotencyKey?: string;
+  /** Base64 file contents (Resend attachments). */
+  attachments?: { filename: string; content: string }[];
 };
 
 type EmailResult = { ok: boolean; error?: string; receipt?: string; status?: number };
@@ -69,6 +71,7 @@ async function submitEmail(
       ...(input.html ? { html: input.html } : {}),
       ...(input.text ? { text: input.text } : {}),
       ...(input.replyTo ? { reply_to: input.replyTo } : {}),
+      ...(input.attachments?.length ? { attachments: input.attachments } : {}),
     }),
   });
   if (!response.ok) {
