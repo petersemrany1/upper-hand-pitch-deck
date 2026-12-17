@@ -44,6 +44,7 @@ const note = one.extend({
 });
 const question = one.extend({
   topic: z.enum(topics).optional(),
+  previousReplies: z.array(z.string().max(3500)).max(4).optional(),
   questions: z.array(z.string().trim().min(1).max(550)).min(1).max(5),
 });
 
@@ -74,7 +75,12 @@ export const directorCoach = createServerFn({ method: "POST" })
   .middleware([privateOnly])
   .validator((v: unknown) => question.parse(v))
   .handler(async ({ data }) =>
-    (await import("./coach.server")).coach(data, data.questions, data.topic),
+    (await import("./coach.server")).coach(
+      data,
+      data.questions,
+      data.topic,
+      data.previousReplies,
+    ),
   );
 
 export const directorCompare = createServerFn({ method: "POST" })

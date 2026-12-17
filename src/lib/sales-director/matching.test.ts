@@ -159,3 +159,16 @@ test("callback example requires an explicit time and outbound redial by the same
   expect(match?.retry).toBe(retry.at);
   expect(match?.paidAt).toBe(l.paid);
 });
+test("prefer an offer to call back over a request to be called on a named day", () => {
+  const request = {
+    ...a,
+    c: { ...c, id: "request" },
+    transcript: transcript.replace(
+      "call you back in an hour",
+      "call me back on Thursday",
+    ),
+  };
+  expect(bestExample(ref, [request, a], "N", "Callback")?.callId).toBe(
+    "sample",
+  );
+});

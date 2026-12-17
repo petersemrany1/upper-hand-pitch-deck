@@ -379,7 +379,9 @@ function Review({
   const [skill, focus] = useState<Topic>("Callback"),
     [note, write] = useState(""),
     [question, ask] = useState("");
-  const [turns, chat] = useState<{ q: string; a: string }[]>([]);
+  const [turns, chat] = useState<
+    { q: string; a: string; comparison: Rep | null }[]
+  >([]);
   const [revision, reload] = useState(0);
   const [topic, choose] = useState<Topic>();
   const { biz, rep, callId } = sel;
@@ -420,14 +422,18 @@ function Review({
       question.trim() ||
       "What would you coach here? Challenge our process if appropriate.";
     try {
-      const { answer } = await directorCoach({
+      const { answer, roles } = await directorCoach({
         data: {
           ...sel,
           topic,
+          previousReplies: turns.slice(-4).map((t) => t.a),
           questions: [...turns.slice(-4).map((t) => t.q), q],
         },
       });
-      chat([...turns, { q, a: answer }]);
+      chat([
+        ...turns,
+        { q, a: answer, comparison: roles.repInSeparateExample },
+      ]);
       ask("");
     } catch {
       fail(
@@ -524,9 +530,13 @@ function Review({
       </details>
       <div className="space-y-2 border-t pt-3">
         <h3 className="font-semibold">Ask the director</h3>
-        {turns.map(({ q, a }, i) => (
+        {turns.map(({ q, a, comparison }, i) => (
           <div key={i}>
             <p className="font-semibold text-teal-900">{q}</p>
+            <p className={small}>
+              Reviewing {rep}
+              {comparison ? " · Separate example from " + comparison : ""}
+            </p>
             <p className="whitespace-pre-line">
               {a
                 .split(/(\*\*[^*]+\*\*)/g)
@@ -542,7 +552,7 @@ function Review({
         ))}
         <p className={small}>
           {report.enabled
-            ? "On request, Astra receives call signals, topic labels, comparison results and your recent questions. Leave out client details. API usage may incur charges."
+            ? "On request, Astra receives rep first names, call signals, topic labels, comparison results and recent chat turns. Leave out client details. API usage may incur charges."
             : "Astra is not connected for this business. The evidence review still works."}
         </p>
         {report.enabled && (

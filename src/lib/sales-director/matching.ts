@@ -165,10 +165,16 @@ export function bestExample(
       ref.passages.some((x) => x.topic === m.topic),
     ).length;
     const later = Math.max(l.paid!, l.booked!) > endAt(c) + 180000;
+    // For coaching, prefer an offer to ring the prospect to a request that
+    // someone else ring back. The phrasing is not speaker identification.
+    const offer =
+      match.topic === "Callback" &&
+      /\b(?:call you|ring you|give you a call)\b/i.test(match.quote);
     const score =
       1000 * targets.indexOf(match.topic) -
       (attending(l.attendance) ? 100 : 0) -
       (later ? 0 : 45) -
+      (offer ? 30 : 0) -
       overlap * 4 +
       Math.min(15, Math.abs(c.secs - ref.call.secs) / 60);
     return [

@@ -23,7 +23,7 @@ mock.module("@/integrations/supabase/client.server", () => ({
   supabaseAdmin: fake,
 }));
 const { authorize } = await import("./review.server");
-const { caseFacts } = await import("./coach.server");
+const { caseFacts, coachingRoles } = await import("./coach.server");
 afterAll(() => mock.restore());
 
 test("a second administrator and a mismatched token are both denied", async () => {
@@ -75,4 +75,17 @@ test("the model receives event and topic labels without identifiers, quotes, not
   expect(facts.laterCalls).toEqual([
     { sameRep: true, outbound: true, possiblyConnected: false },
   ]);
+});
+
+test("review and comparison identities are separate and validated", () => {
+  expect(coachingRoles("Bec", "Nina")).toEqual({
+    repUnderReview: "Bec",
+    repInSeparateExample: "Nina",
+  });
+  expect(coachingRoles("Nina", "Bec")).toEqual({
+    repUnderReview: "Nina",
+    repInSeparateExample: "Bec",
+  });
+  expect(coachingRoles("Peter").repInSeparateExample).toBeNull();
+  expect(() => coachingRoles("Nina", "Nina")).toThrow();
 });
