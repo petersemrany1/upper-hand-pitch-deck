@@ -5,7 +5,7 @@
 import { localClock } from "../../../supabase/functions/_shared/appointment-confirmation";
 import { localInstant } from "./appointment-reminders";
 import { BOOKING_URL } from "./firm-booking-follow-up";
-import { dayBefore, firstName, signed, whenPhrase } from "./firm-meetings";
+import { NO_SHOW_LINE, dayBefore, firstName, onWhen, signed, whenPhrase } from "./firm-meetings";
 
 export { signed };
 
@@ -19,7 +19,7 @@ export const SETTER_TEXT_LABELS: Record<SetterTextKind, string> = {
   day_before: "Day before",
   nudge: "Follow-up (no longer sent)",
   morning: "Morning of",
-  thirty: "30 minutes before",
+  thirty: "30 minutes before (no longer sent)",
 };
 
 /** How the setter call happens, from the Calendly event's location. */
@@ -47,8 +47,8 @@ export type PlannedSetterReminder = { kind: SetterReminderKind; due_at: string }
 /**
  * Reminders for one Calendly setter call, in the firm's own time zone:
  * 10am three days before (a weekend moves to the Friday), 10am the working day
- * before with "reply YES", a 3pm follow-up if they don't reply, 8:30am on the day
- * (for calls from 11am) and 30 minutes before. A reminder that would land on top
+ * before and 8:30am on the day (calls from 11am only; earlier calls get no
+ * morning text). Nothing else (Sam, 2026-12-17). A reminder that would land on top
  * of the booking or the one before it is dropped.
  */
 export function planSetterReminders(input: { startsAt: string; zone: string; bookedAt: string }): PlannedSetterReminder[] {
@@ -77,9 +77,7 @@ export function planSetterReminders(input: { startsAt: string; zone: string; boo
     if (morningAt >= booked + 3 * 60 * MIN) push("morning", morningAt);
   }
 
-  const thirtyAt = start - 30 * MIN;
-  if (thirtyAt >= booked + 15 * MIN) push("thirty", thirtyAt);
-
+  // No 30-minute text: three reminders only (Sam, 2026-12-17).
   return plan.sort((a, b) => a.due_at.localeCompare(b.due_at));
 }
 
@@ -116,22 +114,14 @@ export function setterReminderText(
   kind: SetterReminderKind,
   input: { contactName: string | null; senderName: string; startsAt: string; zone: string; how: SetterCallHow; now: number },
 ): string {
-  const when = whenPhrase(input.startsAt, input.zone, input.now);
   const how = howLine(input.how);
-  const message = (() => {
-    switch (kind) {
-      case "three_days":
-        return `Just a heads-up that your discovery call with us is booked for ${when}. ${how}`;
-      case "day_before":
-        return `Looking forward to your discovery call ${when}. ${how}`;
-      case "nudge":
-        return `Just checking you're still good for your discovery call ${when}? A quick YES is all I need.`;
-      case "morning":
-        return `Just a reminder your discovery call is ${when}. ${how}`;
-      case "thirty":
-        return `Your discovery call starts in 30 minutes (${clock(input.startsAt, input.zone)}). ${how}`;
-    }
-  })();
+  if (kind === "nudge" || kind === "thirty") {
+    // Retired kinds (never sent now); kept so an old row still renders.
+    return signed(input.contactName, `Your discovery call starts at ${clock(input.startsAt, input.zone)}. ${how}`, input.senderName);
+  }
+  // The same short confirmation every time (Sam, 2026-12-17).
+  const when = onWhen(whenPhrase(input.startsAt, input.zone, input.now));
+  const message = `Just confirming your discovery call with us ${when}. ${how} ${NO_SHOW_LINE}`;
   return signed(input.contactName, message, input.senderName);
 }
 
@@ -145,11 +135,10 @@ export function bookingLink(input: { firstName?: string | null; lastName?: strin
 }
 
 /**
- * Sent 5 minutes after an enquiry with no Calendly booking. Friendly, and makes
- * the Calendly link the way in ("by appointment only") without saying we won't call.
+ * Sent 5 minutes after an enquiry with no Calendly booking. Sam's wording (2026-12-17).
  */
 export const ENQUIRY_MESSAGE =
-  "Thanks for your enquiry about vetted family law clients for your firm. Our discovery calls are by appointment only, so the next step is to pick a time that suits you here:";
+  "Thank you for your enquiry about our pay-per-show model for vetted family law clients. Please book a time here that suits:";
 
 export function enquiryText(input: { firstName: string | null; senderName: string; link: string }) {
   return signed(input.firstName, `${ENQUIRY_MESSAGE} ${input.link}`, input.senderName);
@@ -164,9 +153,8 @@ export function enquiryEmail(input: {
 }) {
   const hi = input.firstName?.trim().split(/\s+/)[0];
   const me = input.senderName.trim() ? firstName(input.senderName) : "The team";
-  const firm = input.firmName?.trim();
   const subject = "Next step: book your discovery call";
-  const message = `Thanks for your enquiry about vetted family law clients for ${firm || "your firm"}. Our discovery calls are by appointment only, so the next step is to pick a time that suits you here:`;
+  const message = ENQUIRY_MESSAGE;
   const greeting = hi ? `Hi ${hi},` : "Hi,";
   const text = [greeting, message, input.link, `${me}\nBOLD`].join("\n\n");
   const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");

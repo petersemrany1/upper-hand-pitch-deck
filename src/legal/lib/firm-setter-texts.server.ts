@@ -1,7 +1,7 @@
 // Portal-owned (not from the Legal app). Runs every minute from the firm-meetings
 // cron: (1) 5 minutes after a firm enquires, if they haven't booked on Calendly,
 // one text + one email with the booking link; (2) reminder texts before a booked
-// Calendly setter call (3 days, day before + YES, follow-up, morning, 30 min).
+// Calendly setter call (3 days before, day before, morning of).
 // Texts go from the Bold firm number, so replies land in the firm's thread.
 import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -263,6 +263,8 @@ async function holdReason(admin: SupabaseClient, row: SetterTextRow, app: App, n
   if (!setterReminderStillUseful(row.kind as SetterReminderKind, row.due_at, row.starts_at!, now)) return "Too late to send";
   // Setter calls no longer ask for YES or send a follow-up (2026-12-15).
   if (row.kind === "nudge") return "Setter calls have no YES follow-up";
+  // Three reminders only, no 30-minute text (Sam, 2026-12-17).
+  if (row.kind === "thirty") return "No longer sent (3 reminders only)";
   return null;
 }
 

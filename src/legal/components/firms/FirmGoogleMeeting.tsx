@@ -263,10 +263,10 @@ export function AttendanceLine({
             ? "They replied — read it and call them"
             : meeting.confirmed_at
               ? "Confirmed, but they sent another message — check it"
-              : "No YES yet — give them a call"
+              : "Check in with them"
           : meeting.confirmed_at
-            ? "Confirmed — they replied YES"
-            : "Not confirmed yet"}
+            ? "Confirmed"
+            : "Reminders on"}
       </p>
       {meeting.latest_reply && <p className="mt-0.5 italic">“{meeting.latest_reply}”</p>}
       <div className="mt-1.5 flex flex-wrap gap-1.5">
@@ -598,8 +598,8 @@ export function BookMeetingDialog({
               <textarea className={field} rows={3} value={agenda} onChange={(e) => setAgenda(e.target.value)} maxLength={2000} />
             </label>
             <p className="text-xs text-muted-foreground">
-              Texts go to {app.phone || "their mobile (none saved yet)"}: right away with your video, the working day before,
-              the morning of, 1 hour before and 10 minutes before.
+              Texts go to {app.phone || "their mobile (none saved yet)"}: right away, 3 days before, the working day before
+              and the morning of (calls from 11am).
             </p>
             <div className="flex justify-end gap-2">
               <button type="button" className="rounded-md border border-border px-3 py-2" onClick={onClose}>
@@ -664,7 +664,7 @@ export function MoveMeetingDialog({ meeting, onClose }: { meeting: MeetingWithRe
             </select>
           </div>
           <YourTime local={local} zone={zone} />
-          <p className="text-xs text-muted-foreground">They get a "locked in for the new time" text, then the usual reminders.</p>
+          <p className="text-xs text-muted-foreground">They get a confirmation text for the new time, then the usual reminders.</p>
           <div className="flex justify-end gap-2">
             <button type="button" className="rounded-md border border-border px-3 py-2" onClick={onClose}>
               Cancel

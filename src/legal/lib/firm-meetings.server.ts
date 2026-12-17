@@ -11,6 +11,7 @@ import {
   isConfirmation,
   firmMeetingText,
   planFirmMeetingReminders,
+  RETIRED_REMINDER_KINDS,
   phoneCallLocation,
   reminderStillUseful,
   type FirmCallType,
@@ -710,7 +711,9 @@ export async function sendDueReminders(filter: { meetingId?: string } = {}) {
       const m = await loadMeeting(r.meeting_id);
       const now = Date.now();
       const reason =
-        m.status !== "scheduled"
+        RETIRED_REMINDER_KINDS.includes(r.kind)
+          ? "No longer sent (3 reminders only)"
+          : m.status !== "scheduled"
           ? "Meeting is not scheduled"
           : m.version !== r.version
             ? "Meeting time changed"

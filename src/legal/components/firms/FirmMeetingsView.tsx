@@ -147,7 +147,7 @@ export function FirmMeetingsView({ onOpenFirm }: { onOpenFirm?: (applicationId: 
             {attention.map((m) => (
               <li key={m.id}>
                 {m.firm?.firm_name ?? m.contact_email ?? m.title} · {dealTime(m.starts_at, m.zone)} —{" "}
-                {!m.application_id ? "not linked to a firm (no texts)" : m.latest_reply && !m.confirmed_at ? `replied “${m.latest_reply}”` : "no YES yet, call them"}
+                {!m.application_id ? "not linked to a firm (no texts)" : m.latest_reply && !m.confirmed_at ? `replied “${m.latest_reply}”` : "check in with them"}
               </li>
             ))}
           </ul>

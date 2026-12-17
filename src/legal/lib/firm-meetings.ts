@@ -4,18 +4,22 @@ import { localClock } from "../../../supabase/functions/_shared/appointment-conf
 import { localInstant } from "./appointment-reminders";
 import { CRM_ZONES } from "./firm-deal";
 
-export type FirmMeetingReminderKind = "booked" | "day_before" | "nudge" | "morning" | "hour" | "ten";
+/** Sent now: booked, three_days, day_before, morning (Sam's rule, 2026-12-17).
+ *  nudge/hour/ten are kept only so older rows still show and are never sent. */
+export type FirmMeetingReminderKind = "booked" | "three_days" | "day_before" | "nudge" | "morning" | "hour" | "ten";
+export const RETIRED_REMINDER_KINDS: readonly FirmMeetingReminderKind[] = ["nudge", "hour", "ten"];
 export type FirmMeetingStatus = "scheduled" | "cancelled" | "completed";
 /** How the meeting happens: a Google Meet video call, or Peter rings their mobile. */
 export type FirmCallType = "meet" | "phone";
 
 export const REMINDER_LABELS: Record<FirmMeetingReminderKind, string> = {
   booked: "Booking text",
-  day_before: "Day before (reply YES)",
-  nudge: "Follow-up if no YES",
+  three_days: "3 days before",
+  day_before: "Day before",
+  nudge: "Follow-up (no longer sent)",
   morning: "Morning of",
-  hour: "1 hour before",
-  ten: "10 minutes before",
+  hour: "1 hour before (no longer sent)",
+  ten: "10 minutes before (no longer sent)",
 };
 
 /** Texts are only sent between these local times (minutes after midnight). */
@@ -73,24 +77,24 @@ export function planFirmMeetingReminders(input: {
   if (sendsBooked) push("booked", bookedDue);
   const after = sendsBooked ? bookedDue : booked;
 
-  const dayBeforeAt = localInstant(dayBefore(startLocal.date), "10:00", zone).getTime();
-  if (dayBeforeAt >= after + 3 * 60 * MIN && dayBeforeAt < start) {
-    push("day_before", dayBeforeAt);
-    // No YES by 3pm: one follow-up text (and the meeting is flagged for a call).
-    const nudgeAt = localInstant(dayBefore(startLocal.date), "15:00", zone).getTime();
-    if (nudgeAt < start - 3 * 60 * MIN) push("nudge", nudgeAt);
-  }
+  // Three texts after the booking one: 10am 3 days before (a weekend moves to the
+  // Friday), 10am the working day before, 8:30am on the day for calls from 11am.
+  // Nothing else: no YES, no follow-up, no 1-hour or 10-minute texts (Sam, 2026-12-17).
+  const before = dayBefore(startLocal.date);
+  let three = shiftDay(startLocal.date, -3);
+  const threeDow = new Date(`${three}T12:00:00Z`).getUTCDay();
+  if (threeDow === 6) three = shiftDay(three, -1);
+  if (threeDow === 0) three = shiftDay(three, -2);
+  const threeAt = localInstant(three, "10:00", zone).getTime();
+  if (three < before && threeAt >= after + 3 * 60 * MIN) push("three_days", threeAt);
+
+  const dayBeforeAt = localInstant(before, "10:00", zone).getTime();
+  if (dayBeforeAt >= after + 3 * 60 * MIN && dayBeforeAt < start) push("day_before", dayBeforeAt);
 
   if (startLocal.minute >= 11 * 60) {
     const morningAt = localInstant(startLocal.date, "08:30", zone).getTime();
     if (morningAt >= after + 3 * 60 * MIN) push("morning", morningAt);
   }
-
-  const hourAt = start - 60 * MIN;
-  if (hourAt >= after + 45 * MIN) push("hour", hourAt);
-
-  const tenAt = start - 10 * MIN;
-  if (tenAt >= booked + 5 * MIN) push("ten", tenAt);
 
   return plan.sort((a, b) => a.due_at.localeCompare(b.due_at));
 }
@@ -135,6 +139,14 @@ export function whenPhrase(startsAt: string, zone: string, now: number) {
   return `${day} at ${time}`;
 }
 
+/** Every firm reminder ends with this: a no-show is a big deal, said calmly. */
+export const NO_SHOW_LINE = "If you can't make it, please let me know as soon as you can, as no-shows heavily impact our schedule.";
+
+/** "today at 2pm" / "tomorrow at 2pm" / "on Thu 18 Dec at 2pm". */
+export function onWhen(when: string) {
+  return /^(today|tomorrow) /.test(when) ? when : `on ${when}`;
+}
+
 /**
  * Sophie's format (Peter, 2026-12-17), same as the setter-call texts:
  * "Hi <name>," / the message / sender's first name / BOLD.
@@ -161,42 +173,13 @@ export function firmMeetingText(
     callType?: FirmCallType;
   },
 ): string {
-  const when = whenPhrase(input.startsAt, input.zone, input.now);
-  const time = clock(input.startsAt, input.zone).replace(":00", "");
-  const message = (() => {
-    if (input.callType === "phone") {
-      const how = "We'll call you on this number.";
-      switch (kind) {
-        case "booked":
-          return `Just confirming your call with us is locked in for ${when}. ${how}`;
-        case "day_before":
-          return `Looking forward to your call with us ${when}. Reply YES to confirm.`;
-        case "nudge":
-          return `Just checking you're still good for your call with us ${when}? A quick YES is all I need.`;
-        case "morning":
-          return `Just a reminder your call with us is ${when}. ${how}`;
-        case "hour":
-          return `Your call with us starts in an hour (${time}). ${how}`;
-        case "ten":
-          return "We'll be calling you in 10 minutes.";
-      }
-    }
-    const join = `Join here: ${input.meetUrl ?? input.pageUrl}`;
-    switch (kind) {
-      case "booked":
-        return `Just confirming your Google Meet with us is locked in for ${when}. ${join}`;
-      case "day_before":
-        return `Looking forward to your Google Meet with us ${when}. Reply YES to confirm.`;
-      case "nudge":
-        return `Just checking you're still good for your Google Meet with us ${when}? A quick YES is all I need.`;
-      case "morning":
-        return `Just a reminder your Google Meet with us is ${when}. ${join}`;
-      case "hour":
-        return `Your Google Meet with us starts in an hour (${time}). ${join}`;
-      case "ten":
-        return `Your Google Meet with us starts in 10 minutes. ${join}`;
-    }
-  })();
+  const when = onWhen(whenPhrase(input.startsAt, input.zone, input.now));
+  const phone = input.callType === "phone";
+  const what = phone ? "call" : "Google Meet";
+  const how = phone ? "We'll call you on this number." : `Join here: ${input.meetUrl ?? input.pageUrl}`;
+  // The same short confirmation every time (Sam, 2026-12-17): never "locked in", no YES.
+  void kind;
+  const message = `Just confirming your ${what} with us ${when}. ${how} ${NO_SHOW_LINE}`;
   return signed(input.contactName, message, input.senderName);
 }
 

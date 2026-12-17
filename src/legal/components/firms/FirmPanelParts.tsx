@@ -80,7 +80,7 @@ export function MeetingBox({
   if (next) {
     label = "Next closer call";
     value = friendlyDue(next.starts_at);
-    sub = next.confirmed_at ? "Confirmed" : next.needs_call ? "Not confirmed · call them" : "Waiting for YES";
+    sub = next.confirmed_at ? "Confirmed" : next.needs_call ? "They replied · check it" : "Reminders on";
     tone = next.needs_call ? "amber" : next.confirmed_at ? "green" : "";
   } else if (last) {
     label = "Last closer call";
@@ -210,7 +210,7 @@ export function NeedsYou({
       return {
         key: "meeting",
         tone: next.needs_call ? "amber" : "green",
-        text: `Closer call ${friendlyDue(next.starts_at)} · ${next.confirmed_at ? "confirmed" : next.needs_call ? "not confirmed, give them a call" : "waiting for their YES"}`,
+        text: `Closer call ${friendlyDue(next.starts_at)} · ${next.confirmed_at ? "confirmed" : next.needs_call ? "they replied, check it" : "reminders on"}`,
         action: next.meet_url ? (
           <a href={next.meet_url} target="_blank" rel="noreferrer">
             <ExternalLink size={13} /> Join

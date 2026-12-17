@@ -17,11 +17,11 @@ const local = (iso: string, zone = SYD) =>
     new Date(iso),
   );
 
-test("a setter call booked a week out gets 3 days, day before, follow-up, morning and 30 min", () => {
+test("a setter call booked a week out gets 3 days, day before and morning of — nothing else", () => {
   // Booked Mon 14 Dec 9am Sydney for Fri 18 Dec 2pm.
   const plan = planSetterReminders({ startsAt: "2026-12-18T03:00:00Z", zone: SYD, bookedAt: "2026-12-13T22:00:00Z" });
-  expect(kinds(plan)).toEqual(["three_days", "day_before", "morning", "thirty"]);
-  expect(plan.map((p) => local(p.due_at))).toEqual(["Tue 15, 10:00", "Thu 17, 10:00", "Fri 18, 08:30", "Fri 18, 13:30"]);
+  expect(kinds(plan)).toEqual(["three_days", "day_before", "morning"]);
+  expect(plan.map((p) => local(p.due_at))).toEqual(["Tue 15, 10:00", "Thu 17, 10:00", "Fri 18, 08:30"]);
 });
 
 test("3 days before a Wednesday call is a Sunday, so it moves to Friday", () => {
@@ -33,14 +33,14 @@ test("3 days before a Wednesday call is a Sunday, so it moves to Friday", () => 
 
 test("a Monday call: 3 days before and day before are both Friday, so only the day-before text goes", () => {
   const plan = planSetterReminders({ startsAt: "2026-12-21T03:00:00Z", zone: SYD, bookedAt: "2026-12-14T22:00:00Z" });
-  expect(kinds(plan)).toEqual(["day_before", "morning", "thirty"]);
+  expect(kinds(plan)).toEqual(["day_before", "morning"]);
   expect(local(plan[0].due_at)).toBe("Fri 18, 10:00");
 });
 
-test("booked for later today: only the 30-minute text (and morning is skipped)", () => {
+test("booked for later today: no reminders (no 30-minute text any more)", () => {
   // Booked 9am Tue for 2pm Tue.
   const plan = planSetterReminders({ startsAt: "2026-12-15T03:00:00Z", zone: SYD, bookedAt: "2026-12-14T22:00:00Z" });
-  expect(kinds(plan)).toEqual(["thirty"]);
+  expect(kinds(plan)).toEqual([]);
 });
 
 test("an early call gets no morning text; a Perth firm is reminded in Perth time", () => {
@@ -71,11 +71,15 @@ test("no setter text ever names Peter", () => {
 
 test("reminder wording says how the call happens", () => {
   const base = { contactName: "Sarah Jones", senderName: "Sophie", startsAt: "2026-12-18T03:00:00Z", zone: SYD, now: Date.parse("2026-12-17T00:00:00Z") };
+  const noShow = "If you can't make it, please let me know as soon as you can, as no-shows heavily impact our schedule.";
   expect(setterReminderText("day_before", { ...base, how: { type: "we_call" } })).toBe(
-    "Hi Sarah,\nLooking forward to your discovery call tomorrow at 2pm. We'll call you on this number.\nSophie\nBOLD",
+    `Hi Sarah,\nJust confirming your discovery call with us tomorrow at 2pm. We'll call you on this number. ${noShow}\nSophie\nBOLD`,
   );
-  expect(setterReminderText("thirty", { ...base, now: Date.parse("2026-12-18T02:30:00Z"), how: { type: "link", url: "https://zoom.us/j/1" } })).toBe(
-    "Hi Sarah,\nYour discovery call starts in 30 minutes (2pm). Join here: https://zoom.us/j/1\nSophie\nBOLD",
+  expect(setterReminderText("three_days", { ...base, now: Date.parse("2026-12-14T23:00:00Z"), how: { type: "we_call" } })).toContain(
+    "Just confirming your discovery call with us on Fri, 18 Dec at 2pm.",
+  );
+  expect(setterReminderText("morning", { ...base, now: Date.parse("2026-12-17T21:30:00Z"), how: { type: "link", url: "https://zoom.us/j/1" } })).toBe(
+    `Hi Sarah,\nJust confirming your discovery call with us today at 2pm. Join here: https://zoom.us/j/1 ${noShow}\nSophie\nBOLD`,
   );
 });
 
@@ -94,14 +98,13 @@ test("enquiry message: 5 minutes after, never after an hour; link prefilled", ()
   const link = bookingLink({ firstName: "Sarah", lastName: "Jones", email: "Sarah@Firm.com.au" });
   expect(link).toBe("https://calendly.com/paypershowcall/discovery-call?name=Sarah+Jones&email=sarah%40firm.com.au");
   const text = enquiryText({ firstName: "Sarah", senderName: "Sophie", link });
-  expect(text).toBe(`Hi Sarah,\nThanks for your enquiry about vetted family law clients for your firm. Our discovery calls are by appointment only, so the next step is to pick a time that suits you here: ${link}\nSophie\nBOLD`);
-  expect(text).toContain("by appointment only");
+  expect(text).toBe(`Hi Sarah,\nThank you for your enquiry about our pay-per-show model for vetted family law clients. Please book a time here that suits: ${link}\nSophie\nBOLD`);
   expect(text).toContain(link);
   expect(text).not.toMatch(/won'?t call|will not call|don'?t call/i);
   const mail = enquiryEmail({ firstName: "Sarah", firmName: "Jones Family Law", senderName: "Sophie", link });
   expect(mail.text).toContain("Sophie\nBOLD");
   expect(mail.text).not.toContain("Peter");
   expect(enquiryEmail({ firstName: null, firmName: null, senderName: "", link }).text).toContain("The team\nBOLD");
-  expect(mail.text).toContain("vetted family law clients for Jones Family Law");
+  expect(mail.text).toContain("Thank you for your enquiry about our pay-per-show model for vetted family law clients.");
   expect(mail.html).toContain('href="https://calendly.com/paypershowcall/discovery-call?name=Sarah+Jones&amp;email=sarah%40firm.com.au"');
 });
