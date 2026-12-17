@@ -1,3 +1,11 @@
+import {
+  bestExample,
+  eligible,
+  enquiryAge,
+  paymentRisk,
+  timedMarks,
+  type Candidate,
+} from "./matching";
 import { supabaseAdmin as db } from "@/integrations/supabase/client.server";
 import { addDays, sydneyMidnight } from "@/lib/reporting-period";
 import { sydneyTodayISO } from "@/lib/timezone";
@@ -510,6 +518,12 @@ export async function detail(sel: Selection) {
     call,
     trail,
     passages,
+    age: enquiryAge(call, l),
+    canTime:
+      !!transcript.trim() &&
+      !paymentRisk.test(transcript) &&
+      call.recorded &&
+      !passages.some((x) => x.start !== null),
     hasText: !!transcript.trim(),
     outcome: reviewedOutcome(l, call, +now),
     state: status(l),
@@ -601,3 +615,122 @@ export async function audio(sel: Selection) {
 }
 export type Report = Awaited<ReturnType<typeof report>>;
 export type Detail = Awaited<ReturnType<typeof detail>>;
+
+export async function example(sel: Selection, d: Detail, topic?: Topic) {
+  const biz = sel.biz,
+    rep: Rep = sel.rep === "Nina" ? "Bec" : "Nina";
+  if (
+    !d.age ||
+    (!topic &&
+      !d.passages.length &&
+      !d.overdue &&
+      !d.missingTime &&
+      !d.focus &&
+      d.state !== "No-show" &&
+      d.state !== "Disqualified")
+  )
+    return null;
+  const id = await repId(biz, rep);
+  const now = new Date(),
+    from = new Date(+now - 120 * 86400000).toISOString();
+  const ap =
+    biz === "hair"
+      ? await db
+          .from("clinic_appointments")
+          .select("lead_id")
+          .eq("booking_rep_id", id)
+          .gte("booked_at", from)
+          .order("booked_at", { ascending: false })
+          .limit(80)
+      : await db
+          .from("legal_firm_appointments")
+          .select("lead_id")
+          .eq("booking_rep_id", id)
+          .gte("created_at", from)
+          .order("created_at", { ascending: false })
+          .limit(80);
+  if (ap.error) throw new Error("Unable to check paid examples");
+  const ids = [
+    ...new Set(
+      ap.data.flatMap((a) =>
+        a.lead_id && a.lead_id !== d.call.lead ? [a.lead_id] : [],
+      ),
+    ),
+  ];
+  if (!ids.length) return null;
+  const [history, stored] = await Promise.all([
+    calls(biz, from, now.toISOString(), id, ids),
+    memory(biz, id),
+  ]);
+  const people = await leads(biz, ids, stored ?? []);
+  const pool = people
+    .flatMap((l) =>
+      story(l, history, id, +now)
+        .conversations.filter((c) => eligible(d, c, l, id))
+        .map((c) => ({ c, l })),
+    )
+    .sort((a, b) => b.c.at - a.c.at)
+    .slice(0, 55);
+  const matches: Candidate[] = [];
+  for (let i = 0; i < pool.length; i += 20) {
+    const group = pool.slice(i, i + 20);
+    const callIds = group.map((x) => x.c.id);
+    const result =
+      biz === "hair"
+        ? await db
+            .from("call_records")
+            .select("id,call_analysis")
+            .eq("rep_id", id)
+            .in("id", callIds)
+        : await db
+            .from("legal_call_records")
+            .select("id,transcript")
+            .eq("rep_id", id)
+            .in("id", callIds);
+    if (result.error) throw new Error("Unable to check comparable calls");
+    for (const row of result.data) {
+      const entry = group.find((x) => x.c.id === row.id);
+      const t =
+        "transcript" in row
+          ? row.transcript
+          : (row.call_analysis as { transcript?: string } | null)?.transcript;
+      if (entry && typeof t === "string")
+        matches.push({ ...entry, transcript: t });
+    }
+  }
+  const found = bestExample(d, matches, id, topic);
+  return found ? { ...found, rep } : null;
+}
+export async function paired(sel: Selection, topic?: Topic) {
+  const d = await detail(sel);
+  return example(sel, d, topic);
+}
+// Timing is explicit and owner-initiated. Use the portal's transcription
+// provider, never approximate clip position from transcript length.
+export async function locate(sel: Selection) {
+  const key = (sel.biz === "hair" ? process.env : legalEnv).OPENAI_API_KEY;
+  const d = await detail(sel);
+  if (!key || !d.canTime) throw new Error("Timing unavailable");
+  const blob = await (await audio(sel)).blob();
+  if (blob.size > 24000000) throw new Error("Recording too large");
+  const data = new FormData();
+  data.set("model", "whisper-1");
+  data.set("response_format", "verbose_json");
+  data.append("timestamp_granularities[]", "segment");
+  data.set("language", "en");
+  data.set("file", blob, "call.mp3");
+  const response = await fetch(
+    "https://api.openai.com/v1/audio/transcriptions",
+    {
+      method: "POST",
+      headers: { Authorization: "Bearer " + key },
+      body: data,
+      signal: AbortSignal.timeout(95000),
+    },
+  );
+  if (!response.ok) throw new Error("Timing unavailable");
+  const result = (await response.json()) as {
+    segments?: { start: number; end: number; text: string }[];
+  };
+  return timedMarks(result.segments ?? [], d.call.secs);
+}

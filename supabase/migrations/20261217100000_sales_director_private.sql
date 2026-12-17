@@ -1,5 +1,5 @@
 -- Private review history only. No triggers, outgoing notifications or rep access.
-create table public.sales_director_reviews (
+create table if not exists public.sales_director_reviews (
   id uuid primary key default gen_random_uuid(),
   created_at timestamptz not null default clock_timestamp(),
   business text not null check (business in ('hair','legal')),
@@ -13,4 +13,4 @@ create table public.sales_director_reviews (
 alter table public.sales_director_reviews enable row level security;
 revoke all on public.sales_director_reviews from public, anon, authenticated, service_role;
 grant select,insert on public.sales_director_reviews to service_role;
-create index sales_director_reviews_lookup on public.sales_director_reviews(business,rep_id,created_at desc,id);
+create index if not exists sales_director_reviews_lookup on public.sales_director_reviews(business,rep_id,created_at desc,id);

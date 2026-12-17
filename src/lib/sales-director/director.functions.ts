@@ -43,6 +43,7 @@ const note = one.extend({
   note: z.string().trim().max(1600),
 });
 const question = one.extend({
+  topic: z.enum(topics).optional(),
   questions: z.array(z.string().trim().min(1).max(550)).min(1).max(5),
 });
 
@@ -73,10 +74,23 @@ export const directorCoach = createServerFn({ method: "POST" })
   .middleware([privateOnly])
   .validator((v: unknown) => question.parse(v))
   .handler(async ({ data }) =>
-    (await import("./coach.server")).coach(data, data.questions),
+    (await import("./coach.server")).coach(data, data.questions, data.topic),
   );
 
 export const directorCompare = createServerFn({ method: "POST" })
   .middleware([privateOnly])
   .validator((v: unknown) => filter.parse(v))
   .handler(async ({ data }) => (await import("./review.server")).compare(data));
+
+export const directorExample = createServerFn({ method: "POST" })
+  .middleware([privateOnly])
+  .validator((input: unknown) =>
+    one.extend({ topic: z.enum(topics).optional() }).parse(input),
+  )
+  .handler(async ({ data }) =>
+    (await import("./review.server")).paired(data, data.topic),
+  );
+export const directorLocate = createServerFn({ method: "POST" })
+  .middleware([privateOnly])
+  .validator((input: unknown) => one.parse(input))
+  .handler(async ({ data }) => (await import("./review.server")).locate(data));

@@ -11,6 +11,8 @@ import {
 } from "@/lib/sales-director/evidence";
 import {
   directorReport,
+  directorExample,
+  directorLocate,
   directorCompare,
   directorCall,
   directorNote,
@@ -66,7 +68,7 @@ const windows = ["Today", "Yesterday", "7 days", "28 days", "60 days"];
 function Director() {
   const [biz, business] = useState<Business>("hair"),
     [rep, person] = useState<Rep>("Bec"),
-    [period, range] = useState(2),
+    [period, range] = useState(3),
     [target, goal] = useState<Target>("paid");
   const [tick, refresh] = useState(0);
   const filter = {
@@ -379,6 +381,7 @@ function Review({
     [question, ask] = useState("");
   const [turns, chat] = useState<{ q: string; a: string }[]>([]);
   const [revision, reload] = useState(0);
+  const [topic, choose] = useState<Topic>();
   const { biz, rep, callId } = sel;
   useEffect(() => {
     let live = true;
@@ -418,7 +421,11 @@ function Review({
       "What would you coach here? Challenge our process if appropriate.";
     try {
       const { answer } = await directorCoach({
-        data: { ...sel, questions: [...turns.slice(-4).map((t) => t.q), q] },
+        data: {
+          ...sel,
+          topic,
+          questions: [...turns.slice(-4).map((t) => t.q), q],
+        },
       });
       chat([...turns, { q, a: answer }]);
       ask("");
@@ -471,7 +478,32 @@ function Review({
                         ? "Listen for how the rep established value, agreed the time and explained the hold. Was there a phrase worth teaching?"
                         : "Check fit and readiness, the value of the consult, time selection and the $75 hold. Absence of a transcript cue proves nothing."}
       </div>
-      <Recording sel={sel} d={d} />
+      <Recording sel={sel} d={d} enabled={report.enabled} />
+      <div className="rounded-xl border border-teal-100 bg-teal-50/50 p-3 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className={caption}>Compare a paid booking</h3>
+          <select
+            className={control}
+            aria-label="Compare topic"
+            value={topic ?? ""}
+            onChange={(e) => {
+              choose(e.target.value ? (e.target.value as Topic) : undefined);
+              if (e.target.value) focus(e.target.value as Topic);
+            }}
+          >
+            <option value="">Best match</option>
+            {topics.map((t) => (
+              <option key={t}>{t}</option>
+            ))}
+          </select>
+        </div>
+        <MatchedCall
+          key={topic ?? "auto"}
+          sel={sel}
+          topic={topic}
+          enabled={report.enabled}
+        />
+      </div>
       <details>
         <summary className="cursor-pointer font-semibold">
           Enquiry history · {d.trail.length} calls across the team
@@ -500,7 +532,7 @@ function Review({
         ))}
         <p className={small}>
           {report.enabled
-            ? "On request, Astra receives call signals, topic labels and your recent questions. Leave out client details. API usage may incur charges."
+            ? "On request, Astra receives call signals, topic labels, comparison results and your recent questions. Leave out client details. API usage may incur charges."
             : "Astra is not connected for this business. The evidence review still works."}
         </p>
         {report.enabled && (
@@ -614,11 +646,131 @@ function Review({
     </section>
   );
 }
-function Recording({ d, sel }: { d: Detail; sel: Selection }) {
-  const player = useRef<HTMLAudioElement>(null);
+const listening: Record<Topic, string> = {
+  Callback:
+    "Who agreed to make the next call, and when? Check for an actual time, permission and a safe moment.",
+  Discovery:
+    "Listen for the question that gets the prospect talking about why they enquired now.",
+  "Decision maker":
+    "How did the rep check who else needs to be involved without making assumptions?",
+  Commitment:
+    "Compare how each conversation moved from interest to a decision. Was there room to say no?",
+  Timing: "Did the rep offer a real choice of times and wait for the answer?",
+  Deposit:
+    "Listen for the sequence. Was a time agreed before the $75 hold and refund on arrival were explained?",
+  Attendance:
+    "Check what the prospect understood about attending, confirmation and rescheduling.",
+  Qualification:
+    "Check the facts that established suitability before the rep offered an appointment.",
+  Funding:
+    "How did the rep check affordability and explain available options without applying pressure?",
+};
+function MatchedCall({
+  sel,
+  topic,
+  enabled,
+}: {
+  sel: Selection;
+  topic?: Topic;
+  enabled: boolean;
+}) {
+  const [pair, found] = useState<Awaited<ReturnType<typeof directorExample>>>();
+  const [error, fail] = useState(false);
+  const { biz, rep, callId } = sel;
+  useEffect(() => {
+    let live = true;
+    directorExample({ data: { biz, rep, callId, topic } })
+      .then((x) => {
+        if (live) found(x);
+      })
+      .catch(() => {
+        if (live) fail(true);
+      });
+    return () => {
+      live = false;
+    };
+  }, [biz, rep, callId, topic]);
+  if (error)
+    return (
+      <p role="alert">
+        Couldn’t verify a matching booking. Select another topic or reopen the
+        call.
+      </p>
+    );
+  if (pair === undefined)
+    return (
+      <p role="status" className={small}>
+        Looking for a similar paid booking…
+      </p>
+    );
+  if (!pair)
+    return (
+      <p className={small}>
+        No close match in the other rep’s recent paid bookings. Try a different
+        topic. Calls need the same enquiry age band, business and dial
+        direction.
+      </p>
+    );
+  return (
+    <div className="space-y-3">
+      <div>
+        <div className="flex flex-wrap items-center justify-between gap-1">
+          <strong>
+            {pair.rep} · {pair.topic}
+          </strong>
+          <span className="rounded-full bg-emerald-100 px-2 py-1 text-xs font-semibold text-emerald-900">
+            {pair.later ? "Paid later" : "Booked and paid"}
+            {pair.attended ? " · Attended" : ""}
+          </span>
+        </div>
+        <p className={small}>
+          {date.format(pair.at)} · {time(pair.secs)} · {pair.age} from enquiry
+        </p>
+      </div>
+      <blockquote className="border-l-2 border-teal-600 pl-3 text-base font-medium">
+        “{pair.excerpt}”
+      </blockquote>
+      <p className={small}>
+        Transcript excerpt · Either speaker may be quoted. Verify against the
+        recording. Both the booking and payment were logged within seven days.
+      </p>
+      <p>{listening[pair.topic]}</p>
+      <Recording
+        key={pair.callId}
+        sel={{ biz, rep: pair.rep, callId: pair.callId }}
+        d={{
+          call: { recorded: true },
+          hasText: true,
+          passages: [pair.passage],
+          canTime: pair.canTime,
+        }}
+        enabled={enabled}
+        only={pair.topic}
+      />
+    </div>
+  );
+}
+type PlayerInfo = Pick<Detail, "passages" | "hasText" | "canTime"> & {
+  call: { recorded: boolean };
+};
+function Recording({
+  d,
+  sel,
+  enabled,
+  only,
+}: {
+  d: PlayerInfo;
+  sel: Selection;
+  enabled: boolean;
+  only?: Topic;
+}) {
+  const player = useRef<HTMLAudioElement>(null),
+    stop = useRef<number | null>(null);
   const [src, set] = useState(""),
     [loading, wait] = useState(false),
-    [error, fail] = useState(false);
+    [error, fail] = useState(""),
+    [timing, locating] = useState(false);
+  const [marks, update] = useState<Detail["passages"]>();
   const live = useRef(true);
   useEffect(() => {
     live.current = true;
@@ -634,7 +786,7 @@ function Recording({ d, sel }: { d: Detail; sel: Selection }) {
   );
   async function load() {
     wait(true);
-    fail(false);
+    fail("");
     try {
       const res = await directorAudio({ data: sel });
       if (!res.ok) throw Error();
@@ -642,10 +794,38 @@ function Recording({ d, sel }: { d: Detail; sel: Selection }) {
       if (!blob.type.startsWith("audio/")) throw Error();
       if (live.current) set(URL.createObjectURL(blob));
     } catch {
-      fail(true);
+      fail("Recording unavailable.");
     } finally {
       wait(false);
     }
+  }
+  async function locate() {
+    locating(true);
+    fail("");
+    try {
+      const found = (await directorLocate({ data: sel })).filter(
+        (x) => !only || x.topic === only,
+      );
+      if (!found.length)
+        fail(
+          "No matching timed passage was found. You can still listen to the recording.",
+        );
+      else update(found);
+    } catch {
+      fail("Could not verify timing. Only the full recording is available.");
+    } finally {
+      locating(false);
+    }
+  }
+  function play(from: number, to: number) {
+    const audio = player.current;
+    if (!audio || !Number.isFinite(audio.duration) || from >= audio.duration) {
+      fail("Wait for the recording to load or check the time range.");
+      return;
+    }
+    audio.currentTime = Math.max(0, from - 3);
+    stop.current = Math.min(audio.duration, to + 5);
+    void audio.play().catch(() => fail("Press play on the recording."));
   }
   return (
     <div className="space-y-2">
@@ -653,42 +833,79 @@ function Recording({ d, sel }: { d: Detail; sel: Selection }) {
         <audio
           ref={player}
           controls
+          preload="metadata"
           className="w-full"
           src={src}
-          onError={() => fail(true)}
+          onTimeUpdate={(e) => {
+            if (
+              stop.current !== null &&
+              e.currentTarget.currentTime >= stop.current
+            ) {
+              stop.current = null;
+              e.currentTarget.pause();
+            }
+          }}
+          onPause={() => {
+            stop.current = null;
+          }}
+          onError={() => fail("Recording unavailable.")}
         />
       ) : d.call.recorded ? (
         <button className={control} disabled={loading} onClick={load}>
-          {loading ? "Opening…" : "Open private recording"}
+          {loading ? "Opening…" : "Open " + sel.rep + "’s recording"}
         </button>
       ) : (
         <div>No linked recording</div>
       )}
-      {error && <p role="alert">Recording unavailable</p>}
-      <p className={small}>
-        {d.hasText
-          ? "Transcript cues · Speaker and context require review. Only verified time ranges can be selected."
-          : "No transcript available. Review the recording if present."}
-      </p>
-      {d.passages.map((p) => (
-        <div key={p.topic} className="flex items-center gap-2">
-          {p.start !== null && (
+      {error && <p role="alert">{error}</p>}
+      {!only && (
+        <p className={small}>
+          {!d.hasText
+            ? "No transcript available."
+            : d.passages.length
+              ? "Transcript cues · Check the speaker and context."
+              : "No recognised cues in this transcript."}
+        </p>
+      )}
+      {src && !marks && d.canTime && enabled && (
+        <details>
+          <summary className="cursor-pointer font-semibold text-teal-900">
+            Find audio moments
+          </summary>
+          <p className={small}>
+            The existing transcript has no timecodes. Timing sends this
+            recording to OpenAI for transcription and may incur a charge. Only
+            continue if the call is safe to process.
+          </p>
+          <button disabled={timing} className={control} onClick={locate}>
+            {timing ? "Finding clips…" : "Transcribe for timing"}
+          </button>
+        </details>
+      )}
+      {src &&
+        !marks &&
+        !d.canTime &&
+        !d.passages.some((x) => x.start !== null) && (
+          <p className={small}>
+            No verified timestamps. Use the full recording.
+          </p>
+        )}
+      {(marks ?? d.passages).map((p) => (
+        <div key={p.topic} className="flex flex-wrap items-center gap-2">
+          {p.start !== null && p.end !== null && (
             <button
               className={control}
               disabled={!src}
-              onClick={() => {
-                if (player.current) {
-                  player.current.currentTime = p.start!;
-                  void player.current.play().catch(() => fail(true));
-                }
-              }}
+              onClick={() => play(p.start!, p.end!)}
             >
-              {time(p.start)}
+              Play clip · {time(p.start)}–{time(p.end)}
             </button>
           )}
-          <span>
-            <strong>{p.topic}</strong> · “{p.quote}”
-          </span>
+          {(!only || marks) && (
+            <span>
+              <strong>{p.topic}</strong> · “{p.quote}”
+            </span>
+          )}
         </div>
       ))}
     </div>
