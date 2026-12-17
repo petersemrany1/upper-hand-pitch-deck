@@ -131,7 +131,7 @@ export function OfferAdminView({
       Number(firstBlockShows) !==
         (initial.firstBlockShows ??
           Math.ceil((initial.showCount ?? 10) / 2))) ||
-    ["firmName", "contactName", "email", "arrangement"].some(
+    ["firmName", "contactName", "email", "arrangement", "startDate"].some(
       (k) => draft[k as keyof OfferDraft] !== initial[k as keyof OfferDraft],
     ) ||
     JSON.stringify(business) !==
@@ -493,6 +493,18 @@ export function OfferAdminView({
                       "Signer’s email",
                       "The person authorised to sign for the firm.",
                     )}
+                  </div>
+                  <h3 className="form-section">Start date</h3>
+                  <div className="grid">
+                    <label>
+                      Start date (optional)
+                      <input
+                        type="date"
+                        value={draft.startDate ?? ""}
+                        onChange={(e) => setDraft({ ...draft, startDate: e.target.value || undefined })}
+                      />
+                      <small>Shows on the front page. Leave blank if it isn't set yet.</small>
+                    </label>
                   </div>
                   <h3 className="form-section">Price and payment terms</h3>
                   <div className="grid">

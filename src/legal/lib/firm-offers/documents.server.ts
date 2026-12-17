@@ -4,7 +4,7 @@ import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import templates from "./templates.server.json";
 import editorial from "./editorial.server.json";
 import commercial from "./commercial.server.json";
-import { money, pricing, TEMPLATE_VERSION, type Offer } from "./model";
+import { money, pricing, startDateLabel, TEMPLATE_VERSION, type Offer } from "./model";
 export function templateDigest(
   variant: "upfront" | "split",
   version = TEMPLATE_VERSION,
@@ -128,6 +128,15 @@ export async function generateDocument(o: Offer) {
     cover.drawRectangle({ x: 40, y: h - 530, width: 60, height: 16, color: white });
     cover.drawText("Family Law Marketing Proposal", { x: 44, y: h - 260 - 29, size: 29, font: bold, color: ink });
     cover.drawText("Created for", { x: 44, y: h - 517.4 - 10, size: 10, font: regular, color: ink });
+  }
+  // Optional start date on the cover, under the firm (Peter, 2026-12-17).
+  if (revised && o.draft.startDate) {
+    const cover = pdf.getPage(0);
+    const h = cover.getHeight();
+    const ink = rgb(0x25 / 255, 0x25 / 255, 0x25 / 255);
+    // Beside "Created for", lined up with it: the blue arc below leaves no room underneath.
+    cover.drawText("Start date", { x: 320, y: h - 517.4 - 10, size: 10, font: regular, color: ink });
+    cover.drawText(startDateLabel(o.draft.startDate), { x: 320, y: h - 533.7 - 12, size: 12, font: bold, color: ink });
   }
   for (const f of mergeFields) {
     if (revised && f.page === 0 && f.pattern === "{{preparedBy}}") continue;

@@ -72,6 +72,8 @@ export const offerDraftSchema = z
     priceCents: z.number().int().min(100).max(10000000).nullable(),
     showCount: showCountSchema.optional(),
     firstBlockShows: showCountSchema.optional(),
+    /** Optional start date for the cover page (YYYY-MM-DD). Left out when it isn't set in stone. */
+    startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Pick a valid start date").optional(),
   })
   .strict()
   .superRefine((d, ctx) => {
@@ -456,4 +458,11 @@ export function blockDueLabel(
   return p.dueDate < localDay(now, timezone)
     ? "Overdue"
     : "Awaiting next-block payment";
+}
+
+/** "Monday 12 January 2027" for a YYYY-MM-DD start date. */
+export function startDateLabel(date: string) {
+  return new Intl.DateTimeFormat("en-AU", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" })
+    .format(new Date(`${date}T12:00:00Z`))
+    .replace(",", "");
 }
