@@ -421,6 +421,13 @@
       "when": 1797490986706,
       "tag": "0059_firm_meeting_three_day_reminder",
       "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "7",
+      "when": 1797540618238,
+      "tag": "0060_ad_doctor",
+      "breakpoints": true
     }
   ]
 }

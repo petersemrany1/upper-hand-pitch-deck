@@ -18,7 +18,14 @@ export const getDoctorFeed = createServerFn({ method: "POST" })
     const { checkArea } = await import("./advisor.server");
     await checkArea(context.supabase, data.business);
     const { loadFeed } = await import("./feeds.server");
-    return loadFeed(data.business);
+    const feed = await loadFeed(data.business);
+    const { snapshot } = await import("./reviews.server");
+    try {
+      await snapshot(feed, true);
+    } catch {
+      feed.reviewError = true;
+    }
+    return feed;
   });
 export const getDoctorVideo = createServerFn({ method: "POST" })
   .middleware([admin])

@@ -48,7 +48,7 @@ const insight = z.object({
   through: z.string(),
 });
 export async function enrich(f: Feed) {
-  if (process.env.AD_DOCTOR_HISTORY !== "true") return;
+  if (process.env.AD_DOCTOR_HISTORY === "false") return;
   try {
     const [media, reports] = await Promise.all([
       collectPages((a, b) =>
@@ -123,7 +123,7 @@ export async function saveCall(
   id: string,
   result: NonNullable<Call["analysis"]>,
 ) {
-  if (process.env.AD_DOCTOR_HISTORY === "true")
+  if (process.env.AD_DOCTOR_HISTORY !== "false")
     await store(business, "audio", id, result);
 }
 async function claim(
@@ -144,37 +144,12 @@ async function claim(
 // Claims prevent duplicate processing on overlap. Failed media stay inspectable
 // and can be retried explicitly, without an unbounded automatic retry loop.
 export async function run(business: Business) {
-  if (process.env.AD_DOCTOR_HISTORY !== "true")
+  if (process.env.AD_DOCTOR_HISTORY === "false")
     throw Error("History not enabled.");
   const { loadFeed } = await import("./feeds.server");
   const f = await loadFeed(business);
   if (f.reviewError || !f.end) throw Error("Cannot verify history.");
-  const clock = Number(
-    new Intl.DateTimeFormat("en-AU", {
-      timeZone: "Australia/Sydney",
-      hour: "2-digit",
-      hourCycle: "h23",
-    }).format(new Date()),
-  );
-  const weekday = new Date(f.today + "T12:00:00Z").getUTCDay();
-  const jobs: [Note["kind"], number][] = [["pulse", 3]];
-  if (clock >= 7) jobs.push(["day", 1]);
-  if (weekday === 1 && clock >= 7) jobs.push(["week", 7]);
-  if (f.today.endsWith("-01") && clock >= 7) jobs.push(["month", 30]);
-  for (const [kind, days] of jobs) {
-    const report = compare(f, days, "", "auto"),
-      first = report.rows.find((a) => a.now.leads || a.now.spend);
-    if (first)
-      await store(business, kind, kind === "pulse" ? "current" : f.today, {
-        title: first.move.title,
-        why: first.move.why,
-        name: first.name,
-        from: report.from || f.start,
-        through: f.today,
-        issues: report.warnings,
-        stats: first.now,
-      });
-  }
+  await snapshot(f);
   if (!process.env.AD_DOCTOR_GEMINI_KEY || !process.env.AD_DOCTOR_GEMINI_MODEL)
     return;
   const { call, watch } = await import("./advisor.server");
@@ -248,5 +223,44 @@ export async function run(business: Business) {
       const { captions, ...analysis } = result;
       await store(business, "video", a.video, analysis);
     }
+  }
+}
+
+// Also record the first verified review on opening a business. This still works
+// on deployments where the separate background job has not been installed.
+export async function snapshot(f: Feed, opening = false) {
+  if (!f.end || f.reviewError || process.env.AD_DOCTOR_HISTORY === "false")
+    return;
+  const clock = Number(
+    new Intl.DateTimeFormat("en-AU", {
+      timeZone: "Australia/Sydney",
+      hour: "2-digit",
+      hourCycle: "h23",
+    }).format(new Date()),
+  );
+  const weekday = new Date(f.today + "T12:00:00Z").getUTCDay();
+  const jobs: [Note["kind"], number][] = [["pulse", 3]];
+  if (clock >= 7) jobs.push(["day", 3]);
+  if (weekday === 1 && clock >= 7) jobs.push(["week", 7]);
+  if (f.today.endsWith("-01") && clock >= 7) jobs.push(["month", 30]);
+  for (const [kind, days] of jobs) {
+    if (
+      opening &&
+      (kind === "pulse" ||
+        f.reports?.some((r) => r.kind === kind && r.through === f.today))
+    )
+      continue;
+    const report = compare(f, days, "", "auto"),
+      first = report.rows.find((a) => a.now.leads || a.now.spend);
+    if (first)
+      await store(f.business, kind, kind === "pulse" ? "current" : f.today, {
+        title: first.move.title,
+        why: first.move.why,
+        name: first.name,
+        from: report.from || f.start,
+        through: f.today,
+        issues: report.warnings,
+        stats: first.now,
+      });
   }
 }

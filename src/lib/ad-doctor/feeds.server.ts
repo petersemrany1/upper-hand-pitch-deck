@@ -579,7 +579,7 @@ export async function loadFeed(business: Business): Promise<Feed> {
     const info = assets?.get(a.id);
     if (info) Object.assign(a, info);
   }
-  if (process.env.AD_DOCTOR_HISTORY === "true") {
+  if (process.env.AD_DOCTOR_HISTORY !== "false") {
     const { enrich } = await import("./reviews.server");
     await enrich(feed);
   }
