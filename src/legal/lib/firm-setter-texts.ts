@@ -5,7 +5,9 @@
 import { localClock } from "../../../supabase/functions/_shared/appointment-confirmation";
 import { localInstant } from "./appointment-reminders";
 import { BOOKING_URL } from "./firm-booking-follow-up";
-import { dayBefore, firstName, whenPhrase } from "./firm-meetings";
+import { dayBefore, firstName, signed, whenPhrase } from "./firm-meetings";
+
+export { signed };
 
 export type SetterReminderKind = "three_days" | "day_before" | "nudge" | "morning" | "thirty";
 export type SetterTextKind = SetterReminderKind | "enquiry_text" | "enquiry_email";
@@ -108,16 +110,6 @@ function howLine(how: SetterCallHow) {
     case "unknown":
       return "The details are in your Calendly confirmation email.";
   }
-}
-
-/**
- * Peter's format (2026-12-15): "Hi <name>," / the message / setter's name / BOLD.
- * Sent from the setter line under the setter's name (never Peter's), so it talks
- * about the call with "us" rather than naming who rings.
- */
-export function signed(contactName: string | null, message: string, senderName: string) {
-  const me = senderName.trim() ? firstName(senderName) : "The team";
-  return `Hi ${firstName(contactName)},\n${message}\n${me}\nBOLD`;
 }
 
 export function setterReminderText(

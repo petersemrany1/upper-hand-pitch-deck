@@ -62,21 +62,30 @@ test("stale reminders are dropped instead of sent late", () => {
 test("texts are short, personal and carry the right link", () => {
   const base = {
     contactName: "Sarah Jones",
-    hostName: "Peter Semrany",
+    senderName: "Sophie",
     startsAt: "2026-12-04T03:00:00Z",
     zone: SYD,
     pageUrl: "https://theboldportal.com/meet/abc",
     meetUrl: "https://meet.google.com/abc-defg-hij",
-    hasVideo: true,
     now: Date.parse("2026-12-03T00:00:00Z"),
   };
   expect(firmMeetingText("booked", base)).toBe(
-    "Hi Sarah, Peter from Bold here. Our Google Meet is locked in for tomorrow at 2pm. I've recorded a quick video so you know exactly what we'll cover: https://theboldportal.com/meet/abc",
+    "Hi Sarah,\nJust confirming your Google Meet with us is locked in for tomorrow at 2pm. Join here: https://meet.google.com/abc-defg-hij\nSophie\nBOLD",
   );
-  expect(firmMeetingText("day_before", base)).toContain("Reply YES to confirm");
+  expect(firmMeetingText("day_before", base)).toBe(
+    "Hi Sarah,\nLooking forward to your Google Meet with us tomorrow at 2pm. Reply YES to confirm.\nSophie\nBOLD",
+  );
+  expect(firmMeetingText("nudge", base)).toBe(
+    "Hi Sarah,\nJust checking you're still good for your Google Meet with us tomorrow at 2pm? A quick YES is all I need.\nSophie\nBOLD",
+  );
   expect(firmMeetingText("ten", { ...base, now: Date.parse("2026-12-04T02:50:00Z") })).toBe(
-    "Starting in 10 min, Sarah. Join the Google Meet here: https://meet.google.com/abc-defg-hij",
+    "Hi Sarah,\nYour Google Meet with us starts in 10 minutes. Join here: https://meet.google.com/abc-defg-hij\nSophie\nBOLD",
   );
+  for (const k of ["booked", "day_before", "nudge", "morning", "hour", "ten"] as const) {
+    const text = firmMeetingText(k, base);
+    expect(text).not.toContain("/meet/abc"); // no video page
+    expect(text).not.toContain("Peter");
+  }
   for (const k of ["booked", "day_before", "nudge", "morning", "hour", "ten"] as const)
     expect(firmMeetingText(k, base).length).toBeLessThan(320);
 });
@@ -85,16 +94,15 @@ test("a Queensland firm is told their own local time", () => {
   // Travis (Pradian): 10:30am Brisbane = 11:30am Sydney in summer.
   const qld = {
     contactName: "Travis Terracall",
-    hostName: "Peter Semrany",
+    senderName: "Sophie",
     startsAt: "2026-12-14T00:30:00Z",
     zone: "Australia/Brisbane",
     pageUrl: "https://theboldportal.com/meet/abc",
     meetUrl: "https://meet.google.com/abc-defg-hij",
-    hasVideo: false,
     now: Date.parse("2026-12-13T23:30:00Z"),
   };
   expect(firmMeetingText("hour", qld)).toBe(
-    "Hi Travis, see you in an hour (10:30am). Join here: https://meet.google.com/abc-defg-hij",
+    "Hi Travis,\nYour Google Meet with us starts in an hour (10:30am). Join here: https://meet.google.com/abc-defg-hij\nSophie\nBOLD",
   );
   expect(firmMeetingText("morning", qld)).toContain("today at 10:30am");
   const plan = planFirmMeetingReminders({ startsAt: qld.startsAt, zone: qld.zone, bookedAt: "2026-12-10T00:45:00Z" });
@@ -148,22 +156,26 @@ test("matches by email, work domain, firm name or person", () => {
 test("phone calls: texts say you'll ring them, never a Meet link", () => {
   const base = {
     contactName: "Travis Smith",
-    hostName: "Peter Semrany",
+    senderName: "Sophie",
     startsAt: "2027-01-04T23:00:00Z", // 9am Tue 5 Jan, Queensland
     zone: "Australia/Brisbane",
     pageUrl: "https://theboldportal.com/meet/abc",
     meetUrl: null,
-    hasVideo: false,
     now: Date.parse("2026-12-14T00:00:00Z"),
     callType: "phone" as const,
   };
   expect(firmMeetingText("booked", base)).toBe(
-    "Hi Travis, Peter from Bold here. Our phone call is locked in for Tue, 5 Jan at 9am. I'll call you on this number. The details: https://theboldportal.com/meet/abc",
+    "Hi Travis,\nJust confirming your call with us is locked in for Tue, 5 Jan at 9am. We'll call you on this number.\nSophie\nBOLD",
   );
-  expect(firmMeetingText("day_before", base)).toContain("Reply YES to confirm");
+  expect(firmMeetingText("day_before", base)).toContain("Reply YES to confirm.");
+  expect(firmMeetingText("hour", base)).toBe(
+    "Hi Travis,\nYour call with us starts in an hour (9am). We'll call you on this number.\nSophie\nBOLD",
+  );
+  expect(firmMeetingText("ten", base)).toBe("Hi Travis,\nWe'll be calling you in 10 minutes.\nSophie\nBOLD");
   for (const k of ["booked", "day_before", "nudge", "morning", "hour", "ten"] as const) {
     const text = firmMeetingText(k, base);
     expect(text).not.toContain("Google Meet");
+    expect(text).not.toContain("/meet/abc");
     expect(text.length).toBeLessThan(320);
   }
   expect(defaultMeetingTitle("Pradian", "Peter Semrany", "phone")).toBe("Pradian × Bold — Peter (Phone call)");

@@ -230,9 +230,8 @@ export async function bookMeeting(input: {
   const host = await hostName(input.userId);
   const description = [
     input.agenda.trim(),
-    phoneCall
-      ? `${phoneCallLocation(host, callPhone)}.\n\nThe details and a quick intro video: ${meetingPageUrl(token)}`
-      : `Join and watch the quick intro video: ${meetingPageUrl(token)}`,
+    // No intro video in the invite (Peter, 2026-12-17): Google adds the Meet link itself.
+    phoneCall ? `${phoneCallLocation(host, callPhone)}.` : "",
   ]
     .filter(Boolean)
     .join("\n\n");
@@ -688,12 +687,21 @@ export async function sendDueReminders(filter: { meetingId?: string } = {}) {
   if (filter.meetingId) q = q.eq("meeting_id", filter.meetingId);
   const replies = await checkReplies().catch((e) => ({ error: (e as Error).message }));
   const due = must(await q) as FirmReminderRow[];
-  const defaultVideo = due.length ? await getDefaultVideo() : null;
-  const { sendFirmText } = await import("./firm-conversations.server");
+  // Closer-call texts come from the setter line under the setter's name (Peter,
+  // 2026-12-17). Until it's set up they wait; stale ones are then skipped as usual.
+  const { sendFirmText, setterLine } = await import("./firm-conversations.server");
+  const line = due.length ? await setterLine() : null;
   let sent = 0,
     skipped = 0,
     failed = 0;
   for (const r of due) {
+    if (!line) {
+      await admin.from("legal_firm_meeting_reminders")
+        .update({ due_at: new Date(Date.now() + 2 * 60_000).toISOString(), error: "Waiting: setter line not set up" })
+        .eq("id", r.id).eq("state", "pending");
+      skipped++;
+      continue;
+    }
     const claimed = must(await admin.rpc("legal_claim_firm_meeting_reminder", { p_id: r.id }));
     if (claimed !== true) continue;
     const finish = (patch: Partial<FirmReminderRow>) =>
@@ -722,17 +730,16 @@ export async function sendDueReminders(filter: { meetingId?: string } = {}) {
       }
       const body = firmMeetingText(r.kind, {
         contactName: m.contact_name,
-        hostName: await hostName(m.owner_user_id),
+        senderName: line.name,
         startsAt: m.starts_at,
         zone: m.zone,
         pageUrl: meetingPageUrl(m.page_token),
         meetUrl: m.meet_url,
-        hasVideo: !!(m.video_url || defaultVideo),
         now,
         callType: m.call_type === "phone" ? "phone" : "meet",
       });
       const messageId = randomUUID();
-      const result = (await sendFirmText({ applicationId: m.application_id!, id: messageId, body, userId: m.owner_user_id })) as {
+      const result = (await sendFirmText({ applicationId: m.application_id!, id: messageId, body, userId: m.owner_user_id, channel: "setter" })) as {
         status?: string;
         rejectionReason?: string;
       };

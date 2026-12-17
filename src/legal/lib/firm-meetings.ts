@@ -10,7 +10,7 @@ export type FirmMeetingStatus = "scheduled" | "cancelled" | "completed";
 export type FirmCallType = "meet" | "phone";
 
 export const REMINDER_LABELS: Record<FirmMeetingReminderKind, string> = {
-  booked: "Booking text + video",
+  booked: "Booking text",
   day_before: "Day before (reply YES)",
   nudge: "Follow-up if no YES",
   morning: "Morning of",
@@ -135,60 +135,69 @@ export function whenPhrase(startsAt: string, zone: string, now: number) {
   return `${day} at ${time}`;
 }
 
+/**
+ * Sophie's format (Peter, 2026-12-17), same as the setter-call texts:
+ * "Hi <name>," / the message / sender's first name / BOLD.
+ */
+export function signed(contactName: string | null, message: string, senderName: string) {
+  const me = senderName.trim() ? firstName(senderName) : "The team";
+  return `Hi ${firstName(contactName)},\n${message}\n${me}\nBOLD`;
+}
+
+/**
+ * Closer-call reminder texts. Sent from the setter line under the setter's name
+ * (Peter, 2026-12-17), so they talk about the call "with us". No video link.
+ */
 export function firmMeetingText(
   kind: FirmMeetingReminderKind,
   input: {
     contactName: string | null;
-    hostName: string;
+    senderName: string;
     startsAt: string;
     zone: string;
     pageUrl: string;
     meetUrl: string | null;
-    hasVideo: boolean;
     now: number;
     callType?: FirmCallType;
   },
 ): string {
-  const hi = firstName(input.contactName);
   const when = whenPhrase(input.startsAt, input.zone, input.now);
-  const join = input.meetUrl ?? input.pageUrl;
-  const host = firstName(input.hostName);
-  if (input.callType === "phone") {
-    const details = input.hasVideo
-      ? `I've recorded a quick video so you know exactly what we'll cover: ${input.pageUrl}`
-      : `The details: ${input.pageUrl}`;
+  const time = clock(input.startsAt, input.zone).replace(":00", "");
+  const message = (() => {
+    if (input.callType === "phone") {
+      const how = "We'll call you on this number.";
+      switch (kind) {
+        case "booked":
+          return `Just confirming your call with us is locked in for ${when}. ${how}`;
+        case "day_before":
+          return `Looking forward to your call with us ${when}. Reply YES to confirm.`;
+        case "nudge":
+          return `Just checking you're still good for your call with us ${when}? A quick YES is all I need.`;
+        case "morning":
+          return `Just a reminder your call with us is ${when}. ${how}`;
+        case "hour":
+          return `Your call with us starts in an hour (${time}). ${how}`;
+        case "ten":
+          return "We'll be calling you in 10 minutes.";
+      }
+    }
+    const join = `Join here: ${input.meetUrl ?? input.pageUrl}`;
     switch (kind) {
       case "booked":
-        return `Hi ${hi}, ${host} from Bold here. Our phone call is locked in for ${when}. I'll call you on this number. ${details}`;
+        return `Just confirming your Google Meet with us is locked in for ${when}. ${join}`;
       case "day_before":
-        return `Hi ${hi}, looking forward to our call ${when}. I'll ring you on this number. ${input.hasVideo ? `Worth a 2-minute watch before we chat: ${input.pageUrl} ` : ""}Reply YES to confirm, or let me know if another time suits better. - ${host}`;
+        return `Looking forward to your Google Meet with us ${when}. Reply YES to confirm.`;
       case "nudge":
-        return `Hi ${hi}, just checking you're still good for our call ${when}? A quick YES is all I need. - ${host}`;
+        return `Just checking you're still good for your Google Meet with us ${when}? A quick YES is all I need.`;
       case "morning":
-        return `Morning ${hi}, I'll give you a call ${when}. - ${host}`;
+        return `Just a reminder your Google Meet with us is ${when}. ${join}`;
       case "hour":
-        return `Hi ${hi}, I'll call you in an hour (${clock(input.startsAt, input.zone)}). - ${host}`;
+        return `Your Google Meet with us starts in an hour (${time}). ${join}`;
       case "ten":
-        return `Calling you in 10 min, ${hi}. - ${host}`;
+        return `Your Google Meet with us starts in 10 minutes. ${join}`;
     }
-  }
-  const watch = input.hasVideo
-    ? `I've recorded a quick video so you know exactly what we'll cover: ${input.pageUrl}`
-    : `Your join link and details: ${input.pageUrl}`;
-  switch (kind) {
-    case "booked":
-      return `Hi ${hi}, ${host} from Bold here. Our Google Meet is locked in for ${when}. ${watch}`;
-    case "day_before":
-      return `Hi ${hi}, looking forward to our Google Meet ${when}. ${input.hasVideo ? `Worth a 2-minute watch before we chat: ${input.pageUrl}` : `Join link: ${join}`} Reply YES to confirm, or let me know if another time suits better. - ${host}`;
-    case "nudge":
-      return `Hi ${hi}, just checking you're still good for our Google Meet ${when}? A quick YES is all I need. - ${host}`;
-    case "morning":
-      return `Morning ${hi}, we're on ${when} (Google Meet). Join here: ${join} - ${host}`;
-    case "hour":
-      return `Hi ${hi}, see you in an hour (${clock(input.startsAt, input.zone)}). Join here: ${join}`;
-    case "ten":
-      return `Starting in 10 min, ${hi}. Join the Google Meet here: ${join}`;
-  }
+  })();
+  return signed(input.contactName, message, input.senderName);
 }
 
 /** A reply that confirms the meeting ("Yes", "yep see you then", "👍"). */
