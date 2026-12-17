@@ -18,6 +18,12 @@ export function spendThrough(
 export const dayOf = (instant: string) => sydneyTodayISO(new Date(instant));
 export const norm = (x: string | null | undefined) =>
   (x ?? "").trim().replace(/\s+/g, " ").toLowerCase();
+// Internal checks and explicitly non-Meta referrals in the firm CRM are
+// not attribution gaps. "Test" on a real creative alone is not an exclusion.
+export const outsidePartnerAds = (name: string | null) =>
+  /^(?:referral \(not meta\)|controlled booking follow-up test|bold internal whatsapp test)$/.test(
+    norm(name),
+  );
 type Identity = {
   id?: string | null;
   name?: string | null;

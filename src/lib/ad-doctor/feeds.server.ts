@@ -19,6 +19,7 @@ import {
   dayOf,
   spendThrough,
   sydneyAccount,
+  outsidePartnerAds,
   matcher,
   emptyEvent,
   payloadId,
@@ -508,7 +509,8 @@ async function partners(f: Feed) {
     owners.get(p.firm_id)!.add(application);
   }
   for (const l of leads) {
-    if (!l.ad_name && !l.ad_id && !l.adId) continue;
+    if ((!l.ad_name && !l.ad_id && !l.adId) || outsidePartnerAds(l.ad_name))
+      continue;
     const e = emptyEvent(
       l.id,
       l.created_at,
@@ -532,7 +534,8 @@ async function partners(f: Feed) {
         packs.some((p) => p.id === o.pack_id && !p.offer_id),
     );
     e.renewal = sum(renewals.map((o) => o.price_per_show_cents * o.quantity));
-    if (!records.length && e.signed) e.amount = null;
+    if (e.signed && !records.some((offer) => offer.proposal === "sent"))
+      e.amount = null;
     f.events.push(e);
   }
   for (const l of clinics) {

@@ -345,11 +345,10 @@ export function Studio({
       <section className="dd-panel">
         <h3>Footage</h3>
         <p>
-          Select clips from your Mac or a synced Drive folder. Files stay on
-          this device
+          Select clips from your Mac or a synced Drive folder.{" "}
           {features?.video
-            ? " unless you choose Analyse video."
-            : ". Automated video analysis is off."}
+            ? "Files stay on this device unless you choose Analyse video."
+            : "Files stay on this device. Automated video analysis is off."}
         </p>
         <div className="dd-actions">
           <label className="dd-file">
@@ -375,9 +374,14 @@ export function Studio({
               onClick={() =>
                 run("Opening Meta video…", async () => {
                   const src = await get({ data: { business, id: row.id } });
-                  const res = await fetch(src);
-                  if (!res.ok)
-                    throw Error("Open the original video from your Mac.");
+                  const res = await fetch(src).catch(() => null);
+                  if (
+                    !res?.ok ||
+                    !res.headers.get("content-type")?.startsWith("video/")
+                  )
+                    throw Error(
+                      "This browser couldn’t download the Meta video. Use Add videos to select the original on your Mac or Drive.",
+                    );
                   await add(await res.blob(), row.name);
                 })
               }

@@ -335,6 +335,19 @@ function Area({ owner, business: b }: { owner: string; business: Business }) {
           {report.warnings.slice(1).map((t) => (
             <p key={t}>{t}</p>
           ))}
+          {report.unmatched.leads > 0 && (
+            <p>
+              Excluded from ad results · {report.unmatched.leads} enquiries,{" "}
+              {report.unmatched.booked} booked,{" "}
+              {partner
+                ? report.unmatched.signed +
+                  " signed and " +
+                  report.unmatched.paid +
+                  " signed and paid"
+                : report.unmatched.shows + " attended"}
+              . Check original ad IDs before assigning these outcomes.
+            </p>
+          )}
           {!!feed.gaps.length && (
             <p>{feed.gaps.length} unverified dates in the full history.</p>
           )}
@@ -378,6 +391,16 @@ function Area({ owner, business: b }: { owner: string; business: Business }) {
               </div>
             ))}
           </div>
+          {partner && total.signed > total.paid && (
+            <p>
+              {total.signed} marked signed − {total.paid} with verified payments
+              ={" "}
+              <strong>
+                {total.signed - total.paid} awaiting payment checks
+              </strong>
+              . Only linked receipts count towards paid results.
+            </p>
+          )}
           {!partner &&
             total.labour === null &&
             total.amount !== null &&

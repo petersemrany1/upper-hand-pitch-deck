@@ -466,9 +466,10 @@ export function compare(feed: Feed, days: number, city: string, goal: Goal) {
     );
   if (from && feed.start && feed.start > from)
     warnings.push("Recorded delivery starts after the selected start date.");
-  const missed = feed.events.filter(
+  const unmatched = feed.events.filter(
     (e) => !e.key && inPeriod(e.day) && (!city || e.city === city),
-  ).length;
+  );
+  const missed = unmatched.length;
   if (missed)
     warnings.push(
       missed + " enquiries could not be uniquely matched to an ad.",
@@ -624,6 +625,7 @@ export function compare(feed: Feed, days: number, city: string, goal: Goal) {
     rows,
     warnings,
     from,
+    unmatched: tally([], unmatched),
     totals: tally(
       slices.flatMap((s) => s.current),
       slices.flatMap((s) => s.events),

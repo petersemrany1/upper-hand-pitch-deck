@@ -1,3 +1,4 @@
+import { authorisedVideo } from "./footage";
 import { FIRM_AD_ACCOUNT } from "../firm-ads";
 import { LEGAL_AD_ACCOUNT } from "@/legal/lib/legal-spend-import";
 import { type Business, type Placement, type Feed, cents } from "./engine";
@@ -178,30 +179,26 @@ export async function source(b: Business, ad: string, expectedVideo?: string) {
         "id,account_id,effective_status,creative{id,video_id,object_story_spec}",
     },
     token,
-  );
-  const a = asset.parse(result),
+  ).catch(() => null);
+  let video: string | undefined;
+  if (result) {
+    const a = asset.parse(result);
+    if ("act_" + result.account_id !== id || a.id !== ad)
+      throw Error("This ad is outside the selected account.");
     video =
       a.creative?.video_id ||
       a.creative?.object_story_spec?.video_data?.video_id;
-  if (
-    "act_" + result.account_id !== id ||
-    a.id !== ad ||
-    !video ||
-    (expectedVideo && expectedVideo !== video) ||
-    !/^\d+$/.test(video)
-  )
-    throw Error("This ad has no accessible video.");
-  const data = await graph(video, { fields: "source" }, token);
-  if (typeof data.source !== "string")
-    throw Error("Video access unavailable. Open the original file instead.");
-  const url = new URL(data.source);
-  if (
-    url.protocol !== "https:" ||
-    !/(^|\.)(fbcdn\.net|facebook\.com)$/.test(url.hostname) ||
-    url.searchParams.has("access_token")
-  )
-    throw Error("Video source could not be verified.");
-  return url.href;
+  } else {
+    const ads = await inventory(b);
+    video = ads.get(ad)?.video;
+  }
+  if (!video || (expectedVideo && expectedVideo !== video))
+    throw Error(
+      "No matching video could be verified. Open the original in Creative studio.",
+    );
+  return authorisedVideo(id, video, (path, fields) =>
+    graph(path, fields, token),
+  );
 }
 export async function partnerDelivery(feed: Feed) {
   const { id, token } = await connect("partners");

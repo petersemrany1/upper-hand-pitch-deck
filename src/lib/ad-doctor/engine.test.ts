@@ -19,6 +19,7 @@ import {
   payloadId,
   mentions,
   sydneyAccount,
+  outsidePartnerAds,
   spendThrough,
 } from "./evidence";
 import { validate } from "@/components/ad-doctor/render";
@@ -355,4 +356,58 @@ test("Verified zero-spend imports count as coverage, future dates and missing da
   expect(compare(f, 30, "", "auto").warnings).toContain(
     "1 unverified date(s), starting 2026-12-13.",
   );
+});
+
+import { authorisedVideo } from "./footage";
+test("A denied video lookup can use the same verified video from the account", async () => {
+  const paths: string[] = [];
+  const result = await authorisedVideo("act_87", "11", async (path, q) => {
+    paths.push(path);
+    if (path === "11") throw Error("Direct lookup unavailable");
+    if (!q.after)
+      return {
+        data: [{ id: "77", source: "https://x.fbcdn.net/other" }],
+        paging: { next: "next", cursors: { after: "next" } },
+      };
+    return { data: [{ id: "11", source: "https://x.fbcdn.net/right" }] };
+  });
+  expect(paths).toEqual(["11", "act_87/advideos", "act_87/advideos"]);
+  expect(result).toBe("https://x.fbcdn.net/right");
+});
+test("Ignore other videos, stop cyclic paging and reject unverified source URLs", async () => {
+  let n = 0;
+  await expect(
+    authorisedVideo("act_87", "11", async () => {
+      n++;
+      return {
+        id: "10",
+        source: "https://x.fbcdn.net/different",
+        data: [],
+        paging: { next: "next", cursors: { after: "loop" } },
+      };
+    }),
+  ).rejects.toThrow("Add videos");
+  expect(n).toBe(3);
+  for (const source of [
+    "https://fbcdn.net.example.org/no",
+    "https://x.fbcdn.net/x?access_token=blocked",
+    "http://x.fbcdn.net/x",
+  ]) {
+    await expect(
+      authorisedVideo("act_87", "11", async () => ({ id: "11", source })),
+    ).rejects.toThrow("verified");
+  }
+});
+test("Only explicit internal checks and non-ad referrals are removed from firm ad coverage", () => {
+  expect(outsidePartnerAds("Referral (not Meta)")).toBe(true);
+  expect(outsidePartnerAds("Bold internal WhatsApp test")).toBe(true);
+  expect(outsidePartnerAds("Controlled booking follow-up test")).toBe(true);
+  expect(outsidePartnerAds("Legal Test B")).toBe(false);
+  expect(outsidePartnerAds("Paid")).toBe(false);
+  const f = feed();
+  f.events = [{ ...lead(""), signed: true, paid: true, amount: 1500000 }];
+  const report = compare(f, 30, "", "auto");
+  expect(report.unmatched.paid).toBe(1);
+  expect(report.totals.paid).toBe(0);
+  expect(report.totals.amount).toBe(0);
 });
