@@ -1,5 +1,6 @@
 import {
   bestExample,
+  returnDial,
   eligible,
   enquiryAge,
   paymentRisk,
@@ -633,6 +634,14 @@ export async function example(sel: Selection, d: Detail, topic?: Topic) {
   const id = await repId(biz, rep);
   const now = new Date(),
     from = new Date(+now - 120 * 86400000).toISOString();
+  const callback =
+    topic === "Callback" ||
+    (!topic &&
+      (d.missingTime ||
+        d.overdue ||
+        d.focus === "Callback" ||
+        d.passages.some((p) => p.topic === "Callback")));
+  const limit = callback ? 240 : 80;
   const ap =
     biz === "hair"
       ? await db
@@ -641,14 +650,14 @@ export async function example(sel: Selection, d: Detail, topic?: Topic) {
           .eq("booking_rep_id", id)
           .gte("booked_at", from)
           .order("booked_at", { ascending: false })
-          .limit(80)
+          .limit(limit)
       : await db
           .from("legal_firm_appointments")
           .select("lead_id")
           .eq("booking_rep_id", id)
           .gte("created_at", from)
           .order("created_at", { ascending: false })
-          .limit(80);
+          .limit(limit);
   if (ap.error) throw new Error("Unable to check paid examples");
   const ids = [
     ...new Set(
@@ -659,7 +668,17 @@ export async function example(sel: Selection, d: Detail, topic?: Topic) {
   ];
   if (!ids.length) return null;
   const [history, stored] = await Promise.all([
-    calls(biz, from, now.toISOString(), id, ids),
+    Promise.all(
+      Array.from({ length: Math.ceil(ids.length / 75) }, (_, i) =>
+        calls(
+          biz,
+          from,
+          now.toISOString(),
+          id,
+          ids.slice(i * 75, (i + 1) * 75),
+        ),
+      ),
+    ).then((chunks) => chunks.flat()),
     memory(biz, id),
   ]);
   const people = await leads(biz, ids, stored ?? []);
@@ -667,9 +686,13 @@ export async function example(sel: Selection, d: Detail, topic?: Topic) {
     .flatMap((l) =>
       story(l, history, id, +now)
         .conversations.filter((c) => eligible(d, c, l, id))
-        .map((c) => ({ c, l })),
+        .map((c) => ({ c, l, retry: returnDial(c, l, history) })),
     )
-    .sort((a, b) => b.c.at - a.c.at)
+    .sort(
+      (a, b) =>
+        (callback ? Number(!!b.retry) - Number(!!a.retry) : 0) ||
+        b.c.at - a.c.at,
+    )
     .slice(0, 55);
   const matches: Candidate[] = [];
   for (let i = 0; i < pool.length; i += 20) {

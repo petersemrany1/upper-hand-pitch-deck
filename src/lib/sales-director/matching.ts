@@ -1,5 +1,6 @@
 import {
   attending,
+  specificReturn,
   clean,
   cues,
   endAt,
@@ -35,6 +36,7 @@ export function extract(text: string, cue: Observation) {
   const sentence =
     text
       .slice(0, i)
+      .replace(/\[[\d.]+[–-][\d.]+\]\s*Speaker [\w-]+:/gi, "\n")
       .split(/[.!?\n]/)
       .at(-1)!
       .replace(/^\s*\[.*?\]\s*Speaker [\w-]+:\s*/i, "") +
@@ -59,7 +61,37 @@ export type Ref = {
   focus: Topic | null;
   state: string;
 };
-export type Candidate = { c: Call; l: Lead; transcript: string };
+export type Candidate = {
+  c: Call;
+  l: Lead;
+  transcript: string;
+  retry?: number | null;
+};
+export function returnDial(c: Call, l: Lead, history: Call[]) {
+  const stop = Math.min(l.paid ?? Infinity, l.booked ?? Infinity);
+  return (
+    history
+      .filter(
+        (x) =>
+          x.lead === c.lead &&
+          x.id !== c.id &&
+          x.rep === c.rep &&
+          x.outbound &&
+          x.at >= endAt(c) &&
+          x.at <= stop &&
+          ![
+            "queued",
+            "initiated",
+            "ringing",
+            "in-progress",
+            "canceled",
+            "cancelled",
+            "failed",
+          ].includes(x.status),
+      )
+      .sort((a, b) => a.at - b.at)[0]?.at ?? null
+  );
+}
 export function eligible(ref: Ref, c: Call, l: Lead, booker: string) {
   return (
     !!ref.age &&
@@ -114,10 +146,17 @@ export function bestExample(
     ] as const)
       if (ref.passages.some((x) => x.topic === t)) targets.push(t);
   }
-  const shortlist = candidates.flatMap(({ c, l, transcript }) => {
+  const shortlist = candidates.flatMap(({ c, l, transcript, retry }) => {
     if (!eligible(ref, c, l, booker) || transcript.trim().length < 180)
       return [];
-    const marks = cues(transcript, c.secs);
+    const marks = cues(transcript, c.secs).filter(
+      (m) =>
+        m.topic !== "Callback" ||
+        (retry &&
+          retry >= endAt(c) &&
+          retry <= Math.min(l.paid!, l.booked!) &&
+          specificReturn.test(m.quote)),
+    );
     const match = targets
       .map((t) => marks.find((m) => m.topic === t))
       .find(Boolean);
@@ -142,6 +181,8 @@ export function bestExample(
         secs: c.secs,
         topic: match.topic,
         passage: match,
+        retry: match.topic === "Callback" ? (retry ?? null) : null,
+        paidAt: l.paid,
         excerpt: extract(transcript, match),
         attended: attending(l.attendance),
         later,

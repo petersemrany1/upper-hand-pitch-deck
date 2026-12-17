@@ -214,7 +214,7 @@ export function overview(rows: Story[], target: Target) {
 const patterns: [Topic, RegExp][] = [
   [
     "Callback",
-    /\b(?:call (?:me|you) back|give (?:me|you) a call|ring (?:me|you) back|call (?:you|me) (?:tomorrow|later|on)|call back|driving|pull over|when i get (?:back|home)|when (?:you are|you're) parked)\b/i,
+    /\b(?:call (?:me|you) back|give (?:me|you) a call (?:back|tomorrow|later|at|in|on)|ring (?:me|you) back|call (?:you|me) (?:tomorrow|later|on)|call back|(?:i(?:'m| am)|you(?:'re| are)|while (?:i.m|you.re)|currently|still) (?:just |actually )?driving(?! (?:it|the|your|this|that|my|their|his|her)\b)|pull over|when i get (?:back|home)|when (?:you are|you're) parked)\b/i,
   ],
   [
     "Discovery",
@@ -258,6 +258,10 @@ export function clean(text: string) {
     .replace(/(?:\d[\s.,/-]*){3,}/g, "[private] ")
     .trim();
 }
+// Prefer a proposed time to the introductory script ("I won't be able
+// to call you back later") or a statement about driving a vehicle.
+export const specificReturn =
+  /\b(?:(?:call|ring) (?:me |you )?(?:back )?|give (?:me|you) a call (?:back )?)(?:(?:in |after |around |at |on |about |within ){1,2}(?:an? |half |another |the |next |about )?(?:\d{1,2}(?::\d\d)?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|half|hour|minute|monday|tuesday|wednesday|thursday|friday|saturday|sunday|morning|afternoon|lunch|work)|tomorrow|this afternoon|tonight)(?: (?:hours?|minutes?|days?|o.clock|am|pm|morning|afternoon))?\b/i;
 export function cues(raw: string, seconds: number): Observation[] {
   const out: Observation[] = [];
   const seen = new Set<Topic>();
@@ -274,10 +278,25 @@ export function cues(raw: string, seconds: number): Observation[] {
     for (const phrase of sentences) {
       if (risk.test(phrase)) continue;
       for (const [topic, regex] of patterns) {
-        const match = regex.exec(phrase);
-        if (!match || seen.has(topic)) continue;
+        const offer = topic === "Callback" ? specificReturn.exec(phrase) : null;
+        const match = offer ?? regex.exec(phrase);
+        if (!match) continue;
+        if (
+          topic === "Callback" &&
+          /(?:won['’]?t|can['’]t|unable|couldn['’]?t|wasn['’]?t|didn['’]?t|don['’]?t|not able|missed|sorry|forgot|thanks for|thank you for|tried to|meant to|just returning|if i don['’]?t call).{0,55}$/i.test(
+            phrase.slice(0, match.index),
+          )
+        )
+          continue;
+        const prior = out.find((x) => x.topic === topic);
+        if (
+          seen.has(topic) &&
+          (!offer || !prior || specificReturn.test(prior.quote))
+        )
+          continue;
         const quote = clean(match[0]);
         if (quote.includes("[private]")) continue;
+        if (prior) out.splice(out.indexOf(prior), 1);
         seen.add(topic);
         out.push({
           topic,

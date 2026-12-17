@@ -527,7 +527,17 @@ function Review({
         {turns.map(({ q, a }, i) => (
           <div key={i}>
             <p className="font-semibold text-teal-900">{q}</p>
-            <p className="whitespace-pre-line">{a}</p>
+            <p className="whitespace-pre-line">
+              {a
+                .split(/(\*\*[^*]+\*\*)/g)
+                .map((part, i) =>
+                  part.startsWith("**") ? (
+                    <strong key={i}>{part.slice(2, -2)}</strong>
+                  ) : (
+                    part
+                  ),
+                )}
+            </p>
           </div>
         ))}
         <p className={small}>
@@ -708,7 +718,8 @@ function MatchedCall({
       <p className={small}>
         No close match in the other rep’s recent paid bookings. Try a different
         topic. Calls need the same enquiry age band, business and dial
-        direction.
+        direction. Callback examples also need a proposed time and a return dial
+        before payment.
       </p>
     );
   return (
@@ -734,6 +745,19 @@ function MatchedCall({
         Transcript excerpt · Either speaker may be quoted. Verify against the
         recording. Both the booking and payment were logged within seven days.
       </p>
+      {pair.retry && pair.paidAt && (
+        <div className="rounded-lg border border-teal-100 bg-white p-3">
+          <p className="font-semibold">What happened next</p>
+          <p className="mt-1">
+            {date.format(pair.retry)} · {pair.rep} dialled again
+          </p>
+          <p>{date.format(pair.paidAt)} · Payment recorded</p>
+          <p className={small}>
+            Check whether the proposed time was agreed and met. A dial alone
+            cannot confirm that.
+          </p>
+        </div>
+      )}
       <p>{listening[pair.topic]}</p>
       <Recording
         key={pair.callId}

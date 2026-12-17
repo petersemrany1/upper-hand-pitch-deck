@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import {
   bestExample,
+  returnDial,
   eligible,
   enquiryAge,
   extract,
@@ -26,15 +27,15 @@ const l: Lead = {
   status: "booked_deposit_paid",
   assigned: "N",
   bookedBy: "N",
-  booked: c.at + 420000,
-  paid: c.at + 400000,
+  booked: c.at + 4300000,
+  paid: c.at + 4200000,
   attendance: "show",
   due: null,
   qualified: "unknown",
   source: null,
 };
 const transcript =
-  "Do you want me to call you back later? Would you prefer the morning or the afternoon? " +
+  "Do you want me to call you back in an hour? Would you prefer the morning or the afternoon? " +
   "We can confirm the next step together. ".repeat(4);
 const ref: Ref = {
   call: { ...c, id: "input", lead: "lost", rep: "B" },
@@ -45,11 +46,11 @@ const ref: Ref = {
   state: "Open",
   focus: null,
 };
-const a = { l, c, transcript };
+const a = { l, c, transcript, retry: c.at + 4000000 };
 test("auto-matches a callback while allowing a topic override with an actual excerpt", () => {
   const pair = bestExample(ref, [a], "N");
   expect(pair?.topic).toBe("Callback");
-  expect(pair?.excerpt).toBe("Do you want me to call you back later");
+  expect(pair?.excerpt).toBe("Do you want me to call you back in an hour");
   expect(pair?.passage.start).toBeNull();
   expect(pair?.attended).toBe(true);
   expect(bestExample(ref, [a], "N", "Timing")?.topic).toBe("Timing");
@@ -113,5 +114,48 @@ test("only genuine timecodes survive and unsafe data is not excerpted", () => {
   ).toHaveLength(0);
   expect(
     extract("My card number and call you back", cues(transcript, 450)[0]),
-  ).toBe("call you back");
+  ).toBe("call you back in an hour");
+});
+test("hair loss and opening urgency are not callback offers", () => {
+  for (const phrase of [
+    "What do you think's actually driving the hair loss?",
+    "What's driving it?",
+    "I won’t be able to call you back later.",
+    "I'm sorry I didn't exactly call you back in two minutes.",
+  ])
+    expect(cues(phrase, 120).some((x) => x.topic === "Callback")).toBe(false);
+  expect(cues("I'm driving right now.", 120)[0].topic).toBe("Callback");
+  const offered = cues(
+    "I'm driving. I won't be able to call you back later. I can try call you back in an hour from now. Would that work for you?",
+    420,
+  );
+  expect(offered.find((x) => x.topic === "Callback")?.quote).toBe(
+    "call you back in an hour",
+  );
+});
+test("callback example requires an explicit time and outbound redial by the same rep on the same enquiry before payment", () => {
+  const retry = { ...c, id: "r", at: c.at + 4000000 };
+  expect(returnDial(c, l, [c, retry])).toBe(retry.at);
+  for (const mod of [
+    { rep: "B" },
+    { lead: "other" },
+    { status: "failed" },
+    { at: l.paid! + 1000 },
+    { outbound: false },
+    { at: c.at + 100 },
+  ]) {
+    expect(returnDial(c, l, [c, { ...retry, ...mod }])).toBeNull();
+  }
+  expect(bestExample(ref, [{ ...a, retry: null }], "N", "Callback")).toBeNull();
+  expect(
+    bestExample(
+      ref,
+      [{ ...a, transcript: "Call you back later. ".repeat(12) }],
+      "N",
+      "Callback",
+    ),
+  ).toBeNull();
+  const match = bestExample(ref, [a], "N", "Callback");
+  expect(match?.retry).toBe(retry.at);
+  expect(match?.paidAt).toBe(l.paid);
 });
