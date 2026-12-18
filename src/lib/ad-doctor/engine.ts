@@ -54,6 +54,7 @@ export type Placement = {
   set: string;
   video?: string;
   thumbnail?: string;
+  hasClip?: boolean;
   coverHash?: string;
   creative?: string;
   changed?: boolean;

@@ -1,9 +1,10 @@
+import { savedPoster } from "./captured.server";
 import { authorisedVideo } from "./footage";
 import { FIRM_AD_ACCOUNT } from "../firm-ads";
 import { LEGAL_AD_ACCOUNT } from "@/legal/lib/legal-spend-import";
 import { type Business, type Placement, type Feed, cents } from "./engine";
 import { z } from "zod";
-import { artwork, previewFrame, readCovers, type CoverKey } from "./previews";
+import { artwork, creativeImage, readCovers, type CoverKey } from "./previews";
 import { sydneyAccount } from "./evidence";
 const num = z.coerce.number().finite().nonnegative();
 const actions = z.array(z.object({ value: num })).optional();
@@ -26,6 +27,7 @@ const asset = z.object({
   creative: z
     .object({
       id: z.string(),
+      thumbnail_url: z.unknown().optional(),
       image_url: z.unknown().optional(),
       image_hash: z.unknown().optional(),
       video_id: z.string().optional(),
@@ -176,7 +178,9 @@ export async function inventory(b: Business) {
       token,
       asset,
     );
-  const ads = await query(",image_url,image_hash").catch(() => query(""));
+  const ads = await query(",image_url,image_hash,thumbnail_url").catch(() =>
+    query(",image_url,image_hash").catch(() => query("")),
+  );
   return new Map(
     ads.map((a) => {
       const c = a.creative,
@@ -199,7 +203,11 @@ export async function inventory(b: Business) {
             ? undefined
             : artwork(story?.video_data?.image_url) ||
               artwork(story?.link_data?.picture) ||
-              artwork(c?.image_url),
+              artwork(c?.image_url) ||
+              creativeImage(c?.thumbnail_url),
+          ...(!conflict
+            ? savedPoster(b, { id: a.id, video, creative: c?.id })
+            : undefined),
           coverHash:
             !conflict &&
             typeof hash === "string" &&
@@ -215,53 +223,6 @@ export async function inventory(b: Business) {
 export async function covers(b: Business, keys: CoverKey[]) {
   const { id, token } = await connect(b);
   return readCovers(id, keys, (path, query) => graph(path, query, token));
-}
-export async function adPreview(
-  b: Business,
-  ad: string,
-  creative: string,
-  video?: string,
-) {
-  const { id, token } = await connect(b);
-  const target = await graph(
-    ad,
-    {
-      fields:
-        "id,account_id,effective_status,creative{id,video_id,object_story_spec}",
-    },
-    token,
-  );
-  const verified = asset.parse(target);
-  const current =
-    verified.creative?.video_id ||
-    verified.creative?.object_story_spec?.video_data?.video_id;
-  if (
-    verified.id !== ad ||
-    "act_" + target.account_id !== id ||
-    verified.creative?.id !== creative ||
-    current !== video
-  )
-    throw Error("The ad has changed. Refresh the leaderboard.");
-  const hosted = async () => {
-    const response = await graph(
-      ad + "/previews",
-      { ad_format: "MOBILE_FEED_STANDARD" },
-      token,
-    );
-    return previewFrame(response.data?.[0]?.body);
-  };
-  const [frame, src] = await Promise.all([
-    hosted().catch(() => undefined),
-    video
-      ? authorisedVideo(
-          id,
-          video,
-          (path, query) => graph(path, query, token),
-          false,
-        ).catch(() => undefined)
-      : undefined,
-  ]);
-  return { frame, src };
 }
 export async function source(b: Business, ad: string, expectedVideo?: string) {
   const { id, token } = await connect(b);

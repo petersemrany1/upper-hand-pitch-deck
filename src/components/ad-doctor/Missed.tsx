@@ -9,6 +9,60 @@ import { patterns, issues, type Miss } from "@/lib/ad-doctor/attendance";
 import { type Call, type Feed } from "@/lib/ad-doctor/engine";
 import { count, asDay } from "@/lib/ad-doctor/workspace";
 
+import { formatSydney } from "@/legal/lib/timezone";
+import type { TextItem } from "@/lib/ad-doctor/visit-history";
+
+const stamp = (at: string) =>
+  formatSydney(at, {
+    day: "numeric",
+    month: "short",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+const textLabel: Record<TextItem["kind"], string> = {
+  reminder: "Reminder",
+  ack: "Confirmation sent by team",
+  failed: "Reminder failed",
+  unverified: "Reminder status unverified",
+  reply: "Reply to reminder",
+  inbound: "Incoming text",
+};
+function EvidenceSummary({ item: m }: { item: Miss }) {
+  const msg = m.sms?.highlight;
+  const call = m.calls.find((c) => c.excerpts?.length);
+  const excerpt = call?.excerpts?.[0];
+  const shortYes =
+    msg &&
+    /^\s*(yes|y|ok|okay|confirmed|thanks|thank you|sure)[!., ]*$/i.test(
+      msg.body,
+    );
+  return (
+    <span className="ns-words">
+      <b>{m.sms?.label ?? "Reminder records unavailable"}</b>
+      {msg && (
+        <span>
+          {msg.body ? <q>{msg.body}</q> : "Reply without text"}{" "}
+          <small>
+            {stamp(msg.at)} · SMS{msg.phase ? " · " + msg.phase : ""}
+          </small>
+        </span>
+      )}
+      {excerpt && (!msg || shortYes) && (
+        <span>
+          <q>{excerpt.quote}</q>{" "}
+          <small>Call transcript · {call?.phase} · Possible context only</small>
+        </span>
+      )}
+      {!excerpt && (!msg || shortYes) && (
+        <span>
+          {m.calls.length || msg
+            ? "No specific reason found in the saved words."
+            : "No two-way call found to explain the absence."}
+        </span>
+      )}
+    </span>
+  );
+}
 export function Missed({
   feed,
   days,
@@ -62,7 +116,9 @@ export function Missed({
   );
   const frequent = patterns(list);
   const next = list
-    .filter((v) => v.finding.reviewed && !advice[v.id])
+    .filter(
+      (v) => v.finding.reviewed && v.finding.signals.length && !advice[v.id],
+    )
     .slice(0, 30);
   async function analyse() {
     if (busy || !next.length) return;
@@ -94,7 +150,9 @@ export function Missed({
       <div className="ns-heading">
         <div>
           <h2>No-shows{items ? " · " + list.length : ""}</h2>
-          <small>By missed appointment date · Private to you</small>
+          <small>
+            By missed appointment date · Private to you · Times in Sydney
+          </small>
         </div>
         {next.length > 0 && (
           <button className="dd-main" disabled={busy} onClick={analyse}>
@@ -114,7 +172,7 @@ export function Missed({
       {!items && !error && (
         <div role="status" className="dd-skeleton">
           <LoaderCircle size={18} className="dd-spin" />
-          Checking missed visits and earlier calls…
+          Checking reminder replies and conversations…
         </div>
       )}
       {items && !list.length && (
@@ -134,20 +192,20 @@ export function Missed({
                 </div>
               ))
             ) : (
-              <div>No shared signal found in the available evidence.</div>
+              <div>
+                No repeated concerns found in these conversations or texts.
+              </div>
             )}
             <small>
-              Possible explanations only. Each person counts once per pattern.{" "}
-              {count(list.filter((x) => !x.finding.reviewed).length, "visit")}{" "}
-              without usable earlier call text.
+              These are possible concerns. The cause may be different. Each
+              person counts once per pattern.
             </small>
           </div>
           <div className="ns-list">
             {list.map((m) => {
               const source = visits.get(m.lead)!,
                 f = m.finding;
-              const [step, hypothesis, check] = issues[f.cause],
-                answer = advice[m.id];
+              const answer = advice[m.id];
               return (
                 <details key={m.id} className="ns-case">
                   <summary>
@@ -158,30 +216,85 @@ export function Missed({
                         {m.recovered ? " · Later attended" : ""}
                       </small>
                     </span>
-                    <span>
-                      <b>{answer ? "Astra’s view" : step}</b>
-                      <span>{answer?.hypothesis ?? hypothesis}</span>
-                      <small>{answer?.check ?? check}</small>
-                    </span>
+                    <EvidenceSummary item={m} />
                     <ChevronDown size={17} />
                   </summary>
                   <div className="ns-record">
-                    <b>{source.ad?.name || "Creative unverified"}</b>
-                    <p>
-                      {f.reviewed
-                        ? count(f.reviewed, "call") +
-                          " with text before this visit. "
-                        : ""}
-                      {f.steps.length
-                        ? "Topics found · " + f.steps.join(", ") + ". "
-                        : ""}
-                      {!m.calls.length
-                        ? "No recording linked before this date."
-                        : ""}
-                    </p>
+                    <small>{source.ad?.name || "Creative unverified"}</small>
+                    <h4>Reminders and replies</h4>
+                    {m.sms?.items.length ? (
+                      <ol className="ns-sms">
+                        {m.sms.items.map((text, i) => (
+                          <li
+                            key={i}
+                            data-inbound={
+                              text.kind === "inbound" || text.kind === "reply"
+                            }
+                          >
+                            <small>
+                              {textLabel[text.kind]} · {stamp(text.at)}
+                              {text.phase ? " · " + text.phase : ""}
+                              {text.status ? " · " + text.status : ""}
+                            </small>
+                            {text.body ? (
+                              <q>{text.body}</q>
+                            ) : (
+                              <span>Message text unavailable</span>
+                            )}
+                          </li>
+                        ))}
+                      </ol>
+                    ) : (
+                      <p>{m.sms?.label ?? "Reminder records unavailable"}</p>
+                    )}
+                    <h4>{count(m.calls.length, "two-way call")}</h4>
+                    {m.calls.length > 0 && (
+                      <small>
+                        Quotes come from saved transcripts and may contain
+                        transcription errors. A quote alone can’t establish who
+                        said it or why the visit was missed.
+                      </small>
+                    )}
                     {m.calls.map((c) => (
-                      <div key={c.id}>{recording(c, m.lead)}</div>
+                      <div className="ns-talk" key={c.id}>
+                        <small>
+                          {c.phase}
+                          {c.at ? " · " + stamp(c.at) : ""}
+                        </small>
+                        {c.excerpts?.map((q) => (
+                          <blockquote key={q.quote}>
+                            <b>{issues[q.topic][0]} mentioned</b>{" "}
+                            <q>{q.quote}</q>
+                          </blockquote>
+                        ))}
+                        {recording(c, m.lead)}
+                      </div>
                     ))}
+                    {!m.calls.length && (
+                      <p>
+                        No call with evidence of a two-way conversation was
+                        found.
+                      </p>
+                    )}
+                    {f.signals
+                      .filter((k) =>
+                        ["expectations", "confirmation", "deposit"].includes(k),
+                      )
+                      .map((k) => (
+                        <p key={k}>
+                          <b>{issues[k][0]}</b> · {issues[k][1]}
+                        </p>
+                      ))}
+                    {answer && (
+                      <p>
+                        <b>Astra’s follow-up question</b> · {answer.check}
+                      </p>
+                    )}
+                    <small className="ns-window">
+                      Includes follow-up through three days after the visit,
+                      stopping at the next booking. Missed dials, voicemail and
+                      unverified conversations are hidden.
+                    </small>
                     <a
                       href={
                         (b === "hair"

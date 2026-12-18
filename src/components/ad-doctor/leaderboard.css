@@ -265,7 +265,7 @@
 }
 .dd .lb-item .dd-preview {
   width: 54px;
-  height: 66px;
+  height: 54px;
   flex: 0 0 54px;
   overflow: hidden;
   background: #eaf1ee;
@@ -495,7 +495,7 @@
   .dd .lb-grid .lb-item .dd-preview {
     width: 46px;
     flex-basis: 46px;
-    height: 58px;
+    height: 46px;
   }
   .dd .lb-grid .lb-identity strong {
     font-size: 13px;
@@ -871,7 +871,6 @@
   align-items: center;
   margin: 0;
 }
-.dd .lb-hosted,
 .dd .lb-film,
 .dd .lb-still:not(:empty) {
   width: 100%;
@@ -881,9 +880,19 @@
   background: #0d1918;
   max-height: 65dvh;
 }
-.dd .lb-hosted {
-  background: #f3f6f5;
-  height: 648px;
+.dd .lb-still:not(:empty) {
+  max-width: 180px;
+  overflow: hidden;
+  margin: 0 auto;
+  background: #eff4f2;
+}
+.dd .lb-missing {
+  display: block;
+  padding: 5px;
+  font-size: 10px;
+  text-align: center;
+  white-space: normal;
+  color: #4b605b;
 }
 .dd .lb-still img {
   object-fit: contain;
@@ -953,4 +962,75 @@
 
 .dd .lb-cps b {
   white-space: nowrap;
+}
+
+.dd .ns-words {
+  display: grid;
+  gap: 4px;
+  line-height: 1.42;
+  overflow-wrap: anywhere;
+}
+.dd .ns-words small {
+  display: inline;
+  margin-left: 5px;
+  font-size: 12px;
+}
+.dd .ns-words > span {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.dd .ns-record h4 {
+  font-size: 14px;
+  margin: 20px 0 9px;
+  color: var(--ink);
+  font-weight: 650;
+}
+.dd .ns-sms {
+  display: grid;
+  gap: 7px;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.dd .ns-sms li,
+.dd .ns-talk blockquote {
+  display: grid;
+  gap: 4px;
+  background: #f5f7f7;
+  font-size: 14px;
+  padding: 12px 15px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  border-radius: 10px;
+  margin: 0;
+  line-height: 1.55;
+}
+.dd .ns-talk blockquote {
+  margin-top: 8px;
+}
+.dd .ns-talk blockquote b {
+  font-size: 12px;
+  color: var(--green);
+}
+.dd .ns-sms li[data-inbound="true"] {
+  background: #e8f6ef;
+  border-left: 3px solid var(--green);
+}
+.dd .ns-talk {
+  border-top: 1px solid var(--line);
+  padding-top: 13px;
+  margin-top: 12px;
+}
+.dd .ns-talk .dd-call {
+  padding: 4px 0 10px;
+  border: 0;
+}
+.dd .ns-talk .dd-call p {
+  margin: 0 0 7px;
+  font-size: 13px;
+}
+.dd .ns-window {
+  margin: 15px 0;
 }

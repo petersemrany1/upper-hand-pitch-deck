@@ -15,6 +15,7 @@ export const getLeaderboard = createServerFn({ method: "POST" })
   .middleware([admin])
   .inputValidator(z.object({ business }))
   .handler(async ({ data, context }) => {
+    setResponseHeader("Cache-Control", "private, no-store");
     const { checkArea } = await import("./advisor.server");
     await checkArea(context.supabase, data.business);
     const { loadFeed } = await import("./feeds.server");
@@ -61,8 +62,8 @@ export const getAdPreview = createServerFn({ method: "POST" })
     setResponseHeader("Cache-Control", "private, no-store");
     const { checkArea } = await import("./advisor.server");
     await checkArea(context.supabase, data.business);
-    const { adPreview } = await import("./meta.server");
-    return adPreview(data.business, data.id, data.creative, data.video);
+    const { savedClip } = await import("./captured.server");
+    return { src: savedClip(data.business, data) };
   });
 export const getWatchStats = createServerFn({ method: "POST" })
   .middleware([admin])

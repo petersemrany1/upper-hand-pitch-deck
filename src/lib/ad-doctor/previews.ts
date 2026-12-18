@@ -9,6 +9,14 @@ export function artwork(input: unknown) {
   if (/\/t[\d.]+-1\//i.test(path) || /\/picture\/?$/i.test(path)) return;
   return url;
 }
+// Restrict generic creative thumbnails to the video-frame and ad-image
+// paths observed in Ads Manager. Other paths can point at a Page avatar.
+export function creativeImage(input: unknown) {
+  const url = artwork(input);
+  if (url && /^\/v\/(?:t15\.5256-10|t45\.1600-4)\//.test(new URL(url).pathname))
+    return url;
+}
+
 export type CoverKey = { video?: string; hash?: string };
 type Read = (
   path: string,
@@ -91,31 +99,4 @@ export async function readCovers(
       (hash && imageCovers.get(hash)) ||
       null,
   );
-}
-
-// Do not render HTML received from Meta. Only accept the signed, hosted
-// preview path, and never forward an API token to the client.
-export function previewFrame(body: unknown) {
-  if (typeof body !== "string") return;
-  const src = body.match(
-    /^\s*<iframe\b[^>]*?\ssrc\s*=\s*["']([^"']+)["']/i,
-  )?.[1];
-  if (!src) return;
-  try {
-    const url = new URL(src.replace(/&amp;/gi, "&"));
-    if (
-      url.origin !== "https://www.facebook.com" ||
-      url.pathname !== "/ads/api/preview_iframe.php" ||
-      url.username ||
-      url.password ||
-      url.hash ||
-      !url.searchParams.get("d")
-    )
-      return;
-    if ([...url.searchParams.keys()].some((k) => !["d", "t"].includes(k)))
-      return;
-    return url.href;
-  } catch {
-    return;
-  }
 }

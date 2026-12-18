@@ -1,5 +1,6 @@
 import { cues } from "../sales-director/evidence";
 import type { Call } from "./engine";
+import { quotes, type SmsHistory } from "./visit-history";
 
 export const issues = {
   travel: [
@@ -22,6 +23,16 @@ export const issues = {
     "The caller raised a possible affordability concern.",
     "Clarify costs and check that the next step still suits them.",
   ],
+  change: [
+    "Change requested",
+    "A change or cancellation was mentioned.",
+    "Check whether the team acted on the request.",
+  ],
+  followup: [
+    "Personal circumstances",
+    "A possible obstacle was mentioned.",
+    "Check the exact words and timing before drawing conclusions.",
+  ],
   expectations: [
     "Visit expectations",
     "The appointment wasn’t marked as explained.",
@@ -38,8 +49,8 @@ export const issues = {
     "Check that the hold and refund on arrival were explained.",
   ],
   unclear: [
-    "Unclear",
-    "The available evidence doesn’t explain the absence.",
+    "No reason recorded",
+    "The earlier calls don’t say why they missed the appointment.",
     "Check the confirmation and any later reply before assigning a cause.",
   ],
   missing: [
@@ -63,7 +74,12 @@ export type Miss = {
   name: string;
   day: string;
   finding: Finding;
-  calls: Call[];
+  sms?: SmsHistory;
+  calls: (Call & {
+    at?: string;
+    phase?: string;
+    excerpts?: { topic: Reason; quote: string }[];
+  })[];
   recovered: boolean;
 };
 export type EvidenceCall = {
@@ -71,32 +87,15 @@ export type EvidenceCall = {
   seconds: number;
   recorded: boolean;
   date: string;
+  before?: boolean;
 };
-const barriers: [Reason, RegExp][] = [
-  [
-    "travel",
-    /\b(too far|can.t get there|can.t get to|long (?:drive|way)|no (?:car|transport)|too much travel|trouble getting there)\b/i,
-  ],
-  [
-    "schedule",
-    /\b(can.t make (?:it|that)|have to (?:work|reschedule)|need to (?:reschedule|check my (?:diary|roster))|can.t get (?:time|the day) off|clashes with|school pick.?up|may not make it)\b/i,
-  ],
-  [
-    "doubt",
-    /\b(?:just (?:doing (?:some )?research|shopping around|looking around)|not ready|still deciding|need to (?:think about it|speak to my (?:partner|wife|husband)))\b/i,
-  ],
-  [
-    "cost",
-    /\b(?:can.t afford|too expensive|out of my (?:budget|price range)|more than (?:I|we) (?:expected|can afford)|don.t have the money)\b/i,
-  ],
-];
 export function checkVisit(
   day: string,
   calls: EvidenceCall[],
   expectations: boolean | null,
 ): Finding {
-  // Calendar-day cutoff is deliberately conservative where the call and the appointment have different local zones.
-  const prior = calls.filter((c) => c.date < day);
+  // Use exact local appointment time where confirmed.
+  const prior = calls.filter((c) => c.before ?? c.date < day);
   const supported = prior.filter(
     (c) => c.text.trim().length >= 120 && c.seconds >= 30,
   );
@@ -105,9 +104,9 @@ export function checkVisit(
       supported.flatMap((c) => cues(c.text, c.seconds).map((x) => x.topic)),
     ),
   ];
-  const signals: Reason[] = barriers
-    .filter(([, re]) => supported.some((c) => re.test(c.text)))
-    .map(([k]) => k);
+  const signals = [
+    ...new Set(supported.flatMap((c) => quotes(c.text).map((q) => q.topic))),
+  ];
   if (expectations === false) signals.push("expectations");
   const substantial = supported.some(
     (c) => c.seconds >= 120 && c.text.trim().length >= 600,
@@ -140,8 +139,9 @@ export function checkVisit(
 export function patterns(visits: Miss[]) {
   const counts = new Map<Reason, Set<string>>();
   const people = new Set<string>();
-  for (const { lead, finding } of visits) {
-    if (!finding.reviewed && !finding.signals.length) continue;
+  for (const { lead, finding, sms } of visits) {
+    if (!finding.reviewed && !finding.signals.length && !sms?.highlight)
+      continue;
     people.add(lead);
     for (const k of finding.signals) {
       if (!counts.has(k)) counts.set(k, new Set());
