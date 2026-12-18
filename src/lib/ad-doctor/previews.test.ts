@@ -1,4 +1,4 @@
-import { savedClip, savedPoster } from "./captured.server";
+import { attachPosters, savedClip, savedPoster } from "./captured.server";
 import posters from "./posters.server.json";
 import { expect, test } from "bun:test";
 import { artwork, creativeImage, readCovers } from "./previews";
@@ -90,8 +90,8 @@ test("In-portal stills cover verified uploads without sending any clips on the l
       count++;
     }
   }
-  expect(count).toBe(39);
-  expect(clips).toBe(3);
+  expect(count).toBe(40);
+  expect(clips).toBe(4);
 });
 test("Reused footage matches in the same business only. Replaced ad, different account or ad ID alone cannot retrieve the old video", () => {
   const original = { id: "120252481130760748", video: "1459127209085490" };
@@ -103,4 +103,23 @@ test("Reused footage matches in the same business only. Replaced ad, different a
   expect(
     savedClip("hair", { ...original, video: "30058676440405430" }),
   ).toBeUndefined();
+});
+
+test("The public row IDs choose the saved artwork even when Meta withheld its story cover", () => {
+  const ad = {
+    id: "120252481130760748",
+    video: "1459127209085490",
+    creative: "5",
+    thumbnail: undefined,
+  };
+  const changed = { ...ad, changed: true };
+  const other = { ...ad, video: "4" };
+  const ads = [ad, changed, other];
+  attachPosters("hair", ads);
+  expect(ads[0]).toMatchObject({
+    hasClip: true,
+    thumbnail: expect.stringMatching(/^data:image\/jpeg;base64,/),
+  });
+  expect(ads[1].thumbnail).toBeUndefined();
+  expect(ads[2].thumbnail).toBeUndefined();
 });

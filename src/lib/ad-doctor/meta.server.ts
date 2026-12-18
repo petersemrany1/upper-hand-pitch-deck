@@ -1,4 +1,3 @@
-import { savedPoster } from "./captured.server";
 import { authorisedVideo } from "./footage";
 import { FIRM_AD_ACCOUNT } from "../firm-ads";
 import { LEGAL_AD_ACCOUNT } from "@/legal/lib/legal-spend-import";
@@ -205,9 +204,6 @@ export async function inventory(b: Business) {
               artwork(story?.link_data?.picture) ||
               artwork(c?.image_url) ||
               creativeImage(c?.thumbnail_url),
-          ...(!conflict
-            ? savedPoster(b, { id: a.id, video, creative: c?.id })
-            : undefined),
           coverHash:
             !conflict &&
             typeof hash === "string" &&

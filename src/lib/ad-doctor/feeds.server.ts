@@ -1,3 +1,4 @@
+import { attachPosters } from "./captured.server";
 import { supabaseAdmin as db } from "@/integrations/supabase/client.server";
 import { collectPages as all } from "@/legal/lib/collect-pages";
 import { sydneyTodayISO } from "@/legal/lib/timezone";
@@ -592,6 +593,9 @@ export async function loadFeed(
     const { enrich } = await import("./reviews.server");
     await enrich(feed);
   }
+  // Match the final IDs shown on the leaderboard, independently of Meta's
+  // story/image fields. Some ad variants supply different story video IDs.
+  attachPosters(business, feed.ads);
   feed.liveActions = process.env.AD_DOCTOR_LIVE_ACTIONS === "true";
   return feed;
 }

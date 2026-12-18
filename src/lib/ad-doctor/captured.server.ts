@@ -1,4 +1,4 @@
-import type { Business } from "./engine";
+import type { Business, Placement } from "./engine";
 import posters from "./posters.server.json";
 import snippets from "./snippets.server.json";
 
@@ -42,4 +42,20 @@ export function savedPoster(b: Business, ad: Identity) {
 export function savedClip(b: Business, ad: Identity) {
   const item = match(b, ad);
   if (item) return clips[item.id];
+}
+
+export function attachPosters(
+  b: Business,
+  ads: Pick<
+    Placement,
+    "id" | "creative" | "video" | "changed" | "thumbnail" | "hasClip"
+  >[],
+) {
+  for (const ad of ads) {
+    const local = savedPoster(b, ad);
+    if (local) {
+      ad.thumbnail = local.thumbnail;
+      ad.hasClip = local.hasClip;
+    }
+  }
 }
