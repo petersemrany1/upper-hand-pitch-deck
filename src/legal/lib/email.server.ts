@@ -21,28 +21,29 @@ type EmailInput = {
 
 type EmailResult = { ok: boolean; error?: string; receipt?: string; status?: number };
 
-export async function sendEmail(input: EmailInput): Promise<EmailResult> {
-  const lovableKey = legalEnv["LOVABLE_API_KEY"];
-  const resendKey = legalEnv["RESEND_API_KEY"];
-  if (!lovableKey || !resendKey) {
-    return { ok: false, error: "Email is not configured (missing keys)" };
-  }
-  return submitEmail(input, { key: resendKey, gateway: lovableKey }, false);
+// One key check for every Legal email. A Resend-issued key (re_) sends
+// directly; a Lovable connection credential (lovc_) goes through the gateway
+// with the project's platform key, which may live in either env.
+function emailAuth(): { auth: { key: string; gateway?: string } } | { error: string } {
+  const key = legalEnv["RESEND_API_KEY"]?.trim();
+  if (!key) return { error: "Email is not configured (missing keys)" };
+  if (key.startsWith("re_")) return { auth: { key } };
+  const gateway = legalEnv["LOVABLE_API_KEY"] || process.env.LOVABLE_API_KEY;
+  if (!gateway) return { error: "Email is not configured (missing keys)" };
+  return { auth: { key, gateway } };
 }
 
-// A Resend-issued key authenticates directly. A Lovable connection credential
-// authenticates via the gateway with this project's platform key.
+export async function sendEmail(input: EmailInput): Promise<EmailResult> {
+  const a = emailAuth();
+  if ("error" in a) return { ok: false, error: a.error };
+  return submitEmail(input, a.auth, false);
+}
+
 export async function sendFirmHandover(input: EmailInput): Promise<EmailResult> {
-  const key = legalEnv["RESEND_API_KEY"]?.trim();
-  if (!key) return { ok: false, error: "The Legal handover email key is missing." };
-  let gateway: string | undefined;
-  if (!key.startsWith("re_")) {
-    if (!key.startsWith("lovc_")) return { ok: false, error: "The Legal handover email key is invalid." };
-    gateway = legalEnv["LOVABLE_API_KEY"] || process.env.LOVABLE_API_KEY;
-    if (!gateway) return { ok: false, error: "The Legal handover email connection is missing its project key." };
-  }
+  const a = emailAuth();
+  if ("error" in a) return { ok: false, error: a.error };
   try {
-    return await submitEmail({ ...input, redactErrors: true }, { key, gateway }, true);
+    return await submitEmail({ ...input, redactErrors: true }, a.auth, true);
   } catch {
     return { ok: false, error: "Sending could not be confirmed. Check the Legal email log before sending again." };
   }
