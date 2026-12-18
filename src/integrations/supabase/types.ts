@@ -14,6 +14,31 @@ export type Database = {
   }
   public: {
     Tables: {
+      ad_doctor_reviews: {
+        Row: {
+          business: string
+          created_at: string
+          kind: string
+          payload: NonNullable<Json>
+          reference: string
+        }
+        ComputedFields: never
+        Insert: {
+          business: string
+          created_at?: string
+          kind: string
+          payload: NonNullable<Json>
+          reference: string
+        }
+        Update: {
+          business?: string
+          created_at?: string
+          kind?: string
+          payload?: NonNullable<Json>
+          reference?: string
+        }
+        Relationships: []
+      }
       ad_spend_daily: {
         Row: {
           ad_id: string | null
@@ -10007,6 +10032,43 @@ export type Database = {
           last_seen_at?: string | null
           rep_id?: string
           started_at?: string
+        }
+        Relationships: []
+      }
+      sales_director_reviews: {
+        Row: {
+          action: string
+          business: string
+          call_id: string
+          created_at: string
+          id: string
+          lead_id: string
+          note: string
+          rep_id: string
+          skill: string
+        }
+        ComputedFields: never
+        Insert: {
+          action: string
+          business: string
+          call_id: string
+          created_at?: string
+          id?: string
+          lead_id: string
+          note?: string
+          rep_id: string
+          skill: string
+        }
+        Update: {
+          action?: string
+          business?: string
+          call_id?: string
+          created_at?: string
+          id?: string
+          lead_id?: string
+          note?: string
+          rep_id?: string
+          skill?: string
         }
         Relationships: []
       }
