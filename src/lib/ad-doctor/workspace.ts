@@ -33,6 +33,7 @@ export type View = {
   ad?: string;
   panel?: Panel;
   range?: Range;
+  layout?: "city" | "combined";
   market?: string;
   goal?: Goal;
   group?: Slice;
@@ -67,6 +68,7 @@ export function readView(s: Record<string, unknown>): View {
         : undefined,
     panel: member(["evidence", "calls", "ask", "plan"] as const, s.panel),
     range: member(windows, s.range),
+    layout: member(["city", "combined"] as const, s.layout),
     market:
       typeof s.market === "string" &&
       s.market.length <= 100 &&
@@ -90,6 +92,15 @@ export function readView(s: Record<string, unknown>): View {
       ["overview", "ads", "hooks", "missed", "history"] as const,
       s.origin,
     ),
+  };
+}
+// A direct link keeps its explicit selection. Entering Family Law from a
+// different business starts with all recorded cities, including old campaigns.
+export function boardSettings(view: View) {
+  const legal = view.account === "legal";
+  return {
+    days: view.range ?? (legal ? 0 : 30),
+    all: view.layout ? view.layout === "combined" : !legal,
   };
 }
 export const periodName = (n: number) =>

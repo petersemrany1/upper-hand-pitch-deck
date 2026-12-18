@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { type Row, tally, diagnose } from "./engine";
 import {
   leaderboard,
+  citySections,
   blendedShowCost,
   showStatus,
   priority,
@@ -12,7 +13,7 @@ import {
   percent,
 } from "./leaderboard";
 import { type Miss, checkVisit, coachFacts, patterns } from "./attendance";
-import { readView } from "./workspace";
+import { readView, boardSettings } from "./workspace";
 import { applyLegalTitles, matcher } from "./evidence";
 
 const blank = tally([], []);
@@ -432,4 +433,83 @@ test("Cost per show status uses the displayed cent and includes the limit", () =
   expect(showStatus(28000, "legal")?.tone).toBe("good");
   expect(showStatus(37000, "legal")?.tone).toBe("good");
   expect(showStatus(37001, "legal")?.tone).toBe("watch");
+});
+
+test("Legal opens to all time by city and respects explicit date and layout links", () => {
+  expect(boardSettings(readView({ account: "legal" }))).toEqual({
+    days: 0,
+    all: false,
+  });
+  expect(
+    boardSettings(
+      readView({ account: "legal", range: 90, layout: "combined" }),
+    ),
+  ).toEqual({ days: 90, all: true });
+  expect(
+    boardSettings(readView({ account: "legal", range: 30, layout: "city" })),
+  ).toEqual({ days: 30, all: false });
+  expect(
+    boardSettings(readView({ account: "legal", range: -1, layout: "unknown" })),
+  ).toEqual({ days: 0, all: false });
+  expect(boardSettings(readView({ account: "hair" }))).toEqual({
+    days: 30,
+    all: true,
+  });
+  expect(boardSettings(readView({ account: "partners" }))).toEqual({
+    days: 30,
+    all: true,
+  });
+});
+
+test("A city whose ads stopped in September stays reachable without adding September results to December", () => {
+  const current = row("now", "Brisbane");
+  const historic = row("old", "Townsville");
+  historic.life = {
+    ...historic.now,
+    spend: 71805,
+    booked: 6,
+    shows: 4,
+    leads: 27,
+  };
+  historic.now = blank;
+  const ranked = leaderboard([current], [], false, sort);
+  const sections = citySections(ranked, [current, historic, historic], "");
+  expect(sections.map((g) => g.city)).toEqual(["Brisbane", "Townsville"]);
+  expect(sections[1].entries).toEqual([]);
+  expect(blendedShowCost(sections.flatMap((g) => g.entries))).toEqual(
+    blendedShowCost(ranked[0].entries),
+  );
+  const allTime = leaderboard(
+    [current, { ...historic, now: historic.life }],
+    [],
+    false,
+    sort,
+  );
+  expect(allTime[1].entries[0].stats).toMatchObject({
+    leads: 27,
+    booked: 6,
+    shows: 4,
+    spend: 71805,
+  });
+});
+
+test("Empty ranges still list historical cities and respect market and search filters", () => {
+  const old = (id: string, city: string) => ({
+    ...row(id, city),
+    now: blank,
+    life: { ...blank, leads: 1 },
+  });
+  const rows = [old("1", "Other"), old("2", "Townsville"), old("3", "Sydney")];
+  expect(citySections([], rows, "").map((g) => g.city)).toEqual([
+    "Sydney",
+    "Townsville",
+    "Other",
+  ]);
+  expect(citySections([], rows, "towns").map((g) => g.city)).toEqual([
+    "Townsville",
+  ]);
+  expect(citySections([], rows, "no matches")).toEqual([]);
+  expect(citySections([], [rows[2]], "").map((g) => g.city)).toEqual([
+    "Sydney",
+  ]);
 });

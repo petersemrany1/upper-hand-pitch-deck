@@ -196,6 +196,38 @@ export type CreativeRow = {
   rank: number | null;
 };
 export type CityGroup = { city: string; entries: CreativeRow[] };
+export function matchesSearch(r: Row, term: string) {
+  return (
+    !term ||
+    [r.city, r.name, r.campaign, r.set, r.id, r.video, r.creative].some((t) =>
+      t?.toLowerCase().includes(term),
+    )
+  );
+}
+
+// Build the city index separately from the ranked placements. An empty
+// section can link to earlier results without changing any period totals.
+export function citySections(groups: CityGroup[], rows: Row[], term: string) {
+  const sections = new Map(groups.map((group) => [group.city, group]));
+  for (const row of rows) {
+    const city = market(row);
+    if (
+      !sections.has(city) &&
+      (row.life.leads || row.life.spend) &&
+      matchesSearch(row, term)
+    )
+      sections.set(city, { city, entries: [] });
+  }
+  return [...sections.values()].sort(cityOrder);
+}
+
+function cityOrder(a: CityGroup, b: CityGroup) {
+  return (
+    Number(a.city === "Other") - Number(b.city === "Other") ||
+    a.city.localeCompare(b.city)
+  );
+}
+
 export function leaderboard(
   rows: Row[],
   videos: VideoCounts[],
@@ -270,13 +302,7 @@ export function leaderboard(
     });
     out.push({ city, entries });
   }
-  return out.sort((a, b) =>
-    a.city === "Other"
-      ? 1
-      : b.city === "Other"
-        ? -1
-        : a.city.localeCompare(b.city),
-  );
+  return out.sort(cityOrder);
 }
 
 // Combine the underlying placements once after the board's filters. An ad

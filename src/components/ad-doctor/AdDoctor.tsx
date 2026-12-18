@@ -74,6 +74,7 @@ import { canReview } from "@/lib/sales-director/evidence";
 import "./leaderboard.css";
 import {
   belongs,
+  boardSettings,
   count,
   status,
   periodName,
@@ -180,11 +181,10 @@ function Area({
     [loading, setLoading] = useState(true),
     [refresh, setRefresh] = useState(0);
   const [query, setQuery] = useState(""),
-    [filters, setFilters] = useState(false),
-    [all, setAll] = useState(true);
+    [filters, setFilters] = useState(false);
+  const { days, all } = boardSettings(state);
   const questionBox = useRef<HTMLDialogElement>(null);
-  const days = state.range ?? 30,
-    city = state.market ?? "",
+  const city = state.market ?? "",
     goal = state.goal ?? "auto",
     screen = state.panel ?? "evidence",
     group = state.group ?? "all";
@@ -343,7 +343,10 @@ function Area({
             onChange={(e) =>
               navigate({
                 account: e.target.value as Business,
-                range: days,
+                range:
+                  e.target.value === "legal" || b === "legal"
+                    ? undefined
+                    : days,
                 view: tab === "hooks" ? "hooks" : "ads",
               })
             }
@@ -543,7 +546,13 @@ function Area({
       {feed && report && (tab === "ads" || tab === "hooks") && (
         <Board
           key={tab}
-          {...{ feed, rows, days, open, all, setAll, query, refresh }}
+          {...{ feed, rows, days, open, all, query, refresh }}
+          marketFilter={city}
+          clearMarket={() => move({ market: undefined }, true)}
+          setAll={(combined) =>
+            move({ layout: combined ? "combined" : "city" }, true)
+          }
+          showHistory={() => setPeriod(0)}
           search={setQuery}
           from={report.from}
           video={tab === "hooks"}

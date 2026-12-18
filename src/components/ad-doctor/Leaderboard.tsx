@@ -1,6 +1,7 @@
-import { Fragment, useEffect, useState, useMemo } from "react";
+import { Fragment, useEffect, useState, useMemo, useRef } from "react";
 import {
   ArrowDown,
+  X,
   ArrowUp,
   ChevronRight,
   ChevronDown,
@@ -17,6 +18,8 @@ import { type Feed, type Row } from "@/lib/ad-doctor/engine";
 import { activity, status, count } from "@/lib/ad-doctor/workspace";
 import {
   leaderboard,
+  citySections,
+  matchesSearch,
   blendedShowCost,
   showStatus,
   showTargets,
@@ -366,6 +369,13 @@ function BlendedCost({
   );
 }
 
+const cityId = (name: string) => "ad-doctor-city-" + encodeURIComponent(name);
+function jumpToCity(name: string) {
+  const section = document.getElementById(cityId(name));
+  section?.focus({ preventScroll: true });
+  section?.scrollIntoView({ block: "start" });
+}
+
 export function Board({
   feed,
   rows,
@@ -375,6 +385,9 @@ export function Board({
   open,
   all,
   setAll,
+  marketFilter,
+  clearMarket,
+  showHistory,
   query,
   search,
   refresh,
@@ -387,6 +400,9 @@ export function Board({
   open: (a: Row) => void;
   all: boolean;
   setAll: (value: boolean) => void;
+  marketFilter: string;
+  clearMarket: () => void;
+  showHistory: () => void;
   query: string;
   search: (v: string) => void;
   refresh: number;
@@ -444,31 +460,30 @@ export function Board({
   );
   const term = query.trim().toLowerCase();
   const active = useMemo(() => rows.filter(activity), [rows]);
-  const visible = inactive || !active.length ? rows : active;
-  const groups = useMemo(
-    () =>
-      leaderboard(visible, counts, all, sort, partner)
-        .map((group) => ({
-          ...group,
-          entries: group.entries.filter(
-            (e) =>
-              !term ||
-              e.rows.some((r) =>
-                [
-                  r.city,
-                  r.name,
-                  r.campaign,
-                  r.set,
-                  r.id,
-                  r.video,
-                  r.creative,
-                ].some((t) => t?.toLowerCase().includes(term)),
-              ),
-          ),
-        }))
-        .filter((c) => c.entries.length),
-    [visible, counts, all, sort, partner, term],
-  );
+  const legalCities = feed.business === "legal" && !all;
+  const visible = inactive || (!active.length && !legalCities) ? rows : active;
+  const groups = useMemo(() => {
+    const ranked = leaderboard(visible, counts, all, sort, partner)
+      .map((group) => ({
+        ...group,
+        entries: group.entries.filter((e) =>
+          e.rows.some((r) => matchesSearch(r, term)),
+        ),
+      }))
+      .filter((c) => c.entries.length);
+    return legalCities && days ? citySections(ranked, rows, term) : ranked;
+  }, [visible, counts, all, sort, partner, term, legalCities, days, rows]);
+  const pendingCity = useRef<string | null>(null);
+  const viewHistory = (city: string) => {
+    pendingCity.current = city;
+    showHistory();
+  };
+  useEffect(() => {
+    if (!days && !loading && pendingCity.current) {
+      jumpToCity(pendingCity.current);
+      pendingCity.current = null;
+    }
+  }, [days, loading, groups]);
   const items = groups.flatMap((g) => g.entries);
   const byCity = !partner && !all && !video;
   const noWatch = items.every(
@@ -536,12 +551,37 @@ export function Board({
           )}
         </div>
       </div>
+      {marketFilter && (
+        <button className="lb-selected-city" onClick={clearMarket}>
+          {marketFilter} only <X size={14} aria-hidden /> Show all cities
+        </button>
+      )}
+      {legalCities && !loading && groups.length > 1 && (
+        <nav className="lb-cities" aria-label="Jump to city">
+          {groups.map(({ city, entries }) => (
+            <button
+              key={city}
+              aria-controls={cityId(city)}
+              onClick={() => jumpToCity(city)}
+            >
+              <strong>{city}</strong>
+              <span>
+                {entries.length
+                  ? entries.reduce((sum, e) => sum + e.stats.shows, 0) +
+                    " attended"
+                  : "No activity"}
+              </span>
+              <ArrowDown size={13} aria-hidden />
+            </button>
+          ))}
+        </nav>
+      )}
       {byCity && items.length > 0 && (
         <BlendedCost
           stats={blendedShowCost(items)}
           business={feed.business}
           overall
-          filtered={!!term}
+          filtered={!!term || !!marketFilter}
         />
       )}
       {video && (
@@ -575,11 +615,36 @@ export function Board({
             </p>
           )}
           {groups.map(({ city, entries }) => {
+            if (!entries.length)
+              return (
+                <section
+                  className="lb-city lb-quiet"
+                  key={city}
+                  id={cityId(city)}
+                  tabIndex={-1}
+                >
+                  <div className="lb-title">
+                    <h2>
+                      <MapPin size={17} />
+                      {city}
+                    </h2>
+                    <small>No spend or enquiries in this period</small>
+                    <button onClick={() => viewHistory(city)}>
+                      View all time
+                    </button>
+                  </div>
+                </section>
+              );
             const namesInCity = entries.map((e) =>
               e.source.name.trim().toLowerCase(),
             );
             return (
-              <section className="lb-city" key={city}>
+              <section
+                className="lb-city"
+                key={city}
+                id={cityId(city)}
+                tabIndex={-1}
+              >
                 <div className="lb-title">
                   <h2>
                     {!partner && !all && <MapPin size={17} />}
@@ -654,7 +719,7 @@ export function Board({
               </section>
             );
           })}
-          {!items.length && (
+          {!groups.length && (
             <div className="dd-empty">
               {term
                 ? "No creative matches this search."
@@ -665,7 +730,7 @@ export function Board({
         </>
       )}
       <div className="lb-bottom">
-        {rows.length > active.length && active.length > 0 && (
+        {rows.length > active.length && (active.length > 0 || legalCities) && (
           <button className="dd-link" onClick={() => showInactive(!inactive)}>
             {inactive
               ? "Hide inactive uploads"
