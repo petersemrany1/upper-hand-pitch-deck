@@ -172,6 +172,142 @@
 .dd .lb-title small {
   font-weight: 500;
 }
+.dd .lb-blended {
+  display: grid;
+  grid-template-columns: minmax(240px, 1.1fr) 3fr;
+  gap: 20px;
+  align-items: center;
+  padding: 16px 22px;
+  background: white;
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow);
+  border-radius: 14px;
+}
+.dd :is(.lb-blended, .lb-city-cost) {
+  font-variant-numeric: tabular-nums;
+}
+.dd .lb-cost-main {
+  display: grid;
+  gap: 2px;
+}
+.dd .lb-cost-value,
+.dd .lb-city-cost .lb-cost-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.dd .lb-cost-value {
+  font-size: 17px;
+  line-height: 1.3;
+}
+.dd .lb-blended .lb-cost-value {
+  font-size: 27px;
+}
+.dd .lb-cost-value .lb-cps b {
+  font-weight: 650;
+  letter-spacing: -0.03em;
+}
+.dd .lb-cost-label,
+.dd .lb-cost-basis dt,
+.dd .lb-cost-empty {
+  font-size: 13px;
+  color: var(--muted);
+  font-weight: 500;
+  line-height: 1.4;
+}
+.dd .lb-blended .lb-cost-label {
+  color: var(--ink);
+  font-weight: 600;
+}
+.dd .lb-cost-target,
+.dd .lb-cost-partial {
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.45;
+}
+.dd .lb-cost-partial {
+  color: #874512;
+}
+.dd .lb-cost-status {
+  display: inline-flex;
+  align-items: center;
+  font-size: 12px;
+  line-height: 1.4;
+  font-weight: 600;
+  padding: 3px 9px;
+  border-radius: 20px;
+  white-space: nowrap;
+  color: #086044;
+  background: #e3f5ed;
+}
+.dd [data-tone="watch"] .lb-cost-status {
+  color: #844709;
+  background: #fff2d9;
+}
+.dd [data-tone="high"] .lb-cost-status {
+  color: #ab252c;
+  background: #ffeaeb;
+}
+.dd .lb-cost-basis {
+  border-left: 1px solid var(--line);
+  padding-left: clamp(16px, 2.5cqw, 36px);
+  margin: 0;
+  display: grid;
+  grid-template-columns: 1.15fr 0.8fr 1fr 1fr;
+  gap: 14px;
+}
+.dd .lb-cost-basis dd {
+  margin: 3px 0 0;
+  font-size: 17px;
+  line-height: 1.4;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.dd .lb-city-cost {
+  margin-left: auto;
+}
+.dd .lb-title {
+  flex-wrap: wrap;
+}
+@container workspace (max-width: 840px) {
+  .dd .lb-blended {
+    grid-template-columns: 1fr 1.25fr;
+    gap: 12px;
+    padding: 14px 16px;
+  }
+  .dd .lb-cost-basis {
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+  .dd .lb-cost-basis dd {
+    font-size: 15px;
+  }
+}
+@container workspace (max-width: 565px) {
+  .dd .lb-blended {
+    grid-template-columns: 1fr;
+  }
+  .dd .lb-cost-basis {
+    padding: 12px 0 0;
+    border: none;
+    border-top: 1px solid var(--line);
+  }
+  .dd .lb-city-cost {
+    margin-left: 0;
+    width: 100%;
+  }
+  .dd .lb-title {
+    row-gap: 3px;
+  }
+  .dd .lb-cost-value button {
+    min-height: 32px;
+  }
+  .dd .lb-city-cost .lb-cost-main,
+  .dd .lb-cost-value {
+    gap: 6px;
+  }
+}
 .dd .lb-grid,
 .dd .ns-list {
   border: 1px solid var(--line);

@@ -1,4 +1,10 @@
-import { showCost, type Row, type Placement, type Delivery } from "./engine";
+import {
+  showCost,
+  type Row,
+  type Placement,
+  type Delivery,
+  type Business,
+} from "./engine";
 
 export type VideoCounts = {
   id: string;
@@ -271,6 +277,65 @@ export function leaderboard(
         ? -1
         : a.city.localeCompare(b.city),
   );
+}
+
+// Combine the underlying placements once after the board's filters. An ad
+// with spend but no shows still contributes to the blended booking cost.
+// Costs and conversions with no recorded spend are excluded together.
+export function blendedShowCost(entries: CreativeRow[]) {
+  let spend = 0,
+    booked = 0,
+    resolved = 0,
+    attended = 0,
+    future = 0,
+    withoutShows = 0,
+    missing = 0;
+  for (const entry of entries) {
+    for (const row of entry.rows) {
+      const n = row.now;
+      if (!n.spend && !n.leads && !n.booked) continue;
+      if (row.spendUnavailable || !n.spend) {
+        missing++;
+        continue;
+      }
+      spend += n.spend;
+      booked += n.booked;
+      resolved += n.resolved;
+      attended += n.attended;
+      future += n.future;
+      if (!n.attended) withoutShows += n.spend;
+    }
+  }
+  return {
+    spend,
+    booked,
+    resolved,
+    attended,
+    future,
+    withoutShows,
+    missing,
+    cpb: ratio(spend, booked),
+    cps: showCost(spend, booked, resolved, attended),
+  };
+}
+
+export type ShowTotals = ReturnType<typeof blendedShowCost>;
+export const showTargets: Partial<
+  Record<Business, { goal: number; limit: number }>
+> = {
+  hair: { goal: 16000, limit: 28000 },
+};
+export function showStatus(cost: number | null, business: Business) {
+  const target = showTargets[business];
+  if (!target || cost === null) return null;
+  const cents = Math.round(cost);
+  if (cents >= target.limit)
+    return {
+      tone: "high",
+      label: cents === target.limit ? "At limit" : "Over limit",
+    };
+  if (cents > target.goal) return { tone: "watch", label: "Above goal" };
+  return { tone: "good", label: "On target" };
 }
 
 export function formula(

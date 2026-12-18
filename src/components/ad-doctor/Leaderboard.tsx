@@ -17,6 +17,10 @@ import { type Feed, type Row } from "@/lib/ad-doctor/engine";
 import { activity, status, count } from "@/lib/ad-doctor/workspace";
 import {
   leaderboard,
+  blendedShowCost,
+  showStatus,
+  showTargets,
+  type ShowTotals,
   codeFor,
   cash,
   formula,
@@ -285,6 +289,82 @@ function Line({
   );
 }
 
+function BlendedCost({
+  stats,
+  business,
+  overall = false,
+  filtered = false,
+}: {
+  stats: ShowTotals;
+  business: Feed["business"];
+  overall?: boolean;
+  filtered?: boolean;
+}) {
+  const target = showTargets[business];
+  const status = showStatus(stats.cps, business);
+  const partial = stats.missing > 0;
+  const label = overall
+    ? filtered
+      ? "Filtered cost per show"
+      : "Overall cost per show"
+    : "Cost / show";
+  return (
+    <div
+      className={overall ? "lb-blended" : "lb-city-cost"}
+      data-tone={status?.tone}
+    >
+      <div className="lb-cost-main">
+        <span className="lb-cost-label">{label}</span>
+        <div className="lb-cost-value">
+          <ShowCost stats={stats} value={stats.cps} />
+          {status && <span className="lb-cost-status">{status.label}</span>}
+          {stats.cps === null && (
+            <span className="lb-cost-empty">
+              {partial && !stats.spend
+                ? "Spend unavailable"
+                : stats.resolved
+                  ? "No shows"
+                  : stats.booked
+                    ? "Awaiting results"
+                    : "No bookings"}
+            </span>
+          )}
+        </div>
+        {overall && target && (
+          <span className="lb-cost-target">
+            Goal ${target.goal / 100} · Limit ${target.limit / 100}
+          </span>
+        )}
+        {partial && !!stats.spend && (
+          <span className="lb-cost-partial">
+            {count(stats.missing, "ad")} excluded · missing spend
+          </span>
+        )}
+      </div>
+      {overall && (
+        <dl className="lb-cost-basis">
+          <div>
+            <dt>Spend</dt>
+            <dd>{partial && !stats.spend ? "—" : cash(stats.spend)}</dd>
+          </div>
+          <div>
+            <dt>Booked</dt>
+            <dd>{stats.booked}</dd>
+          </div>
+          <div>
+            <dt>Cost / booking</dt>
+            <dd>{cash(stats.cpb)}</dd>
+          </div>
+          <div>
+            <dt>Attended in period</dt>
+            <dd>{stats.attended}</dd>
+          </div>
+        </dl>
+      )}
+    </div>
+  );
+}
+
 export function Board({
   feed,
   rows,
@@ -389,6 +469,7 @@ export function Board({
     [visible, counts, all, sort, partner, term],
   );
   const items = groups.flatMap((g) => g.entries);
+  const byCity = !partner && !all && !video;
   const noWatch = items.every(
     (e) => e.stats.hook === null && e.stats.hold === null,
   );
@@ -454,6 +535,14 @@ export function Board({
           )}
         </div>
       </div>
+      {byCity && items.length > 0 && (
+        <BlendedCost
+          stats={blendedShowCost(items)}
+          business={feed.business}
+          overall
+          filtered={!!term}
+        />
+      )}
       {video && (
         <div className="lb-guide">
           <div>
@@ -496,6 +585,12 @@ export function Board({
                     {city}
                   </h2>
                   <small>{count(entries.length, "creative")}</small>
+                  {byCity && (
+                    <BlendedCost
+                      stats={blendedShowCost(entries)}
+                      business={feed.business}
+                    />
+                  )}
                 </div>
                 <div className="lb-grid">
                   <table

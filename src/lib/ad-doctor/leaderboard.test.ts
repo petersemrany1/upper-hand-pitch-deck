@@ -2,6 +2,8 @@ import { expect, test } from "bun:test";
 import { type Row, tally, diagnose } from "./engine";
 import {
   leaderboard,
+  blendedShowCost,
+  showStatus,
   priority,
   sortBy,
   creative,
@@ -324,4 +326,107 @@ test("Both directions clear to the outcome for the selected business, including 
       expect(sortBy(by, second, partner)).toEqual(base);
     }
   }
+});
+
+test("City and total costs pool spend and outcomes, including ads that booked nobody", () => {
+  const winner = row("1", "Melbourne", "shared");
+  Object.assign(winner.now, {
+    booked: 10,
+    leads: 12,
+    resolved: 10,
+    attended: 10,
+    shows: 10,
+    spend: 100000,
+  });
+  const expensive = row("2", "Perth", "shared");
+  expensive.now.spend = 88000;
+  const empty = row("3", "Melbourne");
+  Object.assign(empty.now, {
+    leads: 0,
+    booked: 0,
+    shows: 0,
+    attended: 0,
+    resolved: 0,
+    spend: 10000,
+  });
+  const groups = leaderboard([winner, empty, expensive], [], false, sort);
+  expect(blendedShowCost(groups[0].entries)).toMatchObject({
+    cps: 11000,
+    booked: 10,
+    spend: 110000,
+    withoutShows: 10000,
+  });
+  expect(blendedShowCost(groups[1].entries).cps).toBe(88000);
+  // $1,980 across 11 shows gives $180. Shared videos do not double count.
+  const all = groups.flatMap((g) => g.entries);
+  expect(blendedShowCost(all)).toMatchObject({
+    cps: 18000,
+    cpb: 18000,
+    attended: 11,
+  });
+  expect(
+    blendedShowCost(
+      leaderboard([winner, empty, expensive], [], true, sort)[0].entries,
+    ),
+  ).toEqual(blendedShowCost(all));
+});
+test("Pooled cost applies the existing resolved-visit rule before rounding", () => {
+  const first = row("1"),
+    second = row("2");
+  Object.assign(first.now, {
+    spend: 70000,
+    leads: 10,
+    booked: 7,
+    resolved: 7,
+    attended: 6,
+    shows: 6,
+  });
+  Object.assign(second.now, {
+    spend: 50000,
+    leads: 7,
+    booked: 5,
+    resolved: 1,
+    attended: 0,
+    shows: 0,
+    future: 4,
+  });
+  const x = blendedShowCost(
+    leaderboard([first, second], [], false, sort)[0].entries,
+  );
+  expect(x).toMatchObject({
+    spend: 120000,
+    booked: 12,
+    resolved: 8,
+    attended: 6,
+    future: 4,
+    cpb: 10000,
+  });
+  expect(cash(x.cps)).toBe("$133.33");
+});
+test("Unknown spend is disclosed, with both sides of its calculation excluded", () => {
+  const a = row("1"),
+    b = row("2");
+  b.spendUnavailable = true;
+  b.now.spend = 0;
+  const totals = (rows: Row[]) =>
+    blendedShowCost(leaderboard(rows, [], false, sort)[0].entries);
+  expect(totals([a, b])).toMatchObject({
+    missing: 1,
+    spend: 10000,
+    booked: 1,
+    cps: 10000,
+  });
+  expect(totals([b]).cps).toBeNull();
+  a.now.attended = a.now.shows = 0;
+  expect(totals([a])).toMatchObject({ cps: null, withoutShows: 10000 });
+  expect(blendedShowCost([]).cps).toBeNull();
+});
+test("Cost per show status uses the displayed cent and includes the limit", () => {
+  expect(showStatus(16000, "hair")?.tone).toBe("good");
+  expect(showStatus(16001, "hair")?.tone).toBe("watch");
+  expect(showStatus(27999, "hair")?.tone).toBe("watch");
+  expect(showStatus(28000, "hair")?.tone).toBe("high");
+  expect(showStatus(88000, "hair")?.tone).toBe("high");
+  expect(showStatus(null, "hair")).toBeNull();
+  expect(showStatus(28000, "partners")).toBeNull();
 });

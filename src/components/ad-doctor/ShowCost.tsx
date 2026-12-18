@@ -6,7 +6,7 @@ import type { Stats } from "@/lib/ad-doctor/engine";
 type Basis = Pick<
   Stats,
   "booked" | "spend" | "resolved" | "attended" | "future"
->;
+> & { withoutShows?: number; missing?: number };
 export function Breakdown({
   stats: x,
   value,
@@ -46,6 +46,15 @@ export function Breakdown({
           .
         </span>
       )}
+      {x.withoutShows !== undefined && x.withoutShows > 0 && (
+        <span>
+          Spend includes {cash(x.withoutShows)} from ads with no recorded shows
+          due in this period.
+        </span>
+      )}
+      {!!x.missing && (
+        <span>Ads missing spend and their bookings are excluded.</span>
+      )}
       {value !== null && (
         <>
           {x.resolved < x.booked && (
@@ -62,7 +71,9 @@ export function Breakdown({
         <span>
           {x.attended
             ? "Spend couldn’t be verified."
-            : "Cost appears once someone attends."}
+            : !x.spend && x.missing
+              ? "Spend unavailable."
+              : "Cost appears once someone attends."}
         </span>
       )}
     </span>
