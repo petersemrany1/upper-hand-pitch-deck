@@ -411,3 +411,111 @@ test("Only explicit internal checks and non-ad referrals are removed from firm a
   expect(report.totals.paid).toBe(0);
   expect(report.totals.amount).toBe(0);
 });
+
+import {
+  belongs,
+  cashView,
+  nextStep,
+  readView,
+  safeThumbnail,
+} from "./workspace";
+
+test("The URL preserves an ad, market and review group, including a long numeric Meta ID", () => {
+  const location = {
+    account: "hair",
+    view: "review",
+    market: "Sydney",
+    range: 0,
+    ad: "ad-120231041845480001",
+    group: "uncalled",
+    panel: "calls",
+    origin: "overview",
+  };
+  expect(readView(location)).toMatchObject(location);
+  const invalid = readView({
+    account: "partners",
+    view: "missed",
+    market: "Sydney",
+    range: -1,
+    ad: 12,
+    panel: "publish",
+    group: "delete",
+  });
+  expect(invalid.view).toBe("overview");
+  for (const field of [
+    invalid.market,
+    invalid.range,
+    invalid.ad,
+    invalid.panel,
+    invalid.group,
+  ])
+    expect(field).toBeUndefined();
+});
+
+test("The action opens only the enquiries without linked calls", () => {
+  const f = feed();
+  f.events.push(
+    ...["2", "3", "4"].map((id) => ({ ...lead(), lead: id, calls: [] })),
+  );
+  const [r] = compare(f, 30, "Sydney", "auto").rows,
+    step = nextStep(r, false, today);
+  expect(step).toMatchObject({
+    panel: "calls",
+    group: "uncalled",
+    button: "Review enquiries",
+  });
+  expect(
+    r.events.filter((e) => belongs(e, step.group!)).map((e) => e.lead),
+  ).toEqual(["2", "3", "4"]);
+});
+
+test("Pending appointments use Sydney calendar dates to distinguish a missing result from a future booking", () => {
+  for (const due of ["2026-12-16", "2026-12-17", "2026-12-19"]) {
+    const f = feed();
+    f.events = [{ ...lead(), booked: true, pending: true, due }];
+    const [r] = compare(f, 7, "", "auto").rows,
+      step = nextStep(r, false, today);
+    expect(step).toMatchObject({
+      panel: "calls",
+      group: "pending",
+      button: "Review bookings",
+    });
+    expect(step.title.includes("overdue")).toBe(due < today);
+    if (due >= today) expect(step.why).toContain(due.slice(-2) + " Dec");
+    expect(nextStep(r, true, today).button).toBe("Review applications");
+  }
+});
+
+test("A later attendance preserves the earlier missed visit for review", () => {
+  const recovered = {
+    ...lead(),
+    showed: true,
+    missed: false,
+    missedDates: ["2026-12-12"],
+  };
+  expect(belongs(recovered, "missed")).toBeTrue();
+  expect(belongs(recovered, "attended")).toBeTrue();
+  expect(tally([], [recovered]).misses).toBe(0);
+});
+test("After ad spend excludes staff costs and is withheld when a price or attribution is missing", () => {
+  const s = tally([spend()], [{ ...lead(), amount: 80000, renewal: 1900000 }]);
+  expect(cashView(s, false, false).value).toBe(80000 - 10000);
+  expect(s.contribution).toBe(80000 - 10000 - 4500);
+  expect(cashView(s, false, true).value).toBeNull();
+  expect(cashView({ ...s, amount: null }, false, false).value).toBeNull();
+  expect(cashView(s, true, false).value).toBe(1900000);
+});
+
+test("An invalid preview or a URL with credentials is never used as a thumbnail", () => {
+  const src = "https://scontent.example.fbcdn.net/ad.jpg?xyz=1";
+  expect(safeThumbnail(src)).toBe(src);
+  for (const bad of [
+    "http://fbcdn.net/x",
+    "https://notfbcdn.net/x",
+    src + "&ACCESS_TOKEN=a",
+    "https://x@facebook.com/x",
+    "javascript:alert(1)",
+    undefined,
+  ])
+    expect(safeThumbnail(bad)).toBeUndefined();
+});

@@ -89,9 +89,13 @@ export function Studio({
     [note, setNote] = useState(""),
     [result, setResult] = useState(""),
     [ext, setExt] = useState(""),
-    [brief, setBrief] = useState(""),
-    [angle, setAngle] = useState(""),
+    [briefs, setBriefs] = useState<Record<string, string>>({}),
+    [angles, setAngles] = useState<Record<string, string>>({}),
     [competitor, setCompetitor] = useState("");
+  // An answer may arrive after switching the source ad or leaving the studio.
+  const sourceKey = row?.key ?? "";
+  const brief = briefs[sourceKey] ?? "",
+    angle = angles[sourceKey] ?? "";
   const speak = useServerFn(voiceTake),
     [spoken, setSpoken] = useState(""),
     [voice, setVoice] = useState("");
@@ -217,14 +221,18 @@ export function Studio({
   return (
     <div ref={section}>
       <section className="dd-panel">
-        <h3>Next creative test</h3>
+        <h3>What to test next</h3>
         <p>{suggest(rows, business)}</p>
         {row && (
           <>
             <textarea
               maxLength={740}
               value={angle}
-              onChange={(e) => setAngle(e.target.value)}
+              aria-label="Script idea for this ad"
+              onChange={(e) => {
+                const text = e.target.value;
+                setAngles((prev) => ({ ...prev, [sourceKey]: text }));
+              }}
               placeholder="What angle should we explore? Leave blank for an original idea from your results."
             />
             <div className="dd-actions">
@@ -253,7 +261,7 @@ export function Studio({
                           : [],
                       },
                     });
-                    setBrief(script);
+                    setBriefs((prev) => ({ ...prev, [sourceKey]: script }));
                   })
                 }
               >
@@ -263,7 +271,7 @@ export function Studio({
                 <button
                   onClick={() => {
                     save(brief, "Brief", row);
-                    setNote("Saved to Decisions.");
+                    setNote("Saved to History.");
                   }}
                 >
                   Save script
@@ -343,7 +351,7 @@ export function Studio({
         </details>
       </section>
       <section className="dd-panel">
-        <h3>Footage</h3>
+        <h3>Build from your footage</h3>
         <p>
           Select clips from your Mac or a synced Drive folder.{" "}
           {features?.video

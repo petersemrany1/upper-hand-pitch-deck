@@ -3,6 +3,7 @@ import { FIRM_AD_ACCOUNT } from "../firm-ads";
 import { LEGAL_AD_ACCOUNT } from "@/legal/lib/legal-spend-import";
 import { type Business, type Placement, type Feed, cents } from "./engine";
 import { z } from "zod";
+import { safeThumbnail } from "./workspace";
 import { sydneyAccount } from "./evidence";
 const num = z.coerce.number().finite().nonnegative();
 const actions = z.array(z.object({ value: num })).optional();
@@ -25,6 +26,7 @@ const asset = z.object({
   creative: z
     .object({
       id: z.string(),
+      thumbnail_url: z.unknown().optional(),
       video_id: z.string().optional(),
       object_story_spec: z
         .object({
@@ -151,7 +153,8 @@ export async function inventory(b: Business) {
   const ads = await pages(
     id + "/ads",
     {
-      fields: "id,effective_status,creative{id,video_id,object_story_spec}",
+      fields:
+        "id,effective_status,creative{id,video_id,object_story_spec,thumbnail_url}",
       filtering: filters("effective_status"),
     },
     token,
@@ -163,6 +166,7 @@ export async function inventory(b: Business) {
       {
         live: a.effective_status === "ACTIVE",
         creative: a.creative?.id,
+        thumbnail: safeThumbnail(a.creative?.thumbnail_url),
         video:
           a.creative?.video_id ||
           a.creative?.object_story_spec?.video_data?.video_id,

@@ -1,13 +1,22 @@
 import { useEffect, useState, useMemo, useRef } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import {
-  Stethoscope,
-  RefreshCw,
-  ArrowUpRight,
+  ArrowLeft,
   ArrowRight,
   ChevronRight,
+  ArrowUp,
+  Sparkles,
+  CalendarDays,
+  ChevronDown,
+  SlidersHorizontal,
+  LayoutDashboard,
+  Layers,
+  PhoneMissed,
+  History,
+  Activity,
+  RefreshCw,
+  ArrowUpRight,
   Search,
-  MessageCircle,
   Scissors,
   AudioLines,
   Play,
@@ -58,17 +67,21 @@ const day = (s: string | null) =>
         timeZone: "UTC",
       })
     : "Unknown";
-const status = (r: Row) =>
-  r.live === true
-    ? "Active"
-    : r.live === false
-      ? "Not delivering"
-      : "Status unknown";
-const tag = (r: Row) => (
-  <span className={"dd-tag dd-" + r.move.action.split(" ")[0]}>
-    {r.move.action}
-  </span>
-);
+import { AdList, Outcome, Recommendation, Preview } from "./Overview";
+import {
+  activity,
+  belongs,
+  count,
+  status,
+  periodName,
+  groupNames,
+  nextStep,
+  type Range,
+  type View,
+  type Slice,
+  type Panel,
+  type Section,
+} from "@/lib/ad-doctor/workspace";
 type Entry = {
   ad: string;
   name: string;
@@ -110,49 +123,65 @@ function useJournal(owner: string, b: Business) {
   };
 }
 type Journal = ReturnType<typeof useJournal>;
-export function AdDoctor({ owner }: { owner: string }) {
-  const [business, setBusiness] = useState<Business>("hair");
+type RouterProps = {
+  state: View;
+  navigate: (next: View, replace?: boolean) => void;
+};
+export function AdDoctor({
+  owner,
+  state,
+  navigate,
+}: RouterProps & { owner: string }) {
+  const business = state.account ?? "hair";
   return (
     <div className="dd">
-      <header>
-        <div className="dd-h">
-          <span className="dd-icon">
-            <Stethoscope size={24} />
-          </span>
-          <h1>Ad Doctor</h1>
-        </div>
-        <nav aria-label="Business">
-          {(Object.keys(labels) as Business[]).map((b) => (
-            <button
-              key={b}
-              aria-pressed={business === b}
-              onClick={() => setBusiness(b)}
-            >
-              {labels[b]}
-            </button>
-          ))}
-        </nav>
-      </header>
-      <Area key={business} owner={owner} business={business} />
+      <Area
+        owner={owner}
+        state={state}
+        navigate={navigate}
+        business={business}
+        key={business}
+      />
     </div>
   );
 }
-function Area({ owner, business: b }: { owner: string; business: Business }) {
+function Area({
+  owner,
+  business: b,
+  state,
+  navigate,
+}: RouterProps & { owner: string; business: Business }) {
   const load = useServerFn(getDoctorFeed),
     journal = useJournal(owner, b);
   const [feed, setFeed] = useState<Feed | null>(null),
     [error, setError] = useState(""),
     [loading, setLoading] = useState(true),
     [refresh, setRefresh] = useState(0);
-  const [tab, setTab] = useState("Today"),
-    [key, setKey] = useState(""),
-    [days, setDays] = useState<(typeof windows)[number]>(30),
-    [goal, setGoal] = useState<Goal>("auto"),
-    [city, setCity] = useState(""),
-    [query, setQuery] = useState("");
-  const mountedStudio = useRef(false);
-  const anchor = useRef<HTMLDivElement>(null);
-  const [screen, setScreen] = useState("Evidence");
+  const [query, setQuery] = useState(""),
+    [filters, setFilters] = useState(false);
+  const tab = state.view ?? "overview",
+    days = state.range ?? 30,
+    city = state.market ?? "",
+    goal = state.goal ?? "auto",
+    screen = state.panel ?? "evidence",
+    group = state.group ?? "all";
+  const mountedStudio = useRef(false),
+    anchor = useRef<HTMLDivElement>(null);
+  const move = (patch: View, replace = false) =>
+    navigate({ ...state, ...patch }, replace);
+  const switchTab = (view: Section) =>
+    move({
+      view,
+      ad: undefined,
+      panel: undefined,
+      origin: undefined,
+      group: undefined,
+    });
+  const setPeriod = (range: Range) => move({ range, group: undefined }, true);
+  useEffect(() => {
+    anchor.current?.scrollIntoView({ block: "start" });
+    setFilters(false);
+  }, [tab, state.ad, screen, b]);
   useEffect(() => {
     let current = true;
     setLoading(true);
@@ -173,7 +202,7 @@ function Area({ owner, business: b }: { owner: string; business: Business }) {
     return () => {
       current = false;
     };
-  }, [refresh, b, load]);
+  }, [load, refresh, b]);
   useEffect(() => {
     const timer = setInterval(
       () => {
@@ -189,26 +218,34 @@ function Area({ owner, business: b }: { owner: string; business: Business }) {
   );
   const rows = report?.rows ?? [],
     total = report?.totals,
-    r =
-      (tab === "Review" || tab === "Creative studio") && key
-        ? rows.find((x) => x.key === key)
-        : rows[0];
-  const partner = b === "partners",
-    cities = [...new Set(feed?.ads.map((x) => x.city).filter(Boolean))].sort();
-  const noShows = rows
+    partner = b === "partners";
+  const r = state.ad ? rows.find((a) => "ad-" + a.key === state.ad) : rows[0];
+  const cities = [
+    ...new Set(feed?.ads.map((a) => a.city).filter(Boolean)),
+  ].sort();
+  const missedVisits = rows
     .flatMap((a) =>
-      a.events
-        .filter((e) => e.missedDates.length || e.missed)
-        .map((e) => ({ a, e })),
+      a.events.filter((e) => belongs(e, "missed")).map((e) => ({ a, e })),
     )
     .sort((a, b) => b.e.day.localeCompare(a.e.day));
-  const open = (a: Row, page = "Evidence") => {
-    setKey(a.key);
-    setScreen(page);
-    setTab("Review");
-    anchor.current?.scrollIntoView({ block: "start" });
-  };
-  const save = (text: string, kind: Entry["kind"], a?: Row) =>
+  const noShows = missedVisits.filter(({ e }) => e.missed);
+  const rebooked = missedVisits.filter(({ e }) => !e.missed);
+  const open = (a: Row, panel: Panel = "evidence", group: Slice = "all") =>
+    move({
+      view: "review",
+      ad: "ad-" + a.key,
+      panel,
+      group,
+      origin: tab === "review" ? state.origin : tab === "studio" ? "ads" : tab,
+    });
+  const studio = (a: Row) =>
+    move({
+      view: "studio",
+      ad: "ad-" + a.key,
+      panel: undefined,
+      group: undefined,
+    });
+  const save: Save = (text, kind, a) =>
     journal.save({
       ad: a?.key ?? "",
       name: a?.name ?? labels[b],
@@ -217,268 +254,267 @@ function Area({ owner, business: b }: { owner: string; business: Business }) {
       kind,
       stats: a?.now,
     });
-  const options = [
-    "Today",
-    "All ads",
-    ...(!partner ? ["No-shows"] : []),
-    "Creative studio",
-    "Decisions",
+  const options: [Section, string, typeof LayoutDashboard][] = [
+    ["overview", "Overview", LayoutDashboard],
+    ["ads", "Ads", Layers],
+    ...(!partner
+      ? [
+          ["missed", "No-shows", PhoneMissed] as [
+            Section,
+            string,
+            typeof LayoutDashboard,
+          ],
+        ]
+      : []),
+    ["studio", "Creative studio", Scissors],
+    ["history", "History", History],
   ];
-  const switchTab = (name: string) => {
-    setTab(name);
-    setQuery("");
-  };
-  const fix = (fn: () => void) => {
-    fn();
-    if (tab === "Review") setTab("Today");
-    setKey("");
-  };
+  const filterCount = Number(!!city) + Number(goal !== "auto");
+  const top = rows.find(activity);
+  const warning = report?.warnings.length ?? 0;
+  const goBack = state.origin ?? "ads";
   return (
-    <>
-      <div className="dd-tabs" ref={anchor}>
-        {options.map((x) => (
-          <button key={x} onClick={() => switchTab(x)} aria-pressed={x === tab}>
-            {x}
-            {x === "No-shows" && noShows.length > 0
-              ? " · " + noShows.length
-              : ""}
-          </button>
-        ))}
-      </div>
-      <div className="dd-tools">
-        <select
-          aria-label="Analysis period"
-          value={days}
-          onChange={(e) =>
-            fix(() => setDays(Number(e.target.value) as typeof days))
-          }
-        >
-          {windows.map((d) => (
-            <option key={d} value={d}>
-              {d === 0 || d === 1 ? periods(d) : "Last " + periods(d)}
-            </option>
-          ))}
-        </select>
-        {!!cities.length && (
+    <div ref={anchor} className="dd-inner">
+      <header>
+        <div className="dd-brand">
+          <span className="dd-mark">
+            <Activity size={23} strokeWidth={2.2} />
+          </span>
+          <h1>Ad Doctor</h1>
+        </div>
+        <label className="dd-business">
           <select
-            aria-label="Market"
-            value={city}
-            onChange={(e) => fix(() => setCity(e.target.value))}
+            aria-label="Business"
+            value={b}
+            onChange={(e) =>
+              navigate({ account: e.target.value as Business, range: days })
+            }
           >
-            <option value="">All markets</option>
-            {cities.map((c) => (
-              <option key={c}>{c}</option>
+            {(Object.keys(labels) as Business[]).map((business) => (
+              <option key={business} value={business}>
+                {labels[business]}
+              </option>
             ))}
           </select>
-        )}
-        <select
-          aria-label="Goal for this decision"
-          value={goal}
-          onChange={(e) => setGoal(e.target.value as Goal)}
-        >
-          {Object.entries(goals).map(([k, v]) => (
-            <option key={k} value={k}>
-              {v}
-            </option>
-          ))}
-        </select>
-        <button
-          className="dd-refresh"
-          disabled={loading}
-          onClick={() => setRefresh((x) => x + 1)}
-        >
-          <RefreshCw size={15} className={loading ? "dd-spin" : ""} />
-          {loading ? "Checking…" : "Refresh"}
-        </button>
-      </div>
+          <ChevronDown size={16} />
+        </label>
+        <div className="dd-tools">
+          <label className="dd-dates">
+            <CalendarDays size={16} />
+            <select
+              aria-label="Analysis period"
+              value={days}
+              onChange={(e) => setPeriod(Number(e.target.value) as Range)}
+            >
+              {windows.map((d) => (
+                <option value={d} key={d}>
+                  {periodName(d)}
+                </option>
+              ))}
+            </select>
+            <ChevronDown size={14} />
+          </label>
+          <button
+            className="dd-filter"
+            aria-expanded={filters}
+            onClick={() => setFilters(!filters)}
+          >
+            <SlidersHorizontal size={15} />
+            {city || "Filters"}
+            {filterCount && !city ? " · " + filterCount : ""}
+          </button>
+          <button
+            className="dd-reload"
+            aria-label="Refresh results"
+            title="Refresh results"
+            disabled={loading}
+            onClick={() => setRefresh((x) => x + 1)}
+          >
+            <RefreshCw size={16} className={loading ? "dd-spin" : ""} />
+          </button>
+        </div>
+      </header>
+      {filters && (
+        <div className="dd-filter-panel">
+          {!!cities.length && (
+            <label>
+              Market
+              <select
+                value={city}
+                onChange={(e) =>
+                  move(
+                    {
+                      market: e.target.value || undefined,
+                      view: tab === "review" ? "overview" : tab,
+                      ad: undefined,
+                      group: undefined,
+                    },
+                    true,
+                  )
+                }
+              >
+                <option value="">All markets</option>
+                {cities.map((c) => (
+                  <option key={c}>{c}</option>
+                ))}
+              </select>
+            </label>
+          )}
+          <label>
+            Optimise for
+            <select
+              value={goal}
+              onChange={(e) => move({ goal: e.target.value as Goal }, true)}
+            >
+              {Object.entries(goals).map(([k, v]) => (
+                <option key={k} value={k}>
+                  {k === "auto"
+                    ? "Best next step"
+                    : k === "volume" && partner
+                      ? "Paying partners"
+                      : v}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button
+            onClick={() => move({ market: undefined, goal: undefined }, true)}
+          >
+            Reset
+          </button>
+          <button className="dd-main" onClick={() => setFilters(false)}>
+            Done
+          </button>
+        </div>
+      )}
+      <nav aria-label="Ad Doctor" className="dd-tabs">
+        {options.map(([v, label, Icon]) => (
+          <button
+            key={v}
+            onClick={() => switchTab(v)}
+            aria-current={
+              (tab === "review" ? "ads" : tab) === v ? "page" : undefined
+            }
+          >
+            <Icon size={16} />
+            {label}
+            {v === "missed" && noShows.length > 0 && (
+              <span>{noShows.length}</span>
+            )}
+          </button>
+        ))}
+      </nav>
       {feed?.reviewError && (
         <div className="dd-warn">
-          Saved reviews are unavailable. Showing current activity only.
+          Saved reviews are unavailable. Showing current activity.
         </div>
       )}
       {journal.error && <p role="alert">{journal.error}</p>}
       {error && (
-        <div className="dd-warn" role="alert">
-          <AlertTriangle size={17} />
-          <div>
-            <strong>Report unavailable</strong>
-            <p>{error}</p>No figures or decisions have been substituted.
-          </div>
+        <div role="alert" className="dd-warn">
+          <AlertTriangle size={17} /> <strong>Couldn’t load this report</strong>
+          <p>{error}</p>
+          <button onClick={() => setRefresh((x) => x + 1)}>Try again</button>
         </div>
       )}
       {loading && !feed && (
-        <p className="dd-load" role="status">
-          <LoaderCircle className="dd-spin" /> Checking spend, calls and
-          bookings across available history…
-        </p>
+        <div className="dd-skeleton" role="status">
+          <LoaderCircle size={20} className="dd-spin" /> Comparing spend, calls
+          and bookings…
+        </div>
       )}
-      {feed && report && (
-        <details className={report.warnings.length ? "dd-warn" : "dd-range"}>
-          <summary>
-            {report.warnings.length
-              ? "Review coverage · " + report.warnings[0]
-              : "Available spend · " +
-                day(feed.start) +
-                " – " +
-                day(feed.end) +
-                " · Sydney"}
-          </summary>
-          <p>
-            Spend records from {day(feed.start)} through {day(feed.end)}.{" "}
-            {feed.lastDelivery && feed.lastDelivery !== feed.end && (
-              <>Last delivery was {day(feed.lastDelivery)}. </>
-            )}
-            Today can change. The first import may be later than the first
-            campaign. Results follow the enquiry date, including later outcomes.
-            Only matched enquiries are counted.
-          </p>
-          {report.warnings.slice(1).map((t) => (
-            <p key={t}>{t}</p>
-          ))}
-          {report.unmatched.leads > 0 && (
-            <p>
-              Excluded from ad results · {report.unmatched.leads} enquiries,{" "}
-              {report.unmatched.booked} booked,{" "}
-              {partner
-                ? report.unmatched.signed +
-                  " signed and " +
-                  report.unmatched.paid +
-                  " signed and paid"
-                : report.unmatched.shows + " attended"}
-              . Check original ad IDs before assigning these outcomes.
-            </p>
-          )}
-          {!!feed.gaps.length && (
-            <p>{feed.gaps.length} unverified dates in the full history.</p>
-          )}
-          <p>
-            {partner
-              ? "Receipts include recorded payments only. Repeat orders are shown separately. Appointment fees belong to the delivery report and must not be added to receipts."
-              : "Estimated contribution = attendance fees − ad spend − allocated wages − booking bonuses. Untracked costs, overheads, credits and refunds can change the result. No-show fees are zero. Unknown sale outcomes stay unknown."}
-          </p>
-          <p>
-            Spend changes require review. Comparisons use ads from the same
-            campaign and market. Wide or overlapping conversion ranges call for
-            caution. A saved plan does not change Meta. Live adjustments require
-            a separate approval.
-          </p>
-        </details>
-      )}
-      {feed && total && tab === "Today" && (
+      {feed && report && !!warning && <Coverage feed={feed} report={report} />}
+      {feed && report && total && tab === "overview" && (
         <>
-          <div className="dd-kpis">
-            {[
-              ["Ad spend", money(total.spend)],
-              ["Enquiries", total.leads.toLocaleString()],
-              [
-                partner ? "Signed & paid" : "Attended",
-                partner ? total.paid : total.shows,
-              ],
-              [
-                partner ? "Payments recorded" : "Show value",
-                money(total.amount),
-              ],
-              [
-                partner ? "Paid repeat orders" : "Est. contribution",
-                partner
-                  ? money(total.repeatValue)
-                  : money(report!.warnings.length ? null : total.contribution),
-              ],
-            ].map(([label, value]) => (
-              <div key={label}>
-                <small>{label}</small>
-                <b>{value}</b>
-              </div>
-            ))}
-          </div>
-          {partner && total.signed > total.paid && (
-            <p>
-              {total.signed} marked signed − {total.paid} with verified payments
-              ={" "}
-              <strong>
-                {total.signed - total.paid} awaiting payment checks
-              </strong>
-              . Only linked receipts count towards paid results.
-            </p>
-          )}
-          {!partner &&
-            total.labour === null &&
-            total.amount !== null &&
-            !report!.warnings.length && (
-              <p>
-                {money(total.amount)} show value − {money(total.spend)} ad spend
-                = <strong>{money(total.amount - total.spend)}</strong> before
-                labour, bonuses and overheads. Some staff costs are missing.
-              </p>
-            )}
-          {r ? (
-            <>
-              <section className="dd-hero">
-                <div className="dd-meta">
-                  <span>FIRST PRIORITY</span>
-                  <span>{r.move.basis}</span>
+          <div className="dd-home">
+            <section className="dd-focus">
+              {top ? (
+                <Recommendation
+                  ad={top}
+                  feed={feed}
+                  act={(s) =>
+                    s.panel === "studio"
+                      ? studio(top)
+                      : open(top, s.panel, s.group)
+                  }
+                  details={() => open(top)}
+                />
+              ) : (
+                <div className="dd-lead">
+                  <div className="dd-eyebrow">
+                    <Sparkles size={16} /> Astra’s recommendation
+                  </div>
+                  <h2>No activity in this period</h2>
+                  <p>
+                    {feed.lastDelivery
+                      ? "Last recorded delivery was " +
+                        day(feed.lastDelivery) +
+                        ". "
+                      : ""}
+                    Check the earlier runs before deciding what to restart.
+                  </p>
+                  <div className="dd-actions">
+                    {days !== 0 && (
+                      <button className="dd-go" onClick={() => setPeriod(0)}>
+                        Show full history <ArrowRight size={15} />
+                      </button>
+                    )}
+                    {city && (
+                      <button
+                        className="dd-text"
+                        onClick={() => move({ market: undefined })}
+                      >
+                        All markets
+                      </button>
+                    )}
+                  </div>
                 </div>
-                <h2>{r.move.title}</h2>
-                <strong>{r.name}</strong>
-                <p>{r.move.why}</p>
-                <p>{r.move.next}</p>
-                {r.videoTest && <p>Video review · {r.videoTest}</p>}
-                <div className="dd-actions">
-                  <button className="dd-main" onClick={() => open(r)}>
-                    See the evidence <ArrowRight size={16} />
-                  </button>
-                  <button onClick={() => open(r, "Ask")}>
-                    <MessageCircle size={16} />
-                    Question this
-                  </button>
-                </div>
-              </section>
-              <div className="dd-between">
-                <h3>Other ads to review</h3>
-                <button onClick={() => switchTab("All ads")}>
-                  See all {rows.length}
-                  <ChevronRight size={15} />
-                </button>
-              </div>
-              <List rows={rows.slice(1, 6)} open={open} partner={partner} />
-            </>
-          ) : (
-            <p>No ads available for this market.</p>
-          )}
-        </>
-      )}
-      {tab === "All ads" && feed && (
-        <>
-          <label className="dd-search">
-            <Search size={16} />
-            <input
-              aria-label="Find ads"
-              placeholder="Find a name, campaign or ID"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              )}
+              {r && (
+                <Ask
+                  key={[days, city, goal].join("|")}
+                  {...{ r, b, days, goal, journal, save }}
+                  market={city}
+                  overview
+                />
+              )}
+            </section>
+            <Outcome
+              total={total}
+              feed={feed}
+              from={report.from}
+              guarded={!!warning}
+              goMissed={() => switchTab("missed")}
             />
-          </label>
-          <List
-            rows={rows.filter((a) =>
-              [a.name, a.campaign, a.id, a.set]
-                .join(" ")
-                .toLowerCase()
-                .includes(query.toLowerCase()),
-            )}
-            open={open}
-            partner={partner}
-          />
+          </div>
         </>
       )}
-      {tab === "No-shows" && feed && (
-        <>
-          <h3>Missed appointments</h3>
-          <p>
-            Each row is an enquiry. Open it to hear calls and check what
-            happened before the appointment.
-          </p>
-          {noShows.length === 0 && (
-            <p>No linked no-shows for the selected enquiries.</p>
+      {feed && (tab === "ads" || tab === "overview") && (
+        <AdList
+          rows={rows}
+          full={tab === "ads"}
+          query={query}
+          search={setQuery}
+          expand={() => switchTab("ads")}
+          open={(a) => open(a)}
+          partner={partner}
+        />
+      )}
+      {tab === "missed" && feed && (
+        <section>
+          <div className="dd-bar">
+            <h3>
+              Missed appointments <span>{noShows.length}</span>
+            </h3>
+          </div>
+          <p>Open an enquiry to check the call before the missed visit.</p>
+          {!noShows.length && (
+            <div className="dd-empty">
+              No unresolved no-shows for enquiries in this period.
+              {days !== 0 && (
+                <button onClick={() => setPeriod(0)}>Check full history</button>
+              )}
+            </div>
           )}
           {noShows.map(({ a, e }) => (
             <Case
@@ -486,109 +522,145 @@ function Area({ owner, business: b }: { owner: string; business: Business }) {
               event={e}
               b={b}
               name={a.name}
-              analysis={feed?.features?.calls}
+              analysis={feed.features?.calls}
             />
           ))}
-        </>
+          {!!rebooked.length && (
+            <details className="dd-range">
+              <summary>
+                Also missed a visit, then rebooked or attended (
+                {rebooked.length})
+              </summary>
+              {rebooked.map(({ a, e }) => (
+                <Case
+                  key={e.lead}
+                  event={e}
+                  b={b}
+                  name={a.name}
+                  analysis={feed.features?.calls}
+                />
+              ))}
+            </details>
+          )}
+        </section>
       )}
-      {tab === "Review" && r && feed && (
+      {tab === "review" && feed && !r && (
+        <div className="dd-empty">
+          This ad isn’t in this selection.
+          <button onClick={() => switchTab("ads")}>Find an ad</button>
+        </div>
+      )}
+      {tab === "review" && feed && r && (
         <article className="dd-review" key={r.key}>
-          <button className="dd-back" onClick={() => switchTab("All ads")}>
-            ← All ads
+          <button className="dd-back" onClick={() => switchTab(goBack)}>
+            <ArrowLeft size={15} />
+            Back to {options.find((x) => x[0] === goBack)?.[1]}
           </button>
-          <div className="dd-between">
-            <h2>{r.name}</h2>
-            {tag(r)}
-          </div>
-          <p>
-            {r.campaign} · {r.set} · {status(r)} · {r.id || "No ID"}
-          </p>
-          <div className="dd-actions">
-            {["Evidence", "Calls", "Ask", "Plan"].map((x) => (
-              <button
-                key={x}
-                aria-pressed={screen === x}
-                onClick={() => setScreen(x)}
-              >
-                {x}
-              </button>
-            ))}
-            <button onClick={() => switchTab("Creative studio")}>
+          <div className="dd-review-title">
+            <Preview ad={r} />
+            <div>
+              <h2>{r.name}</h2>
+              <small>
+                {[status(r), r.campaign, r.set === r.name ? "" : r.set]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </small>
+            </div>
+            <button onClick={() => studio(r)}>
               <Scissors size={15} />
               Make variation
             </button>
           </div>
-          {screen === "Evidence" && (
+          <div className="dd-segments">
+            {(
+              [
+                ["evidence", "Results"],
+                ["calls", partner ? "Applications" : "Enquiries"],
+                ["ask", "Ask Astra"],
+                ["plan", "Plan"],
+              ] as [Panel, string][]
+            ).map(([v, label]) => (
+              <button
+                key={v}
+                aria-pressed={screen === v}
+                onClick={() => move({ panel: v, group: undefined }, true)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          {screen === "evidence" && (
             <Evidence
               r={r}
               feed={feed}
-              open={(a) => {
-                setCity("");
-                open(a);
-              }}
+              open={(a) =>
+                move({
+                  market: undefined,
+                  ad: "ad-" + a.key,
+                  panel: "evidence",
+                  group: undefined,
+                })
+              }
               days={days}
               warnings={report!.warnings}
             />
           )}
-          {screen === "Calls" && (
-            <>
-              <p>
-                Topics are mentions in available call notes or transcripts.
-                Listen to confirm context. A mention alone cannot establish why
-                somebody missed an appointment.
-              </p>
-              {r.events
-                .slice()
-                .sort(
-                  (a, b) =>
-                    Number(b.missed) - Number(a.missed) ||
-                    b.day.localeCompare(a.day),
-                )
-                .map((e) => (
-                  <Case
-                    analysis={feed.features?.calls}
-                    key={e.lead}
-                    event={e}
-                    b={b}
-                    name={
-                      e.showed
-                        ? "Attended"
-                        : e.missed
-                          ? "Missed"
-                          : e.booked
-                            ? "Booked"
-                            : "Enquiry"
-                    }
-                  />
-                ))}
-              {!r.events.length && <p>No matched calls for this period.</p>}
-            </>
+          {screen === "calls" && (
+            <Enquiries
+              {...{ r, feed, group }}
+              choose={(group) => move({ group }, true)}
+            />
           )}
-          {screen === "Ask" && <Ask {...{ r, b, days, goal, journal, save }} />}
-          {screen === "Plan" && (
+          {screen === "ask" && (
+            <Ask
+              key={[r.key, days, goal].join("|")}
+              {...{ r, b, days, goal, journal, save }}
+              market={city}
+            />
+          )}
+          {screen === "plan" && (
             <Plan
               r={r}
               feed={feed}
               save={save}
-              done={() => setTab("Decisions")}
+              done={() => switchTab("history")}
             />
           )}
         </article>
       )}
-      <div hidden={tab !== "Creative studio"}>
-        {(tab === "Creative studio" || mountedStudio.current) && (
+      <div hidden={tab !== "studio"}>
+        {tab === "studio" && feed && (
+          <div className="dd-bar">
+            <h3>Creative studio</h3>
+            {!!rows.length && (
+              <select
+                aria-label="Source ad"
+                value={r?.key ?? ""}
+                onChange={(e) => move({ ad: "ad-" + e.target.value }, true)}
+              >
+                {!r && <option value="">Choose an ad</option>}
+                {rows.map((a) => (
+                  <option key={a.key} value={a.key}>
+                    {a.name} · {a.city || a.set}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+        )}
+        {(tab === "studio" || mountedStudio.current) && (
           <Studio
             features={feed?.features}
             business={b}
             row={r}
             rows={rows}
             save={save}
-            active={tab === "Creative studio"}
+            active={tab === "studio"}
             mounted={mountedStudio}
           />
         )}
       </div>
-      {tab === "Decisions" && (
+      {tab === "history" && (
         <>
           {!!feed?.reports?.length && (
             <>
@@ -604,7 +676,7 @@ function Area({ owner, business: b }: { owner: string; business: Business }) {
               ))}
             </>
           )}
-          <h3>What changed</h3>
+          <h3>Your plans, notes and results</h3>
           <p>
             Saved in this browser for your account and this business. A plan is
             a draft. Record the result after you act on it.
@@ -666,7 +738,7 @@ function Area({ owner, business: b }: { owner: string; business: Business }) {
                   </>
                 )}
                 {a && (
-                  <button onClick={() => open(a, "Plan")}>
+                  <button onClick={() => open(a, "plan")}>
                     Review outcome <ChevronRight size={15} />
                   </button>
                 )}
@@ -675,49 +747,145 @@ function Area({ owner, business: b }: { owner: string; business: Business }) {
           })}
         </>
       )}
-    </>
+      {feed && report && !warning && <Coverage feed={feed} report={report} />}
+    </div>
   );
 }
-function List({
-  rows,
-  open,
-  partner,
+function Coverage({
+  feed,
+  report,
 }: {
-  rows: Row[];
-  open: (r: Row) => void;
-  partner: boolean;
+  feed: Feed;
+  report: ReturnType<typeof compare>;
 }) {
-  if (!rows.length) return <p>No other ads in this view.</p>;
+  const u = report.unmatched,
+    w = report.warnings,
+    partner = feed.business === "partners";
   return (
-    <div className="dd-list">
-      {rows.map((a) => (
-        <button key={a.key} onClick={() => open(a)}>
-          <span>
-            <b>{a.name}</b>
-            <small>
-              {a.city || a.campaign} · {status(a)}
-            </small>
-          </span>
-          <span>
-            <b>{money(a.now.spend)}</b>
-            <small>Spend</small>
-          </span>
-          <span>
-            <b>
-              {a.now.leads} / {a.now.booked} /{" "}
-              {partner ? a.now.paid : a.now.shows}
-            </b>
-            <small>Leads / booked / {partner ? "paid" : "shows"}</small>
-          </span>
-          <span>
-            <b>{money(a.now.amount)}</b>
-            <small>{partner ? "Recorded" : "Show value"}</small>
-          </span>
-          {tag(a)}
-          <ChevronRight size={17} />
-        </button>
+    <details className={w.length ? "dd-warn" : "dd-range"}>
+      <summary>
+        {w.length
+          ? w[0]
+          : "Data and calculations · " +
+            day(feed.start) +
+            " – " +
+            day(feed.end)}
+      </summary>
+      <p>
+        Available spend from {day(feed.start)} to {day(feed.end)} in Sydney
+        time.{" "}
+        {feed.lastDelivery && feed.lastDelivery !== feed.end
+          ? "Last delivery was " + day(feed.lastDelivery) + ". "
+          : ""}
+        Today’s numbers can change. Earlier ads may predate the first import.
+      </p>
+      {w.slice(1).map((t) => (
+        <p key={t}>{t}</p>
       ))}
-    </div>
+      {u.leads > 0 && (
+        <p>
+          Excluded from ad totals until an ad ID can be confirmed · {u.leads}{" "}
+          enquiries, {u.booked} booked,{" "}
+          {partner
+            ? u.signed + " signed, " + u.paid + " paid"
+            : u.shows + " attended"}
+          .
+        </p>
+      )}
+      {!!feed.gaps.length && (
+        <p>{count(feed.gaps.length, "unverified date")} in the full history.</p>
+      )}
+      <p>
+        Results follow the enquiry date. Only matched enquiries count.{" "}
+        {partner
+          ? "Receipts and paid repeat orders are separate from attendance fees."
+          : "Estimated contribution is attendance fees minus ad spend, estimated wages and bonuses. Overheads, refunds, credits and other costs can change the result."}{" "}
+        Reviewing an ad or saving a plan makes no change in Meta.
+      </p>
+    </details>
+  );
+}
+function Enquiries({
+  r,
+  feed,
+  group,
+  choose,
+}: {
+  r: Row;
+  feed: Feed;
+  group: Slice;
+  choose: (g: Slice) => void;
+}) {
+  const partner = feed.business === "partners",
+    groups: Slice[] = partner
+      ? ["all", "uncalled", "booked", "pending", "paid"]
+      : ["all", "uncalled", "booked", "attended", "missed", "pending"];
+  const items = r.events
+    .filter((e) => belongs(e, group))
+    .sort((a, b) =>
+      group === "pending"
+        ? (a.due || "~").localeCompare(b.due || "~")
+        : Number(b.missed) - Number(a.missed) || b.day.localeCompare(a.day),
+    );
+  return (
+    <section>
+      <div className="dd-bar">
+        <h3>
+          {groupNames[group]} <span>{items.length}</span>
+        </h3>
+        <select
+          aria-label="Filter enquiries"
+          value={group}
+          onChange={(e) => choose(e.target.value as Slice)}
+        >
+          {groups.map((g) => (
+            <option key={g} value={g}>
+              {groupNames[g]} ({r.events.filter((e) => belongs(e, g)).length})
+            </option>
+          ))}
+        </select>
+      </div>
+      <p>
+        {group === "uncalled"
+          ? "Open the enquiry and check the timeline. A missing call link can also mean the call was logged elsewhere."
+          : group === "pending"
+            ? partner
+              ? "Confirm the payment against the signed agreement."
+              : "Check the appointment date and record the outcome after the visit."
+            : group === "missed"
+              ? "Listen to the call before the missed appointment first."
+              : "Select an enquiry for its call history and recorded topics."}
+      </p>
+      {!items.length && (
+        <div className="dd-empty">
+          No enquiries match this selection.
+          {group !== "all" && (
+            <button onClick={() => choose("all")}>See all enquiries</button>
+          )}
+        </div>
+      )}
+      {items.map((e) => (
+        <Case
+          key={e.lead}
+          event={e}
+          analysis={feed.features?.calls}
+          b={feed.business}
+          name={
+            e.paid
+              ? "Paid"
+              : e.signed
+                ? "Signed"
+                : e.showed
+                  ? "Attended"
+                  : e.missed
+                    ? "Missed"
+                    : e.booked
+                      ? "Booked"
+                      : "Enquiry"
+          }
+        />
+      ))}
+    </section>
   );
 }
 
@@ -748,8 +916,8 @@ function Evidence({
   return (
     <>
       <section className="dd-panel">
-        <h3>{r.move.title}</h3>
-        <p>{r.move.why}</p>
+        <h3>{nextStep(r, p, feed.today).title}</h3>
+        <p>{nextStep(r, p, feed.today).why}</p>
         <p>{r.move.next}</p>
         {r.videoTest && <p>Video review · {r.videoTest}</p>}
         {r.id && (
@@ -783,7 +951,7 @@ function Evidence({
         {note && <p>{note}</p>}
         {src && <video className="dd-video" controls playsInline src={src} />}
       </section>
-      <h3>Compare the runs</h3>
+      <h3>Recent results and full history</h3>
       <div className="dd-scroll">
         <table>
           <thead>
@@ -825,7 +993,7 @@ function Evidence({
         </table>
       </div>
       <section className="dd-panel">
-        <h3>{p ? "Cash received" : "What BOLD keeps"}</h3>
+        <h3>{p ? "Cash received" : "Fees and costs"}</h3>
         {p ? (
           <p>
             {a.paid} signed and paying partners. Recorded payments{" "}
@@ -923,12 +1091,34 @@ function Case({
       onToggle={(x) => setShown(x.currentTarget.open)}
     >
       <summary>
-        {name} · {day(e.day)} · {e.calls.length} calls{" "}
-        {e.missedDates.length > 0 && "· Missed " + e.missedDates.join(", ")}{" "}
-        {e.showed && e.missedDates.length > 0 && "· Later attended"}
+        <strong>
+          {name} #{e.lead.slice(-6).toUpperCase()}
+        </strong>{" "}
+        · {day(e.day)} · {count(e.calls.length, "call")}{" "}
+        {e.due && "· Appointment " + day(e.due)}
+        {e.missedDates.length > 0 &&
+          "· Missed " + e.missedDates.map(day).join(", ")}
+        {e.showed && e.missedDates.length > 0 && " · Later attended"}
       </summary>
       {shown && (
         <>
+          {!e.clinicEnquiry && (
+            <a
+              target="_blank"
+              rel="noreferrer"
+              href={
+                (b === "partners"
+                  ? "/crm?biz=legal&firm="
+                  : b === "legal"
+                    ? "/sales-call?biz=legal&lead="
+                    : "/sales-call?biz=hair&leadId=") +
+                encodeURIComponent(e.lead)
+              }
+            >
+              {b === "partners" ? "Open application" : "Open enquiry"}
+              <ArrowUpRight size={14} />
+            </a>
+          )}
           {!!e.missedDates.length && (
             <aside>
               <p>
@@ -1057,41 +1247,84 @@ function Ask({
   goal,
   journal,
   save,
+  market,
+  overview = false,
 }: {
   r: Row;
   b: Business;
-  days: (typeof windows)[number];
+  days: Range;
   goal: Goal;
   journal: Journal;
   save: Save;
+  market: string;
+  overview?: boolean;
 }) {
   const ask = useServerFn(askDoctor),
     [q, setQ] = useState(""),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
-    [chat, setChat] = useState<string[]>([]);
+    [chat, setChat] = useState<{ question: string; answer: string }[]>([]),
+    [saved, setSaved] = useState(false);
   const notes = journal.entries.filter(
-    (x) => x.ad === r.key && ["Correction", "Result"].includes(x.kind),
+    (x) =>
+      (overview || x.ad === r.key) && ["Correction", "Result"].includes(x.kind),
   );
-  async function submit(text: string) {
+  const prompts = overview
+    ? [
+        [
+          "What should I do today?",
+          "Across these ads, what is the single best thing to do today? Check all available history, calls, spend and pending results first.",
+        ],
+        [
+          "Which ad should I bring back?",
+          "Which earlier ad is worth trying again? Compare similar uploads, spend and confirmed results. Say if none qualify.",
+        ],
+        [
+          "What should I film?",
+          "What one new hook should I film based on these results? Give me the actual words and how to test it.",
+        ],
+      ]
+    : [
+        [
+          "Why this recommendation?",
+          "Why is this the best action for this ad? What would change your mind?",
+        ],
+        [
+          "Ad or follow-up?",
+          "Is the problem this ad or the follow-up? Cite the call evidence and gaps.",
+        ],
+        [
+          "Compare older ads",
+          "Compare earlier uploads against this ad and explain what changed.",
+        ],
+      ];
+  async function submit(text: string, label = text) {
+    if (busy || !text.trim()) return;
     setBusy(true);
     setError("");
+    setSaved(false);
     try {
-      const reply = await ask({
+      const answer = await ask({
         data: {
           business: b,
+          market,
+          scope: overview ? "business" : "ad",
           id: r.key,
           days,
           goal,
-          question: text,
+          question: text.trim(),
           script: false,
           notes: [
-            ...notes.slice(0, 6).map((e) => e.kind + ": " + e.text),
-            ...chat.slice(-6),
-          ].map((x) => x.slice(0, 2200)),
+            ...notes
+              .slice(0, 6)
+              .map((e) => e.name + " · " + e.kind + " · " + e.text),
+            ...chat
+              .slice(-3)
+              .flatMap((m) => ["Owner · " + m.question, "Astra · " + m.answer]),
+          ].map((t) => t.slice(0, 2200)),
         },
       });
-      setChat([...chat, text, reply]);
+      setChat((old) => [...old, { question: label, answer }]);
       setQ("");
     } catch (e) {
       setError(message(e));
@@ -1100,65 +1333,132 @@ function Ask({
     }
   }
   return (
-    <div className="dd-panel">
-      <h3>Question this decision</h3>
-      <p>
-        {r.move.title} · {r.move.why}
-      </p>
-      {notes.map((n, i) => (
-        <p key={i}>
-          <b>{n.kind}</b> · {n.text}
-        </p>
-      ))}
-      {chat.map((x, i) => (
-        <p className="dd-pre" key={i}>
-          <b>{i % 2 ? "Ad Doctor" : "You"}</b>
-          {"\n"}
-          {x}
-        </p>
-      ))}
-      <div className="dd-actions">
-        {[
-          "Did you check earlier uploads?",
-          "Is this the ad or the calls?",
-          "What would change your mind?",
-        ].map((t) => (
-          <button disabled={busy} key={t} onClick={() => submit(t)}>
-            {t}
-          </button>
+    <section
+      className={overview ? "dd-ask" : "dd-panel dd-ask"}
+      aria-label="Ask Astra"
+    >
+      {!overview && (
+        <>
+          <h3>Ask Astra about this ad</h3>
+          <p>
+            {r.move.title} · {r.move.why}
+          </p>
+          {!!notes.length && (
+            <details>
+              <summary>Saved notes ({notes.length})</summary>
+              {notes.map((n) => (
+                <p key={n.date}>{n.text}</p>
+              ))}
+            </details>
+          )}
+        </>
+      )}
+      <div aria-live="polite">
+        {chat.map((turn, i) => (
+          <div className="dd-reply" key={i}>
+            <b>{turn.question}</b>
+            <p className="dd-pre">{turn.answer}</p>
+          </div>
         ))}
+        {busy && (
+          <p className="dd-wait">
+            <LoaderCircle size={16} className="dd-spin" />
+            Checking all available history…
+          </p>
+        )}
       </div>
-      <textarea
-        maxLength={2000}
-        value={q}
-        placeholder="Tell me what I might have missed…"
-        onChange={(e) => setQ(e.target.value)}
-      />
-      <div className="dd-actions">
-        <button
-          className="dd-main"
-          disabled={busy || !q.trim()}
-          onClick={() => submit(q)}
-        >
-          {busy ? "Rechecking history…" : "Ask Ad Doctor"}
-        </button>
-        <button
-          disabled={busy || !q.trim()}
-          onClick={() => {
-            save(q, "Correction", r);
-            setQ("");
-          }}
-        >
-          <BookOpen size={15} />
-          Remember for this ad
-        </button>
-      </div>
-      {error && <p role="alert">{error}</p>}
-      <small>
-        Remembered corrections inform later reviews on this device. Leave out
-        client details. Your notes never overwrite recorded outcomes.
-      </small>
-    </div>
+      {error && (
+        <p className="dd-warn" role="alert">
+          {error}
+        </p>
+      )}
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          void submit(q);
+        }}
+      >
+        <div className="dd-compose">
+          <Sparkles size={17} />
+          <textarea
+            rows={1}
+            maxLength={2000}
+            aria-label={
+              overview ? "Ask Astra about your ads" : "Ask Astra about this ad"
+            }
+            value={q}
+            disabled={busy}
+            placeholder={
+              chat.length
+                ? "Ask a follow-up…"
+                : overview
+                  ? "Ask Astra about your ads…"
+                  : "Ask about this ad…"
+            }
+            onChange={(e) => {
+              setSaved(false);
+              setQ(e.target.value);
+            }}
+            onKeyDown={(e) => {
+              if (
+                e.key === "Enter" &&
+                !e.shiftKey &&
+                !e.nativeEvent.isComposing
+              ) {
+                e.preventDefault();
+                void submit(q);
+              }
+            }}
+          />
+          <button
+            disabled={busy || !q.trim()}
+            className="dd-send"
+            aria-label="Ask Astra"
+            title="Ask Astra"
+          >
+            <ArrowUp size={18} />
+          </button>
+        </div>
+        {!q && !chat.length && (
+          <div className="dd-suggestions">
+            {prompts.map(([title, text]) => (
+              <button
+                type="button"
+                disabled={busy}
+                key={title}
+                onClick={() => void submit(text, title)}
+              >
+                {title}
+              </button>
+            ))}
+          </div>
+        )}
+        {q.trim() && (
+          <div className="dd-sendhelp">
+            <small>Enter to ask · Leave out client details</small>
+            {!overview && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  save(q, "Correction", r);
+                  setQ("");
+                  setSaved(true);
+                }}
+              >
+                <BookOpen size={14} />
+                Save as a correction
+              </button>
+            )}
+          </div>
+        )}
+        {saved && (
+          <small role="status">
+            Saved for future questions on this device.
+          </small>
+        )}
+      </form>
+    </section>
   );
 }
 function Plan({

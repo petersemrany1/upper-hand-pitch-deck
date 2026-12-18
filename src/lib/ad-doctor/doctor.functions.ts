@@ -75,6 +75,8 @@ export const askDoctor = createServerFn({ method: "POST" })
       question: z.string().trim().min(1).max(2000),
       notes: z.array(z.string().max(2200)).max(12),
       script: z.boolean(),
+      scope: z.enum(["business", "ad"]).optional(),
+      market: z.string().max(100).optional(),
     }),
   )
   .handler(async ({ data, context }) => {

@@ -549,6 +549,7 @@ async function partners(f: Feed) {
     if (!key) continue;
     const e = emptyEvent(l.id, l.created_at, key, "");
     e.amount = null;
+    e.clinicEnquiry = true;
     f.events.push(e);
   }
 }

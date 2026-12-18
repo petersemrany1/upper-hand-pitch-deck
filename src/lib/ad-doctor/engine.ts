@@ -42,6 +42,7 @@ export type Event = {
   missedDates: string[];
   due?: string;
   approximate?: boolean;
+  clinicEnquiry?: boolean;
 };
 export type Placement = {
   key: string;
@@ -51,6 +52,7 @@ export type Placement = {
   campaign: string;
   set: string;
   video?: string;
+  thumbnail?: string;
   creative?: string;
   videoTest?: string;
   live?: boolean;
@@ -198,7 +200,7 @@ const decision = (
   basis: string,
 ): Move => ({ action, title, why, next, priority, basis });
 const hold = (why: string, next: string) =>
-  decision("Monitor", "Keep collecting evidence", why, next, 1, "Evidence");
+  decision("Monitor", "Hold off on budget changes", why, next, 1, "Evidence");
 
 // Wilson interval for a binary outcome. Zero purchases on a handful of leads
 // is weak evidence. Compare to other ads, never to an average containing itself.
@@ -243,7 +245,7 @@ export function diagnose(
   if (a.uncalled >= 3 && a.uncalled * 3 >= a.leads)
     return decision(
       "Fix follow-up",
-      "Check contact coverage first",
+      "Check the enquiries with no linked call",
       a.uncalled + " of " + a.leads + " enquiries have no linked call.",
       "Check the queue and missing call links. Compare after contact before blaming the ad.",
       8,
@@ -272,7 +274,9 @@ export function diagnose(
     );
   if (a.pending && (win === 0 || a.pending >= win))
     return hold(
-      a.pending + " outcome(s) still open. Excluding them from earned value.",
+      a.pending +
+        (a.pending === 1 ? " result is" : " results are") +
+        " still pending.",
       "Recheck after appointments or payments resolve.",
     );
   if (a.unknown)
@@ -372,7 +376,9 @@ export function diagnose(
         ? "Check fulfilment costs before scaling"
         : "Complete the delivery costs first",
       check,
-      "Compare the cost of serving these packs with actual receipts. Keep forecasts separate.",
+      partner
+        ? "Compare the cost of delivering these packs with actual receipts."
+        : "Check staff costs and booking bonuses before increasing spend.",
       6,
       "Cost coverage",
     );

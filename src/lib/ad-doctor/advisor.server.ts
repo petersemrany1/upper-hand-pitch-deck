@@ -35,14 +35,16 @@ export async function advise(input: {
   question: string;
   notes: string[];
   script: boolean;
+  scope?: "business" | "ad";
+  market?: string;
 }) {
   const feed = await loadFeed(input.business);
-  const report = compare(feed, input.days, "", input.goal),
+  const report = compare(feed, input.days, input.market || "", input.goal),
     row = report.rows.find((a) => a.key === input.id);
   if (!row) throw Error("The ad has changed. Refresh and try again.");
   const windowsChecked = windows.map((days) => ({
     days,
-    stats: compare(feed, days, "", input.goal).rows.find(
+    stats: compare(feed, days, input.market || "", input.goal).rows.find(
       (a) => a.key === input.id,
     )?.now,
   }));
@@ -63,7 +65,7 @@ export async function advise(input: {
           Number(row.matches.includes(a.key) || row.similar.includes(a.key)) ||
         b.now.spend - a.now.spend,
     );
-  const { events, ...ad } = row;
+  const { events, thumbnail: _privateUrl, ...ad } = row;
   const payload = {
     business: labels[input.business],
     priority: goals[input.goal],
@@ -72,6 +74,14 @@ export async function advise(input: {
     today: feed.today,
     missingDays: feed.gaps.length,
     issues: report.warnings,
+    scope:
+      input.scope === "business"
+        ? "All ads in this selection. The detailed ad is the first recommendation. Compare alternatives before choosing."
+        : "The selected ad.",
+    market: input.market || "All markets",
+    selectedDays: input.days || "All available",
+    total: report.totals,
+    unmatched: report.unmatched,
     ad,
     windowsChecked,
     otherAds: others.slice(0, 32),
@@ -114,7 +124,7 @@ export async function advise(input: {
     rules +
       (input.script
         ? " Write an original 30–45 second script. Include spoken hook, middle, CTA, camera delivery, edit timings and one new concept that competitors are unlikely to copy from a template. Use only anonymised themes. No sensitive personal attributes, testimonials or guaranteed outcomes. Specify one controlled test, success metric and guardrail."
-        : " In 180 words or less, answer the owner's question. Lead with the best supported action, goal for this case, the strongest alternative and why. If information is insufficient recommend a specific reversible test. Respect incomplete coverage even if the owner prefers a different conclusion."),
+        : " Answer in plain English in at most 90 words. Start with one concrete next step and the exact ad name. Give the short calculation or evidence that matters most. Mention what to check next or when to reconsider. Distinguish missing call links from uncontacted leads, and attendance value from profit. Compare recent and all available history. If information is insufficient, say what is missing. Avoid jargon, markdown headings and generic advice."),
     JSON.stringify(payload),
     1200,
   );
