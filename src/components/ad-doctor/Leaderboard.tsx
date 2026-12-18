@@ -20,10 +20,10 @@ import {
   leaderboard,
   citySections,
   matchesSearch,
-  blendedShowCost,
+  performanceTotals,
   showStatus,
   showTargets,
-  type ShowTotals,
+  type PerformanceTotals,
   codeFor,
   cash,
   formula,
@@ -47,7 +47,7 @@ function display(key: Order, value: number | null) {
   if (["cpb", "cps", "spend", "cpp"].includes(key)) return cash(value);
   return value.toLocaleString("en-AU");
 }
-const performance: Order[] = [
+const performance = [
   "spend",
   "leads",
   "booked",
@@ -55,7 +55,7 @@ const performance: Order[] = [
   "cpb",
   "shows",
   "cps",
-];
+] as const;
 const films: Order[] = [
   "impressions",
   "hooks",
@@ -292,80 +292,109 @@ function Line({
   );
 }
 
-function BlendedCost({
-  stats,
-  business,
-  overall = false,
-  filtered = false,
-}: {
-  stats: ShowTotals;
+type SummaryProps = {
+  totals: PerformanceTotals;
   business: Feed["business"];
-  overall?: boolean;
-  filtered?: boolean;
-}) {
+};
+
+function SpendNote({ missing }: { missing: number }) {
+  return missing ? (
+    <small className="lb-cost-partial">
+      {count(missing, "ad")} missing spend · excluded from costs
+    </small>
+  ) : null;
+}
+
+function AllCitiesSummary({
+  totals,
+  business,
+  filtered,
+}: SummaryProps & { filtered: boolean }) {
   const target = showTargets[business];
-  const status = showStatus(stats.cps, business);
-  const partial = stats.missing > 0;
-  const label = overall
-    ? filtered
-      ? "Filtered cost per show"
-      : "Overall cost per show"
-    : "Cost / show";
+  const status = showStatus(totals.cps, business);
+  const { cost } = totals;
   return (
-    <div
-      className={overall ? "lb-blended" : "lb-city-cost"}
-      data-tone={status?.tone}
-    >
+    <div className="lb-blended" data-tone={status?.tone}>
       <div className="lb-cost-main">
-        <span className="lb-cost-label">{label}</span>
+        <span className="lb-cost-label">
+          {filtered ? "Filtered cost per show" : "Overall cost per show"}
+        </span>
         <div className="lb-cost-value">
-          <ShowCost stats={stats} value={stats.cps} />
+          <ShowCost stats={cost} value={totals.cps} />
           {status && <span className="lb-cost-status">{status.label}</span>}
-          {stats.cps === null && (
+          {totals.cps === null && (
             <span className="lb-cost-empty">
-              {partial && !stats.spend
+              {totals.spend === null ||
+              (cost.missing && !cost.booked && totals.booked)
                 ? "Spend unavailable"
-                : stats.resolved
+                : cost.resolved
                   ? "No shows"
-                  : stats.booked
+                  : cost.booked
                     ? "Awaiting results"
                     : "No bookings"}
             </span>
           )}
         </div>
-        {overall && target && (
+        {target && (
           <span className="lb-cost-target">
             Goal ${target.goal / 100}
             {target.limit !== undefined && " · Limit $" + target.limit / 100}
           </span>
         )}
-        {partial && !!stats.spend && (
-          <span className="lb-cost-partial">
-            {count(stats.missing, "ad")} excluded · missing spend
-          </span>
-        )}
+        <SpendNote missing={cost.missing} />
       </div>
-      {overall && (
-        <dl className="lb-cost-basis">
-          <div>
-            <dt>Spend</dt>
-            <dd>{partial && !stats.spend ? "—" : cash(stats.spend)}</dd>
-          </div>
-          <div>
-            <dt>Booked</dt>
-            <dd>{stats.booked}</dd>
-          </div>
-          <div>
-            <dt>Cost / booking</dt>
-            <dd>{cash(stats.cpb)}</dd>
-          </div>
-          <div>
-            <dt>Attended in period</dt>
-            <dd>{stats.attended}</dd>
-          </div>
-        </dl>
-      )}
+      <dl className="lb-cost-basis">
+        {performance
+          .filter((k) => k !== "cps")
+          .map((k) => (
+            <div key={k}>
+              <dt>{k === "shows" ? "Attended in period" : names[k]}</dt>
+              <dd>{display(k, k === "shows" ? totals.attended : totals[k])}</dd>
+            </div>
+          ))}
+      </dl>
     </div>
+  );
+}
+
+function CityOverall({ totals, business }: SummaryProps) {
+  const status = showStatus(totals.cps, business);
+  const { cost } = totals;
+  return (
+    <tfoot className="lb-overall">
+      <tr data-tone={status?.tone}>
+        <th scope="row">
+          <div className="lb-total-label">
+            Overall
+            {status && <span className="lb-cost-status">{status.label}</span>}
+          </div>
+          <SpendNote missing={cost.missing} />
+        </th>
+        {performance.map((k) => (
+          <td
+            key={k}
+            data-key={k}
+            title={
+              k === "rate" && totals.leads
+                ? totals.booked +
+                  " booked ÷ " +
+                  totals.leads +
+                  " enquiries × 100"
+                : k === "cpb" && cost.booked
+                  ? cash(cost.spend) + " ÷ " + cost.booked + " booked"
+                  : undefined
+            }
+          >
+            <span className="lb-mobile-key">{names[k]}</span>
+            {k === "cps" ? (
+              <ShowCost stats={cost} value={totals.cps} />
+            ) : (
+              <b>{display(k, totals[k])}</b>
+            )}
+          </td>
+        ))}
+      </tr>
+    </tfoot>
   );
 }
 
@@ -416,7 +445,7 @@ export function Board({
     ? [...films, standard.by]
     : partner
       ? acquisition
-      : performance;
+      : [...performance];
   const rankingOptions = [
     standard.by,
     ...columns.filter((k) => k !== standard.by),
@@ -576,11 +605,10 @@ export function Board({
           ))}
         </nav>
       )}
-      {byCity && items.length > 0 && (
-        <BlendedCost
-          stats={blendedShowCost(items)}
+      {all && !partner && !video && items.length > 0 && (
+        <AllCitiesSummary
+          totals={performanceTotals(items)}
           business={feed.business}
-          overall
           filtered={!!term || !!marketFilter}
         />
       )}
@@ -651,12 +679,6 @@ export function Board({
                     {city}
                   </h2>
                   <small>{count(entries.length, "creative")}</small>
-                  {byCity && (
-                    <BlendedCost
-                      stats={blendedShowCost(entries)}
-                      business={feed.business}
-                    />
-                  )}
                 </div>
                 <div className="lb-grid">
                   <table
@@ -714,6 +736,12 @@ export function Board({
                         />
                       ))}
                     </tbody>
+                    {byCity && (
+                      <CityOverall
+                        totals={performanceTotals(entries)}
+                        business={feed.business}
+                      />
+                    )}
                   </table>
                 </div>
               </section>

@@ -345,7 +345,27 @@ export function blendedShowCost(entries: CreativeRow[]) {
   };
 }
 
-export type ShowTotals = ReturnType<typeof blendedShowCost>;
+// Volume is the sum of the displayed creatives, even when an upload has
+// no spend record. Cost calculations use only placements with known spend.
+export function performanceTotals(entries: CreativeRow[]) {
+  const cost = blendedShowCost(entries);
+  const sum = (field: "leads" | "booked" | "shows" | "attended") =>
+    entries.reduce((total, entry) => total + entry.stats[field], 0);
+  const leads = sum("leads"),
+    booked = sum("booked");
+  return {
+    spend: cost.missing && !cost.spend ? null : cost.spend,
+    leads,
+    booked,
+    rate: ratio(booked, leads),
+    cpb: cost.cpb,
+    shows: sum("shows"),
+    attended: sum("attended"),
+    cps: cost.cps,
+    cost,
+  };
+}
+export type PerformanceTotals = ReturnType<typeof performanceTotals>;
 export const showTargets: Partial<
   Record<Business, { goal: number; limit?: number }>
 > = {

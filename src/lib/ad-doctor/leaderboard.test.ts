@@ -4,6 +4,7 @@ import {
   leaderboard,
   citySections,
   blendedShowCost,
+  performanceTotals,
   showStatus,
   priority,
   sortBy,
@@ -512,4 +513,118 @@ test("Empty ranges still list historical cities and respect market and search fi
   expect(citySections([], [rows[2]], "").map((g) => g.city)).toEqual([
     "Sydney",
   ]);
+});
+
+test("City overall counts all creatives and pools rates and costs before rounding", () => {
+  const first = row("1", "Townsville");
+  const second = row("2", "Townsville");
+  const third = row("3", "Townsville");
+  Object.assign(first.now, {
+    leads: 5,
+    booked: 3,
+    shows: 2,
+    resolved: 2,
+    attended: 2,
+    spend: 22018,
+  });
+  Object.assign(second.now, {
+    leads: 19,
+    booked: 3,
+    shows: 2,
+    resolved: 3,
+    attended: 2,
+    spend: 41842,
+  });
+  Object.assign(third.now, {
+    leads: 3,
+    booked: 0,
+    shows: 0,
+    resolved: 0,
+    attended: 0,
+    spend: 7945,
+  });
+  const entries = leaderboard([first, second, third], [], false, sort)[0]
+    .entries;
+  const totals = performanceTotals(entries);
+  expect(totals).toMatchObject({
+    spend: 71805,
+    leads: 27,
+    booked: 6,
+    rate: 6 / 27,
+    cpb: 71805 / 6,
+    shows: 4,
+    attended: 4,
+    cps: ((71805 / 6) * 5) / 4,
+  });
+  expect(percent(totals.rate)).toBe("22.2%");
+  expect(cash(totals.cps)).toBe("$149.59");
+  expect(performanceTotals(entries.slice().reverse())).toEqual(totals);
+  expect(
+    performanceTotals(entries.filter((e) => e.source.key === "1")),
+  ).toMatchObject({
+    leads: 5,
+    booked: 3,
+    rate: 3 / 5,
+    spend: 22018,
+  });
+});
+test("Combined results count placements once across cities and distinguish period attendance", () => {
+  const a = row("A", "Sydney", "shared");
+  const b = row("B", "Perth", "shared");
+  Object.assign(b.now, {
+    leads: 18,
+    booked: 6,
+    shows: 4,
+    attended: 3,
+    resolved: 5,
+    spend: 30000,
+  });
+  const results = (combined: boolean) =>
+    performanceTotals(
+      leaderboard([a, b], [], combined, sort).flatMap((g) => g.entries),
+    );
+  expect(results(true)).toEqual(results(false));
+  expect(results(true)).toMatchObject({
+    spend: 40000,
+    leads: 20,
+    booked: 7,
+    rate: 7 / 20,
+    shows: 5,
+    attended: 4,
+    cps: (40000 * 6) / (7 * 4),
+  });
+});
+test("Unknown spend leaves enquiry and attendance counts intact while excluding the ad from costs", () => {
+  const paid = row("paid"),
+    missing = row("missing");
+  missing.spendUnavailable = true;
+  missing.now.spend = 0;
+  const total = (rows: Row[]) =>
+    performanceTotals(
+      leaderboard(rows, [], false, sort).flatMap((g) => g.entries),
+    );
+  expect(total([paid, missing])).toMatchObject({
+    spend: 10000,
+    leads: 4,
+    booked: 2,
+    shows: 2,
+    attended: 2,
+    rate: 0.5,
+    cpb: 10000,
+    cps: 10000,
+    cost: { booked: 1, attended: 1, missing: 1 },
+  });
+  expect(total([missing])).toMatchObject({
+    spend: null,
+    booked: 1,
+    cpb: null,
+    cps: null,
+  });
+  expect(total([])).toMatchObject({
+    leads: 0,
+    booked: 0,
+    rate: null,
+    cpb: null,
+    cps: null,
+  });
 });
