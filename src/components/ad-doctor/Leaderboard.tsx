@@ -6,7 +6,6 @@ import {
   ChevronDown,
   Search,
   Video,
-  Image as Photo,
   MapPin,
   LoaderCircle,
   CircleHelp,
@@ -20,6 +19,7 @@ import {
   leaderboard,
   codeFor,
   cash,
+  formula,
   percent,
   names,
   sortBy,
@@ -30,25 +30,9 @@ import {
   type Order,
 } from "@/lib/ad-doctor/leaderboard";
 
-export function Preview({ ad }: { ad: Row }) {
-  const [error, setError] = useState("");
-  const Icon = ad.video ? Video : Photo;
-  return (
-    <span className="dd-preview" aria-hidden="true">
-      {ad.thumbnail && ad.thumbnail !== error ? (
-        <img
-          alt=""
-          referrerPolicy="no-referrer"
-          src={ad.thumbnail}
-          loading="lazy"
-          onError={() => setError(ad.thumbnail ?? "")}
-        />
-      ) : (
-        <Icon size={18} />
-      )}
-    </span>
-  );
-}
+import { Preview } from "./AdPreview";
+import { ShowCost } from "./ShowCost";
+
 function display(key: Order, value: number | null) {
   if (value === null) return "—";
   if (["hook", "hold", "rate"].includes(key)) return percent(value);
@@ -91,7 +75,7 @@ function valueHint(x: CreativeRow["stats"], k: Order) {
     case "cpb":
       return cash(x.spend) + " ÷ " + x.booked + " booked";
     case "cps":
-      return cash(x.spend) + " ÷ " + x.shows + " attended";
+      return formula(x);
     case "cpp":
       return cash(x.spend) + " ÷ " + x.paid + " signed and paid";
     case "hook":
@@ -108,6 +92,7 @@ function valueHint(x: CreativeRow["stats"], k: Order) {
   }
 }
 function Line({
+  business,
   entry,
   columns,
   sort,
@@ -116,6 +101,7 @@ function Line({
   all,
   needsID,
 }: {
+  business: Feed["business"];
   entry: CreativeRow;
   columns: Order[];
   sort: Sort;
@@ -150,31 +136,33 @@ function Line({
     <Fragment>
       <tr className="lb-entry" data-open={expanded} onClick={toggle}>
         <th scope="row">
-          <button
-            className="lb-item"
-            aria-expanded={expanded}
-            onClick={(e) => {
-              e.stopPropagation();
-              toggle();
-            }}
-          >
+          <div className="lb-item">
             <span
               className="lb-position"
               data-leader={entry.rank === 1 && !!x[sort.by]}
             >
               {entry.rank ?? "–"}
             </span>
-            <Preview ad={a} />
-            <span className="lb-identity">
-              <strong>{a.name}</strong>
-              <small title={sub}>
-                <i data-live={live} title={rowStatus} />
-                <span className="lb-reader">{rowStatus} </span>
-                {sub || codeFor(a)}
-              </small>
-            </span>
-            <ChevronDown className="lb-reveal" size={15} />
-          </button>
+            <Preview ad={a} business={business} />
+            <button
+              className="lb-expand"
+              aria-expanded={expanded}
+              onClick={(e) => {
+                e.stopPropagation();
+                toggle();
+              }}
+            >
+              <span className="lb-identity">
+                <strong>{a.name}</strong>
+                <small title={sub}>
+                  <i data-live={live} title={rowStatus} />
+                  <span className="lb-reader">{rowStatus} </span>
+                  {sub || codeFor(a)}
+                </small>
+              </span>
+              <ChevronDown className="lb-reveal" size={15} />
+            </button>
+          </div>
         </th>
         {columns.map((k) => (
           <td
@@ -182,10 +170,14 @@ function Line({
             data-key={k}
             data-active={sort.by === k}
             data-empty={x[k] === null}
-            title={valueHint(x, k)}
+            title={k === "cps" ? undefined : valueHint(x, k)}
           >
             <span className="lb-mobile-key">{names[k]}</span>
-            <b>{display(k, x[k])}</b>
+            {k === "cps" ? (
+              <ShowCost stats={x} value={x.cps} />
+            ) : (
+              <b>{display(k, x[k])}</b>
+            )}
             {(k === "rate" || k === "hook" || k === "hold") &&
               x[k] !== null && (
                 <span className="lb-meter" aria-hidden="true">
@@ -228,6 +220,9 @@ function Line({
                       (k) =>
                         x[k] !== null && (
                           <span key={k}>
+                            {k === "cps" && x.resolved < x.booked
+                              ? "Estimated · "
+                              : ""}
                             {valueHint(x, k)} = {display(k, x[k])}
                           </span>
                         ),
@@ -500,6 +495,7 @@ export function Board({
                     <tbody>
                       {entries.map((e) => (
                         <Line
+                          business={feed.business}
                           key={e.id}
                           entry={e}
                           columns={columns}
@@ -548,7 +544,7 @@ export function Board({
             Matching video IDs are grouped together. Where a video ID is
             unavailable, the same creative ID can link uploads. Separate IDs
             stay separate even when names match. Select a row to check each
-            upload.
+            upload. Select its picture to preview it.
           </p>
           {video ? (
             <p>
@@ -559,9 +555,10 @@ export function Board({
             </p>
           ) : (
             <p>
-              Book rate = booked ÷ enquiries × 100. Costs use spend divided by
-              confirmed results. Bookings follow the original enquiry date.
-              Pending bookings do not count as attended.{" "}
+              Book rate = booked ÷ enquiries × 100. Bookings follow the original
+              enquiry date. Pending bookings do not count as attended.{" "}
+              {!partner &&
+                "Cost per show uses the average booking cost divided by the share who attended among visits due in the period with a recorded outcome. ≈ means some bookings are excluded. Select the eye for the calculation. "}
               {partner
                 ? "Acquisition counts a firm once it has signed and paid."
                 : feed.business === "hair"

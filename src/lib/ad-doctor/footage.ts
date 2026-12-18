@@ -13,6 +13,7 @@ export async function authorisedVideo(
   account: string,
   video: string,
   read: Read,
+  scanAccount = true,
 ) {
   if (!/^act_\d+$/.test(account) || !/^\d+$/.test(video))
     throw Error("Could not verify this video's account.");
@@ -21,7 +22,7 @@ export async function authorisedVideo(
   const seen = new Set<string>();
   let after = "";
   // A video may be listed on the account even if direct lookup fails.
-  while (!source && seen.size < 10 && !seen.has(after)) {
+  while (scanAccount && !source && seen.size < 10 && !seen.has(after)) {
     seen.add(after);
     const page = await read(account + "/advideos", {
       fields: "id,source",
@@ -44,7 +45,7 @@ export async function authorisedVideo(
     url.password ||
     url.port ||
     !/(^|\.)(fbcdn\.net|facebook\.com)$/.test(url.hostname) ||
-    url.searchParams.has("access_token")
+    [...url.searchParams.keys()].some((k) => k.toLowerCase() === "access_token")
   )
     throw Error("Video source could not be verified.");
   return url.href;

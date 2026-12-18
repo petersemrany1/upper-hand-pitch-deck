@@ -528,3 +528,75 @@ test("A dormant ad with one no-show opens the call first and compares earlier en
     "before restarting",
   );
 });
+
+test("Cost per show counts only confirmed appointments dated within the period, leaving all other columns intact", () => {
+  const f = feed();
+  f.delivery = [spend("a", today, 489556)];
+  f.events = Array.from({ length: 24 }, (_, i) =>
+    hairVisit(
+      lead(),
+      [
+        clinic(
+          i < 10 ? "show" : i < 15 ? "noshow" : null,
+          i < 15 ? today : "2026-12-19",
+        ),
+      ],
+      new Set(),
+    ),
+  );
+  const x = compare(f, 30, "", "auto").rows.find((a) => a.id === "a")!.now;
+  expect(x).toMatchObject({
+    booked: 24,
+    shows: 10,
+    misses: 5,
+    pending: 9,
+    attended: 10,
+    resolved: 15,
+    future: 9,
+    spend: 489556,
+    cost: (489556 * 15) / (24 * 10),
+    amount: 800000,
+  });
+  expect(tally(f.delivery, f.events.slice(0, 15), today, today).cost).toBe(
+    489556 / 10,
+  );
+  expect(tally(f.delivery, f.events.slice(10), today, today).cost).toBeNull();
+});
+test("No event date, unmarked visits, future outcomes and rebooks are excluded from eligible attendance", () => {
+  const no = clinic("noshow", "2026-12-16");
+  const events = [
+    hairVisit(lead(), [no, clinic(null, "2026-12-19")], new Set()),
+    hairVisit(lead(), [clinic(null, today)], new Set()),
+    hairVisit(lead(), [clinic("show", "2026-12-19")], new Set()),
+    hairVisit(lead(), [no, clinic("show", today)], new Set()),
+    hairVisit(lead(), [no], new Set()),
+    legalVisit(lead(), [{ ...visit, appointment_date: null }]),
+  ];
+  expect(tally([spend()], events, today, today)).toMatchObject({
+    future: 2,
+    attended: 1,
+    resolved: 1,
+    cost: 10000 / 6,
+  });
+});
+test("Legal costs exclude unmarked and future visits, including rebooked no-shows", () => {
+  const missed = { ...visit, status: "no_show", outcome: "noshow" };
+  const pending = { ...visit, status: "scheduled", outcome: null };
+  const events = [
+    legalVisit(lead(), [visit]),
+    legalVisit(lead(), [missed]),
+    legalVisit(lead(), [pending]),
+    legalVisit(lead(), [
+      missed,
+      { ...pending, appointment_date: "2026-12-22", created_at: "2026-12-18" },
+    ]),
+  ];
+  expect(tally([spend()], events, today, today)).toMatchObject({
+    booked: 4,
+    attended: 1,
+    resolved: 2,
+    future: 1,
+    cost: 5000,
+    amount: 185000,
+  });
+});

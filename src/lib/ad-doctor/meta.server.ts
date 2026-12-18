@@ -3,7 +3,7 @@ import { FIRM_AD_ACCOUNT } from "../firm-ads";
 import { LEGAL_AD_ACCOUNT } from "@/legal/lib/legal-spend-import";
 import { type Business, type Placement, type Feed, cents } from "./engine";
 import { z } from "zod";
-import { safeThumbnail } from "./workspace";
+import { artwork, previewFrame, readCovers, type CoverKey } from "./previews";
 import { sydneyAccount } from "./evidence";
 const num = z.coerce.number().finite().nonnegative();
 const actions = z.array(z.object({ value: num })).optional();
@@ -26,11 +26,24 @@ const asset = z.object({
   creative: z
     .object({
       id: z.string(),
-      thumbnail_url: z.unknown().optional(),
+      image_url: z.unknown().optional(),
+      image_hash: z.unknown().optional(),
       video_id: z.string().optional(),
       object_story_spec: z
         .object({
-          video_data: z.object({ video_id: z.string().optional() }).optional(),
+          video_data: z
+            .object({
+              video_id: z.string().optional(),
+              image_url: z.unknown().optional(),
+              image_hash: z.unknown().optional(),
+            })
+            .nullish(),
+          link_data: z
+            .object({
+              picture: z.unknown().optional(),
+              image_hash: z.unknown().optional(),
+            })
+            .nullish(),
         })
         .optional(),
     })
@@ -150,29 +163,105 @@ const filters = (field = "ad.effective_status") =>
   ]);
 export async function inventory(b: Business) {
   const { id, token } = await connect(b);
-  const ads = await pages(
-    id + "/ads",
+  const query = (extra: string) =>
+    pages(
+      id + "/ads",
+      {
+        fields:
+          "id,effective_status,creative{id,video_id,object_story_spec" +
+          extra +
+          "}",
+        filtering: filters("effective_status"),
+      },
+      token,
+      asset,
+    );
+  const ads = await query(",image_url,image_hash").catch(() => query(""));
+  return new Map(
+    ads.map((a) => {
+      const c = a.creative,
+        story = c?.object_story_spec;
+      const video = c?.video_id || story?.video_data?.video_id;
+      const hash =
+        story?.video_data?.image_hash ??
+        story?.link_data?.image_hash ??
+        c?.image_hash;
+      const conflict =
+        video &&
+        story?.video_data?.video_id &&
+        video !== story.video_data.video_id;
+      return [
+        a.id,
+        {
+          live: a.effective_status === "ACTIVE",
+          creative: a.creative?.id,
+          thumbnail: conflict
+            ? undefined
+            : artwork(story?.video_data?.image_url) ||
+              artwork(story?.link_data?.picture) ||
+              artwork(c?.image_url),
+          coverHash:
+            !conflict &&
+            typeof hash === "string" &&
+            /^[a-f0-9]{32}$/i.test(hash)
+              ? hash
+              : undefined,
+          video,
+        },
+      ] as const;
+    }),
+  );
+}
+export async function covers(b: Business, keys: CoverKey[]) {
+  const { id, token } = await connect(b);
+  return readCovers(id, keys, (path, query) => graph(path, query, token));
+}
+export async function adPreview(
+  b: Business,
+  ad: string,
+  creative: string,
+  video?: string,
+) {
+  const { id, token } = await connect(b);
+  const target = await graph(
+    ad,
     {
       fields:
-        "id,effective_status,creative{id,video_id,object_story_spec,thumbnail_url}",
-      filtering: filters("effective_status"),
+        "id,account_id,effective_status,creative{id,video_id,object_story_spec}",
     },
     token,
-    asset,
   );
-  return new Map(
-    ads.map((a) => [
-      a.id,
-      {
-        live: a.effective_status === "ACTIVE",
-        creative: a.creative?.id,
-        thumbnail: safeThumbnail(a.creative?.thumbnail_url),
-        video:
-          a.creative?.video_id ||
-          a.creative?.object_story_spec?.video_data?.video_id,
-      },
-    ]),
-  );
+  const verified = asset.parse(target);
+  const current =
+    verified.creative?.video_id ||
+    verified.creative?.object_story_spec?.video_data?.video_id;
+  if (
+    verified.id !== ad ||
+    "act_" + target.account_id !== id ||
+    verified.creative?.id !== creative ||
+    current !== video
+  )
+    throw Error("The ad has changed. Refresh the leaderboard.");
+  const hosted = async () => {
+    const response = await graph(
+      ad + "/previews",
+      { ad_format: "MOBILE_FEED_STANDARD" },
+      token,
+    );
+    return previewFrame(response.data?.[0]?.body);
+  };
+  const [frame, src] = await Promise.all([
+    hosted().catch(() => undefined),
+    video
+      ? authorisedVideo(
+          id,
+          video,
+          (path, query) => graph(path, query, token),
+          false,
+        ).catch(() => undefined)
+      : undefined,
+  ]);
+  return { frame, src };
 }
 export async function source(b: Business, ad: string, expectedVideo?: string) {
   const { id, token } = await connect(b);

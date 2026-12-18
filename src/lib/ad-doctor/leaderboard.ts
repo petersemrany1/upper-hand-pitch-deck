@@ -1,4 +1,4 @@
-import { type Row, type Placement, type Delivery } from "./engine";
+import { showCost, type Row, type Placement, type Delivery } from "./engine";
 
 export type VideoCounts = {
   id: string;
@@ -105,13 +105,26 @@ export function importedVideo(
 }
 function summary(rows: Row[], counts: Map<string, VideoCounts>) {
   const sum = (
-    key: "leads" | "booked" | "shows" | "spend" | "paid" | "signed" | "pending",
+    key:
+      | "leads"
+      | "booked"
+      | "shows"
+      | "spend"
+      | "paid"
+      | "signed"
+      | "pending"
+      | "resolved"
+      | "attended"
+      | "future",
   ) => rows.reduce((s, r) => s + r.now[key], 0);
   const leads = sum("leads"),
     booked = sum("booked"),
     shows = sum("shows"),
     spend = sum("spend"),
-    paid = sum("paid");
+    paid = sum("paid"),
+    resolved = sum("resolved"),
+    attended = sum("attended"),
+    future = sum("future");
   const metrics = rows.map((r) => counts.get(r.id || r.key));
   const total = (key: "impressions" | "hooks" | "holds") =>
     metrics.every(
@@ -143,7 +156,13 @@ function summary(rows: Row[], counts: Map<string, VideoCounts>) {
     pending: sum("pending"),
     rate: ratio(booked, leads),
     cpb: cost(booked),
-    cps: cost(shows),
+    resolved,
+    attended,
+    future,
+    cps:
+      cost(booked) === null
+        ? null
+        : showCost(spend, booked, resolved, attended),
     cpp: cost(paid),
     impressions,
     hooks,
@@ -237,4 +256,19 @@ export function leaderboard(
         ? -1
         : a.city.localeCompare(b.city),
   );
+}
+
+export function formula(
+  x: Pick<CreativeRow["stats"], "resolved" | "booked" | "attended" | "spend">,
+) {
+  return x.resolved === x.booked
+    ? cash(x.spend) + " ÷ " + x.attended + " attended"
+    : cash(x.spend) +
+        " ÷ " +
+        x.booked +
+        " booked × " +
+        x.resolved +
+        " with results ÷ " +
+        x.attended +
+        " attended";
 }

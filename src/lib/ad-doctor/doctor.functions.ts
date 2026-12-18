@@ -20,6 +20,50 @@ export const getLeaderboard = createServerFn({ method: "POST" })
     const { loadFeed } = await import("./feeds.server");
     return loadFeed(data.business, true);
   });
+const metaId = z.string().regex(/^\d{1,30}$/);
+export const getCovers = createServerFn({ method: "POST" })
+  .middleware([admin])
+  .inputValidator(
+    z.object({
+      business,
+      keys: z
+        .array(
+          z.object({
+            video: metaId.optional(),
+            hash: z
+              .string()
+              .regex(/^[a-f0-9]{32}$/i)
+              .optional(),
+          }),
+        )
+        .min(1)
+        .max(100),
+    }),
+  )
+  .handler(async ({ data, context }) => {
+    setResponseHeader("Cache-Control", "private, no-store");
+    const { checkArea } = await import("./advisor.server");
+    await checkArea(context.supabase, data.business);
+    const { covers } = await import("./meta.server");
+    return covers(data.business, data.keys);
+  });
+export const getAdPreview = createServerFn({ method: "POST" })
+  .middleware([admin])
+  .inputValidator(
+    z.object({
+      business,
+      id: metaId,
+      creative: metaId,
+      video: metaId.optional(),
+    }),
+  )
+  .handler(async ({ data, context }) => {
+    setResponseHeader("Cache-Control", "private, no-store");
+    const { checkArea } = await import("./advisor.server");
+    await checkArea(context.supabase, data.business);
+    const { adPreview } = await import("./meta.server");
+    return adPreview(data.business, data.id, data.creative, data.video);
+  });
 export const getWatchStats = createServerFn({ method: "POST" })
   .middleware([admin])
   .inputValidator(z.object({ business, days: z.number().int().min(0).max(90) }))

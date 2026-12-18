@@ -4,7 +4,9 @@ Ad Doctor lives under Growth at `/ad-doctor` on the portal. It requires an admin
 
 ## What the owner sees
 
-- Ads opens on the last 30 days in Sydney, by city. Sort by attended visits or a column of your choice. Book rate is bookings divided by enquiries. Costs divide ad spend by booked enquiries or confirmed attendees. Outcomes follow the original enquiry. Pending appointments are excluded from attendance.
+- Ads opens on the last 30 days in Sydney, by city. Sort by attended visits or a column of your choice. Book rate is bookings divided by enquiries. Cost per booking divides spend by booked enquiries. Outcomes follow the original enquiry. Pending appointments are excluded from attendance.
+- Hover over or tap the eye beside cost per show. Within the selected enquiry group, only attended and missed appointments dated in the selected window contribute to the show rate. Cost per show = spend ÷ all bookings × dated results ÷ dated attendances. When some bookings are excluded, ≈ labels the estimate based on the average acquisition cost per booking. When all are resolved this equals spend ÷ attended. No recorded attendance or no reliable spend gives a dash. Revenue, actual cash and profit never use the estimate.
+- Select a picture for the ad preview. Artwork is matched to the account video, image hash or story. Loading the board does not request video files. Opening a preview rechecks the ad and creative in the selected account before showing a muted video or Meta’s hosted ad preview when available. If a preview is missing, use Open in Meta.
 - All cities groups by Meta video ID, falling back to creative ID or the individual ad. Expand an entry to inspect the underlying ad IDs. Reused names and different video uploads alone cannot prove footage is identical.
 - Hook & Hold uses Meta's three-second video plays divided by impressions and ThruPlays divided by three-second plays. These are viewing ratios. Missing or inconsistent evidence leaves an unavailable rate. A ThruPlay can include a shorter completion.
 - No-shows is owner-only, grouped by the appointment date. A private review checks saved text before the visit, excludes same-day and later calls, and marks a later attendance. Each person contributes once per pattern. The optional Ask Astra review uses anonymous process indicators only. Hypotheses require verification.
@@ -14,7 +16,7 @@ Ad Doctor lives under Growth at `/ad-doctor` on the portal. It requires an admin
 
 ## Money and attribution
 
-Amounts in the analysis engine are integer AUD cents. A lead is linked by a unique ad ID or a single compatible name, campaign and available ad set. Ambiguous enquiries remain outside per-ad totals. Meta delivery and CRM enquiry dates use different measurement systems. The earliest imported date is never labelled proof of full account history.
+Spend and revenue are integer AUD cents. Derived unit costs retain precision until display. A lead is linked by a unique ad ID or a single compatible name, campaign and available ad set. Ambiguous enquiries remain outside per-ad totals. Meta delivery and CRM enquiry dates use different measurement systems. The earliest imported date is never labelled proof of full account history.
 
 - Standard comparison values exclude GST. A billable hair attendance is $800 and a family law attendance is $1,850. Known free hair trials and free slots earn nothing. Multiple attendances on a single enquiry require reconciliation. These are comparison rates, independent of historical invoices.
 - A confirmed sale is a separate quality signal. Missing partner reports do not count as losses. A no-show generates no appointment fee. A later attended rebooking can earn one fee.

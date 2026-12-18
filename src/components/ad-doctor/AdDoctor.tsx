@@ -18,7 +18,6 @@ import {
   ArrowUpRight,
   Scissors,
   AudioLines,
-  Play,
   Check,
   Trash2,
   AlertTriangle,
@@ -31,7 +30,6 @@ import {
   getLeaderboard,
   reviewDoctorCall,
   askDoctor,
-  getDoctorVideo,
   inspectAd,
   approveAd,
 } from "@/lib/ad-doctor/doctor.functions";
@@ -66,7 +64,10 @@ const day = (s: string | null) =>
         timeZone: "UTC",
       })
     : "Unknown";
-import { Board, Preview } from "./Leaderboard";
+import { Board } from "./Leaderboard";
+import { useArtwork } from "./useArtwork";
+import { Preview } from "./AdPreview";
+import { Breakdown } from "./ShowCost";
 import { Missed } from "./Missed";
 import { canReview } from "@/lib/sales-director/evidence";
 import { priority, type Sort } from "@/lib/ad-doctor/leaderboard";
@@ -290,7 +291,7 @@ function Area({
     () => (feed ? compare(feed, days, city, goal) : null),
     [feed, days, city, goal],
   );
-  const rows = report?.rows ?? [],
+  const rows = useArtwork(feed, report?.rows ?? []),
     partner = b === "partners";
   const r = state.ad ? rows.find((a) => "ad-" + a.key === state.ad) : rows[0];
   const cities = [
@@ -584,7 +585,7 @@ function Area({
             Back to {options.find((x) => x[0] === goBack)?.[1] ?? "Saved work"}
           </button>
           <div className="dd-review-title">
-            <Preview ad={r} />
+            <Preview ad={r} business={b} />
             <div>
               <h2>{r.name}</h2>
               <small>
@@ -950,9 +951,6 @@ function Evidence({
   open: (r: Row) => void;
   warnings: string[];
 }) {
-  const getVideo = useServerFn(getDoctorVideo),
-    [src, setSrc] = useState(""),
-    [note, setNote] = useState("");
   const b = feed.business,
     p = b === "partners",
     a = r.now;
@@ -1002,20 +1000,7 @@ function Evidence({
         {r.videoTest && <p>Video review · {r.videoTest}</p>}
         {r.id && (
           <div className="dd-actions">
-            <button
-              onClick={async () => {
-                setNote("Looking up video…");
-                try {
-                  setSrc(await getVideo({ data: { business: b, id: r.id } }));
-                  setNote("");
-                } catch (e) {
-                  setNote(message(e));
-                }
-              }}
-            >
-              <Play size={15} />
-              Watch ad
-            </button>
+            <Preview ad={r} business={b} label />
             <a
               href={
                 "https://adsmanager.facebook.com/adsmanager/manage/ads?selected_ad_ids=" +
@@ -1028,8 +1013,6 @@ function Evidence({
             </a>
           </div>
         )}
-        {note && <p>{note}</p>}
-        {src && <video className="dd-video" controls playsInline src={src} />}
       </section>
       <h3>Recent results and full history</h3>
       <div className="dd-scroll">
@@ -1094,12 +1077,7 @@ function Evidence({
                 </>
               )}
             </p>
-            {!!a.shows && a.spend > 0 && (
-              <p>
-                {money(a.spend)} ÷ {count(a.shows, "confirmed attendance")} ={" "}
-                <strong>{money(a.cost)} per show</strong>.
-              </p>
-            )}
+            {!!a.booked && <Breakdown stats={a} value={a.cost} />}
             {a.amount !== null && !warnings.length && (
               <p>
                 {money(a.amount)} in fees − {money(a.spend)} in ad spend

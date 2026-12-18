@@ -223,6 +223,10 @@ export function legalVisit(e: Event, visits: LegalVisit[]) {
   if (e.pending && valid[0]?.appointment_date)
     e.due = valid[0].appointment_date;
   e.missed = !e.pending && !show && !!e.missedDates.length;
+  e.outcomeDay =
+    show?.appointment_date ??
+    (!show && e.missed ? valid[0]?.appointment_date : undefined) ??
+    undefined;
   if (
     valid.filter(
       (v) =>
@@ -279,6 +283,11 @@ export function hairVisit(
   if (e.pending && valid[0]?.appointment_date)
     e.due = valid[0].appointment_date;
   e.missed = !e.pending && !e.showed && !!e.missedDates.length;
+  e.outcomeDay =
+    attended[0]?.appointment_date ??
+    (e.missed && ["noshow", "no_show"].includes(valid[0]?.outcome ?? "")
+      ? valid[0]?.appointment_date
+      : undefined);
   if (attended.length > 1) {
     e.amount = null;
     return e;

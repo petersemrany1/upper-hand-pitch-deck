@@ -41,6 +41,7 @@ export type Event = {
   city: string;
   missedDates: string[];
   due?: string;
+  outcomeDay?: string;
   approximate?: boolean;
   clinicEnquiry?: boolean;
 };
@@ -53,6 +54,7 @@ export type Placement = {
   set: string;
   video?: string;
   thumbnail?: string;
+  coverHash?: string;
   creative?: string;
   changed?: boolean;
   videoTest?: string;
@@ -117,13 +119,50 @@ export function pairedName(s: string) {
     .replace(/\s+/g, " ")
     .trim();
 }
-export function tally(delivery: Delivery[], events: Event[]) {
+// Spend belongs to the ad, not individual appointments. Allocate it evenly
+// across bookings, then use only dated, settled visits for the show rate.
+export function showCost(
+  spend: number,
+  booked: number,
+  resolved: number,
+  attended: number,
+) {
+  if (
+    !spend ||
+    !booked ||
+    !attended ||
+    resolved < attended ||
+    resolved > booked
+  )
+    return null;
+  return (spend * resolved) / (booked * attended);
+}
+export function tally(
+  delivery: Delivery[],
+  events: Event[],
+  from = "",
+  through = "9999-12-31",
+) {
   const spend = sum(delivery.map((d) => d.spend)),
     leadCount = events.length,
     booked = events.filter((e) => e.booked).length;
   const shows = events.filter((e) => e.showed).length,
     misses = events.filter((e) => e.missed).length;
   const pending = events.filter((e) => e.pending).length;
+  const settled = events.filter(
+    (e) =>
+      e.booked &&
+      !e.pending &&
+      e.showed !== e.missed &&
+      e.outcomeDay &&
+      e.outcomeDay >= from &&
+      e.outcomeDay <= through,
+  );
+  const resolved = settled.length,
+    attended = settled.filter((e) => e.showed).length;
+  const future = events.filter(
+    (e) => e.booked && (e.due ?? e.outcomeDay ?? "") > through,
+  ).length;
   const unknown = events.filter((e) => e.amount === null).length;
   const amount = unknown ? null : sum(events.map((e) => e.amount!));
   const labour = events.some((e) => e.labour === null)
@@ -158,7 +197,10 @@ export function tally(delivery: Delivery[], events: Event[]) {
     repeatValue: sum(events.map((e) => e.renewal)),
     contribution:
       amount === null || labour === null ? null : amount - spend - labour,
-    cost: shows ? Math.round(spend / shows) : null,
+    resolved,
+    attended,
+    future,
+    cost: showCost(spend, booked, resolved, attended),
     calls: calls.length,
     reviewed: calls.filter((c) => c.reviewed).length,
     uncalled: events.filter((e) => !e.calls.length).length,
@@ -184,6 +226,7 @@ export type Move = {
   basis: string;
 };
 export type Row = Placement & {
+  frame?: string;
   now: Stats;
   life: Stats;
   prior: Stats;
@@ -353,17 +396,28 @@ export function diagnose(
   const proven =
       win >= 3 && otherWins >= 3 && !a.pending && lo / per > phi / otherPer,
     weak = a.leads >= 10 && otherWins >= 3 && hi / per < plo / otherPer;
-  const check =
-    money(a.spend) +
-    " ÷ " +
-    win +
-    " = " +
-    money(win ? Math.round(a.spend / win) : null) +
-    " per " +
-    unit +
-    ". Peers: " +
-    money(Math.round(peers.spend / otherWins)) +
-    ".";
+  const perVisit = (x: Stats) =>
+    x.cost === null
+      ? "No settled cost per show"
+      : (x.resolved < x.booked ? "Estimated " : "") +
+        money(Math.round(x.cost)) +
+        " per show from " +
+        x.attended +
+        " attendances in " +
+        x.resolved +
+        " recorded outcomes";
+  const check = !partner
+    ? perVisit(a) + ". Peers: " + perVisit(peers) + "."
+    : money(a.spend) +
+      " ÷ " +
+      win +
+      " = " +
+      money(win ? Math.round(a.spend / win) : null) +
+      " per " +
+      unit +
+      ". Peers: " +
+      money(Math.round(peers.spend / otherWins)) +
+      ".";
   const hasCosts = a.contribution !== null && a.labour !== null && !partner;
   if (goal === "retention" && !partner)
     return decision(
@@ -416,10 +470,7 @@ export function diagnose(
       "Cost coverage",
     );
   if (proven && win && hasCosts && a.contribution! > 0 && live === true) {
-    const down =
-      prior.shows > 0 &&
-      prior.spend > 0 &&
-      a.spend / win > prior.spend / prior.shows;
+    const down = prior.cost !== null && a.cost !== null && a.cost > prior.cost;
     if (down)
       return hold(
         "Recent cost per attendance is higher than the previous period.",
@@ -489,11 +540,13 @@ export function compare(feed: Feed, days: number, city: string, goal: Goal) {
       ...a,
       events,
       current,
-      now: tally(current, events),
-      life: tally(d, e),
+      now: tally(current, events, from, feed.today),
+      life: tally(d, e, "", feed.today),
       prior: tally(
         d.filter((x) => x.day >= prior && x.day < from),
         e.filter((x) => x.day >= prior && x.day < from),
+        prior,
+        from ? addDays(from, -1) : feed.today,
       ),
     };
   });
@@ -562,6 +615,8 @@ export function compare(feed: Feed, days: number, city: string, goal: Goal) {
       const peers = tally(
         others.flatMap((o) => o.current),
         others.flatMap((o) => o.events),
+        from,
+        feed.today,
       );
       const matches = feed.ads
         .filter((o) => o.key !== a.key && a.video && o.video === a.video)
@@ -664,10 +719,12 @@ export function compare(feed: Feed, days: number, city: string, goal: Goal) {
     rows,
     warnings,
     from,
-    unmatched: tally([], unmatched),
+    unmatched: tally([], unmatched, from, feed.today),
     totals: tally(
       slices.flatMap((s) => s.current),
       slices.flatMap((s) => s.events),
+      from,
+      feed.today,
     ),
   };
 }
@@ -719,7 +776,12 @@ export function afterAction(feed: Feed, key: string, applied: string) {
   const window = (from: string, to: string) => {
     const inWindow = (item: Event | Delivery) =>
       item.key === key && item.day >= from && item.day <= to;
-    return tally(feed.delivery.filter(inWindow), feed.events.filter(inWindow));
+    return tally(
+      feed.delivery.filter(inWindow),
+      feed.events.filter(inWindow),
+      from,
+      to,
+    );
   };
   return {
     days: d,

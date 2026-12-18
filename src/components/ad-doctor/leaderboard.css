@@ -209,7 +209,7 @@
   text-decoration: underline;
 }
 .dd .lb-grid thead button:focus-visible,
-.dd .lb-item:focus-visible {
+.dd .lb-expand:focus-visible {
   outline-offset: -3px;
 }
 .dd .lb-grid .lb-entry {
@@ -235,12 +235,13 @@
 .dd .lb-grid .lb-entry:is(:hover, [data-open="true"]) > * {
   background: #f0f7f4;
 }
-.dd .lb-entry .lb-item,
-.dd .lb-entry .lb-item:hover:not(:disabled) {
+.dd .lb-entry .lb-item {
+  display: flex;
+  align-items: center;
   border: none;
   background: transparent;
   text-align: left;
-  padding: 12px 14px;
+  padding: 9px 14px;
   width: 100%;
   border-radius: 0;
   gap: 12px;
@@ -263,9 +264,9 @@
   color: #075946;
 }
 .dd .lb-item .dd-preview {
-  width: 43px;
-  height: 47px;
-  flex: 0 0 43px;
+  width: 54px;
+  height: 66px;
+  flex: 0 0 54px;
   overflow: hidden;
   background: #eaf1ee;
   border-radius: 8px;
@@ -492,9 +493,9 @@
     padding-inline: 9px;
   }
   .dd .lb-grid .lb-item .dd-preview {
-    width: 36px;
-    flex-basis: 36px;
-    height: 42px;
+    width: 46px;
+    flex-basis: 46px;
+    height: 58px;
   }
   .dd .lb-grid .lb-identity strong {
     font-size: 13px;
@@ -794,4 +795,162 @@
   color: var(--muted);
   font-size: 13px;
   margin: 10px 0;
+}
+
+.dd .lb-item .lb-expand,
+.dd .lb-item .lb-expand:hover:not(:disabled),
+.dd button.lb-cover,
+.dd .lb-cps button,
+.dd .lb-cps button:hover:not(:disabled) {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.dd .lb-item .lb-expand {
+  flex: 1;
+  text-align: left;
+  justify-content: space-between;
+  min-height: 50px;
+  font-size: inherit;
+}
+.dd button.lb-cover {
+  flex: none;
+  border-radius: 9px;
+}
+.dd .dd-preview {
+  position: relative;
+  isolation: isolate;
+}
+.dd .lb-cover .dd-preview {
+  box-shadow: 0 0 0 1px #073d3120;
+}
+.dd .lb-cover:hover .dd-preview {
+  box-shadow: 0 0 0 2px var(--green);
+}
+.dd .dd-preview img {
+  position: absolute;
+  inset: 0;
+  object-position: 50% 35%;
+}
+.dd .lb-play {
+  position: absolute;
+  bottom: 3px;
+  right: 3px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: #061d1bd1;
+  color: white;
+  width: 18px;
+  height: 18px;
+  box-shadow: 0 0 0 1px #ffffff8c;
+}
+.dd dialog.lb-preview-modal {
+  width: min(392px, 95vw);
+  max-height: 94dvh;
+  white-space: normal;
+  text-align: left;
+  font-weight: 400;
+  font-size: 14px;
+}
+.dd dialog.lb-preview-modal > div {
+  padding: 15px;
+  display: grid;
+  gap: 12px;
+}
+.dd .lb-preview-modal .ns-heading h2 {
+  font-size: 16px;
+  overflow-wrap: anywhere;
+}
+.dd .lb-preview-modal .ns-heading button {
+  flex: none;
+}
+.dd .lb-preview-modal p {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin: 0;
+}
+.dd .lb-hosted,
+.dd .lb-film,
+.dd .lb-still:not(:empty) {
+  width: 100%;
+  border-radius: 10px;
+  border: 0;
+  display: block;
+  background: #0d1918;
+  max-height: 65dvh;
+}
+.dd .lb-hosted {
+  background: #f3f6f5;
+  height: 648px;
+}
+.dd .lb-still img {
+  object-fit: contain;
+  max-height: 56dvh;
+  width: 100%;
+  display: block;
+}
+.dd .lb-still:empty {
+  display: none;
+}
+.dd .lb-cps {
+  display: inline-flex;
+  vertical-align: middle;
+}
+.dd .lb-cps button {
+  font-size: inherit;
+  gap: 5px;
+  color: inherit;
+  min-height: 32px;
+}
+.dd .lb-cps button:hover:not(:disabled) {
+  color: var(--green);
+}
+.dd .lb-cps svg {
+  color: #53756b;
+}
+.dd .lb-cps button:hover b {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.dd .lb-maths {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  line-height: 1.45;
+  white-space: normal;
+  text-align: left;
+  font-weight: 400;
+}
+.dd .lb-tip {
+  position: fixed;
+  z-index: 105;
+  width: min(312px, calc(100vw - 20px));
+  border: 1px solid #cdded8;
+  background: white;
+  border-radius: 14px;
+  padding: 15px;
+  box-shadow: 0 6px 32px #10231e26;
+  color: #334944;
+  max-height: 47dvh;
+  overflow: auto;
+}
+.dd .lb-tip strong {
+  color: var(--green);
+  font-size: 14px;
+}
+.dd .lb-tip .lb-maths > span:last-child {
+  border-top: 1px solid #e1ebe6;
+  padding-top: 7px;
+  font-weight: 550;
+}
+@container workspace (max-width:995px) {
+  .dd .lb-cps button {
+    min-height: 24px;
+  }
+}
+
+.dd .lb-cps b {
+  white-space: nowrap;
 }

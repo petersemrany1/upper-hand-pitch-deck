@@ -22,7 +22,15 @@ function row(key: string, city = "Melbourne", video?: string): Row {
     campaign: "C",
     city,
     video,
-    now: { ...blank, spend: 10000, shows: 1, booked: 1, leads: 2 },
+    now: {
+      ...blank,
+      spend: 10000,
+      shows: 1,
+      booked: 1,
+      leads: 2,
+      resolved: 1,
+      attended: 1,
+    },
     life: blank,
     prior: blank,
     events: [],
@@ -51,6 +59,8 @@ test("Cross-city creative totals use raw denominators, not averages of rates", (
   b.now.booked = 2;
   b.now.spend = 20000;
   b.now.shows = 0;
+  b.now.resolved = 2;
+  b.now.attended = 0;
   expect(leaderboard([a, b], [], false, sort).map((x) => x.city)).toEqual([
     "Melbourne",
     "Perth",
@@ -75,8 +85,10 @@ test("Show ranking leads, cost sorting is ascending and missing outcomes rank la
     b = row("2"),
     c = row("3");
   b.now.shows = 2;
+  b.now.booked = b.now.resolved = b.now.attended = 2;
   b.now.spend = 30000;
   c.now.shows = 0;
+  c.now.attended = c.now.resolved = 0;
   c.now.booked = 0;
   c.now.leads = 0;
   const [g] = leaderboard([a, b, c], [], false, sort);
@@ -199,4 +211,40 @@ test("One patient with multiple missed appointments only counts once per pattern
     n: 2,
     total: 2,
   });
+});
+
+test("Combined creatives reallocate total spend across all bookings before applying the completed show rate", () => {
+  const a = row("1", "Perth", "x"),
+    b = row("2", "Melbourne", "x");
+  Object.assign(a.now, {
+    booked: 16,
+    leads: 100,
+    spend: 400000,
+    resolved: 12,
+    attended: 8,
+    shows: 8,
+    future: 4,
+  });
+  Object.assign(b.now, {
+    booked: 8,
+    leads: 20,
+    spend: 89556,
+    resolved: 3,
+    attended: 2,
+    shows: 2,
+    future: 5,
+  });
+  const { stats } = leaderboard([a, b], [], true, sort)[0].entries[0];
+  expect(stats).toMatchObject({
+    booked: 24,
+    leads: 120,
+    spend: 489556,
+    rate: 0.2,
+    cpb: 489556 / 24,
+    shows: 10,
+    resolved: 15,
+    future: 9,
+    attended: 10,
+  });
+  expect(cash(stats.cps)).toBe("$305.97");
 });
