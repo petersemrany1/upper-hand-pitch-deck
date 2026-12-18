@@ -1,0 +1,576 @@
+import { Fragment, useEffect, useState, useMemo } from "react";
+import {
+  ArrowDown,
+  ArrowUp,
+  ChevronRight,
+  ChevronDown,
+  Search,
+  Video,
+  Image as Photo,
+  MapPin,
+  LoaderCircle,
+  CircleHelp,
+  Play,
+} from "lucide-react";
+import { useServerFn } from "@tanstack/react-start";
+import { getWatchStats } from "@/lib/ad-doctor/doctor.functions";
+import { type Feed, type Row } from "@/lib/ad-doctor/engine";
+import { activity, status, count } from "@/lib/ad-doctor/workspace";
+import {
+  leaderboard,
+  codeFor,
+  cash,
+  percent,
+  names,
+  sortBy,
+  importedVideo,
+  type VideoCounts,
+  type CreativeRow,
+  type Sort,
+  type Order,
+} from "@/lib/ad-doctor/leaderboard";
+
+export function Preview({ ad }: { ad: Row }) {
+  const [error, setError] = useState("");
+  const Icon = ad.video ? Video : Photo;
+  return (
+    <span className="dd-preview" aria-hidden="true">
+      {ad.thumbnail && ad.thumbnail !== error ? (
+        <img
+          alt=""
+          referrerPolicy="no-referrer"
+          src={ad.thumbnail}
+          loading="lazy"
+          onError={() => setError(ad.thumbnail ?? "")}
+        />
+      ) : (
+        <Icon size={18} />
+      )}
+    </span>
+  );
+}
+function display(key: Order, value: number | null) {
+  if (value === null) return "—";
+  if (["hook", "hold", "rate"].includes(key)) return percent(value);
+  if (["cpb", "cps", "spend", "cpp"].includes(key)) return cash(value);
+  return value.toLocaleString("en-AU");
+}
+const performance: Order[] = [
+  "spend",
+  "leads",
+  "booked",
+  "rate",
+  "cpb",
+  "shows",
+  "cps",
+];
+const films: Order[] = [
+  "impressions",
+  "hooks",
+  "hook",
+  "holds",
+  "hold",
+  "booked",
+];
+const acquisition: Order[] = [
+  "spend",
+  "leads",
+  "booked",
+  "rate",
+  "cpb",
+  "signed",
+  "paid",
+  "cpp",
+];
+function valueHint(x: CreativeRow["stats"], k: Order) {
+  const insufficient = "No verified result for this calculation";
+  if (x[k] === null) return insufficient;
+  switch (k) {
+    case "rate":
+      return x.booked + " booked ÷ " + x.leads + " enquiries × 100";
+    case "cpb":
+      return cash(x.spend) + " ÷ " + x.booked + " booked";
+    case "cps":
+      return cash(x.spend) + " ÷ " + x.shows + " attended";
+    case "cpp":
+      return cash(x.spend) + " ÷ " + x.paid + " signed and paid";
+    case "hook":
+      return (
+        x.hooks +
+        " three-second plays ÷ " +
+        x.impressions +
+        " impressions × 100"
+      );
+    case "hold":
+      return x.holds + " ThruPlays ÷ " + x.hooks + " three-second plays × 100";
+    default:
+      return names[k];
+  }
+}
+function Line({
+  entry,
+  columns,
+  sort,
+  video,
+  open,
+  all,
+  needsID,
+}: {
+  entry: CreativeRow;
+  columns: Order[];
+  sort: Sort;
+  video: boolean;
+  open: (a: Row) => void;
+  all: boolean;
+  needsID: boolean;
+}) {
+  const { source: a, stats: x, rows } = entry;
+  const [expanded, set] = useState(false);
+  const multi = rows.length > 1;
+  const sub = [
+    multi ? count(rows.length, "upload") : needsID ? codeFor(a) : "",
+    entry.markets.length > 1
+      ? entry.markets.join(" · ")
+      : all && a.city
+        ? a.city
+        : "",
+    !multi && a.set !== a.name ? a.set : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const toggle = () => set((v) => !v);
+  const live = rows.some((r) => r.live === true);
+  const rowStatus = live
+    ? "Active"
+    : rows.every((r) => r.live === false)
+      ? "Not delivering"
+      : "Delivery unknown";
+  return (
+    <Fragment>
+      <tr className="lb-entry" data-open={expanded} onClick={toggle}>
+        <th scope="row">
+          <button
+            className="lb-item"
+            aria-expanded={expanded}
+            onClick={(e) => {
+              e.stopPropagation();
+              toggle();
+            }}
+          >
+            <span
+              className="lb-position"
+              data-leader={entry.rank === 1 && !!x[sort.by]}
+            >
+              {entry.rank ?? "–"}
+            </span>
+            <Preview ad={a} />
+            <span className="lb-identity">
+              <strong>{a.name}</strong>
+              <small title={sub}>
+                <i data-live={live} title={rowStatus} />
+                <span className="lb-reader">{rowStatus} </span>
+                {sub || codeFor(a)}
+              </small>
+            </span>
+            <ChevronDown className="lb-reveal" size={15} />
+          </button>
+        </th>
+        {columns.map((k) => (
+          <td
+            key={k}
+            data-key={k}
+            data-active={sort.by === k}
+            data-empty={x[k] === null}
+            title={valueHint(x, k)}
+          >
+            <span className="lb-mobile-key">{names[k]}</span>
+            <b>{display(k, x[k])}</b>
+            {(k === "rate" || k === "hook" || k === "hold") &&
+              x[k] !== null && (
+                <span className="lb-meter" aria-hidden="true">
+                  <i style={{ width: Math.min(100, x[k]! * 100) + "%" }} />
+                </span>
+              )}
+          </td>
+        ))}
+      </tr>
+      {expanded && (
+        <tr className="lb-details">
+          <td colSpan={columns.length + 1}>
+            <div className="lb-breakdown">
+              <div className="lb-formula">
+                {video ? (
+                  <>
+                    <span>
+                      {x.hook !== null
+                        ? valueHint(x, "hook") + " = " + percent(x.hook)
+                        : "Hook rate unavailable"}
+                    </span>
+                    <span>
+                      {x.hold !== null
+                        ? valueHint(x, "hold") + " = " + percent(x.hold)
+                        : "Hold rate unavailable"}
+                    </span>
+                    {x.invalid && (
+                      <span>Meta counts conflict. Rates withheld.</span>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    {(
+                      [
+                        "rate",
+                        "cpb",
+                        columns.includes("paid") ? "cpp" : "cps",
+                      ] as Order[]
+                    ).map(
+                      (k) =>
+                        x[k] !== null && (
+                          <span key={k}>
+                            {valueHint(x, k)} = {display(k, x[k])}
+                          </span>
+                        ),
+                    )}
+                    {x.pending > 0 && <span>{x.pending} pending</span>}
+                  </>
+                )}
+              </div>
+              {rows.map((r) => (
+                <button
+                  className="lb-upload"
+                  key={r.key}
+                  onClick={() => open(r)}
+                >
+                  <span>
+                    <strong>{r.name}</strong>
+                    <small>
+                      {[
+                        r.city,
+                        r.set,
+                        r.campaign,
+                        status(r),
+                        r.id ? "Ad " + r.id : "Unverified upload",
+                        r.video
+                          ? "Video " + r.video
+                          : r.creative
+                            ? "Creative " + r.creative
+                            : "",
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </small>
+                  </span>
+                  <span>
+                    <small>
+                      {cash(r.now.spend)} spent · {r.now.booked} booked
+                    </small>{" "}
+                    View ad <ChevronRight size={14} />
+                  </span>
+                </button>
+              ))}
+            </div>
+          </td>
+        </tr>
+      )}
+    </Fragment>
+  );
+}
+
+export function Board({
+  feed,
+  rows,
+  days,
+  from,
+  video,
+  open,
+  all,
+  setAll,
+  query,
+  search,
+  sort,
+  order,
+  refresh,
+}: {
+  feed: Feed;
+  rows: Row[];
+  days: number;
+  from: string;
+  video: boolean;
+  open: (a: Row) => void;
+  all: boolean;
+  setAll: (value: boolean) => void;
+  query: string;
+  search: (v: string) => void;
+  sort: Sort;
+  order: (s: Sort) => void;
+  refresh: number;
+}) {
+  const partner = feed.business === "partners",
+    columns = video ? films : partner ? acquisition : performance;
+  const [inactive, showInactive] = useState(false);
+  const read = useServerFn(getWatchStats);
+  const [metrics, setMetrics] = useState<{
+    key: string;
+    values: VideoCounts[];
+    error: boolean;
+  }>();
+  const request = [feed.business, days, feed.today, refresh].join("/");
+  useEffect(() => {
+    if (!video || partner) return;
+    let alive = true;
+    read({ data: { business: feed.business, days } })
+      .then((result) => {
+        if (result.today !== feed.today) throw Error("New day");
+        if (alive)
+          setMetrics({ key: request, values: result.values, error: false });
+      })
+      .catch(() => {
+        if (alive) setMetrics({ key: request, values: [], error: true });
+      });
+    return () => {
+      alive = false;
+    };
+  }, [video, request, partner, days, feed.business, feed.today, read]);
+  const fallback = metrics?.key === request && metrics.error;
+  const loading = video && !partner && metrics?.key !== request;
+  const counts = useMemo(
+    () =>
+      !video
+        ? []
+        : partner || fallback
+          ? importedVideo(feed.delivery, from, feed.today)
+          : metrics?.key === request
+            ? metrics.values
+            : [],
+    [partner, video, from, feed, metrics, request, fallback],
+  );
+  const term = query.trim().toLowerCase();
+  const active = useMemo(() => rows.filter(activity), [rows]);
+  const visible = inactive || !active.length ? rows : active;
+  const groups = useMemo(
+    () =>
+      leaderboard(visible, counts, all, sort, partner)
+        .map((group) => ({
+          ...group,
+          entries: group.entries.filter(
+            (e) =>
+              !term ||
+              e.rows.some((r) =>
+                [
+                  r.city,
+                  r.name,
+                  r.campaign,
+                  r.set,
+                  r.id,
+                  r.video,
+                  r.creative,
+                ].some((t) => t?.toLowerCase().includes(term)),
+              ),
+          ),
+        }))
+        .filter((c) => c.entries.length),
+    [visible, counts, all, sort, partner, term],
+  );
+  const items = groups.flatMap((g) => g.entries);
+  const noWatch = items.every(
+    (e) => e.stats.hook === null && e.stats.hold === null,
+  );
+  const change = (key: Order) => order(sortBy(key, sort));
+  return (
+    <section className="lb">
+      <div className="lb-tools">
+        {!partner && (
+          <div className="lb-toggle" role="group" aria-label="Group creatives">
+            <button aria-pressed={!all} onClick={() => setAll(false)}>
+              By city
+            </button>
+            <button aria-pressed={all} onClick={() => setAll(true)}>
+              All cities
+            </button>
+          </div>
+        )}
+        <label className="lb-find">
+          <Search size={15} />
+          <input
+            aria-label="Search ads"
+            type="search"
+            placeholder="Find a creative"
+            value={query}
+            onChange={(e) => search(e.target.value)}
+          />
+        </label>
+        <div className="lb-sort">
+          <select
+            aria-label="Rank by"
+            value={sort.by}
+            onChange={(e) => order(sortBy(e.target.value as Order, sort))}
+          >
+            {columns.map((k) => (
+              <option key={k} value={k}>
+                {names[k]}
+              </option>
+            ))}
+          </select>
+          <button aria-label="Reverse ranking" onClick={() => change(sort.by)}>
+            {sort.asc ? <ArrowUp size={16} /> : <ArrowDown size={16} />}
+          </button>
+        </div>
+      </div>
+      {video && (
+        <div className="lb-guide">
+          <div>
+            <Play size={15} />
+            <strong>Hook</strong> How often an impression became a 3-second
+            play.
+          </div>
+          <div>
+            <Video size={15} />
+            <strong>Hold</strong> ThruPlays per 3-second play.
+          </div>
+        </div>
+      )}
+      {loading ? (
+        <div className="dd-skeleton" role="status">
+          <LoaderCircle size={18} className="dd-spin" />
+          Getting video plays from Meta…
+        </div>
+      ) : (
+        <>
+          {video && (fallback || noWatch) && !!items.length && (
+            <p className="dd-warn">
+              {fallback
+                ? "Live video data unavailable. Showing only complete imported counts. "
+                : ""}
+              {noWatch
+                ? "No verified video rates for these dates. Try a longer period."
+                : ""}
+            </p>
+          )}
+          {groups.map(({ city, entries }) => {
+            const namesInCity = entries.map((e) =>
+              e.source.name.trim().toLowerCase(),
+            );
+            return (
+              <section className="lb-city" key={city}>
+                <div className="lb-title">
+                  <h2>
+                    {!partner && !all && <MapPin size={17} />}
+                    {city}
+                  </h2>
+                  <small>{count(entries.length, "creative")}</small>
+                </div>
+                <div className="lb-grid">
+                  <table
+                    aria-label={
+                      city +
+                      " " +
+                      (video ? "Hook and hold" : "creative leaderboard")
+                    }
+                  >
+                    <thead>
+                      <tr>
+                        <th scope="col">Creative</th>
+                        {columns.map((k) => (
+                          <th
+                            key={k}
+                            data-stat={k}
+                            scope="col"
+                            aria-sort={
+                              sort.by === k
+                                ? sort.asc
+                                  ? "ascending"
+                                  : "descending"
+                                : "none"
+                            }
+                          >
+                            <button onClick={() => change(k)}>
+                              {names[k]}
+                              {sort.by === k &&
+                                (sort.asc ? (
+                                  <ArrowUp size={13} />
+                                ) : (
+                                  <ArrowDown size={13} />
+                                ))}
+                            </button>
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {entries.map((e) => (
+                        <Line
+                          key={e.id}
+                          entry={e}
+                          columns={columns}
+                          sort={sort}
+                          open={open}
+                          video={video}
+                          all={all}
+                          needsID={
+                            namesInCity.filter(
+                              (x) => x === e.source.name.trim().toLowerCase(),
+                            ).length > 1
+                          }
+                        />
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            );
+          })}
+          {!items.length && (
+            <div className="dd-empty">
+              {term
+                ? "No creative matches this search."
+                : "No ads in this selection."}
+              {term && <button onClick={() => search("")}>Clear search</button>}
+            </div>
+          )}
+        </>
+      )}
+      <div className="lb-bottom">
+        {rows.length > active.length && active.length > 0 && (
+          <button className="dd-link" onClick={() => showInactive(!inactive)}>
+            {inactive
+              ? "Hide inactive uploads"
+              : "Include " +
+                count(rows.length - active.length, "upload") +
+                " with no activity"}
+          </button>
+        )}
+        <details>
+          <summary>
+            <CircleHelp size={14} /> How the rankings work
+          </summary>
+          <p>
+            Matching video IDs are grouped together. Where a video ID is
+            unavailable, the same creative ID can link uploads. Separate IDs
+            stay separate even when names match. Select a row to check each
+            upload.
+          </p>
+          {video ? (
+            <p>
+              Hook = 3-second plays ÷ impressions × 100. Hold = ThruPlays ÷
+              3-second plays × 100. A ThruPlay is 15 seconds or completion for a
+              shorter video. These are viewing signals, not proof of which scene
+              kept people watching. Missing counts show a dash.
+            </p>
+          ) : (
+            <p>
+              Book rate = booked ÷ enquiries × 100. Costs use spend divided by
+              confirmed results. Bookings follow the original enquiry date.
+              Pending bookings do not count as attended.{" "}
+              {partner
+                ? "Acquisition counts a firm once it has signed and paid."
+                : feed.business === "hair"
+                  ? "The standard fee is $800 plus GST per billable show."
+                  : "The standard fee is $1,850 plus GST per billable show."}{" "}
+              A dash means the result can’t be calculated.
+            </p>
+          )}
+        </details>
+      </div>
+    </section>
+  );
+}

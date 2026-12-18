@@ -304,3 +304,57 @@ export async function applyApproved(input: z.infer<typeof approval>) {
     target: plan.target,
   };
 }
+
+import { sydneyTodayISO } from "@/legal/lib/timezone";
+import { addDays } from "@/legal/lib/reporting-period";
+import type { VideoCounts } from "./leaderboard";
+// Read the same period for all uploads in a single account request. Never
+// combine a Meta watch count with CRM or cached daily impressions.
+export async function watchStats(b: Business, days: number) {
+  const { id, token } = await connect(b),
+    today = sydneyTodayISO();
+  const fields = "ad_id,impressions,actions,video_thruplay_watched_actions";
+  const list = z
+    .array(z.object({ action_type: z.string(), value: num }))
+    .optional();
+  const rows = await pages(
+    id + "/insights",
+    {
+      fields,
+      level: "ad",
+      filtering: filters(),
+      action_report_time: "impression",
+      ...(days
+        ? {
+            time_range: JSON.stringify({
+              since: addDays(today, 1 - days),
+              until: today,
+            }),
+          }
+        : { date_preset: "maximum" }),
+    },
+    token,
+    z.object({
+      ad_id: z.string(),
+      impressions: num,
+      actions: list,
+      video_thruplay_watched_actions: list,
+    }),
+  );
+  const seen = new Set<string>();
+  const values: VideoCounts[] = rows.map((row) => {
+    if (seen.has(row.ad_id)) throw Error("Duplicate Meta video totals.");
+    seen.add(row.ad_id);
+    const metric = (a: typeof row.actions) => {
+      const found = a?.filter((x) => x.action_type === "video_view");
+      return found?.length === 1 ? found[0].value : null;
+    };
+    return {
+      id: row.ad_id,
+      impressions: row.impressions,
+      hooks: metric(row.actions),
+      holds: metric(row.video_thruplay_watched_actions),
+    };
+  });
+  return { today, values };
+}

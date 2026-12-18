@@ -106,22 +106,17 @@ const clinic = (outcome: string | null, date = "2026-12-13") => ({
   is_free_trial: false,
   outcome,
 });
-const prices = new Map([["x", 800]]);
+
 test("Hair no show and future visit earn zero. A later attendance counts once", () => {
   const missed = clinic("noshow");
-  const p = hairVisit(lead(), [missed, clinic(null, today)], prices, new Set());
+  const p = hairVisit(lead(), [missed, clinic(null, today)], new Set());
   expect(p).toMatchObject({
     amount: 0,
     showed: false,
     pending: true,
     missedDates: ["2026-12-13"],
   });
-  const a = hairVisit(
-    lead(),
-    [missed, clinic("show", today)],
-    prices,
-    new Set(),
-  );
+  const a = hairVisit(lead(), [missed, clinic("show", today)], new Set());
   expect(a).toMatchObject({
     amount: 80000,
     showed: true,
@@ -129,32 +124,22 @@ test("Hair no show and future visit earn zero. A later attendance counts once", 
     missed: false,
     missedDates: ["2026-12-13"],
   });
-  expect(
-    hairVisit(lead(), [clinic("proceeded")], prices, new Set()).amount,
-  ).toBe(80000);
+  expect(hairVisit(lead(), [clinic("proceeded")], new Set()).amount).toBe(
+    80000,
+  );
 });
 test("Trials and free pack slots are not fee income", () => {
   expect(
-    hairVisit(
-      lead(),
-      [{ ...clinic("show"), is_free_trial: true }],
-      prices,
-      new Set(),
-    ).amount,
+    hairVisit(lead(), [{ ...clinic("show"), is_free_trial: true }], new Set())
+      .amount,
   ).toBe(0);
   expect(
-    hairVisit(lead(), [clinic("show")], prices, new Set(["2026-12-13"])).amount,
+    hairVisit(lead(), [clinic("show")], new Set(["2026-12-13"])).amount,
   ).toBe(0);
+  expect(hairVisit(lead(), [clinic("show")], new Set()).amount).toBe(80000);
   expect(
-    hairVisit(lead(), [clinic("show")], new Map(), new Set()).amount,
-  ).toBeNull();
-  expect(
-    hairVisit(
-      lead(),
-      [clinic("show"), clinic("show", today)],
-      prices,
-      new Set(),
-    ).amount,
+    hairVisit(lead(), [clinic("show"), clinic("show", today)], new Set())
+      .amount,
   ).toBeNull();
 });
 const visit = {
@@ -166,34 +151,23 @@ const visit = {
   firm_id: "f",
   offer_pack_id: "p",
 };
-const packs = [
-  {
-    id: "p",
-    firm_id: "f",
-    price_per_show: 1850,
-    price_per_show_cents: 185000,
-    pack_size: 10,
-    status: "active",
-  },
-];
 test("A later legal sale is quality evidence only", () => {
-  const e = legalVisit(lead(), [visit], packs),
-    s = legalVisit(lead(), [{ ...visit, outcome: "signed" }], packs);
+  const e = legalVisit(lead(), [visit]),
+    s = legalVisit(lead(), [{ ...visit, outcome: "signed" }]);
   expect(s.sale).toBe(true);
   expect(e.sale).toBe(false);
   expect(e.amount).toBe(185000);
   expect(s.amount).toBe(e.amount);
-  expect(legalVisit(lead(), [visit], []).amount).toBeNull();
+  expect(legalVisit(lead(), [{ ...visit, offer_pack_id: null }]).amount).toBe(
+    185000,
+  );
   expect(
-    legalVisit(
-      lead(),
-      [{ ...visit, status: "no_show", outcome: "noshow" }],
-      packs,
-    ).amount,
+    legalVisit(lead(), [{ ...visit, status: "no_show", outcome: "noshow" }])
+      .amount,
   ).toBe(0);
-  expect(
-    legalVisit(lead(), [{ ...visit, status: "cancelled" }], packs).amount,
-  ).toBe(0);
+  expect(legalVisit(lead(), [{ ...visit, status: "cancelled" }]).amount).toBe(
+    0,
+  );
 });
 test("Contribution excludes repeat orders and missing costs are unknown", () => {
   expect(

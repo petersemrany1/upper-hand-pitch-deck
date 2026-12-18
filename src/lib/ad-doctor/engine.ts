@@ -54,6 +54,7 @@ export type Placement = {
   video?: string;
   thumbnail?: string;
   creative?: string;
+  changed?: boolean;
   videoTest?: string;
   live?: boolean;
 };

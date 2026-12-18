@@ -142,6 +142,7 @@ type Spend = {
   video_metrics?: unknown;
 };
 function delivery(f: Feed, rows: Spend[]) {
+  const changed = new Set<string>();
   const ads = new Map<string, Placement>(),
     seen = new Set<string>();
   if (manualOverlapDays(rows))
@@ -163,6 +164,9 @@ function delivery(f: Feed, rows: Spend[]) {
     if (seen.has(key + s.date) && s.ad_id)
       throw Error("Duplicate daily ad ID. Resolve spend before analysis.");
     seen.add(key + s.date);
+    const previous = ads.get(key)?.creative;
+    if (previous && s.creative_id && previous !== s.creative_id)
+      changed.add(key);
     ads.set(key, {
       key,
       id: s.ad_id ?? "",
@@ -170,7 +174,8 @@ function delivery(f: Feed, rows: Spend[]) {
       city,
       set: s.adset_name ?? "",
       campaign: s.campaign_name ?? "",
-      creative: s.creative_id ?? undefined,
+      creative: changed.has(key) ? undefined : s.creative_id || previous,
+      changed: changed.has(key),
     });
     const m = s.video_metrics as {
       threeSecond?: number;
@@ -187,8 +192,8 @@ function delivery(f: Feed, rows: Spend[]) {
   }
   f.ads = [...ads.values()];
 }
-async function hair(f: Feed) {
-  const [spend, leads, ids, appointments, slots, prices, calls, rates, sync] =
+async function hair(f: Feed, quick: boolean) {
+  const [spend, leads, ids, appointments, slots, calls, rates, sync] =
     await Promise.all([
       all((a, b) =>
         db
@@ -221,7 +226,7 @@ async function hair(f: Feed) {
         db
           .from("clinic_appointments")
           .select(
-            "id,lead_id,clinic_id,is_free_trial,appointment_date,outcome,booking_rep_id,created_at",
+            "id,lead_id,clinic_id,is_free_trial,appointment_date,outcome,booking_rep_id,created_at,disqualified_at",
           )
           .order("id")
           .range(a, b),
@@ -233,35 +238,32 @@ async function hair(f: Feed) {
           .order("appointment_id")
           .range(a, b),
       ),
-      all((a, b) =>
-        db
-          .from("partner_clinics")
-          .select("id,price_per_booking")
-          .order("id")
-          .range(a, b),
-      ),
-      all(
-        (a, b) =>
-          db
-            .from("call_records")
-            .select(
-              "id,lead_id,created_at,rep_id,duration_seconds,call_status:status,recording_url,recording_sid,twilio_call_sid,call_analysis",
-            )
-            .not("lead_id", "is", null)
-            .order("id")
-            .range(a, b),
-        150,
-      ),
-      all((a, b) =>
-        db
-          .from("rep_rates")
-          .select(
-            "rep_id,hourly_rate,booking_bonus,effective_from,effective_to",
-          )
-          .order("effective_from", { ascending: false })
-          .order("id")
-          .range(a, b),
-      ),
+      quick
+        ? []
+        : all(
+            (a, b) =>
+              db
+                .from("call_records")
+                .select(
+                  "id,lead_id,created_at,rep_id,duration_seconds,call_status:status,recording_url,recording_sid,twilio_call_sid,call_analysis",
+                )
+                .not("lead_id", "is", null)
+                .order("id")
+                .range(a, b),
+            400,
+          ),
+      quick
+        ? []
+        : all((a, b) =>
+            db
+              .from("rep_rates")
+              .select(
+                "rep_id,hourly_rate,booking_bonus,effective_from,effective_to",
+              )
+              .order("effective_from", { ascending: false })
+              .order("id")
+              .range(a, b),
+          ),
       db
         .from("ad_spend_sync_state")
         .select("last_status,last_synced_at")
@@ -284,13 +286,13 @@ async function hair(f: Feed) {
       ) as string | undefined,
     ]),
   );
-  const price = new Map(prices.map((v) => [v.id, v.price_per_booking]));
+
   const free = new Set(
     slots.filter((x) => x.is_free).map((x) => x.appointment_id),
   );
   const visits = new Map<string, typeof appointments>();
   for (const v of appointments)
-    if (v.lead_id) {
+    if (v.lead_id && !v.disqualified_at) {
       if (!visits.has(v.lead_id)) visits.set(v.lead_id, []);
       visits.get(v.lead_id)!.push(v);
     }
@@ -308,100 +310,88 @@ async function hair(f: Feed) {
         }),
         l.location ?? "",
       );
-    hairVisit(e, visits.get(id) ?? [], price, free);
+    hairVisit(e, visits.get(id) ?? [], free);
     f.events.push(e);
   }
-  attach(f, calls, rates, appointments);
+  if (!quick) attach(f, calls, rates, appointments);
 }
-async function legal(f: Feed) {
-  const [
-    spend,
-    leads,
-    bookings,
-    packs,
-    calls,
-    rates,
-    corrections,
-    coverage,
-    sync,
-  ] = await Promise.all([
-    all((a, b) =>
-      db
-        .from("legal_ad_spend_daily")
-        .select(
-          "account_id,ad_id,ad_name,adset_name,campaign_name,location,spend_aud,date,impressions,source,creative_id,video_metrics",
-        )
-        .order("id")
-        .range(a, b),
-    ),
-    all((a, b) =>
-      db
-        .from("legal_client_leads")
-        .select(
-          "id,created_at,firm_id,first_name,last_name,city,ad_name,ad_set_name,campaign_name,ad_id:raw_payload->>ad_id,adId:raw_payload->>adId",
-        )
-        .order("id")
-        .range(a, b),
-    ),
-    all((a, b) =>
-      db
-        .from("legal_firm_appointments")
-        .select(
-          "id,firm_id,lead_id,status,appointment_date,outcome,offer_pack_id,disqualified_at,created_at,booking_rep_id",
-        )
-        .order("id")
-        .range(a, b),
-    ),
-    all((a, b) =>
-      db
-        .from("legal_firm_packs")
-        .select(
-          "id,firm_id,status,pack_size,price_per_show,price_per_show_cents",
-        )
-        .order("id")
-        .range(a, b),
-    ),
-    all(
-      (a, b) =>
+async function legal(f: Feed, quick: boolean) {
+  const [spend, leads, bookings, calls, rates, corrections, coverage, sync] =
+    await Promise.all([
+      all((a, b) =>
         db
-          .from("legal_call_records")
+          .from("legal_ad_spend_daily")
           .select(
-            "id,lead_id,created_at,rep_id,duration_seconds,call_status,recording_url,recording_sid,twilio_call_sid,call_analysis",
+            "account_id,ad_id,ad_name,adset_name,campaign_name,location,spend_aud,date,impressions,source,creative_id,video_metrics",
           )
-          .not("lead_id", "is", null)
-          .in("direction", ["outbound", "inbound"])
           .order("id")
           .range(a, b),
-      150,
-    ),
-    all((a, b) =>
+      ),
+      all((a, b) =>
+        db
+          .from("legal_client_leads")
+          .select(
+            "id,created_at,firm_id,first_name,last_name,city,ad_name,ad_set_name,campaign_name,ad_id:raw_payload->>ad_id,adId:raw_payload->>adId",
+          )
+          .order("id")
+          .range(a, b),
+      ),
+      all((a, b) =>
+        db
+          .from("legal_firm_appointments")
+          .select(
+            "id,firm_id,lead_id,status,appointment_date,outcome,offer_pack_id,disqualified_at,created_at,booking_rep_id",
+          )
+          .order("id")
+          .range(a, b),
+      ),
+      quick
+        ? []
+        : all(
+            (a, b) =>
+              db
+                .from("legal_call_records")
+                .select(
+                  "id,lead_id,created_at,rep_id,duration_seconds,call_status,recording_url,recording_sid,twilio_call_sid,call_analysis",
+                )
+                .not("lead_id", "is", null)
+                .in("direction", ["outbound", "inbound"])
+                .order("id")
+                .range(a, b),
+            400,
+          ),
+      quick
+        ? []
+        : all((a, b) =>
+            db
+              .from("legal_reporting_rep_rates")
+              .select("rep_id,hourly_rate,booking_bonus")
+              .order("rep_id")
+              .range(a, b),
+          ),
+      quick
+        ? []
+        : all((a, b) =>
+            db
+              .from("legal_reporting_hour_overrides")
+              .select("rep_id,work_date,hours,note")
+              .order("rep_id")
+              .order("work_date")
+              .range(a, b),
+          ),
+      all((a, b) =>
+        db
+          .from("legal_ad_spend_coverage")
+          .select("date")
+          .order("date")
+          .range(a, b),
+      ),
       db
-        .from("legal_reporting_rep_rates")
-        .select("rep_id,hourly_rate,booking_bonus")
-        .order("rep_id")
-        .range(a, b),
-    ),
-    all((a, b) =>
-      db
-        .from("legal_reporting_hour_overrides")
-        .select("rep_id,work_date,hours,note")
-        .order("rep_id")
-        .order("work_date")
-        .range(a, b),
-    ),
-    all((a, b) =>
-      db
-        .from("legal_ad_spend_coverage")
-        .select("date")
-        .order("date")
-        .range(a, b),
-    ),
-    db
-      .from("legal_ad_spend_sync_state")
-      .select("last_status,last_synced_at,currency,timezone")
-      .eq("id", 1)
-      .single(),
-  ]);
+        .from("legal_ad_spend_sync_state")
+        .select("last_status,last_synced_at,currency,timezone")
+        .eq("id", 1)
+        .single(),
+    ]);
   if (
     sync.error ||
     sync.data?.currency !== "AUD" ||
@@ -433,9 +423,9 @@ async function legal(f: Feed) {
       set: l.ad_set_name,
     });
     const e = emptyEvent(l.id, l.created_at, key, l.city ?? "");
-    f.events.push(legalVisit(e, byLead.get(l.id) ?? [], packs));
+    f.events.push(legalVisit(e, byLead.get(l.id) ?? []));
   }
-  attach(f, calls, rates, bookings, corrections);
+  if (!quick) attach(f, calls, rates, bookings, corrections);
   const verified = new Set(coverage.map((c) => c.date));
   f.end = spendThrough(null, [...verified], f.today);
   const from = [
@@ -445,8 +435,8 @@ async function legal(f: Feed) {
   for (let i = from; i && i < f.today; i = addDays(i, 1))
     if (!verified.has(i)) f.gaps.push(i);
 }
-async function partners(f: Feed) {
-  const [, leads, offers, packs, orders, calls, clinics] = await Promise.all([
+async function partners(f: Feed, quick: boolean) {
+  const [, leads, offers, packs, orders, calls] = await Promise.all([
     partnerDelivery(f),
     all((a, b) =>
       db
@@ -483,22 +473,17 @@ async function partners(f: Feed) {
         .order("id")
         .range(a, b),
     ),
-    all((a, b) =>
-      db
-        .from("legal_firm_application_calls")
-        .select(
-          "id,application_id,created_at,duration_seconds,recording_url,recording_sid,summary",
-        )
-        .order("id")
-        .range(a, b),
-    ),
-    all((a, b) =>
-      db
-        .from("clinic_leads")
-        .select("id,created_at,raw_payload")
-        .order("id")
-        .range(a, b),
-    ),
+    quick
+      ? []
+      : all((a, b) =>
+          db
+            .from("legal_firm_application_calls")
+            .select(
+              "id,application_id,created_at,duration_seconds,recording_url,recording_sid,summary",
+            )
+            .order("id")
+            .range(a, b),
+        ),
   ]);
   const match = matcher(f.ads),
     owners = new Map<string, Set<string>>();
@@ -538,22 +523,11 @@ async function partners(f: Feed) {
       e.amount = null;
     f.events.push(e);
   }
-  for (const l of clinics) {
-    const p = l.raw_payload as Record<string, unknown> | null;
-    const key = match({
-      id: payloadId(p),
-      name: String(p?.ad_name ?? ""),
-      campaign: String(p?.campaign_name ?? ""),
-      set: String(p?.adset_name ?? ""),
-    });
-    if (!key) continue;
-    const e = emptyEvent(l.id, l.created_at, key, "");
-    e.amount = null;
-    e.clinicEnquiry = true;
-    f.events.push(e);
-  }
 }
-export async function loadFeed(business: Business): Promise<Feed> {
+export async function loadFeed(
+  business: Business,
+  quick = false,
+): Promise<Feed> {
   const feed: Feed = {
     business,
     today: sydneyTodayISO(),
@@ -566,7 +540,7 @@ export async function loadFeed(business: Business): Promise<Feed> {
     events: [],
   };
   const [_, assets] = await Promise.all([
-    { hair, legal, partners }[business](feed),
+    { hair, legal, partners }[business](feed, quick),
     inventory(business).catch(() => null),
   ]);
   const dates = feed.delivery.map((d) => d.day).sort();
@@ -600,9 +574,21 @@ export async function loadFeed(business: Business): Promise<Feed> {
     );
   for (const a of feed.ads) {
     const info = assets?.get(a.id);
-    if (info) Object.assign(a, info);
+    if (info) {
+      const original = a.creative;
+      if (
+        a.changed ||
+        (original && info.creative && original !== info.creative)
+      ) {
+        a.creative = undefined;
+        a.live = info.live;
+        feed.warnings.push(
+          "An upload changed creative. Its results are kept separate.",
+        );
+      } else Object.assign(a, info, { creative: info.creative || original });
+    }
   }
-  if (process.env.AD_DOCTOR_HISTORY !== "false") {
+  if (!quick && process.env.AD_DOCTOR_HISTORY !== "false") {
     const { enrich } = await import("./reviews.server");
     await enrich(feed);
   }

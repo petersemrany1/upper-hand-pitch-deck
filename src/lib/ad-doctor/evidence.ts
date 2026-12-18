@@ -1,4 +1,4 @@
-import { cents, type Placement, type Event, type Call } from "./engine";
+import { type Placement, type Event, type Call } from "./engine";
 import { sydneyTodayISO } from "@/legal/lib/timezone";
 // Meta reports the legacy IANA alias for the BOLD Marketing account.
 export const sydneyAccount = (zone: unknown) =>
@@ -194,15 +194,9 @@ export type LegalVisit = {
   offer_pack_id: string | null;
   created_at: string;
 };
-type Pack = {
-  id: string;
-  firm_id: string;
-  price_per_show: number;
-  price_per_show_cents: number | null;
-  pack_size: number;
-  status: string;
-};
-export function legalVisit(e: Event, visits: LegalVisit[], packs: Pack[]) {
+// Standard values for ad comparisons before GST, not invoices or pack receipts.
+export const fees = { hair: 80000, legal: 185000 } as const;
+export function legalVisit(e: Event, visits: LegalVisit[]) {
   const valid = visits
     .filter(
       (v) =>
@@ -238,29 +232,7 @@ export function legalVisit(e: Event, visits: LegalVisit[], packs: Pack[]) {
     e.amount = null;
     return e;
   }
-  if (show) {
-    const eligible = packs.filter(
-      (p) =>
-        p.firm_id === show.firm_id &&
-        ["active", "completed"].includes(p.status),
-    );
-    const pack = eligible.find((p) => p.id === show.offer_pack_id);
-    const fee = (p: Pack) =>
-      p.price_per_show_cents ??
-      (p.price_per_show == null ? null : cents(p.price_per_show));
-    const total = eligible.reduce((s, p) => s + p.pack_size, 0);
-    if (pack) e.amount = fee(pack);
-    else if (
-      !show.offer_pack_id &&
-      total &&
-      eligible.every((p) => fee(p) != null)
-    ) {
-      e.amount = Math.round(
-        eligible.reduce((s, p) => s + p.pack_size * fee(p)!, 0) / total,
-      );
-      e.approximate = true;
-    } else e.amount = null;
-  }
+  if (show) e.amount = fees.legal;
   return e;
 }
 export function flightKey(
@@ -286,7 +258,6 @@ type ClinicVisit = {
 export function hairVisit(
   e: Event,
   visits: ClinicVisit[],
-  prices: Map<string, number | null>,
   free: Set<string | null>,
 ) {
   const valid = visits
@@ -314,9 +285,7 @@ export function hairVisit(
   }
   const v = attended[0];
   if (v && !v.is_free_trial && !free.has(v.id)) {
-    const price = prices.get(v.clinic_id ?? "");
-    e.amount = price == null ? null : cents(price);
-    e.approximate = price != null;
+    e.amount = fees.hair;
   }
   return e;
 }

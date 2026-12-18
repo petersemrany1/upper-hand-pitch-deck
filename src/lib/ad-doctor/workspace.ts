@@ -11,6 +11,7 @@ import {
 
 export type Section =
   | "overview"
+  | "hooks"
   | "ads"
   | "missed"
   | "studio"
@@ -35,7 +36,7 @@ export type View = {
   market?: string;
   goal?: Goal;
   group?: Slice;
-  origin?: "overview" | "ads" | "missed" | "history";
+  origin?: "overview" | "ads" | "hooks" | "missed" | "history";
 };
 function member<T extends string | number>(
   values: readonly T[],
@@ -46,7 +47,15 @@ function member<T extends string | number>(
 export function readView(s: Record<string, unknown>): View {
   const account = member(["hair", "legal", "partners"] as const, s.account);
   const view = member(
-    ["overview", "ads", "missed", "studio", "history", "review"] as const,
+    [
+      "overview",
+      "ads",
+      "hooks",
+      "missed",
+      "studio",
+      "history",
+      "review",
+    ] as const,
     s.view,
   );
   return {
@@ -77,7 +86,10 @@ export function readView(s: Record<string, unknown>): View {
       ] as const,
       s.group,
     ),
-    origin: member(["overview", "ads", "missed", "history"] as const, s.origin),
+    origin: member(
+      ["overview", "ads", "hooks", "missed", "history"] as const,
+      s.origin,
+    ),
   };
 }
 export const periodName = (n: number) =>

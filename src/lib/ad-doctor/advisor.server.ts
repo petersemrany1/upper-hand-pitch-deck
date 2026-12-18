@@ -35,6 +35,7 @@ export async function advise(input: {
   question: string;
   notes: string[];
   script: boolean;
+  watch?: boolean;
   scope?: "business" | "ad";
   market?: string;
 }) {
@@ -66,7 +67,37 @@ export async function advise(input: {
         b.now.spend - a.now.spend,
     );
   const { events, thumbnail: _privateUrl, ...ad } = row;
+  let video;
+  if (input.watch) {
+    const { watchStats } = await import("./meta.server");
+    const { leaderboard } = await import("./leaderboard");
+    const v = await watchStats(input.business, input.days).catch(() => null);
+    const entries =
+      v && v.today === feed.today
+        ? leaderboard(
+            report.rows.filter((a) => a.now.spend || a.now.leads),
+            v.values,
+            true,
+            { by: "hook", asc: false },
+            input.business === "partners",
+          ).flatMap((x) => x.entries)
+        : [];
+    video = {
+      rules:
+        "Compare hook = 3s plays / impressions, hold = ThruPlays / 3s plays, as percentages. Null is unknown. No causal claims about a scene. Missing videos cannot be ranked.",
+      creatives: entries
+        .slice(0, 60)
+        .map((e) => ({
+          name: e.source.name,
+          identity: e.id,
+          cities: e.markets,
+          counts: e.stats,
+        })),
+      omitted: Math.max(0, entries.length - 60),
+    };
+  }
   const payload = {
+    video,
     business: labels[input.business],
     priority: goals[input.goal],
     from: feed.start,

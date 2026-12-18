@@ -11,6 +11,24 @@ const admin = createMiddleware({ type: "function" })
       throw Error("Ad Doctor requires administrator access.");
     return next();
   });
+export const getLeaderboard = createServerFn({ method: "POST" })
+  .middleware([admin])
+  .inputValidator(z.object({ business }))
+  .handler(async ({ data, context }) => {
+    const { checkArea } = await import("./advisor.server");
+    await checkArea(context.supabase, data.business);
+    const { loadFeed } = await import("./feeds.server");
+    return loadFeed(data.business, true);
+  });
+export const getWatchStats = createServerFn({ method: "POST" })
+  .middleware([admin])
+  .inputValidator(z.object({ business, days: z.number().int().min(0).max(90) }))
+  .handler(async ({ data, context }) => {
+    const { checkArea } = await import("./advisor.server");
+    await checkArea(context.supabase, data.business);
+    const { watchStats } = await import("./meta.server");
+    return watchStats(data.business, data.days);
+  });
 export const getDoctorFeed = createServerFn({ method: "POST" })
   .middleware([admin])
   .inputValidator(z.object({ business }))
@@ -75,6 +93,7 @@ export const askDoctor = createServerFn({ method: "POST" })
       question: z.string().trim().min(1).max(2000),
       notes: z.array(z.string().max(2200)).max(12),
       script: z.boolean(),
+      watch: z.boolean().optional(),
       scope: z.enum(["business", "ad"]).optional(),
       market: z.string().max(100).optional(),
     }),
@@ -157,4 +176,41 @@ export const voiceTake = createServerFn({ method: "POST" })
       "data:audio/mpeg;base64," +
       Buffer.from(await result.arrayBuffer()).toString("base64")
     );
+  });
+
+import { getRequest, setResponseHeader } from "@tanstack/react-start/server";
+const privateVisits = createMiddleware({ type: "function" })
+  .middleware([admin])
+  .server(async ({ context, next }) => {
+    setResponseHeader("Cache-Control", "private, no-store");
+    const { authorize } = await import("../sales-director/review.server");
+    await authorize(
+      context.userId,
+      getRequest().headers.get("authorization")?.slice(7) ?? "",
+    );
+    return next();
+  });
+const visitsInput = z.object({
+  business: z.enum(["hair", "legal"]),
+  days: z.number().int().min(0).max(90),
+});
+export const getMissedVisits = createServerFn({ method: "POST" })
+  .middleware([privateVisits])
+  .inputValidator(visitsInput)
+  .handler(async ({ data, context }) => {
+    const { checkArea } = await import("./advisor.server");
+    await checkArea(context.supabase, data.business);
+    const { visits } = await import("./attendance.server");
+    return visits(data.business, data.days);
+  });
+export const reviewMissedVisits = createServerFn({ method: "POST" })
+  .middleware([privateVisits])
+  .inputValidator(
+    visitsInput.extend({ ids: z.array(z.string().uuid()).min(1).max(30) }),
+  )
+  .handler(async ({ data, context }) => {
+    const { checkArea } = await import("./advisor.server");
+    await checkArea(context.supabase, data.business);
+    const { askManager } = await import("./attendance.server");
+    return askManager(data.business, data.days, data.ids);
   });

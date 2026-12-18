@@ -2,21 +2,20 @@ import { useEffect, useState, useMemo, useRef } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import {
   ArrowLeft,
-  ArrowRight,
+  PlayCircle,
   ChevronRight,
   ArrowUp,
   Sparkles,
   CalendarDays,
   ChevronDown,
   SlidersHorizontal,
-  LayoutDashboard,
+  X,
   Layers,
   PhoneMissed,
   History,
   Activity,
   RefreshCw,
   ArrowUpRight,
-  Search,
   Scissors,
   AudioLines,
   Play,
@@ -29,6 +28,7 @@ import {
 } from "lucide-react";
 import {
   getDoctorFeed,
+  getLeaderboard,
   reviewDoctorCall,
   askDoctor,
   getDoctorVideo,
@@ -67,9 +67,12 @@ const day = (s: string | null) =>
         timeZone: "UTC",
       })
     : "Unknown";
-import { AdList, Outcome, Recommendation, Preview } from "./Overview";
+import { Board, Preview } from "./Leaderboard";
+import { Missed } from "./Missed";
+import { canReview } from "@/lib/sales-director/evidence";
+import { priority, type Sort } from "@/lib/ad-doctor/leaderboard";
+import "./leaderboard.css";
 import {
-  activity,
   belongs,
   count,
   status,
@@ -145,6 +148,14 @@ export function AdDoctor({
     </div>
   );
 }
+// Only the active signed-in owner can reuse an in-memory board. Never write
+// lead records, call data or video links to local storage.
+const recent = new Map<string, { at: number; value: Feed }>();
+const pendingBoards = new Map<string, Promise<Feed>>();
+function priorBoard(key: string) {
+  const last = recent.get(key);
+  return last && Date.now() - last.at < 60000 ? last.value : null;
+}
 function Area({
   owner,
   business: b,
@@ -152,15 +163,28 @@ function Area({
   navigate,
 }: RouterProps & { owner: string; business: Business }) {
   const load = useServerFn(getDoctorFeed),
+    quick = useServerFn(getLeaderboard),
     journal = useJournal(owner, b);
-  const [feed, setFeed] = useState<Feed | null>(null),
-    [error, setError] = useState(""),
+  const tab = !state.view || state.view === "overview" ? "ads" : state.view;
+  const full = tab === "review" || tab === "history" || tab === "studio";
+  const cacheKey = owner + "|" + b;
+  const [base, setBase] = useState<Feed | null>(() =>
+    typeof window !== "undefined" ? priorBoard(cacheKey) : null,
+  );
+  const [detail, setDetail] = useState<Feed | null>(null);
+  const feed = full ? detail : base;
+  const [error, setError] = useState(""),
     [loading, setLoading] = useState(true),
     [refresh, setRefresh] = useState(0);
   const [query, setQuery] = useState(""),
-    [filters, setFilters] = useState(false);
-  const tab = state.view ?? "overview",
-    days = state.range ?? 30,
+    [filters, setFilters] = useState(false),
+    [all, setAll] = useState(false);
+  const questionBox = useRef<HTMLDialogElement>(null);
+  const [order, setOrder] = useState<Sort>(() =>
+      priority(false, b === "partners"),
+    ),
+    [videoSort, setVideoSort] = useState<Sort>(() => priority(true, false));
+  const days = state.range ?? 30,
     city = state.market ?? "",
     goal = state.goal ?? "auto",
     screen = state.panel ?? "evidence",
@@ -182,27 +206,53 @@ function Area({
     anchor.current?.scrollIntoView({ block: "start" });
     setFilters(false);
   }, [tab, state.ad, screen, b]);
+  const lastRefresh = useRef(0);
   useEffect(() => {
     let current = true;
-    setLoading(true);
+    const force = refresh !== lastRefresh.current;
+    lastRefresh.current = refresh;
     setError("");
-    load({ data: { business: b } })
-      .then((v) => {
-        if (current) setFeed(v);
+    const cached = priorBoard(cacheKey);
+    if (!force && (full ? detail : cached)) {
+      if (!full) setBase(cached);
+      setLoading(false);
+      return;
+    }
+    if (force) {
+      recent.delete(cacheKey);
+      if (!full) setDetail(null);
+    }
+    setLoading(true);
+    const request = full
+      ? load({ data: { business: b } })
+      : (pendingBoards.get(cacheKey) ?? quick({ data: { business: b } }));
+    if (!full) pendingBoards.set(cacheKey, request);
+    request
+      .then((value) => {
+        if (!full) {
+          recent.set(cacheKey, { at: Date.now(), value });
+          for (const key of recent.keys())
+            if (!priorBoard(key)) recent.delete(key);
+        }
+        if (!current) return;
+        if (full) {
+          setDetail(value);
+          setBase(value);
+          recent.delete(cacheKey);
+        } else setBase(value);
       })
       .catch((e) => {
-        if (current) {
-          setFeed(null);
-          setError(message(e));
-        }
+        if (current) setError(message(e));
       })
       .finally(() => {
+        if (pendingBoards.get(cacheKey) === request)
+          pendingBoards.delete(cacheKey);
         if (current) setLoading(false);
       });
     return () => {
       current = false;
     };
-  }, [load, refresh, b]);
+  }, [load, quick, refresh, b, full, cacheKey, detail]);
   useEffect(() => {
     const timer = setInterval(
       () => {
@@ -217,19 +267,11 @@ function Area({
     [feed, days, city, goal],
   );
   const rows = report?.rows ?? [],
-    total = report?.totals,
     partner = b === "partners";
   const r = state.ad ? rows.find((a) => "ad-" + a.key === state.ad) : rows[0];
   const cities = [
     ...new Set(feed?.ads.map((a) => a.city).filter(Boolean)),
   ].sort();
-  const missedVisits = rows
-    .flatMap((a) =>
-      a.events.filter((e) => belongs(e, "missed")).map((e) => ({ a, e })),
-    )
-    .sort((a, b) => b.e.day.localeCompare(a.e.day));
-  const noShows = missedVisits.filter(({ e }) => e.missed);
-  const rebooked = missedVisits.filter(({ e }) => !e.missed);
   const open = (a: Row, panel: Panel = "evidence", group: Slice = "all") =>
     move({
       view: "review",
@@ -254,25 +296,16 @@ function Area({
       kind,
       stats: a?.now,
     });
-  const options: [Section, string, typeof LayoutDashboard][] = [
-    ["overview", "Overview", LayoutDashboard],
+  const options: [Section, string, typeof Layers][] = [
     ["ads", "Ads", Layers],
-    ...(!partner
-      ? [
-          ["missed", "No-shows", PhoneMissed] as [
-            Section,
-            string,
-            typeof LayoutDashboard,
-          ],
-        ]
-      : []),
-    ["studio", "Creative studio", Scissors],
-    ["history", "History", History],
+    ["hooks", "Hook & Hold", PlayCircle],
   ];
+  if (!partner && canReview(owner, "admin"))
+    options.push(["missed", "No-shows", PhoneMissed]);
   const filterCount = Number(!!city) + Number(goal !== "auto");
-  const top = rows.find(activity);
   const warning = report?.warnings.length ?? 0;
-  const goBack = state.origin ?? "ads";
+  const goBack =
+    state.origin && state.origin !== "overview" ? state.origin : "ads";
   return (
     <div ref={anchor} className="dd-inner">
       <header>
@@ -287,7 +320,11 @@ function Area({
             aria-label="Business"
             value={b}
             onChange={(e) =>
-              navigate({ account: e.target.value as Business, range: days })
+              navigate({
+                account: e.target.value as Business,
+                range: days,
+                view: tab === "hooks" ? "hooks" : "ads",
+              })
             }
           >
             {(Object.keys(labels) as Business[]).map((business) => (
@@ -315,13 +352,11 @@ function Area({
             <ChevronDown size={14} />
           </label>
           <button
-            className="dd-filter"
-            aria-expanded={filters}
-            onClick={() => setFilters(!filters)}
+            className="dd-main lb-ask"
+            disabled={!r}
+            onClick={() => questionBox.current?.showModal()}
           >
-            <SlidersHorizontal size={15} />
-            {city || "Filters"}
-            {filterCount && !city ? " · " + filterCount : ""}
+            <Sparkles size={16} /> Ask Astra
           </button>
           <button
             className="dd-reload"
@@ -334,6 +369,38 @@ function Area({
           </button>
         </div>
       </header>
+      <dialog
+        className="lb-question"
+        ref={questionBox}
+        aria-label="Ask Astra"
+        onClick={(e) => {
+          if (e.target === e.currentTarget) questionBox.current?.close();
+        }}
+      >
+        <div>
+          <div className="ns-heading">
+            <h2>Ask Astra</h2>
+            <button
+              aria-label="Close"
+              onClick={() => questionBox.current?.close()}
+            >
+              <X size={16} />
+            </button>
+          </div>
+          <small>
+            {labels[b]} · {city || "All markets"} · {periodName(days)}
+          </small>
+          {r && (
+            <Ask
+              key={[days, city, goal, tab, r.key].join("|")}
+              {...{ r, b, days, goal, journal, save }}
+              market={city}
+              overview={tab !== "review"}
+              watch={tab === "hooks"}
+            />
+          )}
+        </div>
+      </dialog>
       {filters && (
         <div className="dd-filter-panel">
           {!!cities.length && (
@@ -398,12 +465,27 @@ function Area({
           >
             <Icon size={16} />
             {label}
-            {v === "missed" && noShows.length > 0 && (
-              <span>{noShows.length}</span>
-            )}
           </button>
         ))}
+        <div className="lb-more">
+          <button
+            className="dd-filter"
+            title="Filters"
+            aria-label="Filters"
+            aria-expanded={filters}
+            onClick={() => setFilters(!filters)}
+          >
+            <SlidersHorizontal size={15} />
+            <span>{city || "Filters"}</span>
+            {filterCount && !city ? " · " + filterCount : ""}
+          </button>
+        </div>
       </nav>
+      {tab === "studio" || tab === "history" ? (
+        <button className="dd-back" onClick={() => switchTab("ads")}>
+          <ArrowLeft size={15} /> Back to Ads
+        </button>
+      ) : null}
       {feed?.reviewError && (
         <div className="dd-warn">
           Saved reviews are unavailable. Showing current activity.
@@ -419,130 +501,40 @@ function Area({
       )}
       {loading && !feed && (
         <div className="dd-skeleton" role="status">
-          <LoaderCircle size={20} className="dd-spin" /> Comparing spend, calls
-          and bookings…
+          <LoaderCircle size={20} className="dd-spin" />{" "}
+          {full
+            ? "Getting call history and costs…"
+            : "Loading creatives and bookings…"}
         </div>
       )}
       {feed && report && !!warning && <Coverage feed={feed} report={report} />}
-      {feed && report && total && tab === "overview" && (
-        <>
-          <div className="dd-home">
-            <section className="dd-focus">
-              {top ? (
-                <Recommendation
-                  ad={top}
-                  feed={feed}
-                  act={(s) =>
-                    s.panel === "studio"
-                      ? studio(top)
-                      : open(top, s.panel, s.group)
-                  }
-                  details={() => open(top)}
-                />
-              ) : (
-                <div className="dd-lead">
-                  <div className="dd-eyebrow">
-                    <Sparkles size={16} /> Astra’s recommendation
-                  </div>
-                  <h2>No activity in this period</h2>
-                  <p>
-                    {feed.lastDelivery
-                      ? "Last recorded delivery was " +
-                        day(feed.lastDelivery) +
-                        ". "
-                      : ""}
-                    Check the earlier runs before deciding what to restart.
-                  </p>
-                  <div className="dd-actions">
-                    {days !== 0 && (
-                      <button className="dd-go" onClick={() => setPeriod(0)}>
-                        Show full history <ArrowRight size={15} />
-                      </button>
-                    )}
-                    {city && (
-                      <button
-                        className="dd-text"
-                        onClick={() => move({ market: undefined })}
-                      >
-                        All markets
-                      </button>
-                    )}
-                  </div>
-                </div>
-              )}
-              {r && (
-                <Ask
-                  key={[days, city, goal].join("|")}
-                  {...{ r, b, days, goal, journal, save }}
-                  market={city}
-                  overview
-                />
-              )}
-            </section>
-            <Outcome
-              total={total}
-              feed={feed}
-              from={report.from}
-              guarded={!!warning}
-              goMissed={() => switchTab("missed")}
-            />
-          </div>
-        </>
-      )}
-      {feed && (tab === "ads" || tab === "overview") && (
-        <AdList
-          rows={rows}
-          full={tab === "ads"}
-          query={query}
+      {feed && report && (tab === "ads" || tab === "hooks") && (
+        <Board
+          key={tab}
+          {...{ feed, rows, days, open, all, setAll, query, refresh }}
           search={setQuery}
-          expand={() => switchTab("ads")}
-          open={(a) => open(a)}
-          partner={partner}
+          from={report.from}
+          video={tab === "hooks"}
+          sort={tab === "hooks" ? videoSort : order}
+          order={tab === "hooks" ? setVideoSort : setOrder}
         />
       )}
-      {tab === "missed" && feed && (
-        <section>
-          <div className="dd-bar">
-            <h3>
-              Missed appointments <span>{noShows.length}</span>
-            </h3>
-          </div>
-          <p>Open an enquiry to check the call before the missed visit.</p>
-          {!noShows.length && (
-            <div className="dd-empty">
-              No unresolved no-shows for enquiries in this period.
-              {days !== 0 && (
-                <button onClick={() => setPeriod(0)}>Check full history</button>
-              )}
-            </div>
-          )}
-          {noShows.map(({ a, e }) => (
-            <Case
-              key={e.lead}
-              event={e}
+      {feed && tab === "missed" && !partner && canReview(owner, "admin") && (
+        <Missed
+          key={days + "|" + refresh}
+          {...{ feed, days, city }}
+          recording={(c, lead) => (
+            <Recording
+              c={c}
+              lead={lead}
               b={b}
-              name={a.name}
               analysis={feed.features?.calls}
             />
-          ))}
-          {!!rebooked.length && (
-            <details className="dd-range">
-              <summary>
-                Also missed a visit, then rebooked or attended (
-                {rebooked.length})
-              </summary>
-              {rebooked.map(({ a, e }) => (
-                <Case
-                  key={e.lead}
-                  event={e}
-                  b={b}
-                  name={a.name}
-                  analysis={feed.features?.calls}
-                />
-              ))}
-            </details>
           )}
-        </section>
+        />
+      )}
+      {tab === "missed" && !canReview(owner, "admin") && (
+        <p>This review is private to the owner.</p>
       )}
       {tab === "review" && feed && !r && (
         <div className="dd-empty">
@@ -554,7 +546,7 @@ function Area({
         <article className="dd-review" key={r.key}>
           <button className="dd-back" onClick={() => switchTab(goBack)}>
             <ArrowLeft size={15} />
-            Back to {options.find((x) => x[0] === goBack)?.[1]}
+            Back to {options.find((x) => x[0] === goBack)?.[1] ?? "Saved work"}
           </button>
           <div className="dd-review-title">
             <Preview ad={r} />
@@ -746,6 +738,16 @@ function Area({
             );
           })}
         </>
+      )}
+      {feed && tab !== "studio" && tab !== "history" && (
+        <div className="lb-secondary">
+          <button onClick={() => switchTab("studio")}>
+            <Scissors size={14} /> Creative studio
+          </button>
+          <button onClick={() => switchTab("history")}>
+            <History size={14} /> Saved work
+          </button>
+        </div>
       )}
       {feed && report && !warning && <Coverage feed={feed} report={report} />}
     </div>
@@ -1033,8 +1035,9 @@ function Evidence({
         ) : (
           <>
             <p>
-              {money(a.amount)} in attendance fees − {money(a.spend)} spend −{" "}
-              {money(a.labour)} estimated labour ={" "}
+              {b === "hair" ? "$800" : "$1,850"} per billable show, excluding
+              GST. {money(a.amount)} in attendance fees − {money(a.spend)} spend
+              − {money(a.labour)} estimated labour ={" "}
               <strong>{money(warnings.length ? null : a.contribution)}</strong>{" "}
               estimated contribution.
             </p>
@@ -1047,9 +1050,7 @@ function Evidence({
                   money(a.cost) +
                   " ad cost per attendance. "
                 : ""}
-              {a.estimated
-                ? "Uses current clinic or weighted pack rates. "
-                : ""}
+              {a.estimated ? "Standard show fees before GST. " : ""}
               {a.unknown > 0 ? a.unknown + " values unknown. " : ""}
               {a.sales} confirmed follow-on sales. Unreported outcomes are
               unknown.
@@ -1285,6 +1286,7 @@ function Ask({
   save,
   market,
   overview = false,
+  watch = false,
 }: {
   r: Row;
   b: Business;
@@ -1294,6 +1296,7 @@ function Ask({
   save: Save;
   market: string;
   overview?: boolean;
+  watch?: boolean;
 }) {
   const ask = useServerFn(askDoctor),
     [q, setQ] = useState(""),
@@ -1305,35 +1308,50 @@ function Ask({
     (x) =>
       (overview || x.ad === r.key) && ["Correction", "Result"].includes(x.kind),
   );
-  const prompts = overview
+  const prompts = watch
     ? [
         [
-          "What should I do today?",
-          "Across these ads, what is the single best thing to do today? Check all available history, calls, spend and pending results first.",
+          "Best hook?",
+          "Which creative has the strongest supported hook rate and how many plays and impressions? Compare sample sizes.",
         ],
         [
-          "Which ad should I bring back?",
-          "Which earlier ad is worth trying again? Compare similar uploads, spend and confirmed results. Say if none qualify.",
+          "Best hold?",
+          "Compare ThruPlays per 3-second play. Which holds attention?",
         ],
         [
-          "What should I film?",
-          "What one new hook should I film based on these results? Give me the actual words and how to test it.",
+          "What should I combine?",
+          "Which opening and middle are worth testing together? Give the evidence and limitations.",
         ],
       ]
-    : [
-        [
-          "Why this recommendation?",
-          "Why is this the best action for this ad? What would change your mind?",
-        ],
-        [
-          "Ad or follow-up?",
-          "Is the problem this ad or the follow-up? Cite the call evidence and gaps.",
-        ],
-        [
-          "Compare older ads",
-          "Compare earlier uploads against this ad and explain what changed.",
-        ],
-      ];
+    : overview
+      ? [
+          [
+            "What should I do today?",
+            "Across these ads, what is the single best thing to do today? Check all available history, calls, spend and pending results first.",
+          ],
+          [
+            "Which ad should I bring back?",
+            "Which earlier ad is worth trying again? Compare similar uploads, spend and confirmed results. Say if none qualify.",
+          ],
+          [
+            "What should I film?",
+            "What one new hook should I film based on these results? Give me the actual words and how to test it.",
+          ],
+        ]
+      : [
+          [
+            "Why this recommendation?",
+            "Why is this the best action for this ad? What would change your mind?",
+          ],
+          [
+            "Ad or follow-up?",
+            "Is the problem this ad or the follow-up? Cite the call evidence and gaps.",
+          ],
+          [
+            "Compare older ads",
+            "Compare earlier uploads against this ad and explain what changed.",
+          ],
+        ];
   async function submit(text: string, label = text) {
     if (busy || !text.trim()) return;
     setBusy(true);
@@ -1344,6 +1362,7 @@ function Ask({
         data: {
           business: b,
           market,
+          watch,
           scope: overview ? "business" : "ad",
           id: r.key,
           days,
