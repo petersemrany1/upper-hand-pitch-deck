@@ -170,3 +170,21 @@ test("Verified imports use submission day, refuse an ID conflict and never creat
   });
   expect(all.warnings.join(" ")).toContain("Spend is unavailable");
 });
+
+test("Nested website bookings are accounted for separately without swallowing a real Meta ID", () => {
+  const f = make();
+  f.business = "hair";
+  f.events = attribute(f, [
+    lead("nested", { tracking: { nested_source: "website-booking" } }),
+    lead("nestedForm", { tracking: { nested_form: "website_lead" } }),
+    lead("direct", {
+      tracking: { nested_source: "website-booking", nested: syd },
+    }),
+    lead("unlabelled", {}),
+  ]);
+  const r = compare(f, 0, "", "auto");
+  expect(f.events.map((e) => e.lead)).toEqual(["direct", "unlabelled"]);
+  expect([r.totals.leads, r.unmatched.leads, r.attribution.other]).toEqual([
+    1, 1, 2,
+  ]);
+});

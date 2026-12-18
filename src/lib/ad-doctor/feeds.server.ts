@@ -221,7 +221,7 @@ async function hair(f: Feed, quick: boolean) {
         db
           .from("meta_leads")
           .select(
-            "id,snake:raw_payload->>ad_id,camel:raw_payload->>adId,nested:raw_payload->raw_payload->>ad_id,second:raw_payload->raw_payload->>adId,raw_ad:raw_payload->>ad_name,raw_set:raw_payload->>ad_set_name,raw_campaign:raw_payload->>campaign_name,source:raw_payload->>source,form:raw_payload->>form_name",
+            "id,snake:raw_payload->>ad_id,camel:raw_payload->>adId,nested:raw_payload->raw_payload->>ad_id,second:raw_payload->raw_payload->>adId,raw_ad:raw_payload->>ad_name,raw_set:raw_payload->>ad_set_name,raw_campaign:raw_payload->>campaign_name,source:raw_payload->>source,form:raw_payload->>form_name,nested_source:raw_payload->raw_payload->>source,nested_form:raw_payload->raw_payload->>form_name",
           )
           .order("id")
           .range(a, b),
@@ -326,7 +326,7 @@ async function legal(f: Feed, quick: boolean) {
         db
           .from("legal_client_leads")
           .select(
-            "id,created_at,firm_id,first_name,last_name,city,ad_name,ad_set_name,campaign_name,snake:raw_payload->>ad_id,camel:raw_payload->>adId,nested:raw_payload->raw_payload->>ad_id,second:raw_payload->raw_payload->>adId,raw_ad:raw_payload->>ad_name,raw_set:raw_payload->>ad_set_name,raw_campaign:raw_payload->>campaign_name,source:raw_payload->>source,form:raw_payload->>form_name",
+            "id,created_at,firm_id,first_name,last_name,city,ad_name,ad_set_name,campaign_name,snake:raw_payload->>ad_id,camel:raw_payload->>adId,nested:raw_payload->raw_payload->>ad_id,second:raw_payload->raw_payload->>adId,raw_ad:raw_payload->>ad_name,raw_set:raw_payload->>ad_set_name,raw_campaign:raw_payload->>campaign_name,source:raw_payload->>source,form:raw_payload->>form_name,nested_source:raw_payload->raw_payload->>source,nested_form:raw_payload->raw_payload->>form_name",
           )
           .order("id")
           .range(a, b),

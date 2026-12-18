@@ -12,6 +12,8 @@ type Tracking = {
   raw_set?: unknown;
   raw_campaign?: unknown;
   source?: unknown;
+  nested_source?: unknown;
+  nested_form?: unknown;
   form?: unknown;
 };
 export type Enquiry = {
@@ -55,13 +57,15 @@ function classify(input: Enquiry) {
     set = sets[0] ?? "";
   const ids = values(raw.snake, raw.camel, raw.nested, raw.second);
   const numericName = /^\d{14,}$/.test(name);
-  const source = norm(text(raw.source));
+  // The booking form posts its own payload inside the CRM webhook envelope.
+  const source = norm(text(raw.source) || text(raw.nested_source));
+  const form = norm(text(raw.form) || text(raw.nested_form));
   const outside =
     source === "manual_rebooking" ||
     (!ids.length &&
       !numericName &&
       (["website-booking", "funnel page email", "manual"].includes(source) ||
-        norm(text(raw.form)) === "website_lead" ||
+        form === "website_lead" ||
         ["website funnel", "manual entry"].includes(norm(campaign))));
   const conflict =
     ids.length > 1 ||
