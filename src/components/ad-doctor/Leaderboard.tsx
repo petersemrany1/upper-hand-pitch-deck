@@ -332,7 +332,8 @@ function BlendedCost({
         </div>
         {overall && target && (
           <span className="lb-cost-target">
-            Goal ${target.goal / 100} · Limit ${target.limit / 100}
+            Goal ${target.goal / 100}
+            {target.limit !== undefined && " · Limit $" + target.limit / 100}
           </span>
         )}
         {partial && !!stats.spend && (

@@ -321,15 +321,16 @@ export function blendedShowCost(entries: CreativeRow[]) {
 
 export type ShowTotals = ReturnType<typeof blendedShowCost>;
 export const showTargets: Partial<
-  Record<Business, { goal: number; limit: number }>
+  Record<Business, { goal: number; limit?: number }>
 > = {
   hair: { goal: 16000, limit: 28000 },
+  legal: { goal: 37000 },
 };
 export function showStatus(cost: number | null, business: Business) {
   const target = showTargets[business];
   if (!target || cost === null) return null;
   const cents = Math.round(cost);
-  if (cents >= target.limit)
+  if (target.limit !== undefined && cents >= target.limit)
     return {
       tone: "high",
       label: cents === target.limit ? "At limit" : "Over limit",

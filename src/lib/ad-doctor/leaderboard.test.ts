@@ -429,4 +429,7 @@ test("Cost per show status uses the displayed cent and includes the limit", () =
   expect(showStatus(88000, "hair")?.tone).toBe("high");
   expect(showStatus(null, "hair")).toBeNull();
   expect(showStatus(28000, "partners")).toBeNull();
+  expect(showStatus(28000, "legal")?.tone).toBe("good");
+  expect(showStatus(37000, "legal")?.tone).toBe("good");
+  expect(showStatus(37001, "legal")?.tone).toBe("watch");
 });
