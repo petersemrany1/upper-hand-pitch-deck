@@ -42,7 +42,6 @@ import {
   labels,
   windows,
   periods,
-  pct,
   money,
   goals,
   type Feed,
@@ -172,7 +171,10 @@ function Area({
     typeof window !== "undefined" ? priorBoard(cacheKey) : null,
   );
   const [detail, setDetail] = useState<Feed | null>(null);
-  const feed = full ? detail : base;
+  // Reuse the leaderboard immediately. A fast feed has deliberately omitted
+  // calls and wages. Do not diagnose "uncalled" until those records arrive.
+  const feed = full ? (detail ?? base) : base;
+  const waitingForCalls = full && !detail;
   const [error, setError] = useState(""),
     [loading, setLoading] = useState(true),
     [refresh, setRefresh] = useState(0);
@@ -207,6 +209,7 @@ function Area({
     setFilters(false);
   }, [tab, state.ad, screen, b]);
   const lastRefresh = useRef(0);
+  const hasBoard = useRef(!!base);
   useEffect(() => {
     let current = true;
     const force = refresh !== lastRefresh.current;
@@ -223,6 +226,23 @@ function Area({
       if (!full) setDetail(null);
     }
     setLoading(true);
+    if (full && !hasBoard.current) {
+      const warm =
+        pendingBoards.get(cacheKey) ?? quick({ data: { business: b } });
+      pendingBoards.set(cacheKey, warm);
+      warm
+        .then((value) => {
+          if (current) {
+            hasBoard.current = true;
+            setBase(value);
+          }
+        })
+        .catch(() => {})
+        .finally(() => {
+          if (pendingBoards.get(cacheKey) === warm)
+            pendingBoards.delete(cacheKey);
+        });
+    }
     const request = full
       ? load({ data: { business: b } })
       : (pendingBoards.get(cacheKey) ?? quick({ data: { business: b } }));
@@ -235,11 +255,15 @@ function Area({
             if (!priorBoard(key)) recent.delete(key);
         }
         if (!current) return;
+        hasBoard.current = true;
         if (full) {
           setDetail(value);
           setBase(value);
           recent.delete(cacheKey);
-        } else setBase(value);
+        } else {
+          setBase(value);
+          setDetail(null);
+        }
       })
       .catch((e) => {
         if (current) setError(message(e));
@@ -354,7 +378,11 @@ function Area({
           <button
             className="dd-main lb-ask"
             disabled={!r}
-            onClick={() => questionBox.current?.showModal()}
+            onClick={() =>
+              tab === "review"
+                ? move({ panel: "ask", group: undefined }, true)
+                : questionBox.current?.showModal()
+            }
           >
             <Sparkles size={16} /> Ask Astra
           </button>
@@ -494,7 +522,14 @@ function Area({
       {journal.error && <p role="alert">{journal.error}</p>}
       {error && (
         <div role="alert" className="dd-warn">
-          <AlertTriangle size={17} /> <strong>Couldn’t load this report</strong>
+          <AlertTriangle size={17} />{" "}
+          <strong>
+            {feed && waitingForCalls
+              ? "Call history and labour costs are unavailable"
+              : feed
+                ? "Couldn’t refresh. Showing the previous results."
+                : "Couldn’t load this report"}
+          </strong>
           <p>{error}</p>
           <button onClick={() => setRefresh((x) => x + 1)}>Try again</button>
         </div>
@@ -581,6 +616,12 @@ function Area({
               </button>
             ))}
           </div>
+          {waitingForCalls && !error && (
+            <div className="lb-wait" role="status">
+              <LoaderCircle size={14} className="dd-spin" /> Checking calls and
+              labour costs…
+            </div>
+          )}
           {screen === "evidence" && (
             <Evidence
               r={r}
@@ -595,22 +636,23 @@ function Area({
               }
               days={days}
               warnings={report!.warnings}
+              ready={!waitingForCalls}
             />
           )}
-          {screen === "calls" && (
+          {screen === "calls" && !waitingForCalls && (
             <Enquiries
               {...{ r, feed, group }}
               choose={(group) => move({ group }, true)}
             />
           )}
-          {screen === "ask" && (
+          {screen === "ask" && !waitingForCalls && (
             <Ask
               key={[r.key, days, goal].join("|")}
               {...{ r, b, days, goal, journal, save }}
               market={city}
             />
           )}
-          {screen === "plan" && (
+          {screen === "plan" && !waitingForCalls && (
             <Plan
               r={r}
               feed={feed}
@@ -899,7 +941,9 @@ function Evidence({
   days,
   open,
   warnings,
+  ready,
 }: {
+  ready: boolean;
   r: Row;
   feed: Feed;
   days: number;
@@ -919,9 +963,13 @@ function Evidence({
   return (
     <>
       <section className="dd-panel">
-        <h3>{nextStep(r, p, feed.today).title}</h3>
-        <p>{nextStep(r, p, feed.today).why}</p>
-        <p>{r.move.next}</p>
+        {ready && (
+          <>
+            <h3>{nextStep(r, p, feed.today).title}</h3>
+            <p>{nextStep(r, p, feed.today).why}</p>
+            <p>{r.move.next}</p>
+          </>
+        )}
         {days > 0 && r.life.leads > r.now.leads && (
           <div className="dd-compare">
             {[
@@ -1035,48 +1083,48 @@ function Evidence({
         ) : (
           <>
             <p>
-              {b === "hair" ? "$800" : "$1,850"} per billable show, excluding
-              GST. {money(a.amount)} in attendance fees − {money(a.spend)} spend
-              − {money(a.labour)} estimated labour ={" "}
-              <strong>{money(warnings.length ? null : a.contribution)}</strong>{" "}
-              estimated contribution.
+              {b === "hair" ? "$800" : "$1,850"} plus GST per billable visit.
+              {a.amount === null ? (
+                " These visits need reconciliation."
+              ) : (
+                <>
+                  {" "}
+                  Standard value before GST <strong>{money(a.amount)}</strong>
+                  .{" "}
+                </>
+              )}
             </p>
-            <p>
-              {a.shows
-                ? money(a.spend) +
-                  " ÷ " +
-                  a.shows +
-                  " shows = " +
-                  money(a.cost) +
-                  " ad cost per attendance. "
-                : ""}
-              {a.estimated ? "Standard show fees before GST. " : ""}
-              {a.unknown > 0 ? a.unknown + " values unknown. " : ""}
-              {a.sales} confirmed follow-on sales. Unreported outcomes are
-              unknown.
-            </p>
+            {!!a.shows && a.spend > 0 && (
+              <p>
+                {money(a.spend)} ÷ {count(a.shows, "confirmed attendance")} ={" "}
+                <strong>{money(a.cost)} per show</strong>.
+              </p>
+            )}
+            {a.amount !== null && !warnings.length && (
+              <p>
+                {money(a.amount)} in fees − {money(a.spend)} in ad spend
+                {ready && a.labour !== null && a.contribution !== null ? (
+                  <>
+                    {" "}
+                    − {money(a.labour)} in estimated labour ={" "}
+                    <strong>{money(a.contribution)}</strong> before overheads.
+                  </>
+                ) : (
+                  <>
+                    {" "}
+                    = <strong>{money(a.amount - a.spend)}</strong> before labour
+                    and overheads.{ready ? " Staff costs are incomplete." : ""}
+                  </>
+                )}
+              </p>
+            )}
           </>
         )}
-        <p>
-          {a.calls} linked calls · {a.reviewed} with saved analysis.{" "}
-          {a.topics.map(([t, n]) => t + " (" + n + ")").join(" · ")}
-        </p>
-        <p>
-          {a.impressions
-            ? a.hooks +
-              " three-second plays ÷ " +
-              a.impressions +
-              " measured impressions = " +
-              pct(a.hooks, a.impressions) +
-              ". " +
-              a.holds +
-              " ThruPlays ÷ " +
-              a.hooks +
-              " three-second plays = " +
-              pct(a.holds, a.hooks) +
-              "."
-            : "No comparable watch metrics in this view."}
-        </p>
+        {ready && (
+          <small>
+            {count(a.calls, "linked call")} · {a.reviewed} with saved analysis.
+          </small>
+        )}
       </section>
       <h3>Other uploads across all dates</h3>
       {!relatives.length && (

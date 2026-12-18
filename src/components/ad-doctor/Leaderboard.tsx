@@ -128,7 +128,8 @@ function Line({
   const [expanded, set] = useState(false);
   const multi = rows.length > 1;
   const sub = [
-    multi ? count(rows.length, "upload") : needsID ? codeFor(a) : "",
+    multi ? count(rows.length, "upload") : "",
+    needsID ? codeFor(a) : "",
     entry.markets.length > 1
       ? entry.markets.join(" · ")
       : all && a.city
