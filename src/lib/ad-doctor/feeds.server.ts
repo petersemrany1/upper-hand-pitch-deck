@@ -1,3 +1,5 @@
+import { reconcileLegalImports } from "./verified-imports.server";
+import { attribute, type Enquiry } from "./attribution";
 import { attachPosters } from "./captured.server";
 import { supabaseAdmin as db } from "@/integrations/supabase/client.server";
 import { collectPages as all } from "@/legal/lib/collect-pages";
@@ -210,7 +212,7 @@ async function hair(f: Feed, quick: boolean) {
         db
           .from("ad_lead_outcomes")
           .select(
-            "lead_id,ad_name,adset_name,campaign_name,location,unattributed,created_at,appointment_id,is_booked,is_showed,is_noshow,is_upcoming,needs_outcome,outcome",
+            "lead_id,ad_name,adset_name,campaign_name,location,created_at",
           )
           .order("lead_id")
           .range(a, b),
@@ -219,7 +221,7 @@ async function hair(f: Feed, quick: boolean) {
         db
           .from("meta_leads")
           .select(
-            "id,snake:raw_payload->>ad_id,camel:raw_payload->>adId,nested:raw_payload->raw_payload->>ad_id,second:raw_payload->raw_payload->>adId",
+            "id,snake:raw_payload->>ad_id,camel:raw_payload->>adId,nested:raw_payload->raw_payload->>ad_id,second:raw_payload->raw_payload->>adId,raw_ad:raw_payload->>ad_name,raw_set:raw_payload->>ad_set_name,raw_campaign:raw_payload->>campaign_name,source:raw_payload->>source,form:raw_payload->>form_name",
           )
           .order("id")
           .range(a, b),
@@ -279,16 +281,7 @@ async function hair(f: Feed, quick: boolean) {
   )
     f.warnings.push("Hair spend sync needs review.");
   delivery(f, spend);
-  const match = matcher(f.ads);
-  const source = new Map(
-    ids.map((x) => [
-      x.id,
-      [x.snake, x.camel, x.nested, x.second].find(
-        (v) => typeof v === "string" && v.trim(),
-      ) as string | undefined,
-    ]),
-  );
-
+  const source = new Map(ids.map((x) => [x.id, x]));
   const free = new Set(
     slots.filter((x) => x.is_free).map((x) => x.appointment_id),
   );
@@ -298,21 +291,21 @@ async function hair(f: Feed, quick: boolean) {
       if (!visits.has(v.lead_id)) visits.set(v.lead_id, []);
       visits.get(v.lead_id)!.push(v);
     }
+  const enquiries: Enquiry[] = [];
   for (const l of leads) {
-    if (!l.lead_id || !l.created_at || l.unattributed) continue;
-    const id = l.lead_id,
-      e = emptyEvent(
-        id,
-        l.created_at,
-        match({
-          id: source.get(id),
-          name: l.ad_name,
-          campaign: l.campaign_name,
-          set: l.adset_name,
-        }),
-        l.location ?? "",
-      );
-    hairVisit(e, visits.get(id) ?? [], free);
+    if (!l.lead_id || !l.created_at) continue;
+    enquiries.push({
+      id: l.lead_id,
+      created: l.created_at,
+      name: l.ad_name,
+      set: l.adset_name,
+      campaign: l.campaign_name,
+      city: l.location,
+      tracking: source.get(l.lead_id),
+    });
+  }
+  for (const e of attribute(f, enquiries)) {
+    hairVisit(e, visits.get(e.lead) ?? [], free);
     f.events.push(e);
   }
   if (!quick) attach(f, calls, rates, appointments);
@@ -333,7 +326,7 @@ async function legal(f: Feed, quick: boolean) {
         db
           .from("legal_client_leads")
           .select(
-            "id,created_at,firm_id,first_name,last_name,city,ad_name,ad_set_name,campaign_name,ad_id:raw_payload->>ad_id,adId:raw_payload->>adId",
+            "id,created_at,firm_id,first_name,last_name,city,ad_name,ad_set_name,campaign_name,snake:raw_payload->>ad_id,camel:raw_payload->>adId,nested:raw_payload->raw_payload->>ad_id,second:raw_payload->raw_payload->>adId,raw_ad:raw_payload->>ad_name,raw_set:raw_payload->>ad_set_name,raw_campaign:raw_payload->>campaign_name,source:raw_payload->>source,form:raw_payload->>form_name",
           )
           .order("id")
           .range(a, b),
@@ -403,29 +396,32 @@ async function legal(f: Feed, quick: boolean) {
   )
     f.warnings.push("Legal spend sync needs review.");
   delivery(f, spend);
-  const match = matcher(f.ads),
-    byLead = new Map<string, typeof bookings>();
+  const byLead = new Map<string, typeof bookings>();
   for (const v of bookings)
     if (v.lead_id) {
       if (!byLead.has(v.lead_id)) byLead.set(v.lead_id, []);
       byLead.get(v.lead_id)!.push(v);
     }
+  const enquiries: Enquiry[] = [];
   for (const l of leads) {
     if (
       l.firm_id === TEST_FIRM_ID ||
-      /\b(test|demo)\b/i.test(l.first_name + " " + l.last_name) ||
-      (!l.ad_name && !l.ad_id && !l.adId) ||
-      l.campaign_name === "Website Funnel"
+      /\b(test|demo)\b/i.test(l.first_name + " " + l.last_name)
     )
       continue;
-    const key = match({
-      id: payloadId(l),
+    enquiries.push({
+      id: l.id,
+      created: l.created_at,
       name: l.ad_name,
-      campaign: l.campaign_name,
       set: l.ad_set_name,
+      campaign: l.campaign_name,
+      city: l.city,
+      tracking: l,
     });
-    const e = emptyEvent(l.id, l.created_at, key, l.city ?? "");
-    f.events.push(legalVisit(e, byLead.get(l.id) ?? []));
+  }
+  await reconcileLegalImports(enquiries);
+  for (const e of attribute(f, enquiries)) {
+    f.events.push(legalVisit(e, byLead.get(e.lead) ?? []));
   }
   if (!quick) attach(f, calls, rates, bookings, corrections);
   applyLegalTitles(f.ads);

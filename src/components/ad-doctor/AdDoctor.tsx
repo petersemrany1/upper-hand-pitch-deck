@@ -1,3 +1,4 @@
+import { explanations } from "@/lib/ad-doctor/attribution";
 import { useEffect, useState, useMemo, useRef } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import {
@@ -800,6 +801,7 @@ function Coverage({
   feed: Feed;
   report: ReturnType<typeof compare>;
 }) {
+  const { other, recovered, unresolved } = report.attribution;
   const u = report.unmatched,
     w = report.warnings,
     partner = feed.business === "partners";
@@ -824,6 +826,37 @@ function Coverage({
       {w.slice(1).map((t) => (
         <p key={t}>{t}</p>
       ))}
+      {!partner && (
+        <>
+          <p>
+            <strong>Enquiries in this view</strong>
+            <br />
+            {report.totals.leads} matched to ads + {u.leads} unassigned +{" "}
+            {other} website or manual = {report.totals.leads + u.leads + other}{" "}
+            total
+          </p>
+          {recovered.length > 0 && (
+            <p>
+              <strong>Included in matched enquiries</strong>
+              {recovered.map(([reason, n]) => (
+                <span key={reason} className="block">
+                  {n} · {explanations[reason]}
+                </span>
+              ))}
+            </p>
+          )}
+          {unresolved.length > 0 && (
+            <p>
+              <strong>Still unassigned</strong>
+              {unresolved.map(([reason, n]) => (
+                <span key={reason} className="block">
+                  {n} · {explanations[reason]}
+                </span>
+              ))}
+            </p>
+          )}
+        </>
+      )}
       {u.leads > 0 && (
         <p>
           Excluded from ad totals until an ad ID can be confirmed · {u.leads}{" "}
@@ -965,7 +998,10 @@ function Evidence({
             <p>{r.move.next}</p>
           </>
         )}
-        {days > 0 && r.life.leads > r.now.leads && (
+        {r.spendUnavailable && (
+          <p>Confirmed by Meta export. No spend history is available.</p>
+        )}
+        {!r.spendUnavailable && days > 0 && r.life.leads > r.now.leads && (
           <div className="dd-compare">
             {[
               {
@@ -1038,7 +1074,7 @@ function Evidence({
               return (
                 <tr key={d} className={d === days ? "dd-selected" : ""}>
                   <th>{periods(d)}</th>
-                  <td>{money(x.spend)}</td>
+                  <td>{r.spendUnavailable ? "—" : money(x.spend)}</td>
                   <td>{x.leads}</td>
                   <td>{x.booked}</td>
                   <td>{p ? x.signed : x.shows}</td>
@@ -1075,7 +1111,7 @@ function Evidence({
               )}
             </p>
             {!!a.booked && <Breakdown stats={a} value={a.cost} />}
-            {a.amount !== null && !warnings.length && (
+            {!r.spendUnavailable && a.amount !== null && !warnings.length && (
               <p>
                 {money(a.amount)} in fees − {money(a.spend)} in ad spend
                 {ready && a.labour !== null && a.contribution !== null ? (

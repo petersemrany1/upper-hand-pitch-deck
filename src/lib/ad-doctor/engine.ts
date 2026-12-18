@@ -1,5 +1,6 @@
 import { addDays } from "@/legal/lib/reporting-period";
 
+import type { MatchReason } from "./attribution";
 export type Business = "hair" | "legal" | "partners";
 export const labels = {
   hair: "Hair Transplant",
@@ -44,6 +45,7 @@ export type Event = {
   outcomeDay?: string;
   approximate?: boolean;
   clinicEnquiry?: boolean;
+  reason?: MatchReason;
 };
 export type Placement = {
   key: string;
@@ -58,6 +60,7 @@ export type Placement = {
   coverHash?: string;
   creative?: string;
   changed?: boolean;
+  spendUnavailable?: boolean;
   videoTest?: string;
   live?: boolean;
 };
@@ -79,6 +82,7 @@ export type Feed = {
   ads: Placement[];
   delivery: Delivery[];
   events: Event[];
+  otherSources?: { day: string; city: string; count: number }[];
   reports?: {
     kind: string;
     date: string;
@@ -562,11 +566,33 @@ export function compare(feed: Feed, days: number, city: string, goal: Goal) {
   const unmatched = feed.events.filter(
     (e) => !e.key && inPeriod(e.day) && (!city || e.city === city),
   );
+  const matched = slices.flatMap((s) => s.events);
+  const other = sum(
+    (feed.otherSources ?? [])
+      .filter((g) => inPeriod(g.day) && (!city || city === g.city))
+      .map((g) => g.count),
+  );
+  const breakdown = (list: Event[]) => {
+    const groups = new Map<MatchReason, number>();
+    for (const e of list)
+      if (e.reason) groups.set(e.reason, (groups.get(e.reason) ?? 0) + 1);
+    return [...groups].sort((a, b) => b[1] - a[1]);
+  };
   const missed = unmatched.length;
   if (missed)
     warnings.push(
-      missed + " enquiries could not be uniquely matched to an ad.",
+      missed +
+        (missed === 1 ? " enquiry has" : " enquiries have") +
+        " no confirmed ad. See why.",
     );
+  for (const s of slices) {
+    if (s.spendUnavailable && s.now.leads)
+      warnings.push(
+        "Meta export confirms “" +
+          s.name +
+          "”. Spend is unavailable and excluded from costs.",
+      );
+  }
   const historic = (source: (typeof slices)[number]) => {
     // A paused contender in the same market must beat the current ad on
     // outcome yield even at the lower end of its uncertainty interval.
@@ -720,10 +746,15 @@ export function compare(feed: Feed, days: number, city: string, goal: Goal) {
     rows,
     warnings,
     from,
+    attribution: {
+      other,
+      recovered: breakdown(matched),
+      unresolved: breakdown(unmatched),
+    },
     unmatched: tally([], unmatched, from, feed.today),
     totals: tally(
       slices.flatMap((s) => s.current),
-      slices.flatMap((s) => s.events),
+      matched,
       from,
       feed.today,
     ),

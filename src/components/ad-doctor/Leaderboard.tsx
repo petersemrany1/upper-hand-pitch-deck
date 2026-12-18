@@ -69,6 +69,8 @@ const acquisition: Order[] = [
 ];
 function valueHint(x: CreativeRow["stats"], k: Order) {
   const insufficient = "No verified result for this calculation";
+  if (k === "spend" && x.spendUnavailable)
+    return "Ad confirmed by Meta export. No spend history available.";
   if (x[k] === null) return insufficient;
   switch (k) {
     case "rate":
@@ -115,6 +117,7 @@ function Line({
   const [expanded, set] = useState(false);
   const multi = rows.length > 1;
   const sub = [
+    x.spendUnavailable ? "Spend unavailable" : "",
     multi ? count(rows.length, "upload") : "",
     needsID ? codeFor(a) : "",
     entry.markets.length > 1
@@ -177,7 +180,9 @@ function Line({
             {k === "cps" ? (
               <ShowCost stats={x} value={x.cps} />
             ) : (
-              <b>{display(k, x[k])}</b>
+              <b>
+                {display(k, k === "spend" && x.spendUnavailable ? null : x[k])}
+              </b>
             )}
             {(k === "rate" || k === "hook" || k === "hold") &&
               x[k] !== null && (
@@ -224,7 +229,11 @@ function Line({
                             {k === "cps" && x.resolved < x.booked
                               ? "Estimated · "
                               : ""}
-                            {valueHint(x, k)} = {display(k, x[k])}
+                            {valueHint(x, k)} ={" "}
+                            {display(
+                              k,
+                              k === "spend" && x.spendUnavailable ? null : x[k],
+                            )}
                           </span>
                         ),
                     )}
@@ -259,7 +268,10 @@ function Line({
                   </span>
                   <span>
                     <small>
-                      {cash(r.now.spend)} spent · {r.now.booked} booked
+                      {r.spendUnavailable
+                        ? "Spend unavailable"
+                        : cash(r.now.spend) + " spent"}{" "}
+                      · {r.now.booked} booked
                     </small>{" "}
                     View ad <ChevronRight size={14} />
                   </span>

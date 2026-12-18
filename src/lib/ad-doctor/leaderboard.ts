@@ -147,11 +147,15 @@ function summary(rows: Row[], counts: Map<string, VideoCounts>) {
       ((m.hooks != null && m.hooks > m.impressions) ||
         (m.holds != null && m.hooks != null && m.holds > m.hooks)),
   );
+  const spendUnavailable = rows.some((r) => r.spendUnavailable);
   const cost = (n: number) =>
-    spend > 0 && !rows.some((r) => !r.now.spend && r.now.leads)
+    !spendUnavailable &&
+    spend > 0 &&
+    !rows.some((r) => !r.now.spend && r.now.leads)
       ? ratio(spend, n)
       : null;
   return {
+    spendUnavailable,
     spend,
     leads,
     booked,
@@ -226,8 +230,14 @@ export function leaderboard(
       });
     }
     entries.sort((a, b) => {
-      const x = a.stats[sort.by],
-        y = b.stats[sort.by];
+      const x =
+          sort.by === "spend" && a.stats.spendUnavailable
+            ? null
+            : a.stats[sort.by],
+        y =
+          sort.by === "spend" && b.stats.spendUnavailable
+            ? null
+            : b.stats[sort.by];
       if (x !== y) {
         if (x === null) return 1;
         if (y === null) return -1;
