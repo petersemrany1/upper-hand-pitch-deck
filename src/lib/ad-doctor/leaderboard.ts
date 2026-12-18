@@ -52,13 +52,18 @@ export const names: Record<Order, string> = {
   hook: "Hook rate",
   hold: "Hold rate",
 };
-export function priority(video: boolean, partner: boolean): Sort {
-  return { by: video ? "hook" : partner ? "paid" : "shows", asc: false };
+export function priority(partner = false): Sort {
+  return { by: partner ? "paid" : "shows", asc: false };
 }
-export const sortBy = (by: Order, current: Sort): Sort => ({
-  by,
-  asc: current.by === by ? !current.asc : ["cps", "cpb", "cpp"].includes(by),
-});
+const cheaperFirst = (by: Order) => ["cps", "cpb", "cpp"].includes(by);
+// Clicking a different header starts with its best value. A second click
+// reverses it. A third clears the override and restores the business outcome.
+export function sortBy(by: Order, current: Sort, partner = false): Sort {
+  const asc = cheaperFirst(by);
+  if (current.by !== by) return { by, asc };
+  return current.asc === asc ? { by, asc: !asc } : priority(partner);
+}
+
 export const market = (a: Placement) => a.city.trim() || "Other";
 export function creative(a: Placement) {
   // A repeated label, ad set, or thumbnail is not evidence of identical footage.

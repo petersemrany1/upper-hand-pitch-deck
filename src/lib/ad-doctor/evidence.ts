@@ -1,3 +1,4 @@
+import { trackingAdName } from "@/legal/lib/tracking-ad-name";
 import { type Placement, type Event, type Call } from "./engine";
 import { sydneyTodayISO } from "@/legal/lib/timezone";
 // Meta reports the legacy IANA alias for the BOLD Marketing account.
@@ -46,6 +47,11 @@ export function matcher(ads: Placement[]) {
     );
     return matches.length === 1 ? matches[0].key : "";
   };
+}
+// Apply the same confirmed creative titles as Legal Numbers only after
+// matching enquiries against their original ad, campaign and ad set.
+export function applyLegalTitles(ads: Placement[]) {
+  for (const ad of ads) ad.name = trackingAdName(ad.id, ad.name);
 }
 export function payloadId(payload: unknown) {
   const p = payload as Record<string, unknown> | null,

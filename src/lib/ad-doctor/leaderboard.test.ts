@@ -11,6 +11,7 @@ import {
 } from "./leaderboard";
 import { type Miss, checkVisit, coachFacts, patterns } from "./attendance";
 import { readView } from "./workspace";
+import { applyLegalTitles, matcher } from "./evidence";
 
 const blank = tally([], []);
 function row(key: string, city = "Melbourne", video?: string): Row {
@@ -39,7 +40,7 @@ function row(key: string, city = "Melbourne", video?: string): Row {
     move: diagnose("hair", blank, blank, blank, blank, "", "auto", true),
   };
 }
-const sort = priority(false, false);
+const sort = priority();
 test("Same name alone never merges different ads or footage", () => {
   const a = row("1"),
     b = row("2");
@@ -106,7 +107,7 @@ test("Only paying partners rank on firm acquisitions", () => {
     b = row("2");
   b.now.paid = 1;
   a.now.signed = 1;
-  const [g] = leaderboard([a, b], [], false, priority(false, true), true);
+  const [g] = leaderboard([a, b], [], false, priority(true), true);
   expect(g.entries[0].source.id).toBe("2");
   expect(g.entries[1].stats.cpp).toBeNull();
 });
@@ -118,8 +119,7 @@ test("Hook and hold sum matching video plays before calculating the rates", () =
     { id: "2", impressions: 200, hooks: 100, holds: 90 },
   ];
   const run = () =>
-    leaderboard([a, b], watch, false, priority(true, false))[0].entries[0]
-      .stats;
+    leaderboard([a, b], watch, false, priority())[0].entries[0].stats;
   expect(run()).toMatchObject({ hook: 300 / 1200, hold: 150 / 300 });
   watch.pop();
   expect(run().hook).toBeNull();
@@ -247,4 +247,81 @@ test("Combined creatives reallocate total spend across all bookings before apply
     attended: 10,
   });
   expect(cash(stats.cps)).toBe("$305.97");
+});
+
+test("Legal uses the confirmed Amanda title for the exact Sydney ad after attribution", () => {
+  const original = row("120248848747080599", "Sydney", "1071081045800877");
+  const unrelated = row("2", "Brisbane", "123");
+  const sameTitle = row("3", "Sydney", "1820320855650498");
+  original.name = unrelated.name = "No form - sydney";
+  original.campaign = original.set = original.name;
+  sameTitle.name = "My ex controlled every dollar";
+  const ads = [original, unrelated, sameTitle];
+  const match = matcher(ads);
+  const key = match({
+    name: original.name,
+    campaign: original.campaign,
+    set: original.set,
+  });
+  const before = leaderboard(ads, [], true, priority())[0].entries.map((e) => [
+    e.id,
+    e.stats,
+  ]);
+  applyLegalTitles(ads);
+  expect(key).toBe(original.id);
+  expect(original.name).toBe("My ex controlled every dollar");
+  expect(original.campaign).toBe("No form - sydney");
+  expect(unrelated.name).toBe("No form - sydney");
+  expect(match({ id: original.id })).toBe(key);
+  expect(
+    leaderboard(ads, [], true, priority())[0].entries.map((e) => [
+      e.id,
+      e.stats,
+    ]),
+  ).toEqual(before);
+});
+test("All cities rank by attendance even with higher hooks and impressions in another city", () => {
+  const a = row("1", "Brisbane"),
+    b = row("2", "Sydney"),
+    c = row("3", "Townsville");
+  a.now.shows = 2;
+  b.now.shows = 7;
+  c.now.shows = 0;
+  const watch = [
+    { id: "1", impressions: 9000, hooks: 2000, holds: 50 },
+    { id: "2", impressions: 750, hooks: 100, holds: 50 },
+    { id: "3", impressions: 1213, hooks: 1002, holds: 534 },
+  ];
+  const ordered = (s: typeof sort) =>
+    leaderboard([a, b, c], watch, true, s)[0].entries.map((e) => e.source.id);
+  expect(ordered(priority())).toEqual(["2", "1", "3"]);
+  expect(ordered(sortBy("hook", sort))).toEqual(["3", "1", "2"]);
+  const first = sortBy("impressions", sortBy("hook", sort));
+  expect(ordered(first)).toEqual(["1", "3", "2"]);
+  const second = sortBy("impressions", first);
+  expect(ordered(second)).toEqual(["2", "3", "1"]);
+  expect(sortBy("impressions", second)).toEqual(priority());
+  expect(ordered(sortBy("impressions", second))).toEqual(["2", "1", "3"]);
+});
+test("Both directions clear to the outcome for the selected business, including lower cost first", () => {
+  for (const partner of [false, true]) {
+    const base = priority(partner);
+    expect(base).toEqual({ by: partner ? "paid" : "shows", asc: false });
+    expect(sortBy(base.by, sortBy(base.by, base, partner), partner)).toEqual(
+      base,
+    );
+    for (const by of [
+      "cpb",
+      "hold",
+      "booked",
+      "hook",
+      "impressions",
+    ] as const) {
+      const first = sortBy(by, base, partner),
+        second = sortBy(by, first, partner);
+      expect(first.asc).toBe(by === "cpb");
+      expect(second.asc).toBe(!first.asc);
+      expect(sortBy(by, second, partner)).toEqual(base);
+    }
+  }
 });

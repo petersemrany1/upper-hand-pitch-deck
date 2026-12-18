@@ -23,6 +23,7 @@ import {
   percent,
   names,
   sortBy,
+  priority,
   importedVideo,
   type VideoCounts,
   type CreativeRow,
@@ -121,7 +122,7 @@ function Line({
       : all && a.city
         ? a.city
         : "",
-    !multi && a.set !== a.name ? a.set : "",
+    !multi && a.set !== a.name && a.set !== a.campaign ? a.set : "",
   ]
     .filter(Boolean)
     .join(" · ");
@@ -242,8 +243,8 @@ function Line({
                     <small>
                       {[
                         r.city,
-                        r.set,
-                        r.campaign,
+                        r.set && r.set !== r.campaign && "Ad set · " + r.set,
+                        r.campaign && "Campaign · " + r.campaign,
                         status(r),
                         r.id ? "Ad " + r.id : "Unverified upload",
                         r.video
@@ -283,8 +284,6 @@ export function Board({
   setAll,
   query,
   search,
-  sort,
-  order,
   refresh,
 }: {
   feed: Feed;
@@ -297,12 +296,22 @@ export function Board({
   setAll: (value: boolean) => void;
   query: string;
   search: (v: string) => void;
-  sort: Sort;
-  order: (s: Sort) => void;
   refresh: number;
 }) {
-  const partner = feed.business === "partners",
-    columns = video ? films : partner ? acquisition : performance;
+  const partner = feed.business === "partners";
+  const standard = priority(partner);
+  // Board is keyed by tab, so a sort chosen here never sticks to another board.
+  const [sort, order] = useState<Sort>(standard);
+  const custom = sort.by !== standard.by || sort.asc;
+  const columns: Order[] = video
+    ? [...films, standard.by]
+    : partner
+      ? acquisition
+      : performance;
+  const rankingOptions = [
+    standard.by,
+    ...columns.filter((k) => k !== standard.by),
+  ];
   const [inactive, showInactive] = useState(false);
   const read = useServerFn(getWatchStats);
   const [metrics, setMetrics] = useState<{
@@ -371,17 +380,17 @@ export function Board({
   const noWatch = items.every(
     (e) => e.stats.hook === null && e.stats.hold === null,
   );
-  const change = (key: Order) => order(sortBy(key, sort));
+  const change = (key: Order) => order(sortBy(key, sort, partner));
   return (
     <section className="lb">
       <div className="lb-tools">
         {!partner && (
           <div className="lb-toggle" role="group" aria-label="Group creatives">
-            <button aria-pressed={!all} onClick={() => setAll(false)}>
-              By city
-            </button>
             <button aria-pressed={all} onClick={() => setAll(true)}>
               All cities
+            </button>
+            <button aria-pressed={!all} onClick={() => setAll(false)}>
+              By city
             </button>
           </div>
         )}
@@ -395,21 +404,42 @@ export function Board({
             onChange={(e) => search(e.target.value)}
           />
         </label>
-        <div className="lb-sort">
-          <select
-            aria-label="Rank by"
-            value={sort.by}
-            onChange={(e) => order(sortBy(e.target.value as Order, sort))}
+        <div className="lb-sort" role="group" aria-label="Leaderboard order">
+          <label>
+            <span>Rank by</span>
+            <select
+              aria-label="Rank by"
+              value={sort.by}
+              onChange={(e) => change(e.target.value as Order)}
+            >
+              {rankingOptions.map((k) => (
+                <option key={k} value={k}>
+                  {names[k]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button
+            className="lb-direction"
+            title={sort.asc ? "Switch to high to low" : "Switch to low to high"}
+            onClick={() => order({ ...sort, asc: !sort.asc })}
           >
-            {columns.map((k) => (
-              <option key={k} value={k}>
-                {names[k]}
-              </option>
-            ))}
-          </select>
-          <button aria-label="Reverse ranking" onClick={() => change(sort.by)}>
-            {sort.asc ? <ArrowUp size={16} /> : <ArrowDown size={16} />}
+            {sort.asc ? (
+              <ArrowUp aria-hidden size={15} />
+            ) : (
+              <ArrowDown aria-hidden size={15} />
+            )}
+            {sort.asc ? "Low to high" : "High to low"}
           </button>
+          {custom && (
+            <button
+              className="lb-reset"
+              title={"Rank by " + names[standard.by] + ", high to low"}
+              onClick={() => order(standard)}
+            >
+              Reset sort
+            </button>
+          )}
         </div>
       </div>
       {video && (

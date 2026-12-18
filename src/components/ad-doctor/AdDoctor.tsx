@@ -70,7 +70,6 @@ import { Preview } from "./AdPreview";
 import { Breakdown } from "./ShowCost";
 import { Missed } from "./Missed";
 import { canReview } from "@/lib/sales-director/evidence";
-import { priority, type Sort } from "@/lib/ad-doctor/leaderboard";
 import "./leaderboard.css";
 import {
   belongs,
@@ -181,12 +180,8 @@ function Area({
     [refresh, setRefresh] = useState(0);
   const [query, setQuery] = useState(""),
     [filters, setFilters] = useState(false),
-    [all, setAll] = useState(false);
+    [all, setAll] = useState(true);
   const questionBox = useRef<HTMLDialogElement>(null);
-  const [order, setOrder] = useState<Sort>(() =>
-      priority(false, b === "partners"),
-    ),
-    [videoSort, setVideoSort] = useState<Sort>(() => priority(true, false));
   const days = state.range ?? 30,
     city = state.market ?? "",
     goal = state.goal ?? "auto",
@@ -551,8 +546,6 @@ function Area({
           search={setQuery}
           from={report.from}
           video={tab === "hooks"}
-          sort={tab === "hooks" ? videoSort : order}
-          order={tab === "hooks" ? setVideoSort : setOrder}
         />
       )}
       {feed && tab === "missed" && !partner && canReview(owner, "admin") && (
@@ -589,7 +582,11 @@ function Area({
             <div>
               <h2>{r.name}</h2>
               <small>
-                {[status(r), r.campaign, r.set === r.name ? "" : r.set]
+                {[
+                  status(r),
+                  r.campaign && "Campaign · " + r.campaign,
+                  r.set === r.name || r.set === r.campaign ? "" : r.set,
+                ]
                   .filter(Boolean)
                   .join(" · ")}
               </small>

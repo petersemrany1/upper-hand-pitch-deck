@@ -18,6 +18,7 @@ import {
 } from "./engine";
 import {
   dayOf,
+  applyLegalTitles,
   spendThrough,
   sydneyAccount,
   outsidePartnerAds,
@@ -427,6 +428,7 @@ async function legal(f: Feed, quick: boolean) {
     f.events.push(legalVisit(e, byLead.get(l.id) ?? []));
   }
   if (!quick) attach(f, calls, rates, bookings, corrections);
+  applyLegalTitles(f.ads);
   const verified = new Set(coverage.map((c) => c.date));
   f.end = spendThrough(null, [...verified], f.today);
   const from = [
