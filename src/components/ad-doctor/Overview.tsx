@@ -79,7 +79,10 @@ export function Recommendation({
         </button>
         {step.panel !== "evidence" && (
           <button className="dd-text" onClick={details}>
-            See why <ChevronRight size={14} />
+            {ad.move.basis === "Single no-show" && ad.life.leads > ad.now.leads
+              ? "Compare runs"
+              : "See why"}{" "}
+            <ChevronRight size={14} />
           </button>
         )}
       </div>

@@ -519,3 +519,38 @@ test("An invalid preview or a URL with credentials is never used as a thumbnail"
   ])
     expect(safeThumbnail(bad)).toBeUndefined();
 });
+
+test("A dormant ad with one no-show opens the call first and compares earlier enquiries separately", () => {
+  const f = feed(),
+    old = "2026-09-03";
+  f.ads[0].live = false;
+  f.delivery.push(spend("a", old));
+  const missed = {
+    ...lead("a", "2026-12-10"),
+    booked: true,
+    missed: true,
+    missedDates: ["2026-12-11"],
+  };
+  f.events = [
+    missed,
+    ...Array.from({ length: 20 }, (_, n) => ({
+      ...lead("a", old),
+      lead: String(n + 2),
+      booked: n < 4,
+      showed: n < 4,
+    })),
+  ];
+  const [r] = compare(f, 30, "", "auto").rows;
+  expect(r.move.why).toContain("4 of 20");
+  expect(nextStep(r, false, today)).toMatchObject({
+    group: "missed",
+    button: "Review calls",
+    panel: "calls",
+  });
+  missed.calls[0].recorded = false;
+  expect(nextStep(r, false, today).button).toBe("Review enquiry");
+  missed.missed = false;
+  expect(compare(f, 30, "", "auto").rows[0].move.title).toContain(
+    "before restarting",
+  );
+});

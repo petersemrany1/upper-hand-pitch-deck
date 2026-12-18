@@ -293,15 +293,47 @@ export function diagnose(
       "Spend is linked but no CRM enquiries matched.",
       "Verify lead delivery and form tracking before testing a new opening.",
     );
+  // A single missed booking is enough to inspect the call, never to infer
+  // that the ad has stopped working. Avoid displacing data and pending checks.
+  if (!partner && a.misses === 1 && !a.shows && !a.pending) {
+    const earlier =
+      l.shows > 0 && l.leads > a.leads
+        ? " Before this period, " +
+          l.shows +
+          " of " +
+          (l.leads - a.leads) +
+          (l.leads - a.leads === 1
+            ? " attended."
+            : " people who enquired attended.")
+        : " One missed visit is too little evidence to judge the ad.";
+    return decision(
+      "Review calls",
+      "Check the missed appointment",
+      (a.booked === 1
+        ? "The only booking in this period was a no-show."
+        : "One person missed their appointment.") + earlier,
+      "Check whether the time, location and expectations were clear. Compare past results before deciding whether to run this ad again.",
+      6,
+      "Single no-show",
+    );
+  }
   const higher = l.leads > a.leads && (partner ? l.paid : l.shows) > win;
   const low = win === 0 && higher;
   if (low)
     return decision(
       "Retest",
-      "Compare the earlier run before cutting",
-      "There were " +
+      live === false
+        ? "Check the earlier results before restarting"
+        : "Compare the earlier results before changing spend",
+      (partner ? "No new firms signed and paid" : "No one attended") +
+        " from " +
+        a.leads +
+        (a.leads === 1 ? " enquiry" : " enquiries") +
+        " in this period. Previously, " +
         (partner ? l.paid : l.shows) +
-        " successful outcomes across all available dates. This period has none.",
+        " of " +
+        (l.leads - a.leads) +
+        (partner ? " firms signed and paid." : " people attended."),
       "Compare the audience, spend, form and response times. Retest the earlier combination if conditions are comparable.",
       6,
       "History",

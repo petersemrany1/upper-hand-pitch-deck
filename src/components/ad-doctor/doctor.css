@@ -720,10 +720,9 @@
 .dd .dd-grid .dd-ad,
 .dd .dd-cols {
   display: grid;
-  grid-template-columns: minmax(200px, 3.2fr) minmax(
-      82px,
-      1fr
-    ) 0.8fr 0.72fr 0.82fr 1fr minmax(135px, 1.35fr) 17px;
+  grid-template-columns:
+    minmax(200px, 3.2fr) minmax(82px, 1fr)
+    0.8fr 0.72fr 0.82fr 1fr minmax(135px, 1.35fr) 17px;
   align-items: center;
   gap: 12px;
   width: 100%;
@@ -948,10 +947,9 @@
     padding: 12px 14px;
     gap: 8px;
     font-size: 13px;
-    grid-template-columns: minmax(
-        168px,
-        2.9fr
-      ) 85px 65px 58px 71px 89px 119px 16px;
+    grid-template-columns:
+      minmax(168px, 2.9fr)
+      85px 65px 58px 71px 89px 119px 16px;
   }
   .dd .dd-cols {
     font-size: 12px;
@@ -1366,4 +1364,39 @@
   .dd * {
     transition: none !important;
   }
+}
+
+.dd .dd-compare {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  border-radius: 12px;
+  background: #f3f7f6;
+  padding: 14px 12px;
+  margin: 16px 0;
+  gap: 12px;
+}
+.dd .dd-compare > div {
+  display: grid;
+  align-content: start;
+  gap: 3px;
+}
+.dd .dd-compare > div + div {
+  padding-left: 12px;
+  border-left: 1px solid #d9e2df;
+}
+.dd .dd-compare strong {
+  font-size: 16px;
+}
+.dd .dd-compare :is(small, span) {
+  font-size: 12px;
+  color: #506060;
+}
+.dd .dd-scroll tr > th:first-child {
+  position: sticky;
+  left: 0;
+  background: white;
+  box-shadow: 1px 0 var(--line);
+}
+.dd .dd-scroll .dd-selected > th:first-child {
+  background: var(--soft);
 }

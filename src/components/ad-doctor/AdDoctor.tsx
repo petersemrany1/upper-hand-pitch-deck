@@ -853,7 +853,7 @@ function Enquiries({
               ? "Confirm the payment against the signed agreement."
               : "Check the appointment date and record the outcome after the visit."
             : group === "missed"
-              ? "Listen to the call before the missed appointment first."
+              ? "Check what was agreed before the missed visit. Start with the earlier recording if available."
               : "Select an enquiry for its call history and recorded topics."}
       </p>
       {!items.length && (
@@ -866,7 +866,8 @@ function Enquiries({
       )}
       {items.map((e) => (
         <Case
-          key={e.lead}
+          key={group + e.lead}
+          expanded={items.length === 1 && group !== "all"}
           event={e}
           analysis={feed.features?.calls}
           b={feed.business}
@@ -919,6 +920,35 @@ function Evidence({
         <h3>{nextStep(r, p, feed.today).title}</h3>
         <p>{nextStep(r, p, feed.today).why}</p>
         <p>{r.move.next}</p>
+        {days > 0 && r.life.leads > r.now.leads && (
+          <div className="dd-compare">
+            {[
+              {
+                period: "Before this period",
+                leads: r.life.leads - a.leads,
+                spend: r.life.spend - a.spend,
+                wins: p ? r.life.paid - a.paid : r.life.shows - a.shows,
+              },
+              {
+                period: periodName(days),
+                leads: a.leads,
+                spend: a.spend,
+                wins: p ? a.paid : a.shows,
+              },
+            ].map((x) => (
+              <div key={x.period}>
+                <small>{x.period}</small>
+                <strong>
+                  {x.wins} {p ? "signed & paid" : "attended"}
+                </strong>
+                <span>
+                  {count(x.leads, "enquiry", "enquiries")} · {money(x.spend)}{" "}
+                  spent
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
         {r.videoTest && <p>Video review · {r.videoTest}</p>}
         {r.id && (
           <div className="dd-actions">
@@ -1077,17 +1107,20 @@ function Case({
   analysis,
   b,
   name,
+  expanded = false,
 }: {
   event: Event;
+  expanded?: boolean;
   analysis?: boolean;
   b: Business;
   name: string;
 }) {
-  const [shown, setShown] = useState(false);
+  const [shown, setShown] = useState(expanded);
   const finding = investigate(e);
   return (
     <details
       className="dd-case"
+      open={shown}
       onToggle={(x) => setShown(x.currentTarget.open)}
     >
       <summary>
@@ -1122,8 +1155,8 @@ function Case({
           {!!e.missedDates.length && (
             <aside>
               <p>
-                {finding.prior} calls before the missed date · {finding.after}{" "}
-                on or after it. {finding.topics.join(" · ")}
+                {count(finding.prior, "call")} before the missed date ·{" "}
+                {finding.after} on or after it. {finding.topics.join(" · ")}
               </p>
               <p>{finding.next}</p>
             </aside>
@@ -1143,7 +1176,10 @@ function Case({
               <div key={c.id}>
                 {c.id === finding.best && (
                   <strong>
-                    Start here · longest recorded call before the missed date
+                    Start here ·{" "}
+                    {finding.prior === 1
+                      ? "call before the missed visit"
+                      : "longest recording before the missed visit"}
                   </strong>
                 )}
                 <Recording analysis={analysis} c={c} lead={e.lead} b={b} />

@@ -1,5 +1,6 @@
 import {
   windows,
+  investigate,
   type Business,
   type Goal,
   type Row,
@@ -183,6 +184,19 @@ export function nextStep(r: Row, partner: boolean, today: string): Step {
       };
     case "Review calls":
       if (r.move.basis === "Partner quality") return base;
+      if (r.move.basis === "Single no-show") {
+        const lead = r.events.find((e) => e.missed);
+        const priorRecording = lead && investigate(lead).best;
+        return {
+          ...base,
+          title: priorRecording
+            ? "Check the call before the no-show"
+            : "Review the missed appointment",
+          button: priorRecording ? "Review calls" : "Review enquiry",
+          panel: "calls",
+          group: "missed",
+        };
+      }
       return {
         title: "Review the calls behind " + count(a.misses, "no-show"),
         why: "Listen for what the team promised and whether they confirmed the appointment time.",
