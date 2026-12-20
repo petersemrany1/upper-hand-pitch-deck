@@ -7,7 +7,7 @@ export const labels = {
   legal: "Family Law",
   partners: "BOLD partners",
 };
-export const windows = [0, 90, 30, 14, 7, 3, 1] as const;
+export const windows = [0, 90, 60, 30, 14, 7, 3, 1] as const;
 export const periods = (days: number) =>
   days === 0 ? "All available" : days === 1 ? "Today" : days + " days";
 export type Call = {
@@ -61,6 +61,7 @@ export type Placement = {
   creative?: string;
   changed?: boolean;
   spendUnavailable?: boolean;
+  unverifiedCost?: boolean;
   videoTest?: string;
   live?: boolean;
 };
@@ -72,7 +73,18 @@ export type Delivery = {
   hooks?: number | null;
   holds?: number | null;
 };
+export type VisitRecord = {
+  lead: string | null;
+  booked: string | null;
+  day: string | null;
+  state: "attended" | "missed" | "open" | "excluded";
+};
 export type Feed = {
+  // No contact details, names or recordings in the overview.
+  appointments?: VisitRecord[];
+  direct?: Event[];
+  syncedAt?: string | null;
+  unreliableSpend?: boolean;
   business: Business;
   today: string;
   start: string | null;
@@ -524,7 +536,9 @@ export function diagnose(
 export function compare(feed: Feed, days: number, city: string, goal: Goal) {
   const from = days ? addDays(feed.today, 1 - days) : "",
     prior = days ? addDays(from, -days) : "";
-  const ads = feed.ads.filter((a) => !city || a.city === city);
+  const ads = feed.ads.filter(
+    (a) => !city || (a.city.trim() || "Other") === city,
+  );
   const inPeriod = (day: string) => day >= from && day <= feed.today;
   const grouped = <T extends { key: string }>(list: T[]) => {
     const m = new Map<string, T[]>();
@@ -543,10 +557,16 @@ export function compare(feed: Feed, days: number, city: string, goal: Goal) {
       events = e.filter((x) => inPeriod(x.day));
     return {
       ...a,
+      unverifiedCost: !!feed.unreliableSpend,
       events,
       current,
       now: tally(current, events, from, feed.today),
-      life: tally(d, e, "", feed.today),
+      life: tally(
+        d.filter((x) => x.day <= feed.today),
+        e.filter((x) => x.day <= feed.today),
+        "",
+        feed.today,
+      ),
       prior: tally(
         d.filter((x) => x.day >= prior && x.day < from),
         e.filter((x) => x.day >= prior && x.day < from),
@@ -564,12 +584,18 @@ export function compare(feed: Feed, days: number, city: string, goal: Goal) {
   if (from && feed.start && feed.start > from)
     warnings.push("Recorded delivery starts after the selected start date.");
   const unmatched = feed.events.filter(
-    (e) => !e.key && inPeriod(e.day) && (!city || e.city === city),
+    (e) =>
+      !e.key &&
+      inPeriod(e.day) &&
+      (!city || (e.city.trim() || "Other") === city),
   );
   const matched = slices.flatMap((s) => s.events);
   const other = sum(
     (feed.otherSources ?? [])
-      .filter((g) => inPeriod(g.day) && (!city || city === g.city))
+      .filter(
+        (g) =>
+          inPeriod(g.day) && (!city || city === (g.city.trim() || "Other")),
+      )
       .map((g) => g.count),
   );
   const breakdown = (list: Event[]) => {

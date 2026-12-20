@@ -31,6 +31,7 @@ export async function advise(input: {
   business: Business;
   id: string;
   days: number;
+  through?: string;
   goal: Goal;
   question: string;
   notes: string[];
@@ -40,6 +41,7 @@ export async function advise(input: {
   market?: string;
 }) {
   const feed = await loadFeed(input.business);
+  if (input.through) feed.today = input.through;
   const report = compare(feed, input.days, input.market || "", input.goal),
     row = report.rows.find((a) => a.key === input.id);
   if (!row) throw Error("The ad has changed. Refresh and try again.");
@@ -71,7 +73,9 @@ export async function advise(input: {
   if (input.watch) {
     const { watchStats } = await import("./meta.server");
     const { leaderboard } = await import("./leaderboard");
-    const v = await watchStats(input.business, input.days).catch(() => null);
+    const v = await watchStats(input.business, input.days, input.through).catch(
+      () => null,
+    );
     const entries =
       v && v.today === feed.today
         ? leaderboard(

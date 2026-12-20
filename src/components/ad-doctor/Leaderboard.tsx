@@ -1,3 +1,4 @@
+import { reliableRead } from "@/lib/reliable-read";
 import { Fragment, useEffect, useState, useMemo, useRef } from "react";
 import {
   ArrowDown,
@@ -461,7 +462,12 @@ export function Board({
   useEffect(() => {
     if (!video || partner) return;
     let alive = true;
-    read({ data: { business: feed.business, days } })
+    reliableRead(
+      () =>
+        read({ data: { business: feed.business, days, through: feed.today } }),
+      20000,
+      () => alive,
+    )
       .then((result) => {
         if (result.today !== feed.today) throw Error("New day");
         if (alive)
@@ -489,7 +495,7 @@ export function Board({
   );
   const term = query.trim().toLowerCase();
   const active = useMemo(() => rows.filter(activity), [rows]);
-  const legalCities = feed.business === "legal" && !all;
+  const legalCities = !partner && !all;
   const visible = inactive || (!active.length && !legalCities) ? rows : active;
   const groups = useMemo(() => {
     const ranked = leaderboard(visible, counts, all, sort, partner)
@@ -605,7 +611,7 @@ export function Board({
           ))}
         </nav>
       )}
-      {all && !partner && !video && items.length > 0 && (
+      {!partner && !video && items.length > 0 && (
         <AllCitiesSummary
           totals={performanceTotals(items)}
           business={feed.business}

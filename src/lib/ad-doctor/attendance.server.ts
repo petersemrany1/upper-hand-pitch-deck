@@ -16,9 +16,13 @@ import {
 import { z } from "zod";
 
 type Sector = "hair" | "legal";
-export async function visits(b: Sector, days: number): Promise<Miss[]> {
+export async function visits(
+  b: Sector,
+  days: number,
+  through?: string,
+): Promise<Miss[]> {
   const hair = b === "hair",
-    today = sydneyTodayISO(),
+    today = through ?? sydneyTodayISO(),
     start = days ? addDays(today, 1 - days) : "2000-01-01";
   const missed = hair
     ? await pages((a, z) =>
@@ -239,8 +243,13 @@ const advice = z
     }),
   )
   .max(30);
-export async function askManager(b: Sector, days: number, ids: string[]) {
-  const visitList = await visits(b, days);
+export async function askManager(
+  b: Sector,
+  days: number,
+  ids: string[],
+  through?: string,
+) {
+  const visitList = await visits(b, days, through);
   const selected = visitList.filter(
     (v) => ids.includes(v.id) && v.finding.reviewed > 0,
   );

@@ -1,3 +1,4 @@
+import { reliableRead } from "@/lib/reliable-read";
 // Which Legal screens open natively in the portal.
 // Before switch-over: only with ?legalData=portal ("try on copied records").
 // After switch-over (LEGAL_LIVE=true, read from /api/legal-live): every Legal
@@ -53,10 +54,18 @@ const listeners = new Set<() => void>();
 /** Ask the server once whether the Legal move is switched over. */
 export function loadLegalLive(): Promise<boolean> {
   if (typeof window === "undefined") return Promise.resolve(false);
-  loading ??= fetch("/api/legal-live", { cache: "no-store" })
-    .then((r) => (r.ok ? r.json() : { live: false }))
-    .then((j: { live?: boolean }) => !!j.live)
-    .catch(() => false)
+  loading ??= reliableRead(async () => {
+    const r=await fetch("/api/legal-live",{cache:"no-store"});
+    if (!r.ok) throw new Error("Legal service returned "+r.status);
+    const j=await r.json();
+    if (typeof j?.live !== "boolean") throw new Error("Invalid Legal service response");
+    return j.live as boolean;
+  },6500).catch(()=>{
+    // Leave a known routing choice intact. Access still requires a fresh role check.
+    loading=null;
+    if(listeners.size) setTimeout(()=>{if(listeners.size) void loadLegalLive()},15000);
+    return live;
+  })
     .then((value) => {
       live = value;
       try {

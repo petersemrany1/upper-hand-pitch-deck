@@ -14,7 +14,6 @@ export type Section =
   | "hooks"
   | "ads"
   | "missed"
-  | "studio"
   | "history"
   | "review";
 export type Panel = "evidence" | "calls" | "ask" | "plan";
@@ -33,6 +32,8 @@ export type View = {
   ad?: string;
   panel?: Panel;
   range?: Range;
+  from?: string;
+  to?: string;
   layout?: "city" | "combined";
   market?: string;
   goal?: Goal;
@@ -48,15 +49,7 @@ function member<T extends string | number>(
 export function readView(s: Record<string, unknown>): View {
   const account = member(["hair", "legal", "partners"] as const, s.account);
   const view = member(
-    [
-      "overview",
-      "ads",
-      "hooks",
-      "missed",
-      "studio",
-      "history",
-      "review",
-    ] as const,
+    ["overview", "ads", "hooks", "missed", "history", "review"] as const,
     s.view,
   );
   return {
@@ -68,6 +61,8 @@ export function readView(s: Record<string, unknown>): View {
         : undefined,
     panel: member(["evidence", "calls", "ask", "plan"] as const, s.panel),
     range: member(windows, s.range),
+    from: typeof s.from === "string" ? s.from : undefined,
+    to: typeof s.to === "string" ? s.to : undefined,
     layout: member(["city", "combined"] as const, s.layout),
     market:
       typeof s.market === "string" &&

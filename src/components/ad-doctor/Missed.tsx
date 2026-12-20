@@ -1,3 +1,4 @@
+import { reliableRead } from "@/lib/reliable-read";
 import { useEffect, useState, type ReactNode } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { LoaderCircle, Sparkles, ChevronDown } from "lucide-react";
@@ -9,6 +10,7 @@ import { patterns, issues, type Miss } from "@/lib/ad-doctor/attendance";
 import { type Call, type Feed } from "@/lib/ad-doctor/engine";
 import { count, asDay } from "@/lib/ad-doctor/workspace";
 
+import { addDays } from "@/legal/lib/reporting-period";
 import { formatSydney } from "@/legal/lib/timezone";
 import type { TextItem } from "@/lib/ad-doctor/visit-history";
 
@@ -87,7 +89,11 @@ export function Missed({
   useEffect(() => {
     let current = true;
     fail("");
-    load({ data: { business: b, days } })
+    reliableRead(
+      () => load({ data: { business: b, days, through: feed.today } }),
+      20000,
+      () => current,
+    )
       .then((result) => {
         if (current) set(result);
       })
@@ -100,20 +106,29 @@ export function Missed({
     return () => {
       current = false;
     };
-  }, [days, b, load, attempt]);
+  }, [days, b, load, attempt, feed.today]);
   const ads = new Map(feed.ads.map((a) => [a.key, a]));
   const visits = new Map(
-    feed.events.map((e) => [
+    [...feed.events, ...(feed.direct ?? [])].map((e) => [
       e.lead,
       {
         ad: ads.get(e.key),
-        city: ads.get(e.key)?.city || e.city || "City unknown",
+        city: (ads.get(e.key)?.city ?? e.city).trim() || "Other",
       },
     ]),
   );
   const list = (items ?? []).filter(
     (m) => visits.has(m.lead) && (!city || visits.get(m.lead)?.city === city),
   );
+  const start = days ? addDays(feed.today, 1 - days) : "";
+  const expected = feed.appointments?.filter(
+    (v) =>
+      v.state === "missed" &&
+      v.day &&
+      v.day >= start &&
+      v.day <= feed.today &&
+      (!city || (visits.get(v.lead ?? "")?.city ?? "Other") === city),
+  ).length;
   const frequent = patterns(list);
   const next = list
     .filter(
@@ -126,7 +141,12 @@ export function Missed({
     fail("");
     try {
       const result = await review({
-        data: { business: b, days, ids: next.map((m) => m.id) },
+        data: {
+          business: b,
+          days,
+          through: feed.today,
+          ids: next.map((m) => m.id),
+        },
       });
       if (!result.length) throw Error();
       save((prev) => ({
@@ -147,6 +167,12 @@ export function Missed({
   }
   return (
     <section className="ns">
+      {items && expected != null && expected !== list.length && (
+        <p className="dd-warn">
+          There are {expected} missed appointments in the calendar.{" "}
+          {list.length} have a linked enquiry available to review.
+        </p>
+      )}
       <div className="ns-heading">
         <div>
           <h2>No-shows{items ? " · " + list.length : ""}</h2>

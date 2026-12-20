@@ -82,11 +82,15 @@ export function BusinessSection({
   const navigate = useNavigate();
   const legalRole = useLegalRole();
   const allowFirmAds = section.path === "/numbers" && legalRole?.isAdmin === true;
-  const firmAds = allowFirmAds && new URLSearchParams(searchStr).get("numbers") === "firm-ads";
+  const params = new URLSearchParams(searchStr);
+  const numbers = section.path === "/numbers";
+  const firmAds = allowFirmAds && ["firm-ads","partners"].includes(params.get("numbers")??"");
   const chooseBusiness = (next: BusinessView) => {
-    if (!firmAds) return setView(next);
+    if (!numbers) return setView(next);
     rememberView(next);
-    const params = new URLSearchParams(searchStr); params.delete("numbers"); params.set("biz", next);
+    const params = new URLSearchParams(searchStr); for(const key of ["numbers","market","ad","panel","origin","group","account"])params.delete(key);
+    if (params.get("view")==="review" || next==="both") params.delete("view");
+    params.set("biz", next);
     navigate({ href: `${pathname}?${params}`, replace: true });
   };
   const chooseFirmAds = () => {
@@ -116,12 +120,15 @@ export function BusinessSection({
   );
 
   const body =
-    firmAds ? <Suspense fallback={<div className="p-6 text-sm text-gray-500">Loading firm ads…</div>}><FirmAds /></Suspense> :
+    chosen!=="hair" && legalOk===undefined ? <div className="p-6 text-sm" role="status">Checking Legal access…</div> :
+    numbers && chosen!=="hair" && !legalOk ? <div className="p-6 text-sm">Legal access is unavailable. <button className="underline" onClick={()=>chooseBusiness("hair")}>Open Hair Transplant</button></div> :
+    firmAds && params.get("numbers")==="partners" ? children :
+    firmAds ? <Suspense fallback={<div className="p-6 text-sm text-gray-500">Loading firm ads…</div>}><div className="px-6 pt-4"><button className="text-sm underline" onClick={()=>navigate({href:"/numbers?numbers=partners&biz=hair&view=ads"})}>View firm ad rankings and Hook &amp; Hold</button></div><FirmAds /></Suspense> :
     view === "hair" ? (
       children
     ) : view === "legal" ? (
       legalBody
-    ) : section.stacked ? (
+    ) : numbers ? (<div data-business-both="">{children}{legalBody}</div>) : section.stacked ? (
       // Both, for whole-page screens: Hair on top, Legal underneath, each the
       // exact page that business shows on its own.
       <div className="flex min-h-0 flex-1 flex-col" data-business-both="">
@@ -161,7 +168,7 @@ export function BusinessSection({
       >
         {hairAllowed && !hairOnly && <BusinessSwitch value={view} onChange={chooseBusiness} allowBoth={section.both} inactive={firmAds} />}
         {allowFirmAds && <button type="button" aria-pressed={firmAds} onClick={chooseFirmAds} className="rounded-full px-3 py-1.5 text-[13px] font-medium" style={{ color: firmAds ? "#171719" : "#6b6b68", background: firmAds ? "#fff" : "transparent", border: firmAds ? "1px solid #d9d9d6" : "1px solid transparent" }}>Ads for firms</button>}
-        <span
+        {!numbers && <span
           className="hidden items-center gap-2 text-xs sm:inline-flex"
           style={{ color: view === "both" ? "#6b6b68" : BUSINESS_COLOR[view].fg }}
         >
@@ -171,7 +178,7 @@ export function BusinessSection({
             </span>
           )}
           <span style={{ opacity: 0.75 }}>{title}</span>
-        </span>
+        </span>}
       </div>
       <div className="flex min-h-0 flex-1 flex-col">{body}</div>
     </div>

@@ -1,3 +1,4 @@
+import { reliableRead } from "@/lib/reliable-read";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import type { Session, User } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
@@ -22,6 +23,9 @@ type AuthState = {
   userType: UserType;
   clinicId: string | null;
   allowedTabs: TabKey[];
+  checkingAccess?: boolean;
+  accessError?: boolean;
+  retryAccess?: () => void;
   loading: boolean;
   ready: boolean;
   signIn: (usernameOrEmail: string, password: string) => Promise<{ error: string | null }>;
@@ -45,77 +49,79 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [clinicId, setClinicId] = useState<string | null>(null);
   const [allowedTabs, setAllowedTabs] = useState<TabKey[]>([]);
 
+  const [attempt, retry] = useState(0);
+  const [accessError, setAccessError] = useState(false);
+  const [resolvedId, setResolvedId] = useState<string | null>(null);
+
   useEffect(() => {
+    let active = true;
+    let changed = false;
     const { data: sub } = supabase.auth.onAuthStateChange((_event, next) => {
+      changed = true;
       setSession(next);
       setReady(true);
+      if(!next) setAccessError(false);
     });
-    supabase.auth.getSession().then(({ data }) => {
-      setSession(data.session);
-      setReady(true);
-    });
-    return () => sub.subscription.unsubscribe();
-  }, []);
+    void reliableRead(async () => {
+      const {data, error} = await supabase.auth.getSession();
+      if(error) throw error;
+      return data.session;
+    }, 9000, () => active && !changed).then(next=>{
+      if (active && !changed) {
+        setSession(next);
+        setReady(true);
+      }
+    }).catch(()=>{if(active && !changed) setAccessError(true)});
+    return () => { active=false; sub.subscription.unsubscribe(); };
+  }, [attempt]);
 
-  // Resolve user type whenever the session changes.
+  const uid = session?.user?.id ?? null;
+  const email = session?.user?.email ?? null;
   useEffect(() => {
-    const uid = session?.user?.id ?? null;
-    const email = session?.user?.email ?? null;
-    if (!uid || !email) {
-      setRole("rep");
-      setUserType("unknown");
-      setClinicId(null);
-      setAllowedTabs([]);
-      return;
-    }
     let cancelled = false;
-    (async () => {
-      // Check sales_reps first (admin/rep)
-      const { data: rep } = await supabase
-        .from("sales_reps")
-        .select("role, allowed_tabs")
-        .eq("is_active", true)
-        .ilike("email", email)
-        .maybeSingle();
-      if (cancelled) return;
+    setResolvedId(null);
+    setRole("rep");
+    setUserType("unknown");
+    setClinicId(null);
+    setAllowedTabs([]);
+    if (!uid || !email) return;
+    void reliableRead(async () => {
+      const { data: rep, error } = await supabase.from("sales_reps")
+        .select("role, allowed_tabs").eq("is_active", true).ilike("email", email).maybeSingle();
+      if (error) throw error;
+      if (rep) return {rep, clinic:null};
+      const {data:clinic,error:clinicError} = await supabase.from("clinic_portal_users")
+        .select("clinic_id").eq("id",uid).maybeSingle();
+      if(clinicError) throw clinicError;
+      return {rep:null,clinic};
+    }, 9000, ()=> !cancelled).then(({rep,clinic})=>{
+      if(cancelled) return;
       if (rep) {
         const r: Role = rep.role === "admin" ? "admin" : ["caller", "clinic_setter"].includes(rep.role) ? "caller" : "rep";
         setRole(r);
         setUserType(r);
-        setClinicId(null);
-        const override = (rep as { allowed_tabs?: string[] | null }).allowed_tabs ?? null;
-        setAllowedTabs(resolveAllowedTabs(r as RoleKey, override));
-        return;
-      }
-      // Then check clinic_portal_users
-      const { data: clinic } = await supabase
-        .from("clinic_portal_users")
-        .select("clinic_id")
-        .eq("id", uid)
-        .maybeSingle();
-      if (cancelled) return;
-      if (clinic) {
-        setRole("rep");
+        setAllowedTabs(resolveAllowedTabs(r as RoleKey, (rep as {allowed_tabs?:string[]|null}).allowed_tabs ?? null));
+      } else if (clinic) {
         setUserType("clinic");
         setClinicId(clinic.clinic_id);
-        setAllowedTabs([]);
-        return;
       }
-      setRole("rep");
-      setUserType("unknown");
-      setClinicId(null);
-      setAllowedTabs([]);
-    })();
-    return () => { cancelled = true; };
-  }, [session?.user?.id, session?.user?.email]);
+      setResolvedId(uid);
+      setAccessError(false);
+    }).catch(()=>{if(!cancelled) setAccessError(true)});
+    return ()=>{cancelled=true};
+  }, [uid,email,attempt]);
 
+  const checking = !!uid && !!email && resolvedId !== uid;
   const value: AuthState = {
     session,
     user: session?.user ?? null,
-    role,
-    userType,
-    clinicId,
-    allowedTabs,
+    role: checking ? "rep" : role,
+    userType: checking ? "unknown" : userType,
+    clinicId: checking ? null : clinicId,
+    allowedTabs: checking ? [] : allowedTabs,
+    checkingAccess: checking,
+    accessError,
+    retryAccess: () => {setAccessError(false);retry(x=>x+1)},
     loading: !ready,
     ready,
     signIn: async (usernameOrEmail, password) => {

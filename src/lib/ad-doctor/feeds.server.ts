@@ -1,3 +1,6 @@
+import { isExampleBooking as hairExample } from "@/lib/booking-performance";
+import { isExampleBooking as legalExample } from "@/legal/lib/booking-performance";
+import { visitRecord } from "./overview";
 import { reconcileLegalImports } from "./verified-imports.server";
 import { attribute, type Enquiry } from "./attribution";
 import { attachPosters } from "./captured.server";
@@ -149,10 +152,12 @@ function delivery(f: Feed, rows: Spend[]) {
   const changed = new Set<string>();
   const ads = new Map<string, Placement>(),
     seen = new Set<string>();
-  if (manualOverlapDays(rows))
+  if (manualOverlapDays(rows)) {
+    f.unreliableSpend = true;
     f.warnings.push(
       "Manual entries overlap synced dates. Check for duplicate spend.",
     );
+  }
   for (const s of rows.sort((a, b) => a.date.localeCompare(b.date))) {
     const city =
       s.location ||
@@ -230,7 +235,7 @@ async function hair(f: Feed, quick: boolean) {
         db
           .from("clinic_appointments")
           .select(
-            "id,lead_id,clinic_id,is_free_trial,appointment_date,outcome,booking_rep_id,created_at,disqualified_at",
+            "id,lead_id,patient_name,booked_at,clinic_id,is_free_trial,appointment_date,outcome,booking_rep_id,created_at,disqualified_at",
           )
           .order("id")
           .range(a, b),
@@ -274,19 +279,24 @@ async function hair(f: Feed, quick: boolean) {
         .limit(1)
         .maybeSingle(),
     ]);
+  f.syncedAt = sync.data?.last_synced_at ?? null;
   if (
     sync.error ||
     !sync.data?.last_synced_at ||
     sync.data?.last_status === "error"
-  )
+  ) {
+    f.unreliableSpend = true;
     f.warnings.push("Hair spend sync needs review.");
+  }
   delivery(f, spend);
   const source = new Map(ids.map((x) => [x.id, x]));
   const free = new Set(
     slots.filter((x) => x.is_free).map((x) => x.appointment_id),
   );
   const visits = new Map<string, typeof appointments>();
-  for (const v of appointments)
+  const real = appointments.filter((v) => !hairExample(v.patient_name ?? ""));
+  f.appointments = real.map((v) => visitRecord(v, v.booked_at));
+  for (const v of real)
     if (v.lead_id && !v.disqualified_at) {
       if (!visits.has(v.lead_id)) visits.set(v.lead_id, []);
       visits.get(v.lead_id)!.push(v);
@@ -304,10 +314,9 @@ async function hair(f: Feed, quick: boolean) {
       tracking: source.get(l.lead_id),
     });
   }
-  for (const e of attribute(f, enquiries)) {
+  f.events = attribute(f, enquiries);
+  for (const e of [...f.events, ...(f.direct ?? [])])
     hairVisit(e, visits.get(e.lead) ?? [], free);
-    f.events.push(e);
-  }
   if (!quick) attach(f, calls, rates, appointments);
 }
 async function legal(f: Feed, quick: boolean) {
@@ -335,7 +344,7 @@ async function legal(f: Feed, quick: boolean) {
         db
           .from("legal_firm_appointments")
           .select(
-            "id,firm_id,lead_id,status,appointment_date,outcome,offer_pack_id,disqualified_at,created_at,booking_rep_id",
+            "id,firm_id,client_name,lead_id,status,appointment_date,outcome,offer_pack_id,disqualified_at,created_at,booking_rep_id",
           )
           .order("id")
           .range(a, b),
@@ -387,28 +396,43 @@ async function legal(f: Feed, quick: boolean) {
         .eq("id", 1)
         .single(),
     ]);
+  f.syncedAt = sync.data?.last_synced_at ?? null;
   if (
     sync.error ||
     sync.data?.currency !== "AUD" ||
     !sydneyAccount(sync.data.timezone) ||
     sync.data.last_status === "error" ||
     !sync.data.last_synced_at
-  )
+  ) {
+    f.unreliableSpend = true;
     f.warnings.push("Legal spend sync needs review.");
+  }
   delivery(f, spend);
   const byLead = new Map<string, typeof bookings>();
-  for (const v of bookings)
+  const examples = new Set(
+    leads
+      .filter(
+        (l) =>
+          l.firm_id === TEST_FIRM_ID ||
+          legalExample([l.first_name, l.last_name].join(" ")),
+      )
+      .map((l) => l.id),
+  );
+  const real = bookings.filter(
+    (v) =>
+      v.firm_id !== TEST_FIRM_ID &&
+      !examples.has(v.lead_id ?? "") &&
+      !legalExample(v.client_name ?? ""),
+  );
+  f.appointments = real.map((v) => visitRecord(v, v.created_at));
+  for (const v of real)
     if (v.lead_id) {
       if (!byLead.has(v.lead_id)) byLead.set(v.lead_id, []);
       byLead.get(v.lead_id)!.push(v);
     }
   const enquiries: Enquiry[] = [];
   for (const l of leads) {
-    if (
-      l.firm_id === TEST_FIRM_ID ||
-      /\b(test|demo)\b/i.test(l.first_name + " " + l.last_name)
-    )
-      continue;
+    if (examples.has(l.id)) continue;
     enquiries.push({
       id: l.id,
       created: l.created_at,
@@ -420,9 +444,9 @@ async function legal(f: Feed, quick: boolean) {
     });
   }
   await reconcileLegalImports(enquiries);
-  for (const e of attribute(f, enquiries)) {
-    f.events.push(legalVisit(e, byLead.get(e.lead) ?? []));
-  }
+  f.events = attribute(f, enquiries);
+  for (const e of [...f.events, ...(f.direct ?? [])])
+    legalVisit(e, byLead.get(e.lead) ?? []);
   if (!quick) attach(f, calls, rates, bookings, corrections);
   applyLegalTitles(f.ads);
   const verified = new Set(coverage.map((c) => c.date));
@@ -540,7 +564,7 @@ export async function loadFeed(
   };
   const [_, assets] = await Promise.all([
     { hair, legal, partners }[business](feed, quick),
-    inventory(business).catch(() => null),
+    quick ? null : inventory(business).catch(() => null),
   ]);
   const dates = feed.delivery.map((d) => d.day).sort();
   feed.start = dates[0] ?? null;
@@ -561,12 +585,14 @@ export async function loadFeed(
       process.env.AD_DOCTOR_APPROVED_VOICE_ID
     ),
   };
-  if (!feed.end || feed.end < addDays(feed.today, -1))
+  if (!feed.end || feed.end < addDays(feed.today, -1)) {
     feed.warnings.push("Latest spend may be incomplete. Refresh the import.");
+  }
   if (feed.start && feed.events.some((e) => e.day < feed.start!))
     feed.warnings.push(
       "Enquiries predate imported spend. Check the earlier history.",
     );
+  if (quick) return feed;
   if (!assets)
     feed.warnings.push(
       "Live status and video IDs could not be verified with Meta.",

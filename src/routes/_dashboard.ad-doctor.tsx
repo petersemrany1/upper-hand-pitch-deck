@@ -1,27 +1,17 @@
+import { createFileRoute, redirect } from "@tanstack/react-router";
 import { readView } from "@/lib/ad-doctor/workspace";
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useAuth } from "@/hooks/useAuth";
-import { AdDoctor } from "@/components/ad-doctor/AdDoctor";
+
 export const Route = createFileRoute("/_dashboard/ad-doctor")({
   validateSearch: readView,
-  head: () => ({ meta: [{ title: "Ad Doctor | BOLD" }] }),
-  component: DoctorPage,
+  beforeLoad: ({ search }) => {
+    const { account, ...view } = search;
+    const params = new URLSearchParams({
+      biz: account === "legal" ? "legal" : "hair",
+      view: view.view ?? "ads",
+    });
+    if (account === "partners") params.set("numbers", "partners");
+    for (const [key, value] of Object.entries(view))
+      if (value !== undefined) params.set(key, String(value));
+    throw redirect({ href: "/numbers?" + params, replace: true });
+  },
 });
-function DoctorPage() {
-  const state = Route.useSearch();
-  const navigate = useNavigate({ from: "/ad-doctor" });
-  const { user, role, ready } = useAuth();
-  if (!ready) return <p>Checking access…</p>;
-  if (!user || role !== "admin")
-    return <p>Ad Doctor is for administrators only.</p>;
-  return (
-    <AdDoctor
-      key={user.id}
-      owner={user.id}
-      state={state}
-      navigate={(search, replace) => {
-        void navigate({ search, replace, resetScroll: false });
-      }}
-    />
-  );
-}
