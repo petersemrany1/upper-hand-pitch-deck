@@ -25,3 +25,7 @@ test("mapChunks keeps slice order and covers every item", async () => {
   expect(out.flat()).toEqual(items);
   expect(await mapChunks([], 100, async s => s)).toEqual([]);
 });
+
+test("a missing page must not become a partial appointment list",async()=>{
+ await expect(readAllPages(a=>Promise.resolve({data:a===0?[1,2]:null,error:null}),2,1)).rejects.toThrow("Missing report page");
+});

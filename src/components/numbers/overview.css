@@ -16,6 +16,7 @@
   --soft: #eef2ff;
 }
 .numbers-view .dd-inner {
+  scroll-margin-top: 64px;
   padding: 24px clamp(18px, 3vw, 48px) 48px;
   max-width: 1480px;
 }
@@ -175,16 +176,16 @@
 .numbers-summary .num-sources tr:last-child > * {
   font-weight: 650;
 }
-.numbers-summary .num-about {
+.numbers-view .num-about {
   color: var(--muted);
   font-size: 12px;
   margin: 10px 0 0;
 }
-.numbers-summary .num-about summary {
+.numbers-view .num-about summary {
   cursor: pointer;
   width: fit-content;
 }
-.numbers-summary .num-about p {
+.numbers-view .num-about p {
   margin: 8px 0;
   max-width: 940px;
   font-size: 13px;
@@ -226,6 +227,7 @@
 }
 @media (max-width: 760px) {
   .numbers-view .dd-inner {
+    scroll-margin-top: 128px;
     padding: 16px 14px 30px;
   }
   .numbers-view header {

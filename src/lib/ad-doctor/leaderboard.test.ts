@@ -414,6 +414,7 @@ test("Unknown spend is disclosed, with both sides of its calculation excluded", 
     blendedShowCost(leaderboard(rows, [], false, sort)[0].entries);
   expect(totals([a, b])).toMatchObject({
     missing: 1,
+    coveredLeads: 2,
     spend: 10000,
     booked: 1,
     cps: 10000,

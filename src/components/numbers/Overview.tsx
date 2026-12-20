@@ -60,7 +60,11 @@ export function Overview({
         <div>
           <span>Bookings made</span>
           <strong>{number(data.made)}</strong>
-          <small>{data.upcoming} booked for later dates</small>
+          <small>
+            {data.upcoming} scheduled after this period
+            {data.markedLater > 0 &&
+              " · " + data.markedLater + " already marked"}
+          </small>
         </div>
         <div>
           <span>Shows</span>
@@ -71,7 +75,8 @@ export function Overview({
           <span>No-shows</span>
           <strong>{number(data.missed)}</strong>
           <small>
-            {data.awaiting} past visits unmarked
+            {data.awaiting} past {data.awaiting === 1 ? "visit" : "visits"}{" "}
+            unmarked
             {data.today > 0 && " · " + data.today + " open today"}
           </small>
         </div>
@@ -90,7 +95,9 @@ export function Overview({
           {data.excluded} later cancelled or disqualified. Shows and no-shows
           use the visit date, even if booked earlier. A missed visit followed by
           an attended rebooking counts once in each. Future and unmarked visits
-          stay out of the show rate.
+          stay out of the show rate.{" "}
+          {data.markedLater > 0 &&
+            "Visits dated after the selected period are excluded even when someone has already recorded an outcome."}
         </p>
         <p>
           Enquiries follow their original submission date. Each counts once,
@@ -128,7 +135,9 @@ export function Overview({
           </strong>
           <small>
             {ads.cost.missing > 0
-              ? ads.cost.missing + " ads excluded from costs"
+              ? ads.cost.missing +
+                (ads.cost.missing === 1 ? " ad" : " ads") +
+                " excluded from costs"
               : "AUD · selected period"}
           </small>
         </div>
@@ -136,18 +145,25 @@ export function Overview({
           <span>Cost per enquiry</span>
           <strong>
             {cash(
-              spendOk && !ads.cost.missing && ads.spend
-                ? ratio(ads.spend, ads.leads)
+              spendOk && ads.spend
+                ? ratio(ads.spend, ads.cost.coveredLeads)
                 : null,
             )}
           </strong>
-          <small>{number(ads.leads)} matched to ads</small>
+          <small>
+            {ads.cost.missing
+              ? number(ads.cost.coveredLeads) +
+                " of " +
+                number(ads.leads) +
+                " with spend"
+              : number(ads.leads) + " matched to ads"}
+          </small>
         </div>
         <div>
           <span>Cost per booking</span>
           <strong>{cash(spendOk ? ads.cpb : null)}</strong>
           <small>
-            {number(ads.booked)} booked · {ads.attended} attended
+            {number(ads.cost.booked)} booked · {ads.cost.attended} attended
           </small>
         </div>
       </div>

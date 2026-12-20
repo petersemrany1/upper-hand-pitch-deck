@@ -1,3 +1,4 @@
+import { reliableRead } from "@/lib/reliable-read";
 import { isReturningLead, normaliseStatus } from "@/components/sales-call/status";
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -252,26 +253,42 @@ function LeadsPage() {
     setAddingStatus(false);
   };
 
-  const load = async () => {
-    setLoading(true);
-    const { data } = await supabase
-      .from("meta_leads")
-      .select("*")
-      .order("created_at", { ascending: false })
-      .limit(1000);
-    setRows((data ?? []) as Lead[]);
-    setLoading(false);
-  };
-
-  useEffect(() => { void load(); }, []);
-
+  const [readError,setReadError] = useState(false);
+  const [attempt,retry] = useState(0);
   useEffect(() => {
-    const ch = supabase
-      .channel("meta-leads-stream")
-      .on("postgres_changes", { event: "*", schema: "public", table: "meta_leads" }, () => void load())
+    if(!ready) return;
+    let active=true, reading=false, pending=false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const load = async () => {
+      if(!active) return;
+      if(reading){pending=true;return;}
+      reading=true;
+      try {
+        const results = await reliableRead(async()=>{
+          const {data,error}=await supabase.from("meta_leads").select("*")
+            .order("created_at", {ascending:false}).order("id").limit(1000);
+          if(error)throw error;
+          if(!data)throw new Error("Missing lead records");
+          return data;
+        },15000,()=>active);
+        if(active){setRows(results as Lead[]);setReadError(false);}
+      }catch{if(active)setReadError(true);}
+      finally{
+        reading=false;
+        if(active)setLoading(false);
+        if(active && pending){pending=false;schedule();}
+      }
+    };
+    const schedule = ()=>{
+      clearTimeout(timer);
+      timer=setTimeout(()=>void load(),400);
+    };
+    void load();
+    const ch = supabase.channel("meta-leads-stream")
+      .on("postgres_changes",{event:"*",schema:"public",table:"meta_leads"},schedule)
       .subscribe();
-    return () => { void supabase.removeChannel(ch); };
-  }, []);
+    return ()=>{active=false;clearTimeout(timer);void supabase.removeChannel(ch);};
+  },[ready,attempt]);
 
   // Close popovers on outside click
   useEffect(() => {
@@ -557,8 +574,9 @@ function LeadsPage() {
       <div className="px-6 py-8 max-w-[1600px] mx-auto">
         <div className="mb-6">
           <h1 className="text-2xl font-semibold text-[#111111]">Meta Leads</h1>
+          {readError && <p className="text-sm" role="alert">Couldn’t refresh leads. {rows.length>0 && "Showing previous results."} <button className="underline" onClick={()=>retry(x=>x+1)}>Try again</button></p>}
           <p className="text-sm text-[#111111] mt-1">
-            {loading
+            {readError && !rows.length ? null : loading
               ? "Loading…"
               : `Showing ${filtered.length} of ${visibleRows.length} leads${duplicateCount > 0 ? ` · ${duplicateCount} duplicate${duplicateCount === 1 ? "" : "s"}` : ""}`}
           </p>
@@ -713,7 +731,7 @@ function LeadsPage() {
         <div className="rounded-lg border border-[#ebebeb] overflow-visible" style={{ background: "#f9f9f9" }}>
           {loading ? (
             <div className="p-12 text-center text-[#111111] text-sm">Loading leads…</div>
-          ) : filtered.length === 0 ? (
+          ) : readError && !rows.length ? null : filtered.length === 0 ? (
             <div className="p-12 text-center text-[#111111] text-sm">
               {rows.length === 0
                 ? "No leads yet. Once Make.com posts to your webhook, they'll appear here."

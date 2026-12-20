@@ -317,6 +317,7 @@ export function blendedShowCost(entries: CreativeRow[]) {
     attended = 0,
     future = 0,
     withoutShows = 0,
+    coveredLeads = 0,
     missing = 0;
   for (const entry of entries) {
     for (const row of entry.rows) {
@@ -327,6 +328,7 @@ export function blendedShowCost(entries: CreativeRow[]) {
         continue;
       }
       spend += n.spend;
+      coveredLeads += n.leads;
       booked += n.booked;
       resolved += n.resolved;
       attended += n.attended;
@@ -341,6 +343,7 @@ export function blendedShowCost(entries: CreativeRow[]) {
     attended,
     future,
     withoutShows,
+    coveredLeads,
     missing,
     cpb: unverified ? null : ratio(spend, booked),
     cps: unverified ? null : showCost(spend, booked, resolved, attended),

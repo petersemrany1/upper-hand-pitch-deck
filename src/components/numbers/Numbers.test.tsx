@@ -138,6 +138,8 @@ test("Numbers shares cached data across tabs, loads expensive reads only on dema
     expect(host.textContent).not.toContain("Creative Studio");
     expect([loads, media, history, watch, noShows]).toEqual([1, 0, 0, 0, 0]);
     await click("Townsville");
+    expect(host.querySelector(".lb-title h2")?.textContent).toBe("Townsville");
+    expect(host.querySelector(".lb-toggle")).toBeNull();
     expect(host.textContent).toContain("Sample ad");
     await click("Hook & Hold");
     await click("No-shows");

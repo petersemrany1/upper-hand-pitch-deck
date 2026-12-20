@@ -125,3 +125,14 @@ test("Sydney day boundaries, cancellation and incomplete coverage", () => {
   expect(missingDays(data("hair"), "")).toBe(1);
   expect(missingDays({ ...data("legal"), gaps: [day] }, today)).toBe(0);
 });
+
+test("a pre-marked future no-show is held out until the visit date", () => {
+  const f = data("hair");
+  f.appointments!.push(visit("1", "noshow", later));
+  expect(results(f)).toMatchObject({
+    missed: 1,
+    upcoming: 5,
+    markedLater: 1,
+    rate: 4 / 5,
+  });
+});

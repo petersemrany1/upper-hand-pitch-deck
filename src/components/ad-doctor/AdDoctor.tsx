@@ -558,8 +558,8 @@ function Area({
               onClick={() => setFilters(!filters)}
             >
               <SlidersHorizontal size={15} />
-              <span>{city || "Filters"}</span>
-              {filterCount && !city ? " · " + filterCount : ""}
+              <span>Filters</span>
+              {filterCount ? " · " + filterCount : ""}
             </button>
           </div>
         </nav>
@@ -573,7 +573,7 @@ function Area({
           {valid && (
             <button onClick={() => pickPeriod("custom")}>Edit dates</button>
           )}
-          {city && (
+          {city && tab !== "ads" && tab !== "hooks" && (
             <button onClick={() => move({ market: undefined }, true)}>
               {city} ×
             </button>
