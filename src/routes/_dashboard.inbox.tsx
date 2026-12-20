@@ -1,3 +1,4 @@
+import { reliableRead } from "@/lib/reliable-read";
 import { readAllPages } from "@/lib/parallel-reads";
 import { ConversationPicker, useOpenConversation } from "@/components/ConversationPicker";
 import { useQueryClient } from "@tanstack/react-query";
@@ -159,7 +160,7 @@ function InboxPage() {
         return q.order("created_at").order("id").range(a,b);
       }, 500, 1);
       // A conversation in "My conversations" still opens with its whole history.
-      const rows = await read();
+      const rows = await reliableRead(read,15000,()=>request===messageRequest.current);
       if (request === messageRequest.current) setMessages(rows as Message[]);
     } catch (error) {
       console.error("Could not load thread messages", error);
@@ -199,7 +200,7 @@ function InboxPage() {
       })
       .subscribe();
     return () => { void supabase.removeChannel(ch); };
-  }, [activeId, loadThreads, mine]);
+  }, [activeId, loadThreads, inboxCache]);
 
   // Load messages and mark read when activeId changes
   useEffect(() => {

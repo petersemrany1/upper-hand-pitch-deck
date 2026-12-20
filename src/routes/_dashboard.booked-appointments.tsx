@@ -1,3 +1,5 @@
+import { reliableRead } from "@/lib/reliable-read";
+import { mapChunks, readAllPages } from "@/lib/parallel-reads";
 import { AppointmentReminderSettings } from "@/components/AppointmentReminderSettings";
 import { AppointmentConfirmationStatus } from "@/components/AppointmentConfirmationStatus";
 import { loadClinicReminderSettings, loadReminderDeliveries, loadAiCalls, recordConfirmationCall, type AiCall, type ClinicReminderSettings, type ReminderDelivery } from "@/lib/appointment-reminders-api";
@@ -10,7 +12,7 @@ import { retryRescheduleSms,retryRescheduleEmail } from "@/utils/booking-resched
 import { useAuth } from "@/hooks/useAuth";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { AppointmentConfirmationCalls } from "@/components/AppointmentConfirmationCalls";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Phone as PhoneIcon, X, ChevronDown, ChevronUp } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useTwilioDevice } from "@/hooks/useTwilioDevice";
@@ -176,58 +178,80 @@ export function BookedAppointmentsPage() {
     ownerName: r.booking_rep_id ? repNames[r.booking_rep_id]?.split(" ")[0] || null : null,
   });
 
-  const load = async (background = false) => {
-    if (!background) setLoading(true);
-    const rawRows: RawReminder[] = [];
-    for (let offset = 0; ; offset += 500) {
-      const { data, error } = await supabase
+  const readState = useRef({version:0,busy:false,loaded:false});
+  const [readError,setReadError] = useState(false);
+  const load = useCallback(async (background = false) => {
+    const state=readState.current;
+    const request=++state.version;
+    const current=()=>request===state.version;
+    state.busy=true;
+    if (!background && !state.loaded) setLoading(true);
+    try{
+      // These requests are independent. Never publish half a page of reminders.
+      const [rawRows,settings,history,reps] = await Promise.all([
+        reliableRead(()=>readAllPages((start,end)=>supabase
         .from("appointment_reminders")
         .select("*, appointment:clinic_appointments!appointment_reminders_appointment_id_fkey(id,clinic_id,booking_rep_id,outcome,disqualified_at,clinic:partner_clinics!clinic_appointments_clinic_id_fkey(clinic_name))")
         .or("patient_first_name.is.null,patient_first_name.not.ilike.%test%")
         .or("patient_last_name.is.null,patient_last_name.not.ilike.%test%")
-        .order("booking_date", { ascending: true }).order("id").range(offset, offset + 499);
-      if (error) { toast.error("Failed to load appointments"); setLoading(false); return; }
-      rawRows.push(...(data ?? []) as unknown as RawReminder[]);
-      if (!data || data.length < 500) break;
+        .order("booking_date", { ascending: true }).order("id").range(start,end),500,1),15000,current) as unknown as Promise<RawReminder[]>,
+        reliableRead(loadClinicReminderSettings,10000,current).catch(()=>null),
+        reliableRead(()=>readAllPages((start,end)=>(supabase as unknown as SupabaseClient).from("appointment_reschedules").select("id,appointment_id,sms_status,sms_error,created_at,actor_name,new_date,new_time,email_status,email_error,email_to").order("created_at",{ascending:false}).order("id").range(start,end),500,1),12000,current).catch(()=>null),
+        reliableRead(async()=>{
+          const {data,error}=await supabase.from("sales_reps").select("id, name");
+          if(error)throw error;
+          return data;
+        },10000,current).catch(()=>null),
+      ]);
+      if(!current())return;
+      const ids=Array.from(new Set(rawRows.map(r=>r.lead_id).filter(Boolean))) as string[];
+      const reminderIds=rawRows.map(r=>r.id);
+      // Chunk long ID lists to avoid truncated URLs. Calls and texts are read-only.
+      const [deliveries,calls,leads] = await Promise.all([
+        mapChunks(reminderIds,100,part=>reliableRead(()=>loadReminderDeliveries(part),12000,current),3).catch(()=>null),
+        mapChunks(reminderIds,100,part=>reliableRead(()=>loadAiCalls(part),12000,current),2).catch(()=>null),
+        mapChunks(ids,80,part=>reliableRead(async()=>{
+          const {data,error}=await supabase.from("meta_leads").select("id, rep_id, first_name, last_name").in("id",part);
+          if(error)throw error;
+          if(!data)throw new Error("No lead data");
+          return data;
+        },12000,current),2).catch(()=>null)
+      ]);
+      if(!current())return;
+      if(settings)setClinicSettings(settings);
+      setSettingsError(settings?"":"Could not load reminder settings.");
+      if(deliveries)setDeliveries(deliveries.flat());
+      if(calls)setAiCalls(calls.flat());
+      const missing=[!deliveries&&"delivery status",!history&&"reschedules",!reps&&"rep names",!leads&&"lead details"].filter(Boolean);
+      setDeliveryError(missing.length?"Could not refresh "+missing.join(", ")+".":"");
+      const list = rawRows.map((r) => ({...r,
+        status:r.appointment?.disqualified_at ? "cancelled" : r.appointment?.outcome === "noshow" ? "no_show" : ["show","proceeded"].includes(r.appointment?.outcome ?? "") ? "showed_up" : r.status,
+        clinic_name:r.appointment?.clinic?.clinic_name,
+        clinic_id:r.appointment?.clinic_id,
+        booking_rep_id:r.appointment?.booking_rep_id ?? null,
+        reschedule_event:history?.find((event: NonNullable<Reminder["reschedule_event"]> & {appointment_id:string})=>event.appointment_id===r.appointment_id),
+      })) as Reminder[];
+      state.loaded=true;
+      setRows(list);
+      if(reps)setRepNames(Object.fromEntries(reps.map(x=>[x.id,x.name??""])));
+      if(leads)setLeads(Object.fromEntries(leads.flat().map(l=>[l.id,l as Lead])));
+      setReadError(false);
+    }catch{
+      if(current())setReadError(true);
+    }finally{
+      if(current()){state.busy=false;setLoading(false);}
     }
-    try { setClinicSettings(await loadClinicReminderSettings()); setSettingsError(""); }
-    catch (error) { setSettingsError(error instanceof Error ? error.message : "Could not load reminder settings"); }
-    try { setDeliveries(await loadReminderDeliveries(rawRows.map(r => r.id))); setDeliveryError(""); }
-    catch (error) { setDeliveryError(error instanceof Error ? error.message : "Could not load delivery status"); }
-    // Ruby call history is optional: before its migration is installed this simply stays empty.
-    setAiCalls(await loadAiCalls(rawRows.map(r => r.id)).catch(() => []));
-    const {data:history} = await (supabase as unknown as SupabaseClient).from("appointment_reschedules").select("id,appointment_id,sms_status,sms_error,created_at,actor_name,new_date,new_time,email_status,email_error,email_to").order("created_at",{ascending:false});
-    const list = rawRows.map((r) => ({...r,
-      status:r.appointment?.disqualified_at ? "cancelled" : r.appointment?.outcome === "noshow" ? "no_show" : ["show","proceeded"].includes(r.appointment?.outcome ?? "") ? "showed_up" : r.status,
-      clinic_name:r.appointment?.clinic?.clinic_name,
-      clinic_id:r.appointment?.clinic_id,
-      booking_rep_id:r.appointment?.booking_rep_id ?? null,
-      reschedule_event:history?.find((event: NonNullable<Reminder["reschedule_event"]> & {appointment_id:string})=>event.appointment_id===r.appointment_id),
-    })) as Reminder[];
-    setRows(list);
-    const { data: reps } = await supabase.from("sales_reps").select("id, name");
-    setRepNames(Object.fromEntries((reps ?? []).map((x: { id: string; name: string | null }) => [x.id, x.name ?? ""])));
-    const ids = Array.from(new Set(list.map((r) => r.lead_id).filter(Boolean))) as string[];
-    if (ids.length > 0) {
-      const { data: ld } = await supabase
-        .from("meta_leads")
-        .select("id, rep_id, first_name, last_name")
-        .in("id", ids);
-      const map: Record<string, Lead> = {};
-      for (const l of ld ?? []) map[l.id] = l as Lead;
-      setLeads(map);
-    }
-    setLoading(false);
-  };
+  },[]);
 
   useEffect(() => {
     if (!ready) return;
+    const state=readState.current;
     void load();
-    const refresh = () => { if (document.visibilityState === "visible") void load(true); };
+    const refresh = () => { if (!state.busy && document.visibilityState === "visible") void load(true); };
     const timer = window.setInterval(refresh, 30000);
     window.addEventListener("focus", refresh);
-    return () => { window.clearInterval(timer); window.removeEventListener("focus", refresh); };
-  }, [ready]);
+    return () => { state.version++;state.busy=false;window.clearInterval(timer); window.removeEventListener("focus", refresh); };
+  }, [ready,load]);
 
   const today = todayInSydney();
 
@@ -419,7 +443,8 @@ export function BookedAppointmentsPage() {
         </div>}
         <p style={{fontSize:12,color:COLOR.muted,marginBottom:20}}>Appointment times and reminder schedules use each clinic’s local timezone · Both dates included</p>
 
-        {loading ? (
+        {readError && <p role="alert">Couldn’t refresh appointments. {rows.length>0 && "Showing previous results."} <button className="underline" onClick={()=>void load()}>Try again</button></p>}
+        {readError && !rows.length ? null : loading ? (
           <div style={{ ...cardStyle, padding: 40, textAlign: "center", color: COLOR.muted }}>Loading...</div>
         ) : (
           <>
@@ -737,7 +762,7 @@ function Card({
       {emailEvent?.email_status && <div style={{fontSize:12,marginTop:12,padding:10,background:COLOR.greyBg,borderRadius:8}}>
         Clinic email to {emailEvent.email_to}: {emailEvent.email_status === "accepted" ? "accepted for sending" : emailEvent.email_status === "sending" ? "sending — check delivery if this persists" : emailEvent.email_status}.
         {emailEvent.email_error && <span> {emailEvent.email_error}</span>}
-        {canReschedule && ["pending","failed"].includes(emailEvent.email_status) && r.status === "confirmed" && r.booking_date === emailEvent.new_date && r.booking_time?.slice(0,5) === emailEvent.new_time.slice(0,5) && <button disabled={emailBusy} onClick={async()=>{if(emailBusy||!emailEvent)return;setEmailBusy(true);try{const result=await retryRescheduleEmail({data:{eventId:emailEvent.id}});setEmailResult(result);result.status==="accepted"?toast.success("Clinic email accepted for sending"):toast.warning(result.error||"Check email delivery");}catch(e){toast.error(e instanceof Error?e.message:"Could not send clinic email");}finally{setEmailBusy(false);}}} style={{marginLeft:8,textDecoration:"underline"}}>{emailBusy?"Sending…":"Send clinic email"}</button>}
+        {canReschedule && ["pending","failed"].includes(emailEvent.email_status) && r.status === "confirmed" && r.booking_date === emailEvent.new_date && r.booking_time?.slice(0,5) === emailEvent.new_time.slice(0,5) && <button disabled={emailBusy} onClick={async()=>{if(emailBusy||!emailEvent)return;setEmailBusy(true);try{const result=await retryRescheduleEmail({data:{eventId:emailEvent.id}});setEmailResult(result);if(result.status==="accepted")toast.success("Clinic email accepted for sending");else toast.warning(result.error||"Check email delivery");}catch(e){toast.error(e instanceof Error?e.message:"Could not send clinic email");}finally{setEmailBusy(false);}}} style={{marginLeft:8,textDecoration:"underline"}}>{emailBusy?"Sending…":"Send clinic email"}</button>}
       </div>}
       {r.reschedule_event && <div style={{fontSize:12,marginTop:12,padding:10,background:COLOR.greyBg,borderRadius:8}}>
         Rescheduled by {r.reschedule_event.actor_name} · Patient text: {r.reschedule_event.sms_status === "accepted" ? "accepted for sending" : r.reschedule_event.sms_status === "sending" ? "sending — check the inbox if this persists" : r.reschedule_event.sms_status}.

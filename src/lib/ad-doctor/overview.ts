@@ -109,9 +109,9 @@ export function overview(feed: Feed, from: string, city: string, rows: Row[]) {
   const today = due.filter(
     (v) => v.state === "open" && v.day === feed.today,
   ).length;
-  const upcoming = made.filter(
+  const later = made.filter(
     (v) => v.state !== "excluded" && v.day && v.day > feed.today,
-  ).length;
+  );
   const group = leaderboard(rows, [], true, priority())[0];
   const ads = performanceTotals(group?.entries ?? []);
   const markets = [...new Set([...places.values(), ...cities.values()])].sort();
@@ -132,7 +132,8 @@ export function overview(feed: Feed, from: string, city: string, rows: Row[]) {
     missed,
     awaiting,
     today,
-    upcoming,
+    upcoming: later.length,
+    markedLater: later.filter((v) => v.state !== "open").length,
     rate: ratio(shows, shows + missed),
     all: counts(leads),
     sources: sources.map(counts),

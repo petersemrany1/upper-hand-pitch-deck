@@ -528,7 +528,7 @@ export function Board({
   return (
     <section className="lb">
       <div className="lb-tools">
-        {!partner && (
+        {!partner && !marketFilter && (
           <div className="lb-toggle" role="group" aria-label="Group creatives">
             <button aria-pressed={all} onClick={() => setAll(true)}>
               All cities
@@ -602,7 +602,7 @@ export function Board({
               <strong>{city}</strong>
               <span>
                 {entries.length
-                  ? entries.reduce((sum, e) => sum + e.stats.shows, 0) +
+                  ? entries.reduce((sum, e) => sum + e.stats.attended, 0) +
                     " attended"
                   : "No activity"}
               </span>
@@ -648,7 +648,8 @@ export function Board({
                 : ""}
             </p>
           )}
-          {groups.map(({ city, entries }) => {
+          {groups.map(({ city: groupCity, entries }) => {
+            const city = marketFilter || groupCity;
             if (!entries.length)
               return (
                 <section
