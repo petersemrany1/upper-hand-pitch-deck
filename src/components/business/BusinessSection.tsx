@@ -128,6 +128,8 @@ export function BusinessSection({
       children
     ) : view === "legal" ? (
       legalBody
+    ) : ownerHome ? (
+      <Suspense fallback={<div className="p-6 text-sm text-gray-500">Loading…</div>}><OwnerDashboard /></Suspense>
     ) : numbers ? (<div data-business-both="">{children}{legalBody}</div>) : section.stacked ? (
       // Both, for whole-page screens: Hair on top, Legal underneath, each the
       // exact page that business shows on its own.
