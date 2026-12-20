@@ -1,3 +1,4 @@
+import { reliableRead } from "@/lib/reliable-read";
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { Trophy, Crown, Plus, Bot, X, Sparkles } from "lucide-react";
@@ -47,12 +48,15 @@ function LeaderboardPage() {
   const [patternLoading, setPatternLoading] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
 
+  const [resultRange,setResultRange]=useState("");
+  const selectedRange=JSON.stringify([range,customFrom,customTo]);
   const load = async () => {
     const version=++loadVersion.current; setLoading(true); setLoadError("");
     try {
-      const r = await getLeaderboard({ data: { range, from: customFrom, to: customTo } });
-      if(version===loadVersion.current && r.success) setRows(r.rows);
-    } catch { if(version===loadVersion.current) {setRows([]);setLoadError("Leaderboard could not be loaded. Check the date range and refresh.");} }
+      const r = await reliableRead(()=>getLeaderboard({ data: { range, from: customFrom, to: customTo } }),15000,()=>version===loadVersion.current);
+      if(!r.success) throw new Error("Leaderboard unavailable");
+      if(version===loadVersion.current){setRows(r.rows);setResultRange(selectedRange);}
+    } catch { if(version===loadVersion.current) {setLoadError("Leaderboard could not be refreshed.");} }
     finally {if(version===loadVersion.current)setLoading(false);}
   };
   useEffect(() => {
@@ -228,8 +232,8 @@ function LeaderboardPage() {
 
 
 
-        {loadError && <p role="alert">{loadError}</p>}
-        {loading && <p>Loading leaderboard…</p>}
+        {loadError && <p role="alert">{loadError} {resultRange===selectedRange && "Showing previous results."} <button onClick={()=>void load()}>Try again</button></p>}
+        {loading && resultRange!==selectedRange && <p>Loading leaderboard…</p>}
         <div className="mt-4 rounded-lg overflow-hidden" style={{ background: C.card, border: `1px solid ${C.line}` }}>
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
@@ -250,7 +254,7 @@ function LeaderboardPage() {
                 </tr>
               </thead>
               <tbody>
-                {(!loading && !loadError ? rows : []).map((r, i) => {
+                {(resultRange===selectedRange ? rows : []).map((r, i) => {
                   const holdColor = r.holdRate === 0 ? "#111" : r.holdRate >= 60 ? C.green : r.holdRate >= 40 ? C.amber : C.red;
                   const convColor = r.conversion === 0 ? "#111" : r.conversion >= 70 ? C.green : r.conversion >= 50 ? C.amber : C.red;
                    const idleColor = r.avgIdleSeconds === 0 ? "#111" : r.avgIdleSeconds < 30 ? C.green : r.avgIdleSeconds <= 60 ? C.amber : C.red;

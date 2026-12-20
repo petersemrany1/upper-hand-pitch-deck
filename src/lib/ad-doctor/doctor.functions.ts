@@ -2,13 +2,27 @@ import { createMiddleware, createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
 
+import { addDays } from "@/legal/lib/reporting-period";
+import { sydneyTodayISO } from "@/legal/lib/timezone";
+const through = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/)
+  .refine(
+    (d) =>
+      Number.isFinite(Date.parse(d)) &&
+      addDays(d, 0) === d &&
+      d <= sydneyTodayISO() &&
+      d >= "2000-01-01",
+  )
+  .optional();
+const duration = z.number().int().min(0).max(36525);
 const business = z.enum(["hair", "legal", "partners"]);
 const admin = createMiddleware({ type: "function" })
   .middleware([requireSupabaseAuth])
   .server(async ({ context, next }) => {
     const { data, error } = await context.supabase.rpc("is_admin_user");
     if (error || data !== true)
-      throw Error("Ad Doctor requires administrator access.");
+      throw Error("Numbers requires administrator access.");
     return next();
   });
 export const getLeaderboard = createServerFn({ method: "POST" })
@@ -20,6 +34,23 @@ export const getLeaderboard = createServerFn({ method: "POST" })
     await checkArea(context.supabase, data.business);
     const { loadFeed } = await import("./feeds.server");
     return loadFeed(data.business, true);
+  });
+// Optional Meta requests must never block CRM totals or the no-show review.
+export const getBoardAssets = createServerFn({ method: "POST" })
+  .middleware([admin])
+  .inputValidator(z.object({ business }))
+  .handler(async ({ data, context }) => {
+    setResponseHeader("Cache-Control", "private, no-store");
+    const { checkArea } = await import("./advisor.server");
+    await checkArea(context.supabase, data.business);
+    const { inventory } = await import("./meta.server");
+    const { attachPosters } = await import("./captured.server");
+    const ads = [...(await inventory(data.business))].map(([id, info]) => ({
+      id,
+      ...info,
+    }));
+    attachPosters(data.business, ads);
+    return ads;
   });
 const metaId = z.string().regex(/^\d{1,30}$/);
 export const getCovers = createServerFn({ method: "POST" })
@@ -67,17 +98,18 @@ export const getAdPreview = createServerFn({ method: "POST" })
   });
 export const getWatchStats = createServerFn({ method: "POST" })
   .middleware([admin])
-  .inputValidator(z.object({ business, days: z.number().int().min(0).max(90) }))
+  .inputValidator(z.object({ business, days: duration, through }))
   .handler(async ({ data, context }) => {
     const { checkArea } = await import("./advisor.server");
     await checkArea(context.supabase, data.business);
     const { watchStats } = await import("./meta.server");
-    return watchStats(data.business, data.days);
+    return watchStats(data.business, data.days, data.through);
   });
 export const getDoctorFeed = createServerFn({ method: "POST" })
   .middleware([admin])
   .inputValidator(z.object({ business }))
   .handler(async ({ data, context }) => {
+    setResponseHeader("Cache-Control", "private, no-store");
     const { checkArea } = await import("./advisor.server");
     await checkArea(context.supabase, data.business);
     const { loadFeed } = await import("./feeds.server");
@@ -125,15 +157,8 @@ export const askDoctor = createServerFn({ method: "POST" })
     z.object({
       business,
       id: z.string().min(1).max(500),
-      days: z.union([
-        z.literal(0),
-        z.literal(1),
-        z.literal(3),
-        z.literal(7),
-        z.literal(14),
-        z.literal(30),
-        z.literal(90),
-      ]),
+      days: duration,
+      through,
       goal: z.enum(["auto", "volume", "margin", "retention"]),
       question: z.string().trim().min(1).max(2000),
       notes: z.array(z.string().max(2200)).max(12),
@@ -237,7 +262,8 @@ const privateVisits = createMiddleware({ type: "function" })
   });
 const visitsInput = z.object({
   business: z.enum(["hair", "legal"]),
-  days: z.number().int().min(0).max(90),
+  days: duration,
+  through,
 });
 export const getMissedVisits = createServerFn({ method: "POST" })
   .middleware([privateVisits])
@@ -246,7 +272,7 @@ export const getMissedVisits = createServerFn({ method: "POST" })
     const { checkArea } = await import("./advisor.server");
     await checkArea(context.supabase, data.business);
     const { visits } = await import("./attendance.server");
-    return visits(data.business, data.days);
+    return visits(data.business, data.days, data.through);
   });
 export const reviewMissedVisits = createServerFn({ method: "POST" })
   .middleware([privateVisits])
@@ -257,5 +283,5 @@ export const reviewMissedVisits = createServerFn({ method: "POST" })
     const { checkArea } = await import("./advisor.server");
     await checkArea(context.supabase, data.business);
     const { askManager } = await import("./attendance.server");
-    return askManager(data.business, data.days, data.ids);
+    return askManager(data.business, data.days, data.ids, data.through);
   });

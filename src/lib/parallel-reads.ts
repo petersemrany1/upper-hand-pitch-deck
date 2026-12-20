@@ -24,7 +24,8 @@ export async function readAllPages<T>(
     );
     for (const page of pages) {
       if (page.error) throw page.error;
-      const data = page.data ?? [];
+      if (!page.data) throw new Error("Missing report page");
+      const data = page.data;
       rows.push(...data);
       if (data.length < pageSize) return rows;
     }

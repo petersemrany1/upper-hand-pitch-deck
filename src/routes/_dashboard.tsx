@@ -30,7 +30,7 @@ export const Route = createFileRoute("/_dashboard")({
 function DashboardLayout() {
   const location = useLocation();
   const navigate = useNavigate();
-  const { session, ready, role, userType, allowedTabs } = useAuth();
+  const { session, ready, role, userType, allowedTabs, checkingAccess, accessError, retryAccess } = useAuth();
   const isFullscreen = location.pathname === "/pitch-deck";
   const crm = location.pathname === "/crm";
   const pageOwnsNotificationBell = crm || ["/sales-call", "/leaderboard", "/training/practice-call"].includes(location.pathname) || location.pathname.startsWith("/partner-clinics");
@@ -103,7 +103,10 @@ function DashboardLayout() {
 
   // While the session restores from localStorage, render the dashboard chrome
   // immediately with skeleton placeholders instead of a blank spinner.
-  if (!ready) {
+  if (accessError) return <main className="p-8 text-sm" role="alert">
+    We couldn’t check your portal access. <button className="underline" onClick={retryAccess}>Try again</button>
+  </main>;
+  if (!ready || checkingAccess || (session && userType === "unknown" && blocked && legalRole === undefined)) {
     return (
       <SidebarProvider defaultOpen={false}>
         <div className="h-screen flex w-full overflow-hidden" style={{ background: "#f7f7f5" }}>
@@ -130,6 +133,9 @@ function DashboardLayout() {
     return <div className="min-h-screen" style={{ background: "#f7f7f5" }} />;
   }
 
+  if (blocked && userType === "unknown") return <main className="p-8 text-sm" role="status">
+    Checking your workspace… <button className="underline" onClick={retryAccess}>Check again</button>
+  </main>;
   if (userType === "clinic" || blocked) {
     return <div className="min-h-screen" style={{ background: "#f7f7f5" }} />;
   }

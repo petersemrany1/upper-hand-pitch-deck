@@ -356,9 +356,9 @@ import { addDays } from "@/legal/lib/reporting-period";
 import type { VideoCounts } from "./leaderboard";
 // Read the same period for all uploads in a single account request. Never
 // combine a Meta watch count with CRM or cached daily impressions.
-export async function watchStats(b: Business, days: number) {
+export async function watchStats(b: Business, days: number, through?: string) {
   const { id, token } = await connect(b),
-    today = sydneyTodayISO();
+    today = through ?? sydneyTodayISO();
   const fields = "ad_id,impressions,actions,video_thruplay_watched_actions";
   const list = z
     .array(z.object({ action_type: z.string(), value: num }))

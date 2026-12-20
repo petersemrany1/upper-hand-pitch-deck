@@ -1,7 +1,7 @@
 import { useLegalRole } from "@/legal/runtime/legal-menu";
 import { roleMayOpen } from "@/legal/lib/roles";
 import { sectionForPath } from "@/lib/business";
-import { Stethoscope, DollarSign, Presentation, LayoutDashboard, Phone, Building2, LogOut, Settings as SettingsIcon, Users, Headphones, Trophy, ChevronDown, Calendar, GraduationCap, FileAudio, Megaphone, ListTodo, KanbanSquare, RefreshCcw } from "lucide-react";
+import { DollarSign, Presentation, LayoutDashboard, Phone, Building2, LogOut, Settings as SettingsIcon, Users, Headphones, Trophy, ChevronDown, Calendar, GraduationCap, FileAudio, Megaphone, ListTodo, KanbanSquare, RefreshCcw } from "lucide-react";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import { useState, useEffect } from "react";
 import {
@@ -47,7 +47,6 @@ const ALL_FOLDERS: NavFolder[] = [
     repUrl: "/crm",
     items: [
       { title: "CRM", url: "/crm", icon: KanbanSquare, tab: "clinics" },
-      { title: "Ad Doctor", url: "/ad-doctor", icon: Stethoscope, tab: "meta_ads" },
       { title: "Meta Ads", url: "/meta-ads", icon: Megaphone, tab: "meta_ads" },
       { title: "Pitch Decks", url: "/pitch-deck", icon: Presentation, tab: "pitch_deck" },
     ],

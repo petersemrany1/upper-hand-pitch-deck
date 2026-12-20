@@ -1,4 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
+import { isExampleBooking } from "./booking-performance";
 import { z } from "zod";
 import { collectReportPages } from "./report-pages";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
@@ -301,13 +302,18 @@ export const getNumbersReport = createServerFn({ method: "GET" })
       rpc("clinic_pack_economics", {}),
       callCountsByLead(db, from).then((calls) => ({ calls, error: null as Error | null }), (error: Error) => ({ calls: null, error })),
       // Unresolved outcomes: past-dated appointments with no outcome recorded.
-      db
-        .from("clinic_appointments")
+      collectReportPages((page) => {
+        let q = db.from("clinic_appointments")
         .select("id, patient_name, appointment_date, appointment_time, clinic_id")
+        .is("disqualified_at", null)
         .is("outcome", null)
         .lt("appointment_date", today)
         .order("appointment_date", { ascending: false })
-        .limit(200),
+        .order("id").range(page*1000, page*1000+999);
+        if (data.from) q = q.gte("appointment_date",data.from);
+        if (data.to) q = q.lte("appointment_date",data.to);
+        return q;
+      }),
       // The headline strip's Bookings (made in the window) and Shows (appointments in the window).
       readHairHeadlineCounts(db, { from: data.from ?? null, to: data.to ?? null })
         .catch((e: Error) => ({ error: e.message })),
@@ -325,7 +331,7 @@ export const getNumbersReport = createServerFn({ method: "GET" })
       warnings.push(`The "Called" column could not be worked out: ${callsResult.error?.message ?? "unknown error"}`);
     }
 
-    const unresolved = unresolvedResult.data;
+    const unresolved = unresolvedResult.filter(v=>!isExampleBooking(v.patient_name??""));
     const clinicIds = Array.from(
       new Set((unresolved ?? []).map((a) => a.clinic_id).filter(Boolean)),
     ) as string[];
@@ -530,7 +536,7 @@ export const listSpendRows = createServerFn({ method: "GET" })
     // Every row in the range, a page at a time: a flat 500-row cap silently
     // dropped the oldest entries once the table grew past it.
     const rows: Record<string, unknown>[] = [];
-    for (let lo = 0; lo < 20000; lo += 1000) {
+    for (let lo = 0; ; lo += 1000) {
       let q = db
         .from("ad_spend_daily")
         .select("*")
@@ -541,8 +547,9 @@ export const listSpendRows = createServerFn({ method: "GET" })
       if (data.to) q = q.lte("date", data.to);
       const { data: page, error } = await q;
       if (error) throw new Error(error.message);
-      rows.push(...(page ?? []));
-      if (!page || page.length < 1000) break;
+      if (!page) throw new Error("Spend entries were unavailable.");
+      rows.push(...page);
+      if (page.length < 1000) break;
     }
     return rows.map((r) => ({ ...r, spend_aud: Number(r.spend_aud) })) as SpendRow[];
   });

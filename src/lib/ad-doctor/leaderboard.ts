@@ -156,6 +156,7 @@ function summary(rows: Row[], counts: Map<string, VideoCounts>) {
   const spendUnavailable = rows.some((r) => r.spendUnavailable);
   const cost = (n: number) =>
     !spendUnavailable &&
+    !rows.some((r) => r.unverifiedCost) &&
     spend > 0 &&
     !rows.some((r) => !r.now.spend && r.now.leads)
       ? ratio(spend, n)
@@ -309,6 +310,7 @@ export function leaderboard(
 // with spend but no shows still contributes to the blended booking cost.
 // Costs and conversions with no recorded spend are excluded together.
 export function blendedShowCost(entries: CreativeRow[]) {
+  const unverified = entries.some((e) => e.rows.some((r) => r.unverifiedCost));
   let spend = 0,
     booked = 0,
     resolved = 0,
@@ -340,8 +342,8 @@ export function blendedShowCost(entries: CreativeRow[]) {
     future,
     withoutShows,
     missing,
-    cpb: ratio(spend, booked),
-    cps: showCost(spend, booked, resolved, attended),
+    cpb: unverified ? null : ratio(spend, booked),
+    cps: unverified ? null : showCost(spend, booked, resolved, attended),
   };
 }
 

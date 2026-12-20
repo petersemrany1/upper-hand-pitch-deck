@@ -20,7 +20,12 @@ export type PortalRole = {
 /** Read fresh, trusted database permissions; never recover with broader defaults. */
 export async function resolveRole(): Promise<PortalRole> {
   const { data, error } = await supabase.rpc("current_portal_access");
-  if (error || !data || typeof data !== "object" || Array.isArray(data))
+  if (error) throw new Error(error.message);
+  return parsePortalRole(data);
+}
+
+export function parsePortalRole(data:unknown):PortalRole{
+  if (!data || typeof data !== "object" || Array.isArray(data))
     throw new Error("Could not verify portal access. Please refresh and try again.");
   const value = data as Record<string, unknown>;
   if (

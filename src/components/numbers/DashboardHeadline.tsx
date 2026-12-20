@@ -1,3 +1,4 @@
+import { reliableRead } from "@/lib/reliable-read";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { getHeadlineNumbers } from "@/lib/ad-spend.functions";
@@ -51,7 +52,7 @@ export function DashboardHeadline() {
     // A new period blanks the tiles; a background refresh keeps them.
     if (shown.current !== key) setTiles(HEADLINE_LOADING);
     try {
-      const res = await fetchHeadline({ data: { from, to } });
+      const res = await reliableRead(()=>fetchHeadline({ data: { from, to } }),20000,()=>request===latest.current);
       if (request !== latest.current) return;
       setTiles(buildHeadline(hairHeadlineInput({
         range: { from, to },

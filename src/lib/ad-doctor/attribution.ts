@@ -98,6 +98,7 @@ export function attribute(feed: Feed, rows: Enquiry[]) {
     days.get(row.day)!.add(row.key);
   }
   const events: Event[] = [];
+  feed.direct = [];
   const excluded = new Map<
     string,
     { day: string; city: string; count: number }
@@ -109,6 +110,7 @@ export function attribute(feed: Feed, rows: Enquiry[]) {
     const e = emptyEvent(input.id, input.created, "", input.city ?? "");
     const s = classify(input);
     if (s.outside) {
+      feed.direct.push(e);
       const k = JSON.stringify([e.day, e.city]);
       const group = excluded.get(k) ?? { day: e.day, city: e.city, count: 0 };
       group.count++;

@@ -1,3 +1,4 @@
+import { reliableRead } from "@/lib/reliable-read";
 import {
   Component,
   lazy,
@@ -14,7 +15,8 @@ import {
   useLegalSession,
 } from "@/components/business/LegalConnect";
 import { LegalContext, type LegalRouteContext } from "./runtime/context";
-import { resolveRole, roleMayOpen } from "./lib/roles";
+import {readLegalPortalAccess} from "./runtime/legal-menu";
+import { parsePortalRole, resolveRole, roleMayOpen } from "./lib/roles";
 import { legalTrialOn, useLegalLive } from "./runtime/trial";
 import { setLegalDataMode, type LegalDataMode } from "./runtime/mode";
 import { supabase as portalSupabase } from "@/integrations/supabase/client";
@@ -203,19 +205,25 @@ function LegalUser({ mode, path, children }: { mode: LegalDataMode; path: string
   const portal = usePortalUser(mode === "portal");
   const [ctx, setCtx] = useState<LegalRouteContext | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
+  const [attempt, retry] = useState(0);
   const user = mode === "portal" ? portal.user : (session?.user ?? null);
   useEffect(() => {
     if (!user) return setCtx(null);
     let alive = true;
     // The Legal role (admin, rep, firm...) decides what Legal pages show.
-    resolveRole().then(
+    setFailed(null);
+    const permission = mode==="portal" ? readLegalPortalAccess(user.id).then(({data,error})=>{
+      if(error) throw error;
+      return parsePortalRole(data);
+    }) : reliableRead(resolveRole,9000,()=>alive);
+    void permission.then(
       (role) => alive && setCtx({ user, role }),
-      (e: unknown) => alive && setFailed(e instanceof Error ? e.message : String(e)),
+      () => alive && setFailed("Couldn’t check Legal access."),
     );
     return () => {
       alive = false;
     };
-  }, [user]);
+  }, [user,mode,attempt]);
   if (mode === "portal" && portal.checked && !user) {
     // Signed out: open pages still work; the rest ask the person to sign in.
     if (OPEN_PAGES.has(path)) return <>{children}</>;
@@ -230,8 +238,8 @@ function LegalUser({ mode, path, children }: { mode: LegalDataMode; path: string
       </div>
     );
   }
-  if (failed) return <div className="m-6 text-sm" style={{ color: "#b83232" }}>{failed}</div>;
-  if (!ctx) return null;
+  if (failed) return <div className="m-6 text-sm" style={{ color: "#b83232" }} role="alert">{failed} <button className="underline" onClick={()=>retry(n=>n+1)}>Try again</button></div>;
+  if (!ctx || ctx.user.id !== user?.id) return <div className="p-6 text-sm" role="status">Checking Legal access…</div>;
   // Same page rules as the Legal app: each person sees the Legal screens their
   // Legal role allows. Pages opened from links (offers, deposits) and the firm
   // portal check access themselves.
