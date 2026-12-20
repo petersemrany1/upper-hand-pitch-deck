@@ -3,6 +3,7 @@
 // sent 5 minutes after a firm enquires and hasn't booked. Pure, so it is tested
 // without a database. The closer call (Google Meet) has its own run in firm-meetings.ts.
 import { localClock } from "../../../supabase/functions/_shared/appointment-confirmation";
+import { isPublicHoliday } from "@/legal/data/au-public-holidays";
 import { localInstant } from "./appointment-reminders";
 import { BOOKING_URL } from "./firm-booking-follow-up";
 import { NO_SHOW_LINE, dayBefore, firstName, onWhen, signed, whenPhrase } from "./firm-meetings";
@@ -11,6 +12,11 @@ export { signed };
 
 export type SetterReminderKind = "three_days" | "day_before" | "nudge" | "morning" | "thirty";
 export type SetterTextKind = SetterReminderKind | "enquiry_text" | "enquiry_email";
+
+/** Run keys: the 5-minute enquiry message, and the last message 2 business days later. */
+export const ENQUIRY_KEY = "enquiry";
+export const LAST_KEY = "enquiry_last";
+export const isEnquiryKey = (key: string) => key === ENQUIRY_KEY || key === LAST_KEY;
 
 export const SETTER_TEXT_LABELS: Record<SetterTextKind, string> = {
   enquiry_text: "5 min after enquiry: book here (text)",
@@ -22,6 +28,12 @@ export const SETTER_TEXT_LABELS: Record<SetterTextKind, string> = {
   thirty: "30 minutes before (no longer sent)",
 };
 
+/** The label shown on the firm card for one automatic message. */
+export function setterTextLabel(kind: SetterTextKind, eventKey: string) {
+  if (eventKey === LAST_KEY) return kind === "enquiry_email" ? "Last message (email)" : "Last message (text)";
+  return SETTER_TEXT_LABELS[kind];
+}
+
 /** How the setter call happens, from the Calendly event's location. */
 export type SetterCallHow =
   | { type: "we_call" }
@@ -30,6 +42,7 @@ export type SetterCallHow =
   | { type: "unknown" };
 
 const MIN = 60_000;
+const SYDNEY_ZONE = "Australia/Sydney";
 /** The enquiry message goes this long after the form comes in. */
 export const ENQUIRY_DELAY_MIN = 5;
 /** Past this, a missed enquiry message is stale and never sent (e.g. after an outage). */
@@ -125,11 +138,12 @@ export function setterReminderText(
   return signed(input.contactName, message, input.senderName);
 }
 
-/** The Calendly link, with their name and email filled in so the booking matches their card. */
-export function bookingLink(input: { firstName?: string | null; lastName?: string | null; email?: string | null }) {
+/**
+ * The Calendly link. Only their email is filled in (so the booking matches their
+ * card and stops the follow-ups) — never their name or firm in the link (Peter, 2026-12-20).
+ */
+export function bookingLink(input: { email?: string | null }) {
   const url = new URL(BOOKING_URL);
-  const name = [input.firstName, input.lastName].map((p) => p?.trim()).filter(Boolean).join(" ");
-  if (name) url.searchParams.set("name", name);
   if (input.email?.trim()) url.searchParams.set("email", input.email.trim().toLowerCase());
   return url.toString();
 }
@@ -151,10 +165,14 @@ export function enquiryEmail(input: {
   senderName: string;
   link: string;
 }) {
+  return messageEmail({ ...input, subject: "Next step: book your discovery call", message: ENQUIRY_MESSAGE });
+}
+
+/** Hi / message + booking button / name / BOLD — the shape of both automatic emails. */
+function messageEmail(input: { firstName: string | null; senderName: string; link: string; subject: string; message: string }) {
   const hi = input.firstName?.trim().split(/\s+/)[0];
   const me = input.senderName.trim() ? firstName(input.senderName) : "The team";
-  const subject = "Next step: book your discovery call";
-  const message = ENQUIRY_MESSAGE;
+  const { subject, message } = input;
   const greeting = hi ? `Hi ${hi},` : "Hi,";
   const text = [greeting, message, input.link, `${me}\nBOLD`].join("\n\n");
   const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -180,6 +198,44 @@ export function callHowFromCalendly(location: unknown): SetterCallHow {
   const url = join || (/^https:\/\//.test(where) ? where : "");
   if (url && /^https:\/\//.test(url)) return { type: "link", url };
   return { type: "unknown" };
+}
+
+/**
+ * The last message, for firms that still haven't booked or replied: 4:30pm Sydney
+ * (best time for lawyers), 2 business days after they enquired (Peter, 2026-12-20).
+ */
+export const LAST_MESSAGE =
+  "Last message from us, we won't be calling. If our pay-per-show model is something you'd like to look at, book a time here:";
+/** Past this, a missed last message is stale and never sent (e.g. after an outage). */
+export const LAST_STALE_MIN = 90;
+
+export function lastText(input: { firstName: string | null; senderName: string; link: string }) {
+  return signed(input.firstName, `${LAST_MESSAGE} ${input.link}`, input.senderName);
+}
+
+export function lastEmail(input: { firstName: string | null; senderName: string; link: string }) {
+  return messageEmail({ ...input, subject: "Last message from us", message: LAST_MESSAGE });
+}
+
+function businessDay(date: string) {
+  const w = weekday(date);
+  return w !== 0 && w !== 6 && !isPublicHoliday(date, "NSW");
+}
+
+/** 4:30pm Sydney on the 2nd business day after the enquiry (weekends and NSW holidays skipped). */
+export function lastMessageDueAt(createdAt: string): string {
+  let date = localClock(new Date(createdAt), SYDNEY_ZONE).date;
+  let count = 0;
+  while (count < 2) {
+    date = shiftDay(date, 1);
+    if (businessDay(date)) count++;
+  }
+  return localInstant(date, "16:30", SYDNEY_ZONE).toISOString();
+}
+
+export function lastMessageStillUseful(dueAt: string, now: number) {
+  const late = now - Date.parse(dueAt);
+  return late >= 0 && late < LAST_STALE_MIN * MIN;
 }
 
 /** The enquiry message is due 5 minutes after the form and stale after an hour. */

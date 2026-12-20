@@ -5,7 +5,12 @@ import {
   enquiryDue,
   enquiryEmail,
   enquiryText,
+  lastEmail,
+  lastMessageDueAt,
+  lastMessageStillUseful,
+  lastText,
   planSetterReminders,
+  setterTextLabel,
   setterReminderStillUseful,
   setterReminderText,
 } from "./firm-setter-texts";
@@ -95,8 +100,8 @@ test("enquiry message: 5 minutes after, never after an hour; link prefilled", ()
   expect(enquiryDue(created, Date.parse(created) + 4 * 60_000)).toBe(false);
   expect(enquiryDue(created, Date.parse(created) + 5 * 60_000)).toBe(true);
   expect(enquiryDue(created, Date.parse(created) + 61 * 60_000)).toBe(false);
-  const link = bookingLink({ firstName: "Sarah", lastName: "Jones", email: "Sarah@Firm.com.au" });
-  expect(link).toBe("https://calendly.com/paypershowcall/discovery-call?name=Sarah+Jones&email=sarah%40firm.com.au");
+  const link = bookingLink({ email: "Sarah@Firm.com.au" });
+  expect(link).toBe("https://calendly.com/paypershowcall/discovery-call?email=sarah%40firm.com.au");
   const text = enquiryText({ firstName: "Sarah", senderName: "Sophie", link });
   expect(text).toBe(`Hi Sarah,\nThank you for your enquiry about our pay-per-show model for vetted family law clients. Please book a time here that suits: ${link}\nSophie\nBOLD`);
   expect(text).toContain(link);
@@ -106,5 +111,44 @@ test("enquiry message: 5 minutes after, never after an hour; link prefilled", ()
   expect(mail.text).not.toContain("Peter");
   expect(enquiryEmail({ firstName: null, firmName: null, senderName: "", link }).text).toContain("The team\nBOLD");
   expect(mail.text).toContain("Thank you for your enquiry about our pay-per-show model for vetted family law clients.");
-  expect(mail.html).toContain('href="https://calendly.com/paypershowcall/discovery-call?name=Sarah+Jones&amp;email=sarah%40firm.com.au"');
+  expect(mail.html).toContain('href="https://calendly.com/paypershowcall/discovery-call?email=sarah%40firm.com.au"');
+});
+
+test("the booking link never carries their name or firm, only their email", () => {
+  expect(bookingLink({ email: null })).toBe("https://calendly.com/paypershowcall/discovery-call");
+  expect(bookingLink({ email: " Sarah@Firm.com.au " })).not.toMatch(/name=|Sarah\b|firm=/);
+});
+
+test("the last message goes at 4:30pm Sydney, 2 business days after the enquiry", () => {
+  // Mon 14 Dec 10am → Wed 16 Dec 4:30pm.
+  expect(local(lastMessageDueAt("2026-12-13T23:00:00Z"))).toBe("Wed 16, 16:30");
+  // Thu 17 Dec 9pm → Mon 21 Dec (weekend skipped).
+  expect(local(lastMessageDueAt("2026-12-17T10:00:00Z"))).toBe("Mon 21, 16:30");
+  // Sat 19 Dec → Tue 22 Dec.
+  expect(local(lastMessageDueAt("2026-12-19T01:00:00Z"))).toBe("Tue 22, 16:30");
+  // Tue 22 Dec → Thu 24 Dec.
+  expect(local(lastMessageDueAt("2026-12-21T23:00:00Z"))).toBe("Thu 24, 16:30");
+  // Wed 23 Dec → Christmas and Boxing Day (Mon 28 holiday) skipped: Tue 29 Dec.
+  expect(local(lastMessageDueAt("2026-12-22T23:00:00Z"))).toBe("Tue 29, 16:30");
+});
+
+test("a late last message is never sent hours later", () => {
+  const due = "2026-12-16T05:30:00Z";
+  expect(lastMessageStillUseful(due, Date.parse(due) - 60_000)).toBe(false);
+  expect(lastMessageStillUseful(due, Date.parse(due) + 30 * 60_000)).toBe(true);
+  expect(lastMessageStillUseful(due, Date.parse(due) + 91 * 60_000)).toBe(false);
+});
+
+test("last message wording: text and email from Sophie", () => {
+  const link = bookingLink({ email: "sarah@firm.com.au" });
+  expect(lastText({ firstName: "Sarah", senderName: "Sophie", link })).toBe(
+    `Hi Sarah,\nLast message from us, we won't be calling. If our pay-per-show model is something you'd like to look at, book a time here: ${link}\nSophie\nBOLD`,
+  );
+  const mail = lastEmail({ firstName: "Sarah", senderName: "Sophie", link });
+  expect(mail.subject).toBe("Last message from us");
+  expect(mail.text).toContain("Last message from us, we won't be calling.");
+  expect(mail.text).toContain("Sophie\nBOLD");
+  expect(mail.html).toContain("Book my discovery call");
+  expect(setterTextLabel("enquiry_text", "enquiry_last")).toBe("Last message (text)");
+  expect(setterTextLabel("enquiry_email", "enquiry")).toBe("5 min after enquiry: book here (email)");
 });

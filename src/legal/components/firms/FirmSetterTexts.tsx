@@ -1,11 +1,11 @@
 // Portal-owned (not from the Legal app). On the firm drawer: the automatic texts
 // for the Calendly setter call — the 5-minute "book a time" text + email after an
-// enquiry, and the reminder texts before a booked setter call.
+// enquiry, the last text + email 2 business days later, and the reminder texts before a booked setter call.
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { dealTime } from "@/legal/lib/firm-deal";
 import { listSetterTexts } from "@/legal/lib/firm-meetings.functions";
-import { SETTER_TEXT_LABELS } from "@/legal/lib/firm-setter-texts";
+import { isEnquiryKey, setterTextLabel } from "@/legal/lib/firm-setter-texts";
 
 export function FirmSetterTexts({ applicationId }: { applicationId: string }) {
   const list = useServerFn(listSetterTexts);
@@ -16,9 +16,9 @@ export function FirmSetterTexts({ applicationId }: { applicationId: string }) {
   });
   const rows = texts.data ?? [];
   if (!rows.length) return null;
-  // The latest booking's run (moved bookings leave their old run behind), plus the enquiry message.
-  const latestKey = [...rows].reverse().find((r) => r.event_key !== "enquiry")?.event_key;
-  const shown = rows.filter((r) => r.event_key === "enquiry" || r.event_key === latestKey);
+  // The latest booking's run (moved bookings leave their old run behind), plus the enquiry messages.
+  const latestKey = [...rows].reverse().find((r) => !isEnquiryKey(r.event_key))?.event_key;
+  const shown = rows.filter((r) => isEnquiryKey(r.event_key) || r.event_key === latestKey);
   return (
     <div className="my-2 rounded-md border border-border p-2">
       <p className="text-xs font-semibold">Setter call texts</p>
@@ -37,7 +37,7 @@ export function FirmSetterTexts({ applicationId }: { applicationId: string }) {
                       : "bg-muted-foreground/40")
               }
             />
-            <span className="w-44 shrink-0">{SETTER_TEXT_LABELS[r.kind]}</span>
+            <span className="w-44 shrink-0">{setterTextLabel(r.kind, r.event_key)}</span>
             <span className="text-muted-foreground">
               {r.state === "sent"
                 ? `Sent ${dealTime(r.sent_at ?? r.due_at, r.zone)}`

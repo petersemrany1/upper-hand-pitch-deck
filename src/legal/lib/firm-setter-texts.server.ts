@@ -1,6 +1,7 @@
 // Portal-owned (not from the Legal app). Runs every minute from the firm-meetings
 // cron: (1) 5 minutes after a firm enquires, if they haven't booked on Calendly,
-// one text + one email with the booking link; (2) reminder texts before a booked
+// one text + one email with the booking link, and if they still haven't booked or
+// replied, a last text + email at 4:30pm Sydney 2 business days later; (2) reminder texts before a booked
 // Calendly setter call (3 days before, day before, morning of).
 // Texts go from the Bold firm number, so replies land in the firm's thread.
 import { randomUUID } from "node:crypto";
@@ -13,6 +14,13 @@ import {
   enquiryDue,
   enquiryEmail,
   enquiryText,
+  ENQUIRY_KEY,
+  isEnquiryKey,
+  LAST_KEY,
+  lastEmail,
+  lastMessageDueAt,
+  lastMessageStillUseful,
+  lastText,
   planSetterReminders,
   setterReminderStillUseful,
   setterReminderText,
@@ -56,7 +64,6 @@ type App = {
 const APP_COLUMNS =
   "id,first_name,last_name,firm_name,email,phone,stage,created_at,calendly_event_uri,calendly_start_at,calendly_booking_email,crm_meeting_zone";
 const TABLE = "legal_firm_setter_texts";
-const ENQUIRY_KEY = "enquiry";
 const ENQUIRY_STAGES = ["new", "no_answer"];
 
 async function db(): Promise<SupabaseClient> {
@@ -161,6 +168,48 @@ async function planEnquiries(admin: SupabaseClient, now: number) {
   return planned;
 }
 
+/** The last message: only for firms whose first message went out and who are still New / No answer. */
+async function planLastMessages(admin: SupabaseClient, now: number) {
+  const apps = must(
+    await admin
+      .from("legal_firm_applications")
+      .select(APP_COLUMNS)
+      .in("stage", ENQUIRY_STAGES)
+      .is("calendly_start_at", null)
+      .gte("created_at", new Date(now - 7 * 86_400_000).toISOString())
+      .lte("created_at", new Date(now - 60 * 60_000).toISOString())
+      .limit(200),
+  ) as App[];
+  if (!apps.length) return 0;
+  const existing = must(
+    await admin
+      .from(TABLE)
+      .select("application_id,event_key,state")
+      .in("application_id", apps.map((a) => a.id))
+      .in("event_key", [ENQUIRY_KEY, LAST_KEY]),
+  ) as { application_id: string; event_key: string; state: string }[];
+  let planned = 0;
+  for (const app of apps) {
+    const mine = existing.filter((e) => e.application_id === app.id);
+    if (mine.some((e) => e.event_key === LAST_KEY)) continue;
+    if (!mine.some((e) => e.event_key === ENQUIRY_KEY && e.state === "sent")) continue;
+    const dueAt = lastMessageDueAt(app.created_at);
+    // Its 4:30pm has already been and gone (e.g. switched on later): never send it late.
+    if (Date.parse(dueAt) < now - 60 * 60_000) continue;
+    const rows: Partial<SetterTextRow>[] = [];
+    if (isMobile(app.phone)) rows.push({ kind: "enquiry_text" });
+    if (app.email?.includes("@")) rows.push({ kind: "enquiry_email" });
+    if (!rows.length) continue;
+    const r = await admin.from(TABLE).upsert(
+      rows.map((row) => ({ ...row, application_id: app.id, event_key: LAST_KEY, due_at: dueAt, zone: SYDNEY })),
+      { onConflict: "application_id,event_key,kind", ignoreDuplicates: true },
+    );
+    if (r.error) throw new Error(r.error.message);
+    planned++;
+  }
+  return planned;
+}
+
 async function planBookings(admin: SupabaseClient, now: number) {
   const apps = must(
     await admin
@@ -178,7 +227,7 @@ async function planBookings(admin: SupabaseClient, now: number) {
       .from(TABLE)
       .select("event_key")
       .in("application_id", apps.map((a) => a.id))
-      .neq("event_key", ENQUIRY_KEY),
+      .not("event_key", "in", `(${ENQUIRY_KEY},${LAST_KEY})`),
   ) as { event_key: string }[];
   const done = new Set(existing.map((e) => e.event_key));
   let planned = 0;
@@ -191,7 +240,7 @@ async function planBookings(admin: SupabaseClient, now: number) {
         .from(TABLE)
         .update({ state: "cancelled", error: "Setter call moved or rebooked" })
         .eq("application_id", app.id)
-        .neq("event_key", ENQUIRY_KEY)
+        .not("event_key", "in", `(${ENQUIRY_KEY},${LAST_KEY})`)
         .eq("state", "pending"),
     );
     const details = await calendlyDetails(app).catch(() => ({ how: { type: "unknown" } as SetterCallHow, host: null, zone: null }));
@@ -248,10 +297,11 @@ async function hasCloserMeeting(admin: SupabaseClient, applicationId: string) {
 
 /** Why this row should not go out now, or null to send it. Throws to retry later. */
 async function holdReason(admin: SupabaseClient, row: SetterTextRow, app: App, now: number): Promise<string | null> {
-  if (row.event_key === ENQUIRY_KEY) {
+  if (isEnquiryKey(row.event_key)) {
     if (!ENQUIRY_STAGES.includes(app.stage)) return "They've moved on in the pipeline";
     if (app.calendly_start_at) return "They booked on Calendly";
-    if (!enquiryDue(app.created_at, now)) return "Too late to send";
+    if (row.event_key === LAST_KEY ? !lastMessageStillUseful(row.due_at, now) : !enquiryDue(app.created_at, now))
+      return "Too late to send";
     if (await hasInbound(admin, app.id, app.created_at)) return "They already replied";
     if (await hasCloserMeeting(admin, app.id)) return "A call is already booked";
     // Read Calendly right before sending: a booking made in the last minute counts.
@@ -272,6 +322,7 @@ export async function runSetterTexts() {
   const admin = await db();
   const now = Date.now();
   const enquiries = await planEnquiries(admin, now);
+  const last = await planLastMessages(admin, now);
   const bookings = await planBookings(admin, now);
   const due = must(
     await admin.from(TABLE).select("*").eq("state", "pending").lte("due_at", new Date(now).toISOString()).order("due_at").limit(30),
@@ -311,9 +362,9 @@ export async function runSetterTexts() {
     if (reason) {
       await finish({ state: "skipped", error: reason });
       // Booked or replied: the other half of the enquiry message stops too.
-      if (row.event_key === ENQUIRY_KEY)
+      if (isEnquiryKey(row.event_key))
         await admin.from(TABLE).update({ state: "skipped", error: reason })
-          .eq("application_id", row.application_id).eq("event_key", ENQUIRY_KEY).eq("state", "pending");
+          .eq("application_id", row.application_id).eq("event_key", row.event_key).eq("state", "pending");
       skipped++;
       continue;
     }
@@ -321,8 +372,11 @@ export async function runSetterTexts() {
       const name = line?.name ?? "";
       if (row.kind === "enquiry_email") {
         const { HANDOVER_FROM, INTERNAL_ALERT_TO, sendFirmHandover } = await import("./email.server");
-        const link = bookingLink({ firstName: app.first_name, lastName: app.last_name, email: app.email });
-        const mail = enquiryEmail({ firstName: app.first_name, firmName: app.firm_name, senderName: name, link });
+        const link = bookingLink({ email: app.email });
+        const mail =
+          row.event_key === LAST_KEY
+            ? lastEmail({ firstName: app.first_name, senderName: name, link })
+            : enquiryEmail({ firstName: app.first_name, firmName: app.firm_name, senderName: name, link });
         const result = await sendFirmHandover({
           from: HANDOVER_FROM,
           to: [app.email!.trim()],
@@ -343,7 +397,7 @@ export async function runSetterTexts() {
       }
       const body =
         row.kind === "enquiry_text"
-          ? enquiryText({ firstName: app.first_name, senderName: name, link: bookingLink({ firstName: app.first_name, lastName: app.last_name, email: app.email }) })
+          ? (row.event_key === LAST_KEY ? lastText : enquiryText)({ firstName: app.first_name, senderName: name, link: bookingLink({ email: app.email }) })
           : setterReminderText(row.kind as SetterReminderKind, {
               contactName: app.first_name,
               senderName: name,
@@ -372,7 +426,7 @@ export async function runSetterTexts() {
       failed++;
     }
   }
-  return { planned: { enquiries, bookings }, due: due.length, sent, skipped, failed, held };
+  return { planned: { enquiries, last, bookings }, due: due.length, sent, skipped, failed, held };
 }
 
 /** Every setter text for one firm (newest booking first), for the firm card. */
@@ -464,7 +518,7 @@ export async function sendSetterTestEmail(to: string, firstName: string) {
   const { setterLine } = await import("./firm-conversations.server");
   const { HANDOVER_FROM, INTERNAL_ALERT_TO, sendFirmHandover } = await import("./email.server");
   const line = await setterLine();
-  const link = bookingLink({ firstName, email: to });
+  const link = bookingLink({ email: to });
   const mail = enquiryEmail({ firstName, firmName: null, senderName: line?.name ?? "", link });
   const result = await sendFirmHandover({
     from: HANDOVER_FROM,
