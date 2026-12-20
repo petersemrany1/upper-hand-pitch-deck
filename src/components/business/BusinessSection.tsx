@@ -1,6 +1,9 @@
 import { lazy, Suspense, type ReactNode } from "react";
 import { useLegalRole } from "@/legal/runtime/legal-menu";
 const FirmAds = lazy(() => import("@/components/firm-ads/FirmAds"));
+const OwnerDashboard = lazy(() => import("@/components/owner/OwnerDashboard").then((m) => ({ default: m.OwnerDashboard })));
+import { useAuth } from "@/hooks/useAuth";
+import { isOwnerEmail } from "@/lib/owner-dashboard";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import {
   BUSINESS_COLOR,
@@ -96,6 +99,9 @@ export function BusinessSection({
   const hairOnly = legalOk !== true;
   const view: BusinessView = !hairAllowed ? "legal" : hairOnly ? "hair" : chosen;
   useLegalLive(); // after switch-over every Legal page opens here, not in a frame
+  // The dashboard's Both view is Peter's own morning page; everyone else keeps Hair above Legal.
+  const { user } = useAuth();
+  const ownerHome = section.path === "/" && view === "both" && isOwnerEmail(user?.email);
   const title = sectionTitle(section);
   // Sub-pages (training modules) open their own Legal page when there is one.
   const legalPath = hasNativeLegalPage(pathname)
