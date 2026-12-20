@@ -13,8 +13,77 @@ export const LEGAL_GOAL_YEAR = 2027;
 export const LEGAL_SHOW_GOALS = [30, 40, 50, 60, 70, 90, 110, 130, 150, 160, 170, 180];
 export const LEGAL_YEAR_GOAL = LEGAL_SHOW_GOALS.reduce((a, b) => a + b, 0);
 
-/** Ad spend per show the business aims for, dollars (same targets as Ad Doctor). */
-export const COST_PER_SHOW_GOAL = { hair: 160, legal: 370 } as const;
+export type Biz = "hair" | "legal";
+
+/** What one show earns us, ex GST (Peter, Dec 2026). */
+export const PRICE_PER_SHOW: Record<Biz, number> = { hair: 800, legal: 1850 };
+/** Ads may cost this share of what a show earns. */
+export const MARKETING_SHARE = 0.2;
+/** Show rate the budget allows for. */
+export const ALLOWED_SHOW_RATE = 0.75;
+/** Ad budget per show: 20% of the price. Hair $160, Legal $370. */
+export const COST_PER_SHOW_GOAL: Record<Biz, number> = {
+  hair: PRICE_PER_SHOW.hair * MARKETING_SHARE,
+  legal: PRICE_PER_SHOW.legal * MARKETING_SHARE,
+};
+/** Ad budget per booking: the per-show budget at a 75% show rate. Hair $120, Legal $277.50. */
+export const COST_PER_BOOKING_GOAL: Record<Biz, number> = {
+  hair: COST_PER_SHOW_GOAL.hair * ALLOWED_SHOW_RATE,
+  legal: COST_PER_SHOW_GOAL.legal * ALLOWED_SHOW_RATE,
+};
+
+/** Sales targets: book 1 in 3 leads, and half of the people a rep properly talks to (2+ min). */
+export const LEAD_BOOKING_GOAL = 1 / 3;
+export const TALK_BOOKING_GOAL = 0.5;
+
+/** Goals Peter typed on his page, by business and month (YYYY-MM). */
+export type SavedGoals = Record<Biz, Record<string, number>>;
+export const GOALS_SETTING_KEY = "owner_show_goals";
+
+/** The goal for a month: what Peter saved, else the Legal 2027 plan, else none. */
+export function goalForBiz(biz: Biz, month: string, saved?: SavedGoals | null): number | null {
+  const v = saved?.[biz]?.[month];
+  if (typeof v === "number" && v > 0) return v;
+  return biz === "legal" ? goalFor(month) : null;
+}
+
+export type AdCheck = {
+  costPerBooking: number | null;
+  costPerShow: number | null;
+  /** Ad spend as a share of what the shows earn. Aim: 20%. */
+  shareOfSales: number | null;
+  /** Show rate used for cost per show: the real one once outcomes are marked, else 75%. */
+  showRateUsed: number;
+  realShowRate: boolean;
+  tone: "good" | "watch" | "behind" | "none";
+  line: string;
+};
+
+/** Are the ads inside the 20% budget? Spend ÷ bookings, then ÷ show rate for cost per show. */
+export function adCheck(biz: Biz, spend: number, booked: number, rate: number | null): AdCheck {
+  const realShowRate = rate !== null && rate > 0;
+  const showRateUsed = realShowRate ? rate! : ALLOWED_SHOW_RATE;
+  const costPerBooking = booked > 0 ? spend / booked : null;
+  const costPerShow = costPerBooking === null ? null : costPerBooking / showRateUsed;
+  const shareOfSales = costPerShow === null ? null : costPerShow / PRICE_PER_SHOW[biz];
+  const budget = COST_PER_SHOW_GOAL[biz];
+  let tone: AdCheck["tone"] = "none";
+  let line = spend > 0 ? `$${Math.round(spend).toLocaleString("en-AU")} spent and no bookings yet.` : "No ad spend yet.";
+  if (spend > 0 && booked === 0) tone = "behind";
+  if (costPerShow !== null) {
+    const diff = costPerShow - budget;
+    if (diff <= 0) { tone = "good"; line = `Under budget by $${Math.round(-diff)} a show.`; }
+    else { tone = diff <= budget * 0.15 ? "watch" : "behind"; line = `Over budget by $${Math.round(diff)} a show.`; }
+  }
+  return { costPerBooking, costPerShow, shareOfSales, showRateUsed, realShowRate, tone, line };
+}
+
+/** "up" / "down" / "flat" between two rates, ignoring moves under 3 points. */
+export function trend(now: number | null, before: number | null): "up" | "down" | "flat" | null {
+  if (now === null || before === null) return null;
+  const d = now - before;
+  return Math.abs(d) < 0.03 ? "flat" : d > 0 ? "up" : "down";
+}
 
 export const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
@@ -29,6 +98,9 @@ export const daysInMonth = (month: string) => {
 };
 
 export const monthName = (month: string) => MONTH_NAMES[Number(month.slice(5, 7)) - 1];
+
+/** Shows for one business in one month. */
+export type MonthShows = { month: string; shows: number; bookedIn: number; awaiting: number; noShows: number };
 
 /** One Legal month: shows marked in the portal, shows still booked in, and packs bought that month. */
 export type LegalMonth = {
@@ -76,9 +148,8 @@ export type GoalPace = {
  * Where the Legal goal stands. Shows only count once marked in the portal;
  * consults already in the diary are what can still close the gap.
  */
-export function goalPace(m: LegalMonth, today: string): GoalPace | null {
-  const goal = goalFor(m.month);
-  if (goal === null) return null;
+export function goalPace(m: MonthShows, today: string, goal: number | null = goalFor(m.month)): GoalPace | null {
+  if (goal === null || goal <= 0) return null;
   const days = daysInMonth(m.month);
   const started = today.slice(0, 7) >= m.month;
   const inMonth = today.slice(0, 7) === m.month;

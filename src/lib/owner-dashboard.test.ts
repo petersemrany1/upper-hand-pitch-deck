@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { focusMonth, goalPace, isOwnerEmail, LEGAL_YEAR_GOAL, oneIn, showRate, yearToDate, type LegalMonth } from "./owner-dashboard";
+import { adCheck, COST_PER_BOOKING_GOAL, COST_PER_SHOW_GOAL, focusMonth, goalForBiz, goalPace, isOwnerEmail, LEGAL_YEAR_GOAL, oneIn, showRate, trend, yearToDate, type LegalMonth } from "./owner-dashboard";
 
 const month = (m: string, p: Partial<LegalMonth> = {}): LegalMonth =>
   ({ month: m, shows: 0, bookedIn: 0, awaiting: 0, noShows: 0, soldShows: 0, soldPacks: 0, soldValue: 0, ...p });
@@ -35,5 +35,31 @@ describe("owner dashboard", () => {
     expect(showRate(8, 2)).toBe(0.8);
     expect(showRate(0, 0)).toBeNull();
     expect(oneIn(2, 10)).toBe("1 in 5");
+  });
+  it("budgets 20% of the price, allowing a 75% show rate", () => {
+    expect(COST_PER_SHOW_GOAL).toEqual({ hair: 160, legal: 370 });
+    expect(COST_PER_BOOKING_GOAL).toEqual({ hair: 120, legal: 277.5 });
+  });
+  it("flags ads over budget per show", () => {
+    const over = adCheck("hair", 3000, 20, 0.6); // $150 a booking ÷ 60% = $250 a show
+    expect(over.costPerShow).toBe(250);
+    expect(over.tone).toBe("behind");
+    expect(over.line).toBe("Over budget by $90 a show.");
+    const under = adCheck("hair", 2400, 20, null); // $120 a booking at 75% = $160
+    expect(under.costPerShow).toBe(160);
+    expect(under.shareOfSales).toBe(0.2);
+    expect(under.tone).toBe("good");
+    expect(adCheck("legal", 500, 0, null).tone).toBe("behind");
+  });
+  it("uses Peter's saved goal, else the Legal plan", () => {
+    expect(goalForBiz("hair", "2026-12", null)).toBeNull();
+    expect(goalForBiz("hair", "2026-12", { hair: { "2026-12": 35 }, legal: {} })).toBe(35);
+    expect(goalForBiz("legal", "2027-02", null)).toBe(40);
+    expect(goalForBiz("legal", "2027-02", { hair: {}, legal: { "2027-02": 45 } })).toBe(45);
+  });
+  it("only calls a move a drop past 3 points", () => {
+    expect(trend(0.3, 0.32)).toBe("flat");
+    expect(trend(0.25, 0.33)).toBe("down");
+    expect(trend(null, 0.3)).toBeNull();
   });
 });

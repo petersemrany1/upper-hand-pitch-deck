@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { isOwnerEmail, LEGAL_GOAL_YEAR, type LegalMonth } from "./owner-dashboard";
+import { GOALS_SETTING_KEY, isOwnerEmail, LEGAL_GOAL_YEAR, type LegalMonth, type MonthShows, type SavedGoals } from "./owner-dashboard";
 
 // Everything on Peter's morning page that the two Numbers reports don't
 // already give: the Legal shows goal by month (shows marked + packs bought),
@@ -20,12 +20,47 @@ type LegalAppt = {
   appointment_date: string | null; appointment_time: string | null; status: string; outcome: string | null; disqualified_at: string | null;
 };
 
+const ownerOnly = (context: { claims?: unknown }) => {
+  const email = (context.claims as Record<string, unknown> | undefined)?.email as string | undefined;
+  if (!isOwnerEmail(email)) throw new Error("Forbidden");
+};
+
+const cleanGoals = (v: unknown): SavedGoals => {
+  const out: SavedGoals = { hair: {}, legal: {} };
+  const src = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
+  for (const biz of ["hair", "legal"] as const) {
+    const m = (src[biz] && typeof src[biz] === "object" ? src[biz] : {}) as Record<string, unknown>;
+    for (const [k, n] of Object.entries(m)) if (/^\d{4}-\d{2}$/.test(k) && typeof n === "number" && n > 0) out[biz][k] = Math.round(n);
+  }
+  return out;
+};
+
+/** Peter sets a month's shows goal from his page. 0 clears it. */
+export const saveOwnerGoal = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input) => z.object({
+    business: z.enum(["hair", "legal"]),
+    month: z.string().regex(/^\d{4}-\d{2}$/),
+    shows: z.number().int().min(0).max(100000),
+  }).parse(input))
+  .handler(async ({ data, context }) => {
+    ownerOnly(context);
+    const { supabaseAdmin: db } = await import("@/integrations/supabase/client.server");
+    const { data: row, error: readError } = await db.from("app_settings").select("value").eq("key", GOALS_SETTING_KEY).maybeSingle();
+    if (readError) throw new Error(readError.message);
+    const goals = cleanGoals(row?.value);
+    if (data.shows > 0) goals[data.business][data.month] = data.shows;
+    else delete goals[data.business][data.month];
+    const { error } = await db.from("app_settings").upsert({ key: GOALS_SETTING_KEY, value: goals, updated_at: new Date().toISOString() }, { onConflict: "key" });
+    if (error) throw new Error(error.message);
+    return { goals };
+  });
+
 export const getOwnerOverview = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input) => Input.parse(input))
   .handler(async ({ data, context }) => {
-    const email = (context.claims as Record<string, unknown> | undefined)?.email as string | undefined;
-    if (!isOwnerEmail(email)) throw new Error("Forbidden");
+    ownerOnly(context);
 
     const { supabaseAdmin: db } = await import("@/integrations/supabase/client.server");
     const { sydneyTodayISO } = await import("./timezone");
@@ -52,7 +87,9 @@ export const getOwnerOverview = createServerFn({ method: "POST" })
       }, 1000);
 
     const ySince = sydneyMidnight(yesterday), yUntil = sydneyMidnight(today);
-    const [legalAppts, legalPacks, legalFirms, legalLeadsY, hairInPeriod, hairBookedY, hairToday, hairLeadsY] = await Promise.all([
+    const thisMonth = today.slice(0, 7);
+    const monthStart = `${thisMonth}-01`;
+    const [legalAppts, legalPacks, legalFirms, legalLeadsY, hairInPeriod, hairBookedY, hairToday, hairLeadsY, hairMonthRows, goalsRow] = await Promise.all([
       all<LegalAppt>("legal_firm_appointments", "id,firm_id,lead_id,client_name,created_at,appointment_date,appointment_time,status,outcome,disqualified_at"),
       all<{ id: string; firm_id: string; pack_size: number; status: string; purchased_at: string; price_per_show: number | null; price_per_show_cents: number | null }>(
         "legal_firm_packs", "id,firm_id,pack_size,status,purchased_at,price_per_show,price_per_show_cents"),
@@ -67,7 +104,11 @@ export const getOwnerOverview = createServerFn({ method: "POST" })
         "clinic_appointments", "id,patient_name,outcome,disqualified_at", (q) => q.eq("appointment_date", today)),
       all<{ id: string; first_name: string | null; last_name: string | null; campaign_name: string | null }>(
         "meta_leads", "id,first_name,last_name,campaign_name", (q) => q.gte("created_at", ySince).lt("created_at", yUntil)),
+      all<{ id: string; appointment_date: string; outcome: string | null; disqualified_at: string | null; patient_name: string | null }>(
+        "clinic_appointments", "id,appointment_date,outcome,disqualified_at,patient_name", (q) => q.gte("appointment_date", monthStart).lte("appointment_date", addDays(monthStart, 40))),
+      db.from("app_settings").select("value").eq("key", GOALS_SETTING_KEY).maybeSingle(),
     ]);
+    if (goalsRow.error) throw new Error(goalsRow.error.message);
 
     // ---- Legal: one clean list, the Numbers report's rules ----
     const appts = legalAppts.filter((a) => a.firm_id !== TEST_FIRM_ID && !exampleName(a.client_name));
@@ -119,8 +160,22 @@ export const getOwnerOverview = createServerFn({ method: "POST" })
     const hairTestLead = (l: { first_name: string | null; last_name: string | null; campaign_name: string | null }) =>
       (l.first_name ?? "").toLowerCase() === "test" || (l.last_name ?? "").toLowerCase().startsWith("test") || (l.campaign_name ?? "").toLowerCase().startsWith("test");
 
+    // Hair shows this month: marked Show / Proceeded by appointment date.
+    const hairMonth: MonthShows = { month: thisMonth, shows: 0, bookedIn: 0, awaiting: 0, noShows: 0 };
+    for (const a of hairMonthRows) {
+      const d = a.appointment_date?.slice(0, 10);
+      if (!d || d.slice(0, 7) !== thisMonth || hairExample(a.patient_name) || a.disqualified_at || a.outcome === "disqualified") continue;
+      if (a.outcome === "show" || a.outcome === "proceeded") hairMonth.shows++;
+      else if (a.outcome === "noshow" || a.outcome === "no_show") hairMonth.noShows++;
+      else if (a.outcome) continue; // cancelled or other closed outcomes
+      else if (d >= today) hairMonth.bookedIn++;
+      else hairMonth.awaiting++;
+    }
+
     return {
       today,
+      goals: cleanGoals(goalsRow.data?.value),
+      hairMonth,
       legalMonths: months.map((m) => byMonth.get(m)!),
       showRates: { hair: hairRate, legal: legalRate },
       yesterday: {
