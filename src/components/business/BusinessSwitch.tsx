@@ -8,10 +8,10 @@ type Props = {
   inactive?: boolean;
 };
 
-// Segmented Hair Transplants / Legal (/ Both) control. Each business keeps its
+// Segmented (Both /) Hair Transplants / Legal control, Both first. Each business keeps its
 // own colour everywhere in the portal so it is always obvious which one you're in.
 export function BusinessSwitch({ value, onChange, allowBoth, size = "md", inactive = false }: Props) {
-  const options: BusinessView[] = allowBoth ? ["hair", "legal", "both"] : ["hair", "legal"];
+  const options: BusinessView[] = allowBoth ? ["both", "hair", "legal"] : ["hair", "legal"];
   const pad = size === "sm" ? "4px 10px" : "6px 14px";
   return (
     <div
