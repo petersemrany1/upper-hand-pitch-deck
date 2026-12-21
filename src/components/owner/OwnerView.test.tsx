@@ -42,7 +42,6 @@ const report: OwnerReport = {
     excludedBookings: 0,
     wages: { wages: 50000, bonuses: 75000, missingHours: 0, missingBonuses: 0, unassignedCalls: 0 },
     ads: 180000,
-    extra: 0,
   },
   sales: { leads: 45, called: 36, converted: 12 },
   marketing: {
@@ -101,7 +100,6 @@ const props: ComponentProps<typeof OwnerView> = {
   errors: { hair: false, legal: false },
   refresh: () => {},
   saveGoal: async () => {},
-  saveCosts: async () => {},
 };
 async function render(changes: Partial<typeof props> = {}) {
   await act(async () => root.render(<OwnerView {...props} {...changes} />));
@@ -197,21 +195,11 @@ test("no fabricated combined earnings if a source fails, missing payroll is visi
   expect(document.querySelector('[role="dialog"]')?.textContent).toContain("0.4 h without a rate");
 });
 
-test("other costs are saved in cents for the selected month, never as payroll edits", async () => {
-  const saveCosts = mock(async () => {});
-  await render({ saveCosts });
+test("limits dashboard costs to ads and sales and has no cost editor", async () => {
+  await render();
   await click("Revenue and gross profit breakdown");
-  await act(async () => document.querySelector<HTMLButtonElement>(".oh-cost-edit")!.click());
-  const field = document.querySelector("input")!;
-  const submit = async (v: string) => {
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(dom.HTMLInputElement.prototype, "value")!.set!.call(field, v);
-      field.dispatchEvent(new dom.Event("input", { bubbles: true }) as unknown as Event);
-    });
-    await act(async () => document.querySelector<HTMLButtonElement>('button[type="submit"]')!.click());
-  };
-  await submit("-3");
-  expect(saveCosts).not.toHaveBeenCalled();
-  await submit("101.25");
-  expect(saveCosts).toHaveBeenCalledWith({ month: "2026-12", hair: 10125, legal: 0 });
+  const dialog = document.querySelector('[role="dialog"]')!;
+  expect(dialog.textContent).toContain("Scott Logan is excluded");
+  expect(dialog.textContent).not.toMatch(/Other direct costs|Edit other costs/);
+  expect(dialog.querySelector("form")).toBeNull();
 });

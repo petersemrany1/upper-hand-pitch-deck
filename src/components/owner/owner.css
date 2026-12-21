@@ -870,8 +870,7 @@
   grid-template-columns: minmax(0, 1fr);
 }
 .oh-fin-controls,
-.oh-fin-controls [role="group"],
-.oh-dialog .oh-cost-edit {
+.oh-fin-controls [role="group"] {
   display: flex;
   align-items: center;
   gap: 7px;
@@ -896,11 +895,6 @@
   background: white;
   color: var(--oh-blue);
   box-shadow: 0 1px 4px #14203918;
-}
-.oh-dialog .oh-cost-edit {
-  color: #274eb3;
-  font-weight: 600;
-  padding: 5px;
 }
 .oh-fin-table {
   overflow-x: auto;
@@ -948,8 +942,7 @@
 .oh-fin-table tbody:last-child tr.result > * {
   background: #eef4ff;
 }
-.oh-fin-maths,
-.oh-cost-fields {
+.oh-fin-maths {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px;
@@ -966,22 +959,8 @@
   font-size: 13px;
   margin: 3px 0;
 }
-.oh-money-dialog form {
-  border: 1px solid var(--oh-line);
-  border-radius: 12px;
-  padding: 12px 16px;
-}
-.oh-money-dialog form label {
-  margin: 10px 0;
-}
-.oh-money-dialog form .oh-actions {
-  font-size: 14px;
-}
-.oh-money-dialog form [role="alert"] {
-  color: #b4371b;
-}
 
-@media (max-height: 970px) {
+@media (max-height: 1070px) {
   .owner-home {
     --oh-gap: clamp(11px, 1.5vh, 15px);
     --oh-v: clamp(11px, 1.63vh, 16px);
@@ -999,7 +978,7 @@
     gap: 3px;
   }
 }
-@media (max-height: 840px) {
+@media (max-height: 890px) {
   .owner-home {
     --oh-gap: 10px;
     --oh-v: 10px;

@@ -2,25 +2,13 @@ import { supabaseAdmin as db } from "@/integrations/supabase/client.server";
 import { TEST_FIRM_ID } from "@/legal/lib/firm-portal-credits";
 import { isExampleBooking } from "@/legal/lib/booking-performance";
 import { collectPages } from "@/legal/lib/collect-pages";
-import { costKey, validCost } from "./owner-finance";
-import type { Biz } from "./owner-dashboard";
-
-export async function extraCosts(biz: Biz, month: string) {
-  const { data, error } = await db
-    .from("legal_app_settings")
-    .select("value")
-    .eq("key", costKey(month, biz))
-    .maybeSingle();
-  if (error) throw error;
-  if (!data) return 0;
-  return validCost(data.value) ? data.value : null;
-}
+import { excludeFromSalesCosts } from "./owner-labour";
 
 export async function hairPay(from: string, today: string) {
   return collectPages((a, b) =>
     db
       .rpc("rep_hours_report", { p_from: from, p_to: today })
-      .select("rep_id,work_date,effective_hours,hourly_cost,bookings,bonus_cost")
+      .select("rep_id,rep_name,work_date,effective_hours,hourly_cost,bookings,bonus_cost")
       .order("work_date")
       .order("rep_id")
       .range(a, b),
@@ -28,7 +16,7 @@ export async function hairPay(from: string, today: string) {
 }
 
 export async function legalPay(from: string, today: string, since: string, until: string) {
-  const [calls, overrides, rates] = await Promise.all([
+  const [calls, overrides, rates, reps] = await Promise.all([
     collectPages((a, b) =>
       db
         .from("legal_call_records")
@@ -59,8 +47,10 @@ export async function legalPay(from: string, today: string, since: string, until
         .order("rep_id")
         .range(a, b),
     ),
+    collectPages((a, b) => db.from("legal_sales_reps").select("id,name").order("id").range(a, b)),
   ]);
   return {
+    excluded: new Set(reps.filter((r) => excludeFromSalesCosts(r.name)).map((r) => r.id)),
     calls: calls.filter(
       ({ lead }) =>
         lead?.firm_id !== TEST_FIRM_ID && !isExampleBooking([lead?.first_name, lead?.last_name].join(" ")),

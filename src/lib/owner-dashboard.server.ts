@@ -1,6 +1,6 @@
 import { clinicPrice, firmPrice, feesForMonth } from "./owner-finance";
 import { hairLabour, legalLabour } from "./owner-labour";
-import { hairPay, legalPay, extraCosts } from "./owner-costs.server";
+import { hairPay, legalPay } from "./owner-costs.server";
 import { supabaseAdmin as db } from "@/integrations/supabase/client.server";
 import { isExampleBooking as hairExample } from "./booking-performance";
 import { isExampleBooking as legalExample } from "@/legal/lib/booking-performance";
@@ -279,7 +279,7 @@ export async function ownerReport(biz: Biz): Promise<OwnerReport> {
   const from = today.slice(0, 7) + "-01",
     since = sydneyMidnight(from),
     until = now.toISOString();
-  const [visits, cohort, calls, spend, settings, hairHours, legalHours, extra] = await Promise.all([
+  const [visits, cohort, calls, spend, settings, hairHours, legalHours] = await Promise.all([
     appointments(biz, since, from, today),
     optional("leads", enquiries(biz, since, until)),
     optional("calls", dials(biz, since, until)),
@@ -287,7 +287,6 @@ export async function ownerReport(biz: Biz): Promise<OwnerReport> {
     optional("goals", db.from("app_settings").select("value").eq("key", GOALS_SETTING_KEY).maybeSingle()),
     biz === "hair" ? optional("hair pay", hairPay(from, today)) : null,
     biz === "legal" ? optional("legal pay", legalPay(from, today, since, until)) : null,
-    optional("direct costs", extraCosts(biz, from.slice(0, 7))),
   ]);
   const real = classifyVisits(
     visits.filter((v) => !cohort?.examples.has(v.lead_id ?? "")),
@@ -304,6 +303,7 @@ export async function ownerReport(biz: Biz): Promise<OwnerReport> {
           legalHours.overrides,
           legalHours.rates,
           real.filter((v) => v.booked && v.booked >= from && v.booked <= today),
+          legalHours.excluded,
         )
       : null;
   return {
@@ -312,7 +312,6 @@ export async function ownerReport(biz: Biz): Promise<OwnerReport> {
     finance: {
       ...feesForMonth(biz, real, today),
       wages,
-      extra,
       ads: reportAds && reportAds.through === today ? Math.round(reportAds.spend * 100) : null,
     },
     goals: !settings || settings.error ? null : cleanGoals(settings.data?.value),

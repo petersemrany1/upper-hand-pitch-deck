@@ -21,12 +21,9 @@ export type Finance = {
   freeBookings: number;
   wages: Labour | null;
   ads: number | null;
-  extra: number | null;
 };
 export type Amount = number | null;
-export const costKey = (month: string, biz: Biz) => "owner_direct_cost:" + month + ":" + biz;
-export const validCost = (n: unknown): n is number =>
-  typeof n === "number" && Number.isSafeInteger(n) && n >= 0;
+const validCost = (n: unknown): n is number => typeof n === "number" && Number.isSafeInteger(n) && n >= 0;
 export const add = (...values: Amount[]): Amount =>
   values.reduce<Amount>((sum, v) => (sum === null || v === null ? null : sum + v), 0);
 const valueOf = (fees: FeeGroup[]) => fees.reduce((total, row) => total + row.count * row.cents, 0);
@@ -40,7 +37,7 @@ export function amounts(f: Finance, a: MonthActivity, useTarget = false) {
   // A scenario for the entire booking cohort, including later visit dates.
   // Never add this to attendance-date revenue, or round to a whole patient.
   const expected = !totalFees ? 0 : rate === null ? null : Math.round(totalFees * rate);
-  const costs = add(f.ads, f.wages?.wages ?? null, f.wages?.bonuses ?? null, f.extra);
+  const costs = add(f.ads, f.wages?.wages ?? null, f.wages?.bonuses ?? null);
   const partial = !!f.wages && !!(f.wages.missingHours || f.wages.missingBonuses || f.wages.unassignedCalls);
   return {
     rate,

@@ -237,23 +237,22 @@ describe("owner revenue and gross profit", () => {
     fallbackShows: 0,
     wages: { wages: 239612, bonuses: 265000, missingHours: 0, missingBonuses: 0, unassignedCalls: 0 },
     ads: 657003,
-    extra: 10100,
   };
   it("models 53 bookings at 29/40 without rounding shows, adding delivered fees or double counting costs", () => {
     expect(amounts(f, a)).toMatchObject({
       rate: 0.725,
       earned: 2320000,
       expected: 3074000,
-      costs: 1171715,
-      profit: 1148285,
-      expectedProfit: 1902285,
+      costs: 1161615,
+      profit: 1158385,
+      expectedProfit: 1912385,
       partial: false,
     });
     expect(amounts(f, a, true)).toMatchObject({
       rate: 0.75,
       earned: 2320000,
       expected: 3180000,
-      expectedProfit: 2008285,
+      expectedProfit: 2018385,
     });
   });
   it("keeps day-of-visit revenue separate from booking-month volume, including across New Year", () => {
@@ -286,12 +285,12 @@ describe("owner revenue and gross profit", () => {
     });
   });
   it("keeps legitimate zeros, losses and missing inputs distinct", () => {
-    expect(amounts({ ...f, earned: [] }, a).profit).toBe(-1171715);
+    expect(amounts({ ...f, earned: [] }, a).profit).toBe(-1161615);
     expect(amounts(f, { ...a, shows: 0 }).expected).toBe(0);
     expect(amounts(f, { ...a, shows: 0, missed: 0 }).expected).toBeNull();
     expect(amounts({ ...f, booked: [] }, { ...a, shows: 0, missed: 0 }).expected).toBe(0);
     expect(add(null, 1000)).toBeNull();
-    for (const key of ["ads", "wages", "extra"] as const)
+    for (const key of ["ads", "wages"] as const)
       expect(amounts({ ...f, [key]: null }, a)).toMatchObject({
         profit: null,
         expectedProfit: null,
@@ -339,8 +338,8 @@ describe("owner revenue and gross profit", () => {
   it("prices recorded Hair shifts only once and flags missing hours and unmatched bonuses", () => {
     const wages = hairLabour(
       [
-        { effective_hours: 2, hourly_cost: 70, bookings: 2, bonus_cost: 100 },
-        { effective_hours: 0.4, hourly_cost: null, bookings: 0, bonus_cost: null },
+        { rep_name: "Rep", effective_hours: 2, hourly_cost: 70, bookings: 2, bonus_cost: 100 },
+        { rep_name: "Rep", effective_hours: 0.4, hourly_cost: null, bookings: 0, bonus_cost: null },
       ],
       3,
     );
@@ -376,4 +375,46 @@ describe("owner revenue and gross profit", () => {
       unassignedCalls: 1,
     });
   });
+});
+
+it("excludes only Scott Logan from hourly and bonus costs without flagging his bookings as missing", () => {
+  const scott = {
+    rep_name: "  SCOTT  Logan ",
+    effective_hours: 1,
+    hourly_cost: 50,
+    bookings: 1,
+    bonus_cost: 75,
+  };
+  const hair = hairLabour(
+    [scott, { ...scott, hourly_cost: null, bonus_cost: null }, { ...scott, rep_name: "Scott Jones" }],
+    3,
+  );
+  expect(hair).toEqual({
+    wages: 5000,
+    bonuses: 7500,
+    missingHours: 0,
+    missingBonuses: 0,
+    unassignedCalls: 0,
+  });
+  const b = { lead_id: "l", booked_at: "2026-12-10T00:00:00Z" };
+  const c = {
+    lead_id: "l",
+    created_at: "2026-12-06T01:00:00Z",
+    id: "x",
+    rep_id: "s",
+    duration_seconds: 60,
+    call_status: "completed",
+    twilio_call_sid: "sid",
+  };
+  const legal = legalLabour(
+    [c],
+    [{ rep_id: "s", work_date: "2026-12-06", hours: 2, note: "override" }],
+    [
+      { rep_id: "s", hourly_rate: 30, booking_bonus: 50 },
+      { rep_id: "b", hourly_rate: 20, booking_bonus: 70 },
+    ],
+    [b, { ...b, booking_rep_id: "s" }, { ...b, booking_rep_id: "b" }],
+    new Set(["s"]),
+  );
+  expect(legal).toEqual({ wages: 0, bonuses: 7000, missingHours: 0, missingBonuses: 0, unassignedCalls: 0 });
 });
