@@ -24,7 +24,9 @@ export function useBusinessView(section: SwitchableSection | null): [BusinessVie
   const location = useLocation();
   const navigate = useNavigate();
   const fromUrl = parseBusinessView(new URLSearchParams(location.searchStr).get("biz"), !!section?.both);
-  const remembered = section ? rememberedView(!!section.both) : null;
+  // The dashboard always opens on Both (Peter, 2026-12-21); a pick made on
+  // another page only carries to the other switchable pages.
+  const remembered = section && section.path !== "/" ? rememberedView(!!section.both) : null;
   // On Legal Group's own address (boldfamilylaw.com.au) sections open on their Legal side.
   const legalHost = typeof window !== "undefined" && /(^|\.)boldfamilylaw\.com\.au$/.test(window.location.hostname);
   const view: BusinessView =
