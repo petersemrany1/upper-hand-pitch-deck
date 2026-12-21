@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { getOwnerOverview, saveOwnerGoal } from "@/lib/owner-dashboard.functions";
+import { getOwnerOverview, saveOwnerGoal, saveOwnerCosts } from "@/lib/owner-dashboard.functions";
 import { sydneyTodayISO } from "@/lib/timezone";
 import type { Biz, OwnerReport } from "@/lib/owner-dashboard";
 import { OwnerView } from "./OwnerView";
@@ -32,6 +32,20 @@ export function OwnerDashboard() {
     legal = useReport("legal", today);
   const qc = useQueryClient();
   const save = useServerFn(saveOwnerGoal);
+  const updateCosts = useServerFn(saveOwnerCosts);
+  const saveCosts = async (data: { month: string; hair: number; legal: number }) => {
+    const saved = await updateCosts({ data });
+    await qc.cancelQueries({ queryKey: ["owner-month", today] });
+    for (const biz of ["hair", "legal"] as const)
+      qc.setQueryData<OwnerReport>(
+        ["owner-month", today, biz],
+        (old) =>
+          old && {
+            ...old,
+            finance: { ...old.finance, extra: saved[biz] },
+          },
+      );
+  };
   const queries = [hair, legal];
   const saveGoal = async (business: Biz, month: string, shows: number) => {
     const { goals } = await save({ data: { business, month, shows } });
@@ -51,6 +65,7 @@ export function OwnerDashboard() {
         for (const q of queries) void q.refetch();
       }}
       saveGoal={saveGoal}
+      saveCosts={saveCosts}
     />
   );
 }

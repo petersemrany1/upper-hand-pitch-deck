@@ -1,0 +1,154 @@
+import { ALLOWED_SHOW_RATE, PRICE_PER_SHOW, showRate, type Biz, type MonthActivity } from "./owner-dashboard";
+import type { classifyVisits } from "./owner-metrics";
+import { isCountedPack } from "@/legal/lib/firm-portal-credits";
+
+// Values crossing the dashboard boundary are AUD cents. Only aggregate fee
+// groups and costs leave the server, never rep, patient or partner records.
+export type Labour = {
+  wages: number;
+  bonuses: number;
+  missingHours: number;
+  missingBonuses: number;
+  unassignedCalls: number;
+};
+export type FeeGroup = { cents: number; count: number };
+export type Finance = {
+  earned: FeeGroup[];
+  booked: FeeGroup[];
+  fallbackShows: number;
+  freeShows: number;
+  excludedBookings: number;
+  freeBookings: number;
+  wages: Labour | null;
+  ads: number | null;
+  extra: number | null;
+};
+export type Amount = number | null;
+export const costKey = (month: string, biz: Biz) => "owner_direct_cost:" + month + ":" + biz;
+export const validCost = (n: unknown): n is number =>
+  typeof n === "number" && Number.isSafeInteger(n) && n >= 0;
+export const add = (...values: Amount[]): Amount =>
+  values.reduce<Amount>((sum, v) => (sum === null || v === null ? null : sum + v), 0);
+const valueOf = (fees: FeeGroup[]) => fees.reduce((total, row) => total + row.count * row.cents, 0);
+export const units = (fees: FeeGroup[]) => fees.reduce((total, row) => total + row.count, 0);
+
+export function amounts(f: Finance, a: MonthActivity, useTarget = false) {
+  const observed = showRate(a.shows, a.missed);
+  const rate = useTarget ? ALLOWED_SHOW_RATE : observed;
+  const earned = valueOf(f.earned);
+  const totalFees = valueOf(f.booked);
+  // A scenario for the entire booking cohort, including later visit dates.
+  // Never add this to attendance-date revenue, or round to a whole patient.
+  const expected = !totalFees ? 0 : rate === null ? null : Math.round(totalFees * rate);
+  const costs = add(f.ads, f.wages?.wages ?? null, f.wages?.bonuses ?? null, f.extra);
+  const partial = !!f.wages && !!(f.wages.missingHours || f.wages.missingBonuses || f.wages.unassignedCalls);
+  return {
+    rate,
+    earned,
+    expected,
+    costs,
+    partial,
+    profit: costs === null ? null : earned - costs,
+    expectedProfit: costs === null || expected === null ? null : expected - costs,
+  };
+}
+
+type Visits = ReturnType<typeof classifyVisits>;
+export function feesForMonth(biz: Biz, rows: Visits, today: string) {
+  const month = today.slice(0, 7);
+  const earned: FeeGroup[] = [],
+    booked: FeeGroup[] = [];
+  const include = (groups: FeeGroup[], cents: number) => {
+    const row = groups.find((g) => g.cents === cents);
+    if (row) row.count++;
+    else groups.push({ cents, count: 1 });
+  };
+  let fallbackShows = 0,
+    freeShows = 0,
+    excludedBookings = 0,
+    freeBookings = 0;
+  for (const v of rows) {
+    const fee = v.free ? 0 : (v.feeCents ?? PRICE_PER_SHOW[biz] * 100);
+    if (v.due && v.day?.startsWith(month) && v.state === "attended") {
+      if (fee === 0) freeShows++;
+      else {
+        include(earned, fee);
+        if (v.estimatedFee || v.feeCents == null) fallbackShows++;
+      }
+    }
+    if (v.booked?.startsWith(month) && v.booked <= today) {
+      if (v.state === "excluded") excludedBookings++;
+      else if (fee === 0) freeBookings++;
+      else include(booked, fee);
+    }
+  }
+  return { earned, booked, fallbackShows, freeShows, excludedBookings, freeBookings };
+}
+
+type FirmPack = {
+  id: string;
+  firm_id: string;
+  status: string;
+  pack_size: number;
+  price_per_show: number;
+  price_per_show_cents: number | null;
+};
+export function firmPrice(packs: FirmPack[]) {
+  const prices = new Map<string, { firm: string; fee: number }>();
+  const averages = new Map<string, { cents: number; slots: number }>();
+  for (const p of packs) {
+    const fee = p.price_per_show_cents ?? Math.round(p.price_per_show * 100);
+    if (!validCost(fee)) continue;
+    prices.set(p.id, { firm: p.firm_id, fee });
+    if (!isCountedPack(p) || p.pack_size <= 0) continue;
+    const row = averages.get(p.firm_id) ?? { cents: 0, slots: 0 };
+    row.cents += p.pack_size * fee;
+    row.slots += p.pack_size;
+    averages.set(p.firm_id, row);
+  }
+  return (firm: string | null, pack: string | null) => {
+    const exact = pack && prices.get(pack);
+    if (exact && exact.firm === firm) return { feeCents: exact.fee, estimatedFee: false };
+    const avg = firm && averages.get(firm);
+    return { feeCents: avg ? Math.round(avg.cents / avg.slots) : undefined, estimatedFee: true };
+  };
+}
+
+type ClinicPack = {
+  clinic_id: string;
+  pack_size: number;
+  pack_type: string;
+  amount_paid_ex_gst: number | null;
+  purchased_at: string;
+  date_paid: string | null;
+  created_at: string;
+};
+// Match the ordinal of the attended show in clinic_show_slots, including
+// free packs in the sequence. Unallocated visits use the clinic list fee.
+export function clinicPrice(packs: ClinicPack[], clinics: { id: string; price_per_booking: number }[]) {
+  const list = new Map(clinics.map((c) => [c.id, Math.round(c.price_per_booking * 100)]));
+  const ordered = new Map<string, ClinicPack[]>();
+  const day = (p: ClinicPack) => p.date_paid ?? p.purchased_at.slice(0, 10);
+  for (const p of [...packs].sort(
+    (a, b) => day(a).localeCompare(day(b)) || a.created_at.localeCompare(b.created_at),
+  )) {
+    if (!(p.pack_size > 0)) continue;
+    const rows = ordered.get(p.clinic_id) ?? [];
+    rows.push(p);
+    ordered.set(p.clinic_id, rows);
+  }
+  return (clinic: string, slot?: number | null) => {
+    if (slot && slot > 0) {
+      let n = slot;
+      for (const p of ordered.get(clinic) ?? []) {
+        if (n <= p.pack_size) {
+          if (p.pack_type === "paid" && p.amount_paid_ex_gst != null && p.amount_paid_ex_gst >= 0)
+            return { feeCents: Math.round((p.amount_paid_ex_gst * 100) / p.pack_size), estimatedFee: false };
+          break;
+        }
+        n -= p.pack_size;
+      }
+    }
+    return { feeCents: list.get(clinic), estimatedFee: true };
+  };
+}

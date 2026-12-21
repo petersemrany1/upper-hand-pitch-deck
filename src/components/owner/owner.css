@@ -789,3 +789,351 @@
     animation: none;
   }
 }
+
+.oh-finance {
+  border: 1px solid var(--oh-line);
+  border-radius: 16px;
+  background: white;
+  box-shadow:
+    0 2px 4px #19295104,
+    0 4px 14px #19295103;
+  overflow: hidden;
+}
+.oh-finance .oh-summary {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  width: 100%;
+  align-items: center;
+  text-align: left;
+  background: linear-gradient(to right, white 50%, #f7faff 50%);
+  transition: box-shadow 0.16s;
+}
+.oh-summary:hover {
+  box-shadow: inset 0 0 0 1px #b2c6f4;
+  border-radius: inherit;
+}
+.oh-finance-arrow {
+  position: absolute;
+  right: 14px;
+  color: #768399;
+}
+.oh-sum {
+  display: grid;
+  gap: 4px;
+  padding: calc(var(--oh-v) * 0.77) var(--oh-pad);
+  position: relative;
+  align-content: center;
+  font-size: 14px;
+  font-weight: 550;
+  line-height: 1.3;
+  letter-spacing: -0.012em;
+  color: #37455c;
+}
+.oh-sum + .oh-sum:before {
+  content: "";
+  position: absolute;
+  inset: 18% auto 18% 0;
+  width: 1px;
+  background: var(--oh-line);
+}
+.oh-sum:nth-child(3):before {
+  inset-block: 0;
+}
+.oh-sum strong {
+  color: var(--oh-ink);
+  font-size: clamp(24px, min(2.36cqw, 3.65vh), 36px);
+  font-weight: 650;
+  letter-spacing: -0.042em;
+  line-height: 1.12;
+}
+.oh-sum strong.gain {
+  color: #08755a;
+}
+.oh-sum strong.loss {
+  color: #bb4529;
+}
+.oh-sum small {
+  font-size: 12.5px;
+  color: var(--oh-muted);
+  font-weight: 460;
+}
+.oh-sum small.caution,
+.oh-dialog .caution {
+  color: #a1451e;
+  font-weight: 590;
+}
+.oh-dialog.oh-money-dialog {
+  width: min(710px, calc(100vw - 20px));
+  max-width: none;
+  gap: 14px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.oh-fin-controls,
+.oh-fin-controls [role="group"],
+.oh-dialog .oh-cost-edit {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.oh-fin-controls {
+  justify-content: space-between;
+  font-size: 13px;
+  color: var(--oh-muted);
+}
+.oh-fin-controls [role="group"] {
+  border-radius: 10px;
+  background: #f1f4f9;
+  padding: 3px;
+  gap: 2px;
+}
+.oh-fin-controls [role="group"] button {
+  padding: 6px 12px;
+  border-radius: 8px;
+  font-weight: 560;
+}
+.oh-fin-controls [aria-pressed="true"] {
+  background: white;
+  color: var(--oh-blue);
+  box-shadow: 0 1px 4px #14203918;
+}
+.oh-dialog .oh-cost-edit {
+  color: #274eb3;
+  font-weight: 600;
+  padding: 5px;
+}
+.oh-fin-table {
+  overflow-x: auto;
+}
+.oh-fin-table table {
+  width: 100%;
+  font-size: 14px;
+  letter-spacing: -0.012em;
+  border-collapse: collapse;
+}
+.oh-fin-table :is(th, td) {
+  white-space: nowrap;
+  text-align: right;
+  padding: 7px 9px;
+}
+.oh-fin-table th:first-child {
+  text-align: left;
+}
+.oh-fin-table thead th {
+  color: var(--oh-muted);
+  font-weight: 550;
+  font-size: 13px;
+}
+.oh-fin-table thead th:nth-child(2) {
+  color: #af481d;
+}
+.oh-fin-table thead th:nth-child(3) {
+  color: #3159ca;
+}
+.oh-fin-table tbody {
+  border-top: 1px solid var(--oh-line);
+}
+.oh-fin-table tbody th {
+  font-weight: 510;
+  color: #45516a;
+}
+.oh-fin-table tbody td:last-child {
+  font-weight: 650;
+}
+.oh-fin-table tr.result > * {
+  font-weight: 650;
+  color: var(--oh-ink);
+  background: #f4f6fa;
+}
+.oh-fin-table tbody:last-child tr.result > * {
+  background: #eef4ff;
+}
+.oh-fin-maths,
+.oh-cost-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.oh-maths {
+  background: #f5f7fb;
+  border-radius: 12px;
+  padding: 12px 14px;
+}
+.oh-maths h3 {
+  margin-top: 0;
+}
+.oh-money-dialog p {
+  font-size: 13px;
+  margin: 3px 0;
+}
+.oh-money-dialog form {
+  border: 1px solid var(--oh-line);
+  border-radius: 12px;
+  padding: 12px 16px;
+}
+.oh-money-dialog form label {
+  margin: 10px 0;
+}
+.oh-money-dialog form .oh-actions {
+  font-size: 14px;
+}
+.oh-money-dialog form [role="alert"] {
+  color: #b4371b;
+}
+
+@media (max-height: 970px) {
+  .owner-home {
+    --oh-gap: clamp(11px, 1.5vh, 15px);
+    --oh-v: clamp(11px, 1.63vh, 16px);
+  }
+  .oh-page {
+    padding-block: var(--oh-gap);
+  }
+  .oh-section-title {
+    margin-bottom: 8px;
+  }
+  .oh-column {
+    height: clamp(28px, 4vh, 39px);
+  }
+  .oh-sum {
+    gap: 3px;
+  }
+}
+@media (max-height: 840px) {
+  .owner-home {
+    --oh-gap: 10px;
+    --oh-v: 10px;
+  }
+  .oh-headline strong {
+    font-size: 36px;
+    margin: 3px 0 5px;
+  }
+  .oh-headline .oh-ring {
+    width: 66px;
+  }
+  .oh-metric strong {
+    font-size: 29px;
+  }
+  .oh-sum {
+    padding-block: 10px;
+  }
+  .oh-section-title {
+    margin-bottom: 6px;
+  }
+  .oh-column {
+    height: 27px;
+  }
+  .oh-metric {
+    gap: 2px;
+  }
+  .oh-goal-heading strong {
+    font-size: 26px;
+  }
+}
+@media (max-height: 755px) {
+  .owner-home {
+    --oh-v: 8px;
+    --oh-gap: 8px;
+  }
+  .oh-welcome h1 {
+    font-size: 25px;
+  }
+  .oh-metric strong {
+    font-size: 26px;
+  }
+  .oh-headline strong {
+    font-size: 32px;
+  }
+  .oh-sum {
+    gap: 2px;
+    padding-block: 8px;
+  }
+  .oh-sum strong {
+    font-size: 24px;
+  }
+  .oh-column {
+    height: 22px;
+  }
+  .oh-section-title {
+    margin-bottom: 4px;
+  }
+  .oh-emblem {
+    width: 30px;
+    height: 30px;
+  }
+}
+@container (max-width:1060px) {
+  .oh-sum {
+    font-size: 13px;
+  }
+  .oh-sum small {
+    font-size: 12px;
+  }
+  .oh-finance-arrow {
+    right: 6px;
+  }
+}
+@container (max-width:860px) {
+  .oh-sum {
+    font-size: 12px;
+    padding-inline: 12px;
+  }
+  .oh-sum small {
+    font-size: 11.5px;
+  }
+  .oh-finance-arrow {
+    display: none;
+  }
+}
+@container (max-width:710px) {
+  .oh-finance .oh-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    background: linear-gradient(white 50%, #f7faff 50%);
+  }
+  .oh-sum {
+    padding: 13px;
+    font-size: 12.5px;
+  }
+  .oh-sum strong {
+    font-size: 24px;
+  }
+  .oh-sum:nth-child(3):before {
+    display: none;
+  }
+  .oh-sum:nth-child(n + 3) {
+    border-top: 1px solid var(--oh-line);
+  }
+}
+@media (max-width: 580px) {
+  .oh-dialog.oh-money-dialog {
+    padding: 18px 12px;
+    gap: 10px;
+  }
+  .oh-money-dialog h2 {
+    font-size: 19px;
+  }
+  .oh-fin-table table {
+    font-size: 11.5px;
+  }
+  .oh-fin-table :is(th, td) {
+    white-space: normal;
+    padding: 6px 3px;
+  }
+  .oh-fin-table td {
+    overflow-wrap: anywhere;
+  }
+  .oh-fin-controls {
+    font-size: 12px;
+  }
+  .oh-fin-controls [role="group"] button {
+    padding: 6px 8px;
+    white-space: nowrap;
+  }
+  .oh-fin-maths {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+  .oh-money-dialog p {
+    font-size: 12.5px;
+  }
+}

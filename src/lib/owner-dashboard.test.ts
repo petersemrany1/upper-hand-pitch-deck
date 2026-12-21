@@ -222,3 +222,158 @@ it("keeps inbound calls, unknown call states and failed or queued dials out of t
     converted: 0,
   });
 });
+
+import { add, amounts, feesForMonth, clinicPrice, firmPrice, type Finance } from "./owner-finance";
+import { hairLabour, legalLabour } from "./owner-labour";
+
+describe("owner revenue and gross profit", () => {
+  const a = { ...activity("hair", [], today).activity, bookings: 53, shows: 29, missed: 11 };
+  const f: Finance = {
+    earned: [{ count: 29, cents: 80000 }],
+    booked: [{ count: 53, cents: 80000 }],
+    freeShows: 0,
+    freeBookings: 0,
+    excludedBookings: 0,
+    fallbackShows: 0,
+    wages: { wages: 239612, bonuses: 265000, missingHours: 0, missingBonuses: 0, unassignedCalls: 0 },
+    ads: 657003,
+    extra: 10100,
+  };
+  it("models 53 bookings at 29/40 without rounding shows, adding delivered fees or double counting costs", () => {
+    expect(amounts(f, a)).toMatchObject({
+      rate: 0.725,
+      earned: 2320000,
+      expected: 3074000,
+      costs: 1171715,
+      profit: 1148285,
+      expectedProfit: 1902285,
+      partial: false,
+    });
+    expect(amounts(f, a, true)).toMatchObject({
+      rate: 0.75,
+      earned: 2320000,
+      expected: 3180000,
+      expectedProfit: 2008285,
+    });
+  });
+  it("keeps day-of-visit revenue separate from booking-month volume, including across New Year", () => {
+    const rows = visits(
+      visit("a", { booked_at: "2026-11-20T00:00:00Z", feeCents: 100000 }),
+      visit("b", { appointment_date: "2027-01-05", feeCents: 185000 }),
+      visit("c", { appointment_date: today, appointment_time: "6pm", feeCents: 180000 }),
+      visit("d", { outcome: "no_show", feeCents: 185000 }),
+      visit("e", { outcome: null, feeCents: 185000 }),
+      visit("f", { free: true }),
+      visit("g", { disqualified_at: "2026-12-10T00:00:00Z" }),
+      visit("h", { status: "cancelled" }),
+      visit("i", { feeCents: 0 }),
+      visit("j"),
+      visit("j"),
+    );
+    expect(feesForMonth("legal", rows, today)).toEqual({
+      earned: [
+        { count: 1, cents: 100000 },
+        { count: 1, cents: 185000 },
+      ],
+      freeShows: 2,
+      freeBookings: 2,
+      fallbackShows: 1,
+      excludedBookings: 2,
+      booked: [
+        { count: 4, cents: 185000 },
+        { count: 1, cents: 180000 },
+      ],
+    });
+  });
+  it("keeps legitimate zeros, losses and missing inputs distinct", () => {
+    expect(amounts({ ...f, earned: [] }, a).profit).toBe(-1171715);
+    expect(amounts(f, { ...a, shows: 0 }).expected).toBe(0);
+    expect(amounts(f, { ...a, shows: 0, missed: 0 }).expected).toBeNull();
+    expect(amounts({ ...f, booked: [] }, { ...a, shows: 0, missed: 0 }).expected).toBe(0);
+    expect(add(null, 1000)).toBeNull();
+    for (const key of ["ads", "wages", "extra"] as const)
+      expect(amounts({ ...f, [key]: null }, a)).toMatchObject({
+        profit: null,
+        expectedProfit: null,
+        expected: 3074000,
+      });
+  });
+  it("finds paid clinic slots after free trials and falls back to the listed rate", () => {
+    const pack = {
+      clinic_id: "h",
+      pack_size: 2,
+      pack_type: "paid",
+      date_paid: null,
+      purchased_at: "2026-12-01",
+      created_at: "2026-12-01",
+      amount_paid_ex_gst: 1500,
+    };
+    const lookup = clinicPrice(
+      [pack, { ...pack, pack_type: "goodwill", date_paid: "2026-11-30" }],
+      [{ id: "h", price_per_booking: 800 }],
+    );
+    expect(lookup("h", 3)).toEqual({ feeCents: 75000, estimatedFee: false });
+    expect(lookup("h", 5)).toEqual({ feeCents: 80000, estimatedFee: true });
+  });
+  it("uses linked pack fees including zero, then the firm's own weighted price", () => {
+    const pack = {
+      id: "p",
+      firm_id: "f",
+      status: "completed",
+      pack_size: 10,
+      price_per_show: 1800,
+      price_per_show_cents: 185000,
+    };
+    const lookup = firmPrice([
+      pack,
+      { ...pack, id: "early", pack_size: 5, price_per_show: 1000, price_per_show_cents: null },
+      { ...pack, id: "gift", price_per_show_cents: 0, firm_id: "other" },
+      { ...pack, id: "x", status: "draft" },
+    ]);
+    expect(lookup("f", "p")).toEqual({ feeCents: 185000, estimatedFee: false });
+    expect(lookup("f", "early").feeCents).toBe(100000);
+    expect(lookup("other", "gift").feeCents).toBe(0);
+    expect(lookup("f", "gift")).toEqual({ feeCents: 156667, estimatedFee: true });
+    expect(lookup("unknown", "p").feeCents).toBeUndefined();
+  });
+  it("prices recorded Hair shifts only once and flags missing hours and unmatched bonuses", () => {
+    const wages = hairLabour(
+      [
+        { effective_hours: 2, hourly_cost: 70, bookings: 2, bonus_cost: 100 },
+        { effective_hours: 0.4, hourly_cost: null, bookings: 0, bonus_cost: null },
+      ],
+      3,
+    );
+    expect(wages).toMatchObject({ wages: 7000, bonuses: 10000, missingHours: 0.4, missingBonuses: 1 });
+    expect(amounts({ ...f, wages }, a).partial).toBe(true);
+  });
+  it("uses corrected Legal hours and explicit rep ownership before call attribution", () => {
+    const call = {
+      id: "c1",
+      rep_id: "r",
+      lead_id: "l",
+      created_at: "2026-12-05T01:00:00Z",
+      duration_seconds: 600,
+      call_status: "completed",
+      twilio_call_sid: "s",
+    };
+    const b = { lead_id: "l", booked_at: "2026-12-07T01:00:00Z" };
+    expect(
+      legalLabour(
+        [call, call, { ...call, id: "c2", rep_id: null, twilio_call_sid: "s2" }],
+        [{ rep_id: "r", work_date: "2026-12-05", hours: 2.5, note: "corrected" }],
+        [
+          { rep_id: "r", hourly_rate: 35, booking_bonus: 50 },
+          { rep_id: "t", hourly_rate: 25, booking_bonus: 75 },
+        ],
+        [b, { ...b, booking_rep_id: "t" }, { ...b, lead_id: "missing" }],
+      ),
+    ).toEqual({
+      wages: 8750,
+      bonuses: 12500,
+      missingHours: 0,
+      missingBonuses: 1,
+      unassignedCalls: 1,
+    });
+  });
+});

@@ -25,6 +25,9 @@ export type Visit = {
   disqualified_at: string | null;
   zone?: string;
   free?: boolean;
+  feeCents?: number;
+  estimatedFee?: boolean;
+  booking_rep_id?: string | null;
 };
 export type Dial = {
   lead_id: string | null;

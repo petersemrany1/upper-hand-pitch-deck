@@ -88,6 +88,7 @@ export type Marketing = {
 export type OwnerReport = {
   today: string;
   activity: MonthActivity;
+  finance: import("./owner-finance").Finance;
   sales: Sales | null;
   marketing: Marketing | null;
   legalShows: number[];

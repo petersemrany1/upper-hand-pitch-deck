@@ -33,6 +33,17 @@ const report: OwnerReport = {
     dailyShows: [8],
     dailyBookings: [15],
   },
+  finance: {
+    earned: [{ count: 8, cents: 80000 }],
+    booked: [{ count: 15, cents: 80000 }],
+    fallbackShows: 0,
+    freeShows: 0,
+    freeBookings: 0,
+    excludedBookings: 0,
+    wages: { wages: 50000, bonuses: 75000, missingHours: 0, missingBonuses: 0, unassignedCalls: 0 },
+    ads: 180000,
+    extra: 0,
+  },
   sales: { leads: 45, called: 36, converted: 12 },
   marketing: {
     through: "2026-12-21",
@@ -52,6 +63,13 @@ const report: OwnerReport = {
 };
 const legal = {
   ...report,
+  finance: {
+    ...report.finance,
+    earned: [{ count: 4, cents: 185000 }],
+    booked: [],
+    ads: 0,
+    wages: { ...report.finance.wages!, wages: 400, bonuses: 0 },
+  },
   marketing: null,
   sales: null,
   activity: { ...report.activity, shows: 4, missed: 0, bookings: 0, dailyBookings: [0], dailyShows: [4] },
@@ -64,6 +82,7 @@ beforeEach(() => {
 });
 afterEach(async () => {
   await act(async () => root.unmount());
+  await dom.happyDOM.waitUntilComplete();
   host.remove();
 });
 afterAll(() => {
@@ -82,6 +101,7 @@ const props: ComponentProps<typeof OwnerView> = {
   errors: { hair: false, legal: false },
   refresh: () => {},
   saveGoal: async () => {},
+  saveCosts: async () => {},
 };
 async function render(changes: Partial<typeof props> = {}) {
   await act(async () => root.render(<OwnerView {...props} {...changes} />));
@@ -143,4 +163,55 @@ test("goal edits save the selected year and month only", async () => {
   await act(async () => document.querySelector<HTMLButtonElement>('button[type="submit"]')!.click());
   expect(saveGoal).toHaveBeenCalledWith("legal", "2027-01", 45);
   expect(document.querySelector("[role=dialog]")).toBeNull();
+});
+
+test("financial summary totals and target comparison stay separate", async () => {
+  await render();
+  expect([...host.querySelectorAll(".oh-sum strong")].map((el) => el.textContent)).toEqual([
+    "$13,800",
+    "$10,746",
+    "$9,600",
+    "$6,546",
+  ]);
+  await click("Revenue and gross profit breakdown");
+  const dialog = document.querySelector('[role="dialog"]')!;
+  expect(dialog.textContent).toContain("15 × $800 × 80% ≈ $9,600.00");
+  const target = dialog.querySelectorAll<HTMLButtonElement>('[role="group"] button')[1];
+  await act(async () => target.click());
+  expect(dialog.textContent).toContain("15 × $800 × 75% ≈ $9,000.00");
+  expect(dialog.textContent).toContain("$5,946.00");
+  expect(host.querySelectorAll(".oh-sum strong")[2]?.textContent).toBe("$9,600");
+});
+
+test("no fabricated combined earnings if a source fails, missing payroll is visible", async () => {
+  await render({ legal: undefined });
+  expect(host.querySelector(".oh-sum strong")?.textContent).toBe("—");
+  await render({
+    hair: {
+      ...report,
+      finance: { ...report.finance, wages: { ...report.finance.wages!, missingHours: 0.4 } },
+    },
+  });
+  expect(host.textContent).toContain("Partial costs");
+  await click("Revenue and gross profit breakdown");
+  expect(document.querySelector('[role="dialog"]')?.textContent).toContain("0.4 h without a rate");
+});
+
+test("other costs are saved in cents for the selected month, never as payroll edits", async () => {
+  const saveCosts = mock(async () => {});
+  await render({ saveCosts });
+  await click("Revenue and gross profit breakdown");
+  await act(async () => document.querySelector<HTMLButtonElement>(".oh-cost-edit")!.click());
+  const field = document.querySelector("input")!;
+  const submit = async (v: string) => {
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(dom.HTMLInputElement.prototype, "value")!.set!.call(field, v);
+      field.dispatchEvent(new dom.Event("input", { bubbles: true }) as unknown as Event);
+    });
+    await act(async () => document.querySelector<HTMLButtonElement>('button[type="submit"]')!.click());
+  };
+  await submit("-3");
+  expect(saveCosts).not.toHaveBeenCalled();
+  await submit("101.25");
+  expect(saveCosts).toHaveBeenCalledWith({ month: "2026-12", hair: 10125, legal: 0 });
 });

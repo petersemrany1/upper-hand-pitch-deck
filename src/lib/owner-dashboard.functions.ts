@@ -54,3 +54,33 @@ export const getOwnerOverview = createServerFn({ method: "POST" })
     const { ownerReport } = await import("./owner-dashboard.server");
     return ownerReport(data.business);
   });
+
+// Record only the two monthly adjustments. These never change rep pay rates,
+// booking fees, or the ad reports. General app_settings is readable by all users.
+export const saveOwnerCosts = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator(
+    z.object({
+      month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/),
+      hair: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
+      legal: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
+    }),
+  )
+  .handler(async ({ data, context }) => {
+    ownerOnly(context);
+    const [hair, legal] = await Promise.all([
+      context.supabase.rpc("is_admin_user"),
+      context.supabase.rpc("legal_is_admin_user"),
+    ]);
+    if (hair.error || legal.error || hair.data !== true || legal.data !== true) throw new Error("Forbidden");
+    const { supabaseAdmin: db } = await import("@/integrations/supabase/client.server");
+    const { costKey } = await import("./owner-finance");
+    const entries = (["hair", "legal"] as const).map((biz) => ({
+      key: costKey(data.month, biz),
+      value: data[biz],
+      updated_at: new Date().toISOString(),
+    }));
+    const { error } = await db.from("legal_app_settings").upsert(entries, { onConflict: "key" });
+    if (error) throw new Error("Unable to save costs");
+    return data;
+  });

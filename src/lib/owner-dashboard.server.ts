@@ -1,3 +1,6 @@
+import { clinicPrice, firmPrice, feesForMonth } from "./owner-finance";
+import { hairLabour, legalLabour } from "./owner-labour";
+import { hairPay, legalPay, extraCosts } from "./owner-costs.server";
 import { supabaseAdmin as db } from "@/integrations/supabase/client.server";
 import { isExampleBooking as hairExample } from "./booking-performance";
 import { isExampleBooking as legalExample } from "@/legal/lib/booking-performance";
@@ -94,7 +97,7 @@ function dials(biz: Biz, since: string, until: string) {
 
 async function appointments(biz: Biz, since: string, from: string, today: string): Promise<Visit[]> {
   if (biz === "hair") {
-    const [rows, settings, slots] = await Promise.all([
+    const [rows, settings, slots, prices] = await Promise.all([
       collectPages((a, b) =>
         db
           .from("clinic_appointments")
@@ -111,23 +114,39 @@ async function appointments(biz: Biz, since: string, from: string, today: string
       collectPages((a, b) =>
         db
           .from("clinic_show_slots")
-          .select("appointment_id")
-          .eq("is_free", true)
+          .select("appointment_id,is_free,show_no")
           .gte("appointment_date", from)
           .lte("appointment_date", today)
           .order("appointment_id")
           .range(a, b),
       ),
+      optional(
+        "clinic prices",
+        Promise.all([
+          collectPages((a, b) =>
+            db
+              .from("clinic_packs")
+              .select("clinic_id,pack_size,pack_type,amount_paid_ex_gst,purchased_at,date_paid,created_at")
+              .order("id")
+              .range(a, b),
+          ),
+          collectPages((a, b) =>
+            db.from("partner_clinics").select("id,price_per_booking").order("id").range(a, b),
+          ),
+        ]),
+      ),
     ]);
+    const lookup = prices && clinicPrice(...prices);
     const zones = new Map(settings.map((r) => [r.clinic_id, r.timezone]));
-    const free = new Set(slots.map((r) => r.appointment_id));
+    const byVisit = new Map(slots.map((r) => [r.appointment_id, r]));
     return rows
       .filter((r) => !hairExample(r.patient_name))
       .map((r) => ({
         ...r,
         status: "",
         zone: zones.get(r.clinic_id),
-        free: r.is_free_trial || free.has(r.id),
+        free: r.is_free_trial || byVisit.get(r.id)?.is_free === true,
+        ...lookup?.(r.clinic_id, byVisit.get(r.id)?.show_no),
       }));
   }
   const year = String(LEGAL_GOAL_YEAR);
@@ -136,7 +155,7 @@ async function appointments(biz: Biz, since: string, from: string, today: string
       db
         .from("legal_firm_appointments")
         .select(
-          "id,lead_id,client_name,firm_id,booked_at:created_at,appointment_date,appointment_time,outcome,status,disqualified_at,offer_pack_id",
+          "id,lead_id,client_name,firm_id,booked_at:created_at,appointment_date,appointment_time,outcome,status,disqualified_at,offer_pack_id,booking_rep_id",
         )
         .or(
           `created_at.gte.${since},appointment_date.gte.${from},and(appointment_date.gte.${year}-01-01,appointment_date.lte.${year}-12-31)`,
@@ -148,20 +167,21 @@ async function appointments(biz: Biz, since: string, from: string, today: string
       db.from("legal_firm_reminder_settings").select("firm_id,timezone").order("firm_id").range(a, b),
     ),
     collectPages((a, b) =>
-      db.from("legal_firm_packs").select("id,price_per_show,price_per_show_cents").order("id").range(a, b),
+      db
+        .from("legal_firm_packs")
+        .select("id,firm_id,pack_size,status,price_per_show,price_per_show_cents")
+        .order("id")
+        .range(a, b),
     ),
   ]);
   const zones = new Map(settings.map((r) => [r.firm_id, r.timezone]));
-  const free = new Set(
-    packs.filter((p) => (p.price_per_show_cents ?? p.price_per_show) === 0).map((p) => p.id),
-  );
+  const pricing = firmPrice(packs);
   return rows
     .filter((r) => r.firm_id !== TEST_FIRM_ID && !legalExample(r.client_name ?? ""))
-    .map((r) => ({
-      ...r,
-      zone: zones.get(r.firm_id ?? ""),
-      free: free.has(r.offer_pack_id ?? ""),
-    }));
+    .map((r) => {
+      const price = pricing(r.firm_id, r.offer_pack_id);
+      return { ...r, ...price, zone: zones.get(r.firm_id ?? ""), free: price.feeCents === 0 };
+    });
 }
 
 // Keep historical ad identities for unique attribution, but only load this
@@ -259,23 +279,44 @@ export async function ownerReport(biz: Biz): Promise<OwnerReport> {
   const from = today.slice(0, 7) + "-01",
     since = sydneyMidnight(from),
     until = now.toISOString();
-  const [visits, cohort, calls, spend, settings] = await Promise.all([
+  const [visits, cohort, calls, spend, settings, hairHours, legalHours, extra] = await Promise.all([
     appointments(biz, since, from, today),
     optional("leads", enquiries(biz, since, until)),
     optional("calls", dials(biz, since, until)),
     optional("ads", ads(biz, from, today)),
     optional("goals", db.from("app_settings").select("value").eq("key", GOALS_SETTING_KEY).maybeSingle()),
+    biz === "hair" ? optional("hair pay", hairPay(from, today)) : null,
+    biz === "legal" ? optional("legal pay", legalPay(from, today, since, until)) : null,
+    optional("direct costs", extraCosts(biz, from.slice(0, 7))),
   ]);
   const real = classifyVisits(
     visits.filter((v) => !cohort?.examples.has(v.lead_id ?? "")),
     today,
     now,
   );
+  const results = activity(biz, real, today);
+  const reportAds = spend && cohort ? marketing(biz, spend.feed, cohort.leads, real, spend.through) : null;
+  const wages = hairHours
+    ? hairLabour(hairHours, results.activity.bookings)
+    : legalHours
+      ? legalLabour(
+          legalHours.calls,
+          legalHours.overrides,
+          legalHours.rates,
+          real.filter((v) => v.booked && v.booked >= from && v.booked <= today),
+        )
+      : null;
   return {
     today,
-    ...activity(biz, real, today),
+    ...results,
+    finance: {
+      ...feesForMonth(biz, real, today),
+      wages,
+      extra,
+      ads: reportAds && reportAds.through === today ? Math.round(reportAds.spend * 100) : null,
+    },
     goals: !settings || settings.error ? null : cleanGoals(settings.data?.value),
     sales: calls && cohort ? sales(cohort.leads, calls, real) : null,
-    marketing: spend && cohort ? marketing(biz, spend.feed, cohort.leads, real, spend.through) : null,
+    marketing: reportAds,
   };
 }

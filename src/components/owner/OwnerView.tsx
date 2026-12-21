@@ -1,3 +1,4 @@
+import { OwnerFinance, type SaveCosts } from "./OwnerFinance";
 import { useState, type ReactNode } from "react";
 import {
   ArrowUpRight,
@@ -45,6 +46,7 @@ type Props = {
   updated: number;
   refresh: () => void;
   saveGoal: SaveGoal;
+  saveCosts: SaveCosts;
 };
 type Detail = "sales" | "marketing" | "goals";
 const count = (n: number) => n.toLocaleString("en-AU");
@@ -62,7 +64,17 @@ const tone = (value: number | null, target: number, low = false) =>
   value === null ? "" : (low ? value <= target : value >= target) ? "good" : "short";
 const dateText = (day: string) => Number(day.slice(8)) + " " + monthName(day).slice(0, 3);
 
-export function OwnerView({ now, hair, legal, updated, fetching, errors, refresh, saveGoal }: Props) {
+export function OwnerView({
+  now,
+  hair,
+  legal,
+  updated,
+  fetching,
+  errors,
+  refresh,
+  saveGoal,
+  saveCosts,
+}: Props) {
   const today = sydneyTodayISO(now),
     month = monthName(today);
   const hour = +now.toLocaleTimeString("en-GB", {
@@ -121,6 +133,7 @@ export function OwnerView({ now, hair, legal, updated, fetching, errors, refresh
           </div>
         </header>
         <Highlights month={month} hair={hair?.activity} legal={legal?.activity} />
+        <OwnerFinance hair={hair} legal={legal} saveCosts={saveCosts} />
         <div className="oh-pair">
           {(["hair", "legal"] as const).map((biz) => (
             <Business
@@ -163,15 +176,7 @@ function DailyBars({
   );
 }
 
-function Highlights({
-  month,
-  hair,
-  legal,
-}: {
-  month: string;
-  hair?: MonthActivity;
-  legal?: MonthActivity;
-}) {
+function Highlights({ month, hair, legal }: { month: string; hair?: MonthActivity; legal?: MonthActivity }) {
   const total = hair && legal ? overall(hair, legal) : null;
   const rate = total?.rate ?? null;
   return (
@@ -418,13 +423,7 @@ function Business({
             </span>
           </button>
           {open && (
-            <Details
-              biz={biz}
-              report={report}
-              mode={open}
-              close={() => setOpen(null)}
-              saveGoal={saveGoal}
-            />
+            <Details biz={biz} report={report} mode={open} close={() => setOpen(null)} saveGoal={saveGoal} />
           )}
         </>
       ) : error ? (
@@ -532,9 +531,7 @@ function Details({ biz, mode, month, report, close, saveGoal }: DetailsProps) {
   const edit = mode === "goals",
     ads = mode === "marketing";
   const title = edit ? "show goal" : ads ? "marketing" : "sales";
-  const date = edit
-    ? monthName(key) + " " + key.slice(0, 4)
-    : "1–" + dateText(ads && m ? m.through : today);
+  const date = edit ? monthName(key) + " " + key.slice(0, 4) : "1–" + dateText(ads && m ? m.through : today);
   const current = month ? report.legalShows[Number(month.slice(5)) - 1] : a.shows;
   const submit = async (n: number) => {
     setSaving(true);
@@ -613,8 +610,8 @@ function Details({ biz, mode, month, report, close, saveGoal }: DetailsProps) {
             {ads ? (
               !m ? (
                 <p>
-                  Ad spend is incomplete or couldn’t be verified. Costs and returns are hidden until the
-                  feed is up to date.
+                  Ad spend is incomplete or couldn’t be verified. Costs and returns are hidden until the feed
+                  is up to date.
                 </p>
               ) : (
                 <div>
