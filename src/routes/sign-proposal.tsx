@@ -1,6 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ProposalPdfViewer } from "@/legal/components/firm-offers/ProposalPdfViewer";
+// The viewer's toolbar and page sizing live in offer.css under .bold-offer.
+import "@/legal/components/firm-offers/offer.css";
 import type { PortalField, SignatureInput } from "@/legal/lib/firm-offers/portal-signing";
 
 // The page a law firm opens from Peter's proposal email to read and sign it,
@@ -126,7 +128,7 @@ function Body({ session, pdf, refValue, onSigned }: { session: Session; pdf: str
             : "Peter will countersign, then you'll both get the fully signed copy by email."}
         </Notice>
         {session.completed && <Downloads refValue={refValue} firmName={session.firmName} />}
-        {pdf && <ProposalPdfViewer url={pdf} signer={session.signerName} />}
+        {pdf && <PdfBox url={pdf} signer={session.signerName} />}
       </>
     );
   return (
@@ -139,7 +141,7 @@ function Body({ session, pdf, refValue, onSigned }: { session: Session; pdf: str
             : "The firm has signed. Check it over, then countersign at the bottom."}
         </p>
       </div>
-      {pdf ? <ProposalPdfViewer url={pdf} signer={session.signerName} /> : <p className="text-sm text-black/60">Loading the PDF…</p>}
+      {pdf ? <PdfBox url={pdf} signer={session.signerName} /> : <p className="text-sm text-black/60">Loading the PDF…</p>}
       <SignForm session={session} refValue={refValue} onSigned={onSigned} />
     </>
   );
@@ -385,6 +387,15 @@ function SignaturePad({ onChange }: { onChange: (png: string | null) => void }) 
           Clear
         </button>
       </div>
+    </div>
+  );
+}
+
+/** The proposal PDF, styled the same as on Peter's proposal screen. */
+function PdfBox({ url, signer }: { url: string; signer: string }) {
+  return (
+    <div className="bold-offer">
+      <ProposalPdfViewer url={url} signer={signer} />
     </div>
   );
 }
