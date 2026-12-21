@@ -60,7 +60,7 @@ const llmBody = {
       required: ["date", "time"],
     }),
     tool("send_booking_details", "Re-send the patient a text with their booking date, time, who they're seeing and the clinic address. Only when they ask for the details or address by text.", { type: "object", properties: {} }),
-    tool("flag_for_team", "Hand the booking to a human team member (cancel request, wants a person, wrong number, or anything unresolved).", {
+    tool("flag_for_team", "Hand the booking to a human team member (cancel request, wants a person, wrong number, or anything unresolved). For a cancel, only call this after you have tried to keep them as your instructions say, or they were firm or upset.", {
       type: "object",
       properties: {
         reason: { type: "string", enum: ["cancel_request", "wants_person", "wrong_number", "follow_up"] },
