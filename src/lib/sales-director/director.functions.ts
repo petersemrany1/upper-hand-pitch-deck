@@ -23,6 +23,7 @@ const one = base.extend({ callId: z.string().uuid() });
 const filter = base.extend({
   days: z.number().int().min(1).max(60),
   yesterday: z.boolean().optional(),
+  day: z.string().length(10).optional(),
   target: z.enum(["paid", "booked", "attended"]),
 });
 const note = one.extend({
@@ -50,8 +51,10 @@ const question = one.extend({
 
 export const directorReport = createServerFn({ method: "POST" })
   .middleware([privateOnly])
-  .validator((v: unknown) => filter.parse(v))
-  .handler(async ({ data }) => (await import("./review.server")).report(data));
+  .validator((v: unknown) => filter.omit({ rep: true }).parse(v))
+  .handler(async ({ data }) =>
+    (await import("./review.server")).teamReport(data),
+  );
 export const directorCall = createServerFn({ method: "POST" })
   .middleware([privateOnly])
   .validator((v: unknown) => one.parse(v))

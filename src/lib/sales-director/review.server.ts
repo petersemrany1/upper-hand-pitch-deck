@@ -11,6 +11,7 @@ import { supabaseAdmin as db } from "@/integrations/supabase/client.server";
 import { addDays, sydneyMidnight } from "@/lib/reporting-period";
 import { sydneyTodayISO } from "@/lib/timezone";
 import {
+  attending,
   canReview,
   matureCases,
   compareWindows,
@@ -32,6 +33,7 @@ import {
   type FollowCheck,
 } from "./evidence";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { callSignals, disposition } from "./signals";
 import { legalEnv } from "@/legal/runtime/env";
 
 export type Filter = {
@@ -40,6 +42,7 @@ export type Filter = {
   days: number;
   target: Target;
   yesterday?: boolean;
+  day?: string;
 };
 export type Note = {
   business: Business;
@@ -240,6 +243,13 @@ async function leads(biz: Business, ids: string[], notes: Note[]) {
             : "unknown";
       out.push({
         id: l.id,
+        name:
+          [
+            l.first_name?.trim().split(/\s+/)[0],
+            l.last_name?.trim().slice(0, 1),
+          ]
+            .filter(Boolean)
+            .join(" ") || "Unnamed enquiry",
         status: l.status,
         assigned: l.rep_id,
         created: Date.parse(l.created_at),
@@ -273,18 +283,35 @@ async function memory(biz: Business, id: string) {
       .range(a, b),
   );
 }
-async function loadRows(filter: Filter) {
-  const { biz, rep, days } = filter,
-    id = await repId(biz, rep),
-    now = new Date();
+export function reportingWindow(
+  filter: Pick<Filter, "yesterday" | "days" | "day">,
+  now: Date,
+) {
   const today = sydneyTodayISO(now);
-  const from = sydneyMidnight(addDays(today, filter.yesterday ? -1 : 1 - days));
+  if (
+    filter.day &&
+    (!/^\d{4}-\d{2}-\d{2}$/.test(filter.day) ||
+      filter.day > today ||
+      filter.day < addDays(today, -59) ||
+      addDays(filter.day, 0) !== filter.day)
+  )
+    throw Error("Choose a day in the last 60 days.");
+  const day = filter.day || (filter.yesterday ? addDays(today, -1) : undefined);
+  return {
+    from: sydneyMidnight(day ?? addDays(today, 1 - filter.days)),
+    end:
+      day && day < today ? Date.parse(sydneyMidnight(addDays(day, 1))) : +now,
+  };
+}
+async function loadRows(filter: Filter, now = new Date()) {
+  const { biz, rep } = filter,
+    id = await repId(biz, rep);
+  const { from, end } = reportingWindow(filter, now);
   const [history, stored] = await Promise.all([
-    calls(biz, from, now.toISOString(), id),
+    calls(biz, from, new Date(end).toISOString(), id),
     memory(biz, id),
   ]);
-  const end = filter.yesterday ? Date.parse(sydneyMidnight(today)) : +now;
-  const cohort = history.filter((c) => c.at < end);
+  const cohort = history;
   const notes = stored ?? [],
     people = await leads(biz, [...new Set(cohort.map((c) => c.lead))], notes);
   const index = new Map<string, Call[]>();
@@ -297,6 +324,7 @@ async function loadRows(filter: Filter) {
   const needsTrail = people
     .filter(
       (l) =>
+        index.get(l.id)?.some((c) => reached(c) && c.secs >= 120) ||
         l.due ||
         l.status === "had_convo_chase_up" ||
         l.status === "callback_scheduled",
@@ -310,7 +338,8 @@ async function loadRows(filter: Filter) {
       id,
       needsTrail.slice(i, i + 80),
     );
-    for (const c of rows) if (c.rep !== id) index.get(c.lead)?.push(c);
+    for (const c of rows)
+      if (c.rep !== id || c.at >= end) index.get(c.lead)?.push(c);
   }
   const rows = people.map((l) => {
     const full = story(l, index.get(l.id) ?? [], id, +now);
@@ -320,7 +349,7 @@ async function loadRows(filter: Filter) {
       conversations: full.conversations.filter((c) => c.at < end),
     };
   });
-  return { rows, id, now, from, notes, cohort, stored };
+  return { rows, id, now, from, end, notes, cohort, stored };
 }
 export async function compare(filter: Filter) {
   const { rows, id, now } = await loadRows(filter);
@@ -352,9 +381,65 @@ export async function compare(filter: Filter) {
   }
   return compareWindows(cases, text);
 }
-export async function report(filter: Filter) {
-  const { biz, target } = filter;
-  const { rows, id, now, from, notes, cohort, stored } = await loadRows(filter);
+// Fetch only eligible calls, in bounded batches. No raw transcript or free
+// text AI summary goes into the queue. Keep the call accessible even when
+// an analysis is missing or a batch cannot be read.
+async function evidenceFor(biz: Business, id: string, ids: string[]) {
+  const snippets = new Map<string, { text: string; analysis: unknown }>();
+  const batch = 25;
+  async function read(group: string[]) {
+    const result =
+      biz === "hair"
+        ? await db
+            .from("call_records")
+            .select("id,call_analysis")
+            .eq("rep_id", id)
+            .in("id", group)
+        : await db
+            .from("legal_call_records")
+            .select("id,transcript,call_analysis")
+            .eq("rep_id", id)
+            .in("id", group);
+    if (result.error) return;
+    for (const item of result.data) {
+      const raw =
+        "transcript" in item
+          ? item.transcript
+          : (item.call_analysis as { transcript?: string } | null)?.transcript;
+      snippets.set(item.id, {
+        text: typeof raw === "string" ? raw : "",
+        analysis: item.call_analysis,
+      });
+    }
+  }
+  for (let i = 0; i < ids.length; i += batch * 2) {
+    await Promise.allSettled(
+      [ids.slice(i, i + batch), ids.slice(i + batch, i + batch * 2)]
+        .filter((a) => a.length)
+        .map(read),
+    );
+  }
+  return snippets;
+}
+export async function teamReport(filter: Omit<Filter, "rep">) {
+  const now = new Date();
+  return Promise.all(
+    (Object.keys(repNames) as Rep[]).map((rep) =>
+      report({ ...filter, rep }, now),
+    ),
+  );
+}
+export async function report(filter: Filter, asOf = new Date()) {
+  const { biz, target, rep } = filter;
+  const { rows, id, now, from, end, notes, cohort, stored } = await loadRows(
+    filter,
+    asOf,
+  );
+  const snippets = await evidenceFor(
+    biz,
+    id,
+    rows.flatMap((row) => row.conversations.map((c) => c.id)),
+  );
   const stats = overview(rows, target);
   const focus = notes.find((n) => n.action === "coached");
   const allChecks = notes
@@ -386,31 +471,35 @@ export async function report(filter: Filter) {
   const queue = rows
     .flatMap((row) =>
       row.conversations.map((c) => {
-        const last = row.last?.id === c.id;
-        const clue =
-          last && row.overdue
-            ? "Check overdue callback"
-            : last && row.missingTime
-              ? "Check next step"
-              : row.l.attendance === "noshow" || row.l.attendance === "no_show"
-                ? "Review no-show"
-                : row.l.attendance === "disqualified"
-                  ? "Check qualification"
-                  : row.l.paid && row.l.booked
-                    ? row.credited
-                      ? "Converted"
-                      : "Check attribution"
-                    : last && row.missed
-                      ? "Review call"
-                      : "Context";
+        const snippet = snippets.get(c.id);
+        const { l } = row;
+        const saleAt = l.booked && l.paid ? Math.max(l.booked, l.paid) : null;
         return {
           id: c.id,
+          rep,
+          lead: l.id,
+          name: l.name ?? "Unnamed enquiry",
           at: c.at,
           secs: c.secs,
           recorded: c.recorded,
+          outbound: c.outbound,
           won: row.paid,
-          clue,
-          outcome: reviewedOutcome(row.l, c, +now),
+          paid: !!saleAt,
+          booked: !!l.booked,
+          attended: attending(l.attendance),
+          later: !!saleAt && saleAt >= end && end < +now,
+          due: l.due,
+          qualified: l.qualified,
+          attributed: row.credited,
+          ...disposition(row, c, +now),
+          signals: snippet
+            ? callSignals(snippet.text, snippet.analysis, c.secs)
+            : [],
+          evidence: !snippet
+            ? "Unavailable"
+            : snippet.text.trim()
+              ? "Transcript"
+              : "No transcript",
           follow: !!focus && c.at > Date.parse(focus.created_at),
           saved: notes.find((n) => n.call_id === c.id)?.action ?? null,
         };
@@ -437,6 +526,8 @@ export async function report(filter: Filter) {
     })
     .sort((a, b) => b.leads - a.leads);
   return {
+    rep,
+    end,
     stats,
     queue,
     ads,
@@ -466,7 +557,9 @@ async function fetchCall(biz: Business, rep: Rep, callId: string) {
           .single()
       : await db
           .from("legal_call_records")
-          .select("transcript,lead_id,recording_sid,recording_url")
+          .select(
+            "transcript,call_analysis,lead_id,recording_sid,recording_url",
+          )
           .eq("rep_id", id)
           .eq("id", callId)
           .single();
@@ -479,6 +572,7 @@ async function fetchCall(biz: Business, rep: Rep, callId: string) {
   return {
     id,
     lead: row.data.lead_id,
+    analysis: item.call_analysis,
     transcript: typeof text === "string" ? text : "",
     sid:
       item.recording_sid ??
@@ -488,7 +582,7 @@ async function fetchCall(biz: Business, rep: Rep, callId: string) {
 export type Selection = Pick<Filter, "biz" | "rep"> & { callId: string };
 export async function detail(sel: Selection) {
   const { biz, rep, callId } = sel;
-  const { id, lead, transcript } = await fetchCall(biz, rep, callId);
+  const { id, lead, transcript, analysis } = await fetchCall(biz, rep, callId);
   const now = new Date();
   const [history, store] = await Promise.all([
     calls(biz, "1970-01-01", now.toISOString(), id, lead),
@@ -517,6 +611,8 @@ export async function detail(sel: Selection) {
   );
   return {
     call,
+    signals: callSignals(transcript, analysis, call.secs),
+    disposition: disposition(r, call, +now),
     trail,
     passages,
     age: enquiryAge(call, l),

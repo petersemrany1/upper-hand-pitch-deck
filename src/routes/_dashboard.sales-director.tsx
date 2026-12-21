@@ -6,7 +6,6 @@ import {
   topics,
   type Topic,
   type Rep,
-  type Target,
   type Business,
 } from "@/lib/sales-director/evidence";
 import {
@@ -26,7 +25,32 @@ import type {
   Selection,
   Filter,
 } from "@/lib/sales-director/review.server";
-import { LockKeyhole, Headphones, ArrowRight, RefreshCw } from "lucide-react";
+import {
+  LockKeyhole,
+  Headphones,
+  AlarmClock,
+  AudioLines,
+  ChevronRight,
+  ChevronLeft,
+  X,
+  FileText,
+  RefreshCw,
+} from "lucide-react";
+import { APP_TIMEZONE, sydneyTodayISO } from "@/lib/timezone";
+import { addDays } from "@/lib/reporting-period";
+import {
+  summarise,
+  type Entry,
+  type View,
+  type Scope,
+} from "@/lib/sales-director/summary";
+import {
+  Sheet,
+  SheetTitle,
+  SheetContent,
+  SheetDescription,
+} from "@/components/ui/sheet";
+import "@/components/sales-director.css";
 
 export const Route = createFileRoute("/_dashboard/sales-director")({
   component: PrivatePage,
@@ -46,7 +70,7 @@ const primary =
 const small = "text-xs leading-5 text-slate-500";
 const caption = "text-xs font-semibold uppercase tracking-wider text-teal-800";
 const date = new Intl.DateTimeFormat("en-AU", {
-  timeZone: "Australia/Sydney",
+  timeZone: APP_TIMEZONE,
   day: "numeric",
   month: "short",
   hour: "numeric",
@@ -59,108 +83,127 @@ const pct = (v: number | null) =>
   v === null ? "—" : (100 * v).toFixed(1) + "%";
 const fractions = (r: Report["stats"]["all"]) =>
   r.n + " / " + r.d + " · " + pct(r.value);
-const labels = {
-  paid: "Booked + paid",
-  booked: "Appointment booked",
-  attended: "Attended",
-};
-const windows = ["Today", "Yesterday", "7 days", "28 days", "60 days"];
+const periods = [
+  "Today",
+  "Yesterday",
+  "7 days",
+  "28 days",
+  "60 days",
+  "Pick a date",
+];
+const clock = new Intl.DateTimeFormat("en-AU", {
+  timeZone: APP_TIMEZONE,
+  hour: "numeric",
+  minute: "2-digit",
+});
+const dayLabel = new Intl.DateTimeFormat("en-AU", {
+  timeZone: APP_TIMEZONE,
+  day: "numeric",
+  month: "short",
+  weekday: "short",
+});
+type TeamFilter = Omit<Filter, "rep">;
 function Director() {
-  const [biz, business] = useState<Business>("hair"),
-    [rep, person] = useState<Rep>("Bec"),
-    [period, range] = useState(3),
-    [target, goal] = useState<Target>("paid");
-  const [tick, refresh] = useState(0);
-  const filter = {
+  const [biz, business] = useState<Business>("hair");
+  const [period, range] = useState(1);
+  const today = sydneyTodayISO();
+  const [day, setDay] = useState(addDays(today, -1));
+  const [scope, setScope] = useState<Scope>("Team");
+  const [refresh, reload] = useState(0);
+  const filter: TeamFilter = {
     biz,
-    rep,
-    days: [1, 1, 7, 28, 60][period],
-    target,
+    days: [1, 1, 7, 28, 60, 1][period],
+    target: "paid",
     yesterday: period === 1,
+    day: period === 5 ? day : undefined,
   };
   return (
-    <main className="min-h-0 flex-1 overflow-auto bg-slate-50 text-slate-900">
-      <div className="mx-auto max-w-7xl space-y-4 p-4 md:p-7">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+    <div className="director">
+      <div className="sd-shell">
+        <header className="sd-heading">
           <div>
-            <div className={caption}>Sales Team</div>
-            <h1 className="text-2xl font-bold tracking-tight">
-              AI Sales Director
-            </h1>
+            <h1>AI Sales Director</h1>
+            <div className="sd-private">
+              <LockKeyhole size={13} /> Peter only · No messages sent
+            </div>
           </div>
-          <div className="flex items-center gap-2 rounded-full bg-teal-100 px-3 py-1.5 text-xs font-semibold text-teal-900">
-            <LockKeyhole size={14} />
-            Peter only · Nothing sends
+          <div className="sd-controls">
+            <div className="sd-toggle" role="group" aria-label="Business">
+              {(["hair", "legal"] as const).map((b) => (
+                <button
+                  key={b}
+                  aria-pressed={biz === b}
+                  onClick={() => business(b)}
+                >
+                  {b === "hair" ? "Hair" : "Family Law"}
+                </button>
+              ))}
+            </div>
+            <select
+              aria-label="Sydney date range"
+              value={period}
+              onChange={(e) => range(Number(e.target.value))}
+            >
+              {periods.map((p, i) => (
+                <option key={p} value={i}>
+                  {p}
+                </option>
+              ))}
+            </select>
+            {period === 5 && (
+              <input
+                type="date"
+                value={day}
+                min={addDays(today, -59)}
+                max={today}
+                aria-label="Sydney day"
+                onChange={(e) => {
+                  if (e.target.validity.valid && e.target.value)
+                    setDay(e.target.value);
+                }}
+              />
+            )}
+            <button
+              aria-label="Refresh"
+              title="Refresh"
+              className="sd-refresh"
+              onClick={() => reload((r) => r + 1)}
+            >
+              <RefreshCw size={15} />
+            </button>
           </div>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <select
-            aria-label="Business"
-            value={biz}
-            onChange={(e) => business(e.target.value as Business)}
-            className={control}
-          >
-            <option value="hair">Hair</option>
-            <option value="legal">Family Law</option>
-          </select>
-          <select
-            aria-label="Team member"
-            className={control}
-            value={rep}
-            onChange={(e) => person(e.target.value as Rep)}
-          >
-            <option>Bec</option>
-            <option>Nina</option>
-            <option>Peter</option>
-          </select>
-          <select
-            aria-label="Sydney date range"
-            className={control}
-            value={period}
-            onChange={(e) => range(+e.target.value)}
-          >
-            {windows.map((k, i) => (
-              <option value={i} key={k}>
-                {k}
-              </option>
-            ))}
-          </select>
-          <select
-            aria-label="Conversion definition"
-            className={control}
-            value={target}
-            onChange={(e) => goal(e.target.value as Target)}
-          >
-            {Object.entries(labels).map(([k, v]) => (
-              <option key={k} value={k}>
-                {v}
-              </option>
-            ))}
-          </select>
-          <button
-            className={control}
-            onClick={() => refresh((t) => t + 1)}
-            aria-label="Refresh"
-          >
-            <RefreshCw size={16} />
-          </button>
-        </div>
-        <Brief key={JSON.stringify(filter) + tick} filter={filter} />
+        </header>
+        <Brief
+          key={JSON.stringify(filter) + refresh}
+          filter={filter}
+          scope={scope}
+          setScope={setScope}
+        />
       </div>
-    </main>
+    </div>
   );
 }
-function Brief({ filter }: { filter: Filter }) {
-  const [r, show] = useState<Report>(),
+function Brief({
+  filter,
+  scope,
+  setScope,
+}: {
+  filter: TeamFilter;
+  scope: Scope;
+  setScope: (v: Scope) => void;
+}) {
+  const [reports, show] = useState<Report[]>(),
     [error, fail] = useState(false),
     [revision, saved] = useState(0);
-  const [active, open] = useState<string>(),
-    [view, select] = useState("Review");
+  const { biz, days, day, yesterday, target } = filter;
   useEffect(() => {
     let live = true;
-    directorReport({ data: filter })
-      .then((v) => {
-        if (live) show(v);
+    directorReport({ data: { biz, days, day, yesterday, target } })
+      .then((data) => {
+        if (live) {
+          show(data);
+          fail(false);
+        }
       })
       .catch(() => {
         if (live) fail(true);
@@ -168,207 +211,554 @@ function Brief({ filter }: { filter: Filter }) {
     return () => {
       live = false;
     };
-  }, [filter, revision]);
-  if (error)
+  }, [biz, days, day, yesterday, target, revision]);
+  if (error && !reports)
     return (
-      <p role="alert">
-        The portal could not verify these figures. Refresh to try again.
-      </p>
+      <div role="alert" className="sd-empty">
+        Couldn’t verify the team figures.{" "}
+        <button
+          onClick={() => {
+            fail(false);
+            saved((n) => n + 1);
+          }}
+        >
+          Try again
+        </button>
+      </div>
     );
-  if (!r)
-    return <p role="status">Matching calls, payments and appointments…</p>;
-  const { stats: s, queue } = r;
-  const risks = [s.all, s.qualified].some(
-    (v) => v.value !== null && v.value < 0.5,
-  );
-  const list = queue.filter(
-    (q) =>
-      view === "All calls" ||
-      (view === "Review" && !["Context", "Converted"].includes(q.clue)) ||
-      (view === "Paid bookings" && q.won) ||
-      (view === "After coaching" && q.follow),
-  );
-  const metrics = [
-    ["All conversations", s.all],
-    ["Confirmed qualified", s.qualified],
-    ["Outbound pickup estimate", s.reached],
-  ] as const;
+  if (!reports)
+    return (
+      <div className="sd-empty" role="status">
+        <RefreshCw size={16} className="animate-spin" /> Matching conversations
+        to bookings and deposits…
+      </div>
+    );
+  const first = reports[0];
+  const start = dayLabel.format(new Date(first.from)),
+    end = dayLabel.format(first.end - 1);
   return (
     <>
-      <section className="rounded-2xl bg-slate-900 p-5 text-white">
-        <div className="text-xs font-semibold uppercase tracking-wider text-teal-300">
-          {filter.rep} · Sydney · Updated {date.format(r.asOf)}
+      {error && (
+        <div role="alert">
+          Couldn’t refresh after your review. Figures are from the last
+          successful update.
         </div>
-        <h2 className="mt-1 text-xl font-semibold">
-          {r.progress?.repeated
-            ? "Revisit " + r.focus?.skill.toLowerCase() + " on the next call"
-            : s.due
-              ? "Check outstanding callbacks first"
-              : s.loose
-                ? "Find the missing next step"
-                : s.reached.d > 0 && !s.reached.n
-                  ? "Check dial failures and calling windows"
-                  : risks
-                    ? "Below 50% · Review the calls before drawing conclusions"
-                    : s.all.d
-                      ? "Compare the wins with the open calls"
-                      : "No eligible conversations in this period"}
-        </h2>
-        <p className="mt-1 text-sm text-slate-300">
-          {s.due} potentially overdue · {s.loose} missing a callback time ·{" "}
-          {s.unreached} enquiries with no apparent pickup · {s.failed} failed
-          dials
-        </p>
-        <div className="mt-5 grid gap-3 sm:grid-cols-3">
-          {metrics.map(([title, v]) => (
-            <div key={title} className="border-l-2 border-teal-500 pl-3">
-              <p className="text-sm text-slate-200">{title}</p>
-              <strong className="text-3xl tabular-nums">
-                {pct(v.value)}
-              </strong>{" "}
-              <span className="text-sm text-slate-300">
-                {v.n} / {v.d}
-              </span>
-            </div>
-          ))}
-        </div>
-      </section>
-      <div className={card}>
-        <p className="font-medium">
-          {s.booked} booked · {s.paid} booked and paid · {s.attended} attended
-        </p>
-        <p className={small}>
-          One enquiry per rep with a connected sales call of at least two
-          minutes. First appointment credited to its recorded booker. Outcomes
-          updated through today. {s.unattributed} bookings without an identified
-          booker. Qualification is confirmed manually. {s.unknown} unknown. A
-          dash means no denominator.
-        </p>
-        <ProcessCheck filter={filter} />
-        <details className="mt-3 text-sm">
-          <summary className="cursor-pointer font-semibold text-teal-800">
-            Why might people be hard to reach?
-          </summary>
-          <p className={small}>
-            Sydney time. Pickup uses connection status or at least 15 seconds,
-            excluding known failures and voicemail. An answering machine can
-            still count. Compare similar leads before changing dial times.
-          </p>
-          <div className="my-3 grid grid-cols-2 gap-2 md:grid-cols-3">
-            {s.hours.map((h) => (
-              <div key={h.from} className="rounded-lg bg-slate-50 p-2">
-                <div className={small}>
-                  {h.from}–{h.to} h · outbound dials
-                </div>
-                {fractions(h.rate)}
-              </div>
-            ))}
-          </div>
-          {r.ads.map((a) => (
-            <div
-              className="flex flex-wrap justify-between gap-2 border-t py-1"
-              key={a.source}
-            >
-              <span className="break-all">{a.source}</span>
-              <span>
-                {a.unreached} / {a.leads} enquiries unreached
-              </span>
-            </div>
-          ))}
-        </details>
+      )}
+      <div className="sd-subhead">
+        <span>
+          {start}
+          {start !== end ? " – " + end : ""} <span>· Sydney</span>
+        </span>
+        <div>Updated {clock.format(first.asOf)}</div>
       </div>
-      {r.focus && r.progress && (
-        <div className={card}>
-          <p className={caption}>
-            Coached {date.format(r.focus.at)} · {r.focus.skill}
-          </p>
-          <p>{r.focus.note}</p>
-          <p className={small}>
-            Applied on later calls you assessed this period ·{" "}
-            {fractions(r.progress)} · {r.progress.excluded} unclear or no
-            opportunity
-          </p>
-        </div>
-      )}
-      {!r.notesReady && (
-        <p className={small}>
-          Read only. The private review journal is not connected.
-        </p>
-      )}
-      <div className="grid items-start gap-4 lg:grid-cols-[minmax(280px,0.8fr)_minmax(0,1.4fr)]">
-        <section className={card}>
-          <div className="mb-3 flex items-center justify-between gap-2">
-            <h2 className="font-semibold">Calls · {list.length}</h2>
-            <select
-              className={control}
-              value={view}
-              onChange={(e) => {
-                select(e.target.value);
-                open(undefined);
-              }}
-              aria-label="Call type"
+      <Board
+        key={scope}
+        {...{ reports, scope, setScope, filter }}
+        onSave={() => saved((n) => n + 1)}
+      />
+    </>
+  );
+}
+
+const callbackFilters = ["Callback overdue", "No time set", "Callback booked"];
+function Board({
+  reports,
+  scope,
+  setScope,
+  filter,
+  onSave,
+}: {
+  reports: Report[];
+  scope: Scope;
+  setScope: (v: Scope) => void;
+  filter: TeamFilter;
+  onSave: () => void;
+}) {
+  const s = summarise(reports, scope);
+  const [view, select] = useState<View>("No sale"),
+    [category, choose] = useState(""),
+    [active, open] = useState<string>(),
+    [listen, play] = useState(false);
+  const [order, sort] = useState("Priority");
+  const selected = reports.filter((r) => scope === "Team" || r.rep === scope);
+  const [limit, more] = useState(30);
+  const list = s.views[view].filter(
+    (c) =>
+      !category ||
+      (callbackFilters.includes(category)
+        ? c.label === category
+        : (c.signals[0]?.label ?? "Reason unclear") === category),
+  );
+  if (order === "Newest") list.sort((a, b) => b.at - a.at);
+  if (order === "Longest") list.sort((a, b) => b.secs - a.secs);
+  const item = s.calls.find((c) => c.id === active);
+  const index = list.findIndex((c) => c.id === active);
+  const panel = useRef<HTMLDivElement>(null);
+  function change(tab: View, reason = "") {
+    select(tab);
+    choose(reason);
+    more(30);
+  }
+  function review(id: string, listenNow = false) {
+    play(listenNow);
+    open(id);
+    if (panel.current) panel.current.scrollTop = 0;
+  }
+  const common = s.topics.find(
+    (t) => t.label !== "Reason unclear" && t.count > 1,
+  );
+  const low = s.rate.value !== null && s.rate.value < 0.5;
+  return (
+    <>
+      <section className="sd-panel" aria-label="Sales performance">
+        <div className="sd-stats">
+          <button onClick={() => change("All calls")}>
+            <span>Conversations</span>
+            <strong>{s.conversations}</strong>
+            <small>
+              {s.calls.length} {s.calls.length === 1 ? "call" : "calls"} of 2
+              min or more
+            </small>
+          </button>
+          <button onClick={() => change("Paid")}>
+            <span>Paid bookings</span>
+            <strong>{s.paid}</strong>
+            <small>
+              {s.booked} booked · {s.attended} attended
+            </small>
+          </button>
+          <button onClick={() => change("No sale")}>
+            <span>Without a sale</span>
+            <strong>{s.without}</strong>
+            <small>
+              {s.scheduled} {s.scheduled === 1 ? "callback" : "callbacks"}{" "}
+              scheduled
+            </small>
+          </button>
+          <div>
+            <span>Conversion</span>
+            <strong
+              className={
+                low ? "sd-low" : s.rate.value !== null ? "sd-good" : ""
+              }
             >
-              {["Review", "Paid bookings", "After coaching", "All calls"].map(
-                (v) => (
-                  <option key={v}>{v}</option>
-                ),
-              )}
-            </select>
+              {pct(s.rate.value)}
+            </strong>
+            <small>
+              {s.rate.n} / {s.rate.d} · 50% target
+            </small>
           </div>
-          <div className="max-h-72 overflow-auto lg:max-h-[65vh]">
-            {list.map((q) => (
+          <div>
+            <span>Est. pickup</span>
+            <strong>{pct(s.pickup.value)}</strong>
+            <small>
+              {s.pickup.n} / {s.pickup.d} outbound dials
+            </small>
+          </div>
+        </div>
+        <div className="sd-reps" role="group" aria-label="Paid bookings by rep">
+          {(["Team", ...reports.map((r) => r.rep)] as const).map((rep) => {
+            const rate =
+              rep === "Team"
+                ? summarise(reports, "Team").rate
+                : reports.find((r) => r.rep === rep)!.stats.all;
+            return (
               <button
-                type="button"
-                key={q.id}
-                aria-pressed={active === q.id}
-                className="flex w-full items-center justify-between gap-2 rounded-lg p-3 text-left text-sm hover:bg-slate-50 aria-pressed:bg-teal-50"
-                onClick={() => open(q.id)}
+                key={rep}
+                aria-pressed={scope === rep}
+                onClick={() => setScope(rep)}
               >
-                <div>
-                  <strong>{q.clue}</strong>
-                  <div>{q.outcome}</div>
-                  <div className={small}>
-                    {date.format(q.at)} · {time(q.secs)}{" "}
-                    {q.saved ? " · " + q.saved.replaceAll("_", " ") : ""}
-                  </div>
-                </div>
-                <ArrowRight size={16} />
+                {rep}{" "}
+                <span>
+                  {rate.n}/{rate.d}
+                </span>
               </button>
-            ))}
-            {!list.length && (
-              <p className={small}>
-                No matching calls. Select All calls for the full conversation
-                list.
-              </p>
+            );
+          })}
+          <div className="sd-qual">
+            {s.qualified.d ? (
+              <>
+                Qualified conversion <b>{fractions(s.qualified)}</b>
+              </>
+            ) : (
+              "No manually confirmed qualifications"
             )}
           </div>
-        </section>
-        {active ? (
-          <Review
-            key={active}
-            sel={{ biz: filter.biz, rep: filter.rep, callId: active }}
-            report={r}
-            onSave={() => saved((x) => x + 1)}
-          />
+        </div>
+        {(s.later > 0 || s.other > 0) && (
+          <p className="sd-adjustment">
+            {s.paid - s.later} paid by the end of the period + {s.later} paid
+            afterwards = {s.paid} paid to date.
+            {s.other > 0
+              ? " " +
+                s.other +
+                " more paid with another or unidentified booker."
+              : ""}
+          </p>
+        )}
+      </section>
+
+      {s.without > 0 && (
+        <div className="sd-priorities">
+          {s.overdue.length > 0 && (
+            <button
+              className="sd-urgent"
+              onClick={() => change("No sale", "Callback overdue")}
+            >
+              <AlarmClock size={16} />
+              {s.overdue.length} overdue{" "}
+              {s.overdue.length === 1 ? "callback" : "callbacks"}
+              <ChevronRight size={14} />
+            </button>
+          )}
+          {s.missing.length > 0 && (
+            <button onClick={() => change("No sale", "No time set")}>
+              {s.missing.length} without a callback time
+              <ChevronRight size={14} />
+            </button>
+          )}
+          {s.scheduled > 0 && (
+            <button onClick={() => change("No sale", "Callback booked")}>
+              {s.scheduled} {s.scheduled === 1 ? "callback" : "callbacks"}{" "}
+              pending
+              <ChevronRight size={14} />
+            </button>
+          )}
+          {common && (
+            <button onClick={() => change("No sale", common.label)}>
+              <AudioLines size={15} />
+              {common.label} flagged on {common.count} enquiries
+              <ChevronRight size={14} />
+            </button>
+          )}
+        </div>
+      )}
+      {selected.map(
+        (r) =>
+          r.focus &&
+          r.progress && (
+            <div key={r.rep} className="sd-coaching">
+              <b>
+                {r.rep} · {r.focus.skill}
+              </b>{" "}
+              {r.focus.note}
+              <button onClick={() => change("After coaching")}>
+                {r.progress.repeated ? "Missed twice · " : ""}Applied on{" "}
+                {fractions(r.progress)} assessed calls · {r.progress.excluded}{" "}
+                excluded <ChevronRight size={14} />
+              </button>
+            </div>
+          ),
+      )}
+
+      <section className="sd-panel sd-queue" aria-label="Call review">
+        <div className="sd-queue-top">
+          <h2>Call review</h2>
+          <div className="sd-tabs">
+            {(Object.keys(s.views) as View[]).map((v) =>
+              v === "After coaching" && !s.views[v].length ? null : (
+                <button
+                  key={v}
+                  aria-pressed={view === v}
+                  onClick={() => change(v)}
+                >
+                  {v} <span>{s.views[v].length}</span>
+                </button>
+              ),
+            )}
+          </div>
+          <div className="sd-filter">
+            {view === "No sale" && (
+              <select
+                value={category}
+                aria-label="Filter by reason or outcome"
+                onChange={(e) => change("No sale", e.target.value)}
+              >
+                <option value="">All reasons</option>
+                {callbackFilters
+                  .filter((x) => s.views["No sale"].some((c) => c.label === x))
+                  .map((x) => (
+                    <option key={x}>{x}</option>
+                  ))}
+                {s.topics.map((t) => (
+                  <option key={t.label} value={t.label}>
+                    {t.label} ({t.count})
+                  </option>
+                ))}
+              </select>
+            )}
+            <select
+              aria-label="Sort calls"
+              value={order}
+              onChange={(e) => sort(e.target.value)}
+            >
+              <option>Priority</option>
+              <option>Newest</option>
+              <option>Longest</option>
+            </select>
+          </div>
+        </div>
+        {category && (
+          <div className="sd-active">
+            {category} · {list.length} {list.length === 1 ? "call" : "calls"}{" "}
+            <button onClick={() => change("No sale")}>
+              Clear filter <X size={12} />
+            </button>
+          </div>
+        )}
+        {list.length > 0 ? (
+          <>
+            <div className="sd-row sd-legend" aria-hidden="true">
+              <span>Enquiry / Rep</span>
+              <span>Call</span>
+              <span>What came up</span>
+              <span>Current outcome</span>
+              <span>Recording</span>
+            </div>
+            {list.slice(0, limit).map((c) => (
+              <CallRow
+                key={c.id}
+                c={c}
+                repeat={s.repeats.get(c.lead)!}
+                review={review}
+                multi={filter.days > 1}
+              />
+            ))}
+            {list.length > limit && (
+              <button className="sd-more" onClick={() => more((n) => n + 30)}>
+                Show more calls · {limit} of {list.length}
+              </button>
+            )}
+          </>
         ) : (
-          <section className={card}>
-            <Headphones className="mb-3 text-teal-700" />
-            <h2 className="font-semibold">Choose a call to review</h2>
-            <p className={small}>
-              Check what happened next before giving feedback. Listen to a paid
-              booking for comparison.
+          <div className="sd-empty">
+            {!s.calls.length
+              ? "No sales conversations of two minutes or more in this period."
+              : view === "No sale" && !category
+                ? "Every enquiry has a paid booking."
+                : "No calls match this filter."}
+            {s.calls.length > 0 && (
+              <button onClick={() => change("All calls")}>
+                View all calls
+              </button>
+            )}
+          </div>
+        )}
+      </section>
+      <details className="sd-panel sd-method">
+        <summary>How the numbers work · Calling times and ad sources</summary>
+        <p>
+          Each enquiry counts once per business in the team total. The list
+          shows all connected sales calls lasting at least two minutes,
+          including repeats. Calls after the first booking or deposit, known
+          voicemail and failed calls are excluded from conversations.
+        </p>
+        <p>
+          Conversion = enquiries with both a booking and a deposit to date ÷
+          enquiries with a conversation. Team results include shared enquiries
+          once. Each rep gets credit only for first bookings in their name.
+          Qualification requires owner confirmation. A dash means no
+          denominator.
+        </p>
+        <p>
+          Pickup is an estimate based on outbound calls marked connected or
+          lasting at least 15 seconds, excluding known failures and voicemail. A
+          machine can still answer. Treat reasons as prompts for review. The
+          first signal per call is counted once per enquiry per reason. Either
+          speaker may be quoted. AI tags can come from earlier calls.
+        </p>
+        {selected.map((r) => (
+          <details key={r.rep}>
+            <summary>
+              {r.rep} · {r.stats.unreached} enquiries without a pickup ·{" "}
+              {r.stats.failed} failed dials
+            </summary>
+            <p>
+              {r.stats.booked} booked · {r.stats.paid} paid · {r.stats.attended}{" "}
+              attended · {r.stats.unattributed} unidentified bookers ·
+              Qualification unknown for {r.stats.unknown}
             </p>
-          </section>
+            <ProcessCheck filter={{ ...filter, rep: r.rep }} />
+            <div className="my-3 grid grid-cols-2 gap-2 md:grid-cols-3">
+              {r.stats.hours.map((h) => (
+                <div key={h.from}>
+                  {h.from}–{h.to} h · {fractions(h.rate)}
+                </div>
+              ))}
+            </div>
+            {r.ads.map((a) => (
+              <div
+                className="flex flex-wrap justify-between gap-2 border-t py-1"
+                key={a.source}
+              >
+                <span className="break-all">{a.source}</span>
+                <span>
+                  {a.unreached} / {a.leads} enquiries unreached
+                </span>
+              </div>
+            ))}
+          </details>
+        ))}
+      </details>
+
+      <Sheet
+        open={!!item}
+        onOpenChange={(value) => {
+          if (!value) open(undefined);
+        }}
+      >
+        {item && (
+          <SheetContent
+            ref={panel}
+            className="sd-sheet w-full overflow-y-auto p-0 sm:max-w-[600px]"
+          >
+            <div className="sd-sheet-heading">
+              <SheetTitle>
+                {item.name} · {item.rep}
+              </SheetTitle>
+              <SheetDescription>
+                {date.format(item.at)} · {time(item.secs)} ·{" "}
+                {item.outbound ? "Outbound" : "Inbound"}
+              </SheetDescription>
+              <div>
+                {index + 1} of {list.length}
+                <button
+                  aria-label="Previous call"
+                  disabled={index <= 0}
+                  onClick={() => review(list[index - 1].id)}
+                >
+                  <ChevronLeft size={16} />
+                </button>
+                <button
+                  aria-label="Next call"
+                  disabled={index < 0 || index + 1 >= list.length}
+                  onClick={() => review(list[index + 1].id)}
+                >
+                  <ChevronRight size={16} />
+                </button>
+              </div>
+            </div>
+            <Review
+              key={item.id}
+              sel={{ biz: filter.biz, rep: item.rep, callId: item.id }}
+              report={reports.find((r) => r.rep === item.rep)!}
+              onSave={onSave}
+              listen={listen}
+            />
+          </SheetContent>
+        )}
+      </Sheet>
+    </>
+  );
+}
+function CallRow({
+  c,
+  repeat,
+  review,
+  multi,
+}: {
+  c: Entry;
+  repeat: number;
+  review: (id: string, listenNow?: boolean) => void;
+  multi: boolean;
+}) {
+  const signal = c.signals[0];
+  return (
+    <div className="sd-row sd-call">
+      <button
+        className="sd-open"
+        aria-label={
+          "Review " + c.name + " with " + c.rep + " at " + date.format(c.at)
+        }
+        onClick={() => review(c.id)}
+      />
+      <div className="sd-name">
+        <strong>{c.name}</strong>
+        <small>
+          {c.rep}
+          {repeat > 1 ? " · " + repeat + " calls" : ""}
+          {c.saved ? " · Reviewed" : ""}
+        </small>
+      </div>
+      <div className="sd-when">
+        {multi ? date.format(c.at) : clock.format(c.at)}
+        <small>
+          {time(c.secs)} · {c.outbound ? "Out" : "In"}
+        </small>
+      </div>
+      <div className="sd-why">
+        {signal ? (
+          <>
+            <strong>
+              {signal.label}
+              {c.signals.length > 1 ? " +" + (c.signals.length - 1) : ""}
+            </strong>
+            <small>
+              {signal.quote
+                ? "“" + signal.quote + "”"
+                : "AI flag · " + signal.suggested}
+            </small>
+          </>
+        ) : (
+          <>
+            <strong>{c.paid ? "Paid booking" : "Reason unclear"}</strong>
+            <small>
+              {c.evidence === "Unavailable"
+                ? "Analysis unavailable"
+                : c.evidence === "No transcript"
+                  ? "No transcript"
+                  : c.paid
+                    ? "Review the close"
+                    : "Check the conversation"}
+            </small>
+          </>
         )}
       </div>
-    </>
+      <div className="sd-result">
+        <span
+          data-tone={
+            c.priority === 0
+              ? "urgent"
+              : c.priority === 1
+                ? "check"
+                : c.paid
+                  ? "good"
+                  : "normal"
+          }
+        >
+          {c.label}
+        </span>
+        <small>
+          {c.due && c.label.startsWith("Callback")
+            ? date.format(c.due)
+            : c.action}
+        </small>
+      </div>
+      <div className="sd-listen">
+        <button
+          onClick={() => review(c.id, c.recorded)}
+          aria-label={
+            (c.recorded ? "Listen to " : "Open review for ") +
+            c.name +
+            " at " +
+            clock.format(c.at)
+          }
+        >
+          {c.recorded ? <Headphones size={15} /> : <FileText size={15} />}
+          {c.recorded ? "Listen" : "Review"}
+        </button>
+        <ChevronRight size={16} />
+      </div>
+    </div>
   );
 }
 function Review({
   sel,
   report,
   onSave,
+  listen,
 }: {
+  listen: boolean;
   sel: Selection;
   report: Report;
   onSave: () => void;
@@ -384,6 +774,7 @@ function Review({
   >([]);
   const [revision, reload] = useState(0);
   const [topic, choose] = useState<Topic>();
+  const [comparing, compareNow] = useState(false);
   const { biz, rep, callId } = sel;
   useEffect(() => {
     let live = true;
@@ -391,7 +782,12 @@ function Review({
       .then((v) => {
         if (live) {
           show(v);
-          if (v.focus) focus(v.focus);
+          if (revision === 0)
+            focus(
+              v.focus ??
+                v.signals[0]?.skill ??
+                (v.state === "Disqualified" ? "Qualification" : "Callback"),
+            );
         }
       })
       .catch(() => {
@@ -420,7 +816,7 @@ function Review({
     fail("");
     const q =
       question.trim() ||
-      "What would you coach here? Challenge our process if appropriate.";
+      "What evidence explains this outcome, what is still unclear, and what one change should we check on the next call?";
     try {
       const { answer, roles } = await directorCoach({
         data: {
@@ -450,44 +846,73 @@ function Review({
       </div>
     );
   return (
-    <section className={card + " space-y-4 text-sm"}>
+    <section className="space-y-4 p-5 text-sm">
       <div>
-        <p className={caption}>
-          {rep} · {date.format(d.call.at)} · {time(d.call.secs)}
-        </p>
-        <h2 className="text-xl font-semibold">{d.outcome}</h2>
+        <h2 className="text-lg font-semibold">{d.disposition.label}</h2>
         <p className={small}>
           {d.booked
             ? "First booking " + date.format(d.booked)
             : "No linked booking"}{" "}
-          · {d.paid ? "Payment " + date.format(d.paid) : "No payment timestamp"}
+          · {d.paid ? "Deposit " + date.format(d.paid) : "No deposit recorded"}
           {d.due ? " · Callback " + date.format(d.due) : ""}
         </p>
       </div>
-      <div className="rounded-xl bg-teal-50 p-3 text-teal-950">
-        <h3 className="mb-1 font-semibold">What to check</h3>
-        {d.assignedElsewhere
-          ? "The enquiry changed hands. Verify ownership before judging the follow-up."
-          : d.missingTime
-            ? "Check the last minute. Did the prospect agree who would call, and when? If appropriate, try “When you’re safely parked, would you prefer I ring at 4:30 or 5?” Test whether agreeing a time improves paid bookings within seven days."
+      <div className="space-y-2 rounded-xl bg-slate-50 p-4">
+        <h3 className={caption}>What happened</h3>
+        {d.signals.map((signal) => (
+          <div key={signal.label}>
+            <b>{signal.label}</b>
+            {signal.quote ? (
+              <blockquote className="mt-1 border-l-2 border-teal-600 pl-3">
+                “{signal.quote}”
+              </blockquote>
+            ) : (
+              <span className={small}>
+                {" "}
+                · AI flag from enquiry history · {signal.suggested}
+              </span>
+            )}
+          </div>
+        ))}
+        {d.signals.length > 0 ? (
+          <p className={small}>
+            Check the speaker and context. A concern may have been resolved
+            during the call.
+          </p>
+        ) : (
+          !d.paid && <p>No clear reason in the available evidence.</p>
+        )}
+        <p className="border-t pt-2 font-medium">{d.disposition.action}</p>
+        <p>
+          {d.assignedElsewhere
+            ? "Confirm who owns the next step before assessing this rep."
             : d.overdue
-              ? "The callback time has passed. Check other contact channels before considering a follow-up."
-              : d.outcome === "Callback pending"
-                ? "Give the callback time to happen. Keep this open."
-                : d.outcome === "Converted later"
-                  ? "This enquiry converted later. Listen for the handover between calls. Which next step was agreed?"
-                  : d.state === "No-show"
-                    ? "Check the booking confirmation and reminder history. A no-show alone cannot establish a coaching mistake."
-                    : d.state === "Disqualified"
-                      ? "Check whether the fit criteria were known at the time of booking."
-                      : d.state === "Booked and paid"
-                        ? "Listen for how the rep established value, agreed the time and explained the hold. Was there a phrase worth teaching?"
-                        : "Check fit and readiness, the value of the consult, time selection and the $75 hold. Absence of a transcript cue proves nothing."}
+              ? "No return call was found after the scheduled time. Check messages and any changes to the agreement before acting."
+              : d.state === "Closed" || d.state === "Disqualified"
+                ? "Check the reason for closing the enquiry against the call. Respect any request for no further contact."
+                : d.state === "No-show" || d.state === "Cancelled"
+                  ? "Review the confirmation and reminder history before assessing the original sale."
+                  : (d.signals[0]?.prompt ??
+                    (d.paid && d.booked
+                      ? "Listen for how the rep agreed on a time and explained the deposit."
+                      : "Listen to the close. What did the person agree to, and who was responsible for the next step?"))}
+        </p>
       </div>
-      <Recording sel={sel} d={d} enabled={report.enabled} />
-      <div className="rounded-xl border border-teal-100 bg-teal-50/50 p-3 space-y-3">
+      <Recording sel={sel} d={d} enabled={report.enabled} listen={listen} />
+      {!report.notesReady && (
+        <p className={small}>
+          Read only. The private review journal is unavailable.
+        </p>
+      )}
+      <details
+        className="rounded-xl border border-teal-100 bg-teal-50/50 p-3 space-y-3"
+        onToggle={(e) => compareNow(e.currentTarget.open)}
+      >
+        <summary className="cursor-pointer font-semibold text-teal-900">
+          Compare a paid booking
+        </summary>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className={caption}>Compare a paid booking</h3>
+          <h3 className={caption}>Match by topic</h3>
           <select
             className={control}
             aria-label="Compare topic"
@@ -503,13 +928,15 @@ function Review({
             ))}
           </select>
         </div>
-        <MatchedCall
-          key={topic ?? "auto"}
-          sel={sel}
-          topic={topic}
-          enabled={report.enabled}
-        />
-      </div>
+        {comparing && (
+          <MatchedCall
+            key={topic ?? "auto"}
+            sel={sel}
+            topic={topic}
+            enabled={report.enabled}
+          />
+        )}
+      </details>
       <details>
         <summary className="cursor-pointer font-semibold">
           Enquiry history · {d.trail.length} calls across the team
@@ -552,7 +979,7 @@ function Review({
         ))}
         <p className={small}>
           {report.enabled
-            ? "On request, Astra receives rep first names, call signals, topic labels, comparison results and recent chat turns. Leave out client details. API usage may incur charges."
+            ? "Astra uses rep first names, signals, comparisons and recent chat turns. Leave out client details. API usage may incur charges."
             : "Astra is not connected for this business. The evidence review still works."}
         </p>
         {report.enabled && (
@@ -563,7 +990,7 @@ function Review({
               value={question}
               onChange={(e) => ask(e.target.value)}
               maxLength={550}
-              placeholder="What would you change in our process?"
+              placeholder="Why didn’t this convert? What would you change?"
             />
             <button disabled={busy} className={primary} onClick={review}>
               {busy ? "Working…" : "Ask Astra privately"}
@@ -792,8 +1219,10 @@ function Recording({
   sel,
   enabled,
   only,
+  listen = false,
 }: {
-  d: PlayerInfo;
+  listen?: boolean;
+  d: PlayerInfo & Partial<Pick<Detail, "signals">>;
   sel: Selection;
   enabled: boolean;
   only?: Topic;
@@ -805,34 +1234,49 @@ function Recording({
     [error, fail] = useState(""),
     [timing, locating] = useState(false);
   const [marks, update] = useState<Detail["passages"]>();
-  const live = useRef(true);
+  const [requested, request] = useState(listen && d.call.recorded);
+  const { biz, rep, callId } = sel;
   useEffect(() => {
-    live.current = true;
-    return () => {
-      live.current = false;
-    };
-  }, []);
-  useEffect(
-    () => () => {
-      if (src) URL.revokeObjectURL(src);
-    },
-    [src],
-  );
-  async function load() {
-    wait(true);
-    fail("");
-    try {
-      const res = await directorAudio({ data: sel });
-      if (!res.ok) throw Error();
-      const blob = await res.blob();
-      if (!blob.type.startsWith("audio/")) throw Error();
-      if (live.current) set(URL.createObjectURL(blob));
-    } catch {
-      fail("Recording unavailable.");
-    } finally {
-      wait(false);
+    if (!requested) return;
+    let live = true;
+    let url: string | undefined;
+    async function load() {
+      wait(true);
+      fail("");
+      try {
+        const res = await directorAudio({ data: { biz, rep, callId } });
+        if (!res.ok) throw Error();
+        const blob = await res.blob();
+        if (!blob.type.startsWith("audio/")) throw Error();
+        if (!live) return;
+        url = URL.createObjectURL(blob);
+        set(url);
+      } catch {
+        if (live) {
+          fail("Recording unavailable.");
+          request(false);
+        }
+      } finally {
+        if (live) wait(false);
+      }
     }
-  }
+    void load();
+    return () => {
+      live = false;
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [requested, biz, rep, callId]);
+  useEffect(() => {
+    const audio = player.current;
+    if (!src || !audio) return;
+    if (listen)
+      void audio.play().catch(() => {
+        if (audio.isConnected) fail("Press play to start the recording.");
+      });
+    return () => {
+      audio.pause();
+    };
+  }, [src, listen]);
   async function locate() {
     locating(true);
     fail("");
@@ -870,6 +1314,13 @@ function Recording({
           preload="metadata"
           className="w-full"
           src={src}
+          onPlay={(e) => {
+            fail("");
+            for (const other of e.currentTarget
+              .closest(".sd-sheet")
+              ?.querySelectorAll("audio") ?? [])
+              if (other !== e.currentTarget) other.pause();
+          }}
           onTimeUpdate={(e) => {
             if (
               stop.current !== null &&
@@ -885,8 +1336,14 @@ function Recording({
           onError={() => fail("Recording unavailable.")}
         />
       ) : d.call.recorded ? (
-        <button className={control} disabled={loading} onClick={load}>
-          {loading ? "Opening…" : "Open " + sel.rep + "’s recording"}
+        <button
+          className={primary}
+          disabled={loading || requested}
+          onClick={() => request(true)}
+        >
+          {loading || requested
+            ? "Opening…"
+            : "Open " + sel.rep + "’s recording"}
         </button>
       ) : (
         <div>No linked recording</div>
@@ -916,8 +1373,23 @@ function Recording({
           </button>
         </details>
       )}
+      {d.signals?.map(
+        (signal) =>
+          signal.start !== null &&
+          signal.end !== null && (
+            <button
+              className={control}
+              key={signal.label}
+              disabled={!src}
+              onClick={() => play(signal.start!, signal.end!)}
+            >
+              Play {signal.label.toLowerCase()} · {time(signal.start)}
+            </button>
+          ),
+      )}
       {src &&
         !marks &&
+        !d.signals?.some((x) => x.start !== null) &&
         !d.canTime &&
         !d.passages.some((x) => x.start !== null) && (
           <p className={small}>

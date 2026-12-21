@@ -1,0 +1,153 @@
+import { afterAll, expect, mock, test } from "bun:test";
+import { act } from "react";
+import { Window } from "happy-dom";
+import { OWNER, overview } from "./evidence";
+import { callSignals } from "./signals";
+
+const dom = new Window({ url: "http://localhost/" });
+const globals = {
+  window: dom,
+  document: dom.document,
+  navigator: dom.navigator,
+  IS_REACT_ACT_ENVIRONMENT: true,
+};
+const original = Object.keys(globals).map(
+  (k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)] as const,
+);
+for (const [k, value] of Object.entries(globals))
+  Object.defineProperty(globalThis, k, {
+    configurable: true,
+    writable: true,
+    value,
+  });
+let id = "other";
+const requests: string[] = [];
+let plays = 0;
+const at = Date.parse("2026-12-21T02:00:00Z");
+const entries = ["Sam B", "Taylor C", "Lee A"].map((name, i) => ({
+  name,
+  id: String(i),
+  lead: String(i),
+  rep: "Bec",
+  at: at + i * 1000000,
+  secs: 300,
+  paid: i === 2,
+  booked: i === 2,
+  won: i === 2,
+  label: ["Callback overdue", "Closed", "Booked & paid"][i],
+  priority: i,
+  recorded: i !== 1,
+  signals: callSignals(i === 0 ? "I need to think about it." : "", null, 300),
+}));
+mock.module("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: { id }, role: "admin", ready: true }),
+}));
+mock.module("@tanstack/react-router", () => ({
+  createFileRoute:
+    () =>
+    ({ component }: { component: unknown }) => ({ component }),
+}));
+mock.module("@/components/ui/sheet", () => ({
+  Sheet: ({ children }: { children: React.ReactNode }) => (
+    <section>{children}</section>
+  ),
+  SheetContent: "div",
+  SheetTitle: "h3",
+  SheetDescription: "p",
+}));
+mock.module("@/lib/sales-director/director.functions", () => ({
+  directorReport: async ({
+    data,
+  }: {
+    data: { biz: string; yesterday: boolean; target: string };
+  }) => {
+    requests.push([data.biz, data.yesterday, data.target].join("/"));
+    return ["Bec", "Nina", "Peter"].map((rep) => ({
+      rep,
+      queue: rep === "Bec" && data.biz === "hair" ? entries : [],
+      ads: [],
+      stats: overview([], "paid"),
+      from: new Date(at - 3e7).toISOString(),
+      end: at + 3e7,
+      asOf: at + 6e7,
+    }));
+  },
+  directorCall: async ({ data }: { data: { callId: string } }) => {
+    const call = entries[Number(data.callId)];
+    return {
+      call,
+      disposition: call,
+      signals: call.signals,
+      trail: [],
+      passages: [],
+      feedback: [],
+    };
+  },
+  directorAudio: async () => {
+    plays++;
+    throw Error("fixture");
+  },
+  directorNote: async () => {},
+  directorCoach: async () => {},
+  directorCompare: async () => [],
+  directorExample: async () => null,
+  directorLocate: async () => [],
+}));
+const { createRoot } = await import("react-dom/client");
+const { Route } = await import("../../routes/_dashboard.sales-director");
+afterAll(() => {
+  mock.restore();
+  dom.happyDOM.abort();
+  for (const [k, d] of original) {
+    if (d) Object.defineProperty(globalThis, k, d);
+    else Reflect.deleteProperty(globalThis, k);
+  }
+});
+test("private owner flow starts on yesterday, includes closed calls, filters, and only plays on request", async () => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const Page = (Route as unknown as { component: () => React.ReactNode })
+    .component;
+  const render = () =>
+    act(async () => {
+      root.render(<Page />);
+    });
+  const rows = () =>
+    Array.from(host.querySelectorAll(".sd-call")).map((r) => r.textContent);
+  const click = (selector: string) =>
+    act(async () => {
+      host.querySelector<HTMLButtonElement>(selector)!.click();
+    });
+  try {
+    await render();
+    expect(requests).toHaveLength(0);
+    id = OWNER;
+    await render();
+    expect(requests).toEqual(["hair/true/paid"]);
+    expect(rows()).toHaveLength(2);
+    expect(rows()[0]).toContain("I need to think about it");
+    expect(rows()[1]).toContain("Closed");
+    await click(".sd-urgent");
+    expect(rows()).toHaveLength(1);
+    await click(".sd-active button");
+    await click(".sd-tabs button:nth-child(2)");
+    expect(rows()[0]).toContain("Lee A");
+    await click(".sd-tabs button:first-child");
+    await click(".sd-open");
+    expect(host.querySelector(".sd-sheet")?.textContent).toContain("Sam B");
+    expect(plays).toBe(0);
+    await click('[aria-label="Next call"]');
+    expect(host.querySelector(".sd-sheet")?.textContent).toContain("Taylor C");
+    await click(".sd-listen button");
+    expect(plays).toBe(1);
+    expect(host.textContent).toContain("Recording unavailable");
+    await click(".sd-toggle button:nth-child(2)");
+    expect(rows()).toHaveLength(0);
+    expect(host.textContent).not.toContain("Sam B");
+    expect(requests).toHaveLength(2);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});

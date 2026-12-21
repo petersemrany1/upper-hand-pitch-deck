@@ -42,6 +42,7 @@ export type Call = {
   recorded: boolean;
 };
 export type Lead = {
+  name?: string;
   id: string;
   created: number;
   status: string;
@@ -66,6 +67,7 @@ const stopped = new Set([
   "blacklisted",
   "unsubscribed",
   "already_booked",
+  "had_convo_no_sale",
 ]);
 const noContact = new Set([
   "failed",
