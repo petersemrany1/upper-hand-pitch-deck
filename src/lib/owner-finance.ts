@@ -15,7 +15,10 @@ export type FeeGroup = { cents: number; count: number };
 export type Finance = {
   earned: FeeGroup[];
   booked: FeeGroup[];
-  fallbackShows: number;
+  firmRateShows: number;
+  listRateShows: number;
+  standardRateShows: number;
+  unpricedShows: number;
   freeShows: number;
   excludedBookings: number;
   freeBookings: number;
@@ -32,7 +35,7 @@ export const units = (fees: FeeGroup[]) => fees.reduce((total, row) => total + r
 export function amounts(f: Finance, a: MonthActivity, useTarget = false) {
   const observed = showRate(a.shows, a.missed);
   const rate = useTarget ? ALLOWED_SHOW_RATE : observed;
-  const earned = valueOf(f.earned);
+  const earned = f.unpricedShows ? null : valueOf(f.earned);
   const totalFees = valueOf(f.booked);
   // A scenario for the entire booking cohort, including later visit dates.
   // Never add this to attendance-date revenue, or round to a whole patient.
@@ -45,8 +48,8 @@ export function amounts(f: Finance, a: MonthActivity, useTarget = false) {
     expected,
     costs,
     partial,
-    profit: costs === null ? null : earned - costs,
-    expectedProfit: costs === null || expected === null ? null : expected - costs,
+    profit: costs === null || earned === null || partial ? null : earned - costs,
+    expectedProfit: costs === null || expected === null || partial ? null : expected - costs,
   };
 }
 
@@ -60,17 +63,24 @@ export function feesForMonth(biz: Biz, rows: Visits, today: string) {
     if (row) row.count++;
     else groups.push({ cents, count: 1 });
   };
-  let fallbackShows = 0,
+  let firmRateShows = 0,
+    listRateShows = 0,
+    standardRateShows = 0,
+    unpricedShows = 0,
     freeShows = 0,
     excludedBookings = 0,
     freeBookings = 0;
   for (const v of rows) {
     const fee = v.free ? 0 : (v.feeCents ?? PRICE_PER_SHOW[biz] * 100);
     if (v.due && v.day?.startsWith(month) && v.state === "attended") {
-      if (fee === 0) freeShows++;
+      // A weighted pack price is useful for a forecast, never for a delivered show.
+      if (!v.free && v.feeSource === "mixed") unpricedShows++;
+      else if (fee === 0) freeShows++;
       else {
         include(earned, fee);
-        if (v.estimatedFee || v.feeCents == null) fallbackShows++;
+        if (v.feeCents == null || v.feeSource === "standard") standardRateShows++;
+        else if (v.feeSource === "firm") firmRateShows++;
+        else if (v.feeSource === "list") listRateShows++;
       }
     }
     if (v.booked?.startsWith(month) && v.booked <= today) {
@@ -79,7 +89,17 @@ export function feesForMonth(biz: Biz, rows: Visits, today: string) {
       else include(booked, fee);
     }
   }
-  return { earned, booked, fallbackShows, freeShows, excludedBookings, freeBookings };
+  return {
+    earned,
+    booked,
+    firmRateShows,
+    listRateShows,
+    standardRateShows,
+    unpricedShows,
+    freeShows,
+    excludedBookings,
+    freeBookings,
+  };
 }
 
 type FirmPack = {
@@ -92,22 +112,25 @@ type FirmPack = {
 };
 export function firmPrice(packs: FirmPack[]) {
   const prices = new Map<string, { firm: string; fee: number }>();
-  const averages = new Map<string, { cents: number; slots: number }>();
+  const averages = new Map<string, { cents: number; slots: number; uniform: number | null }>();
   for (const p of packs) {
     const fee = p.price_per_show_cents ?? Math.round(p.price_per_show * 100);
     if (!validCost(fee)) continue;
     prices.set(p.id, { firm: p.firm_id, fee });
     if (!isCountedPack(p) || p.pack_size <= 0) continue;
-    const row = averages.get(p.firm_id) ?? { cents: 0, slots: 0 };
+    const row = averages.get(p.firm_id) ?? { cents: 0, slots: 0, uniform: fee };
+    if (row.uniform !== fee) row.uniform = null;
     row.cents += p.pack_size * fee;
     row.slots += p.pack_size;
     averages.set(p.firm_id, row);
   }
   return (firm: string | null, pack: string | null) => {
     const exact = pack && prices.get(pack);
-    if (exact && exact.firm === firm) return { feeCents: exact.fee, estimatedFee: false };
+    if (exact && exact.firm === firm) return { feeCents: exact.fee, feeSource: "pack" as const };
     const avg = firm && averages.get(firm);
-    return { feeCents: avg ? Math.round(avg.cents / avg.slots) : undefined, estimatedFee: true };
+    if (!avg) return { feeCents: undefined, feeSource: "standard" as const };
+    if (avg.uniform !== null) return { feeCents: avg.uniform, feeSource: "firm" as const };
+    return { feeCents: Math.round(avg.cents / avg.slots), feeSource: "mixed" as const };
   };
 }
 
@@ -140,12 +163,18 @@ export function clinicPrice(packs: ClinicPack[], clinics: { id: string; price_pe
       for (const p of ordered.get(clinic) ?? []) {
         if (n <= p.pack_size) {
           if (p.pack_type === "paid" && p.amount_paid_ex_gst != null && p.amount_paid_ex_gst >= 0)
-            return { feeCents: Math.round((p.amount_paid_ex_gst * 100) / p.pack_size), estimatedFee: false };
+            return {
+              feeCents: Math.round((p.amount_paid_ex_gst * 100) / p.pack_size),
+              feeSource: "pack" as const,
+            };
           break;
         }
         n -= p.pack_size;
       }
     }
-    return { feeCents: list.get(clinic), estimatedFee: true };
+    return {
+      feeCents: list.get(clinic),
+      feeSource: list.has(clinic) ? ("list" as const) : ("standard" as const),
+    };
   };
 }

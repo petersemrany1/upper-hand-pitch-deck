@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { ChevronRight } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import { ALLOWED_SHOW_RATE, monthName, type OwnerReport } from "@/lib/owner-dashboard";
+import { ALLOWED_SHOW_RATE, PRICE_PER_SHOW, monthName, type OwnerReport } from "@/lib/owner-dashboard";
 import { add, amounts, units, type Amount, type FeeGroup } from "@/lib/owner-finance";
 
 type Reports = { hair: OwnerReport; legal: OwnerReport };
@@ -26,13 +26,13 @@ function totals({ hair, legal }: Reports, target = false) {
   return {
     h,
     l,
-    earned: h.earned + l.earned,
+    earned: add(h.earned, l.earned),
     expected: add(h.expected, l.expected),
     profit: add(h.profit, l.profit),
     expectedProfit: add(h.expectedProfit, l.expectedProfit),
     costs: add(h.costs, l.costs),
     partial: h.partial || l.partial,
-    estimated: hair.finance.fallbackShows + legal.finance.fallbackShows > 0,
+    unpriced: hair.finance.unpricedShows + legal.finance.unpricedShows,
     booked: units(hair.finance.booked) + units(legal.finance.booked),
     showed: units(hair.finance.earned) + units(legal.finance.earned),
   };
@@ -71,7 +71,7 @@ export function OwnerFinance({ hair, legal }: Partial<Reports>) {
       ? warning
       : t.partial
         ? "Partial costs · " + money(t.costs)
-        : money(t.costs) + " in costs";
+        : money(t.costs) + " in ads & sales";
   const singleRate = !hair?.finance?.booked.length
     ? t?.l.rate
     : !legal?.finance?.booked.length
@@ -88,16 +88,23 @@ export function OwnerFinance({ hair, legal }: Partial<Reports>) {
         onClick={() => setOpen(true)}
       >
         <Summary
-          label={t?.estimated ? "Est. revenue so far" : "Revenue so far"}
+          label="Revenue"
           value={t?.earned ?? null}
-          note={t ? t.showed + " billable " + (t.showed === 1 ? "show" : "shows") : ""}
+          note={
+            t?.unpriced
+              ? t.unpriced + (t.unpriced === 1 ? " fee to confirm" : " fees to confirm")
+              : t
+                ? t.showed + " confirmed " + (t.showed === 1 ? "show" : "shows")
+                : ""
+          }
+          warning={!!t?.unpriced}
         />
         <Summary
-          label="Est. gross profit"
+          label="Gross profit"
           value={t?.profit ?? null}
           profit
-          note={costsLabel}
-          warning={!!warning}
+          note={t?.unpriced ? "Waiting for fees" : costsLabel}
+          warning={!!warning || !!t?.unpriced}
         />
         <Summary
           label="Expected revenue"
@@ -158,6 +165,7 @@ function FeeMath({ name, report, target }: { name: string; report: OwnerReport; 
   const f = report.finance;
   const { rate, earned, expected } = amounts(f, report.activity, target);
   const w = f.wages;
+  const standard = PRICE_PER_SHOW[name === "Hair" ? "hair" : "legal"];
   const gaps = [
     w === null && "rep costs unavailable",
     w?.missingHours && w.missingHours + " h without a rate",
@@ -168,7 +176,14 @@ function FeeMath({ name, report, target }: { name: string; report: OwnerReport; 
   return (
     <div className="oh-maths">
       <h3>{name}</h3>
-      <p>Shows · {f.earned.length ? formula(f.earned) + " = " + money(earned, true) : "No billable shows"}</p>
+      <p>
+        Shows ·{" "}
+        {f.unpricedShows
+          ? "Fee confirmation needed"
+          : f.earned.length
+            ? formula(f.earned) + " = " + money(earned, true)
+            : "No billable shows"}
+      </p>
       <p>
         Bookings ·{" "}
         {!f.booked.length
@@ -193,10 +208,27 @@ function FeeMath({ name, report, target }: { name: string; report: OwnerReport; 
             .join(" · ")}
         </p>
       )}
-      {!!f.fallbackShows && (
+      {!!f.firmRateShows && (
         <p>
-          {f.fallbackShows} {f.fallbackShows === 1 ? "show uses" : "shows use"}{" "}
-          {name === "Hair" ? "clinic list or standard pricing" : "average pack or standard pricing"}.
+          {f.firmRateShows} {f.firmRateShows === 1 ? "show uses" : "shows use"} the firm’s recorded pack rate.
+          All eligible packs agree.
+        </p>
+      )}
+      {!!f.listRateShows && (
+        <p>
+          {f.listRateShows} {f.listRateShows === 1 ? "show uses" : "shows use"} the clinic’s listed fee.
+        </p>
+      )}
+      {!!f.standardRateShows && (
+        <p>
+          {f.standardRateShows} {f.standardRateShows === 1 ? "show uses" : "shows use"} your standard{" "}
+          {money(standard * 100)} fee. No pack rate is recorded.
+        </p>
+      )}
+      {!!f.unpricedShows && (
+        <p className="caution">
+          {f.unpricedShows} {f.unpricedShows === 1 ? "show needs" : "shows need"} a pack price. The firm has
+          different rates.
         </p>
       )}
       {!!gaps.length && <p className="caution">{gaps.join(" · ")}</p>}
@@ -246,8 +278,8 @@ function FinanceDetails({ hair, legal, close }: Reports & { close: () => void })
               </tr>
             </thead>
             <tbody>
-              <Row title="Revenue so far" hair={t.h.earned} legal={t.l.earned} />
-              <Row title="Expected revenue" hair={t.h.expected} legal={t.l.expected} />
+              <Row title="Revenue" hair={t.h.earned} legal={t.l.earned} />
+              <Row title="Gross profit" hair={t.h.profit} legal={t.l.profit} emphasis />
             </tbody>
             <tbody>
               <Row title="Meta ads" hair={h.ads} legal={l.ads} />
@@ -261,7 +293,7 @@ function FinanceDetails({ hair, legal, close }: Reports & { close: () => void })
               />
             </tbody>
             <tbody>
-              <Row title="Est. gross profit" hair={t.h.profit} legal={t.l.profit} emphasis />
+              <Row title="Expected revenue" hair={t.h.expected} legal={t.l.expected} />
               <Row
                 title="Expected gross profit"
                 hair={t.h.expectedProfit}
@@ -275,7 +307,12 @@ function FinanceDetails({ hair, legal, close }: Reports & { close: () => void })
           {t.partial ? (
             <strong className="caution">Partial costs · see below</strong>
           ) : (
-            <span>{t.earned > 0 && t.profit != null && "So far · " + margin(t.profit, t.earned)}</span>
+            <span>
+              {t.earned != null &&
+                t.earned > 0 &&
+                t.profit != null &&
+                "Shows · " + margin(t.profit, t.earned)}
+            </span>
           )}
           <span>
             {t.expected && t.expectedProfit != null
@@ -289,13 +326,12 @@ function FinanceDetails({ hair, legal, close }: Reports & { close: () => void })
         </div>
         <div>
           <p>
-            Revenue uses confirmed visits this month, including earlier bookings. Expected revenue models this
-            month’s bookings at {target ? "the target rate" : "each business’s current show rate"}, including
-            visits scheduled later. The two amounts overlap.
+            Revenue counts confirmed shows this month. Expected revenue uses bookings made this month at{" "}
+            {target ? "the target show rate" : "each business’s current show rate"}. These totals overlap.
           </p>
           <p>
             Gross profit = revenue − Meta ads − sales hours − booking bonuses to date. Scott Logan is
-            excluded. {t.partial && "Unpriced work is excluded, so profit may be overstated."}
+            excluded. {t.partial && "Missing pay rates need review before gross profit can be shown."}
           </p>
         </div>
       </DialogContent>

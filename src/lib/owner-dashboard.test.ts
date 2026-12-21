@@ -234,7 +234,10 @@ describe("owner revenue and gross profit", () => {
     freeShows: 0,
     freeBookings: 0,
     excludedBookings: 0,
-    fallbackShows: 0,
+    firmRateShows: 0,
+    listRateShows: 0,
+    standardRateShows: 0,
+    unpricedShows: 0,
     wages: { wages: 239612, bonuses: 265000, missingHours: 0, missingBonuses: 0, unassignedCalls: 0 },
     ads: 657003,
   };
@@ -276,7 +279,10 @@ describe("owner revenue and gross profit", () => {
       ],
       freeShows: 2,
       freeBookings: 2,
-      fallbackShows: 1,
+      firmRateShows: 0,
+      listRateShows: 0,
+      standardRateShows: 1,
+      unpricedShows: 0,
       excludedBookings: 2,
       booked: [
         { count: 4, cents: 185000 },
@@ -311,8 +317,36 @@ describe("owner revenue and gross profit", () => {
       [pack, { ...pack, pack_type: "goodwill", date_paid: "2026-11-30" }],
       [{ id: "h", price_per_booking: 800 }],
     );
-    expect(lookup("h", 3)).toEqual({ feeCents: 75000, estimatedFee: false });
-    expect(lookup("h", 5)).toEqual({ feeCents: 80000, estimatedFee: true });
+    expect(lookup("h", 3)).toEqual({ feeCents: 75000, feeSource: "pack" });
+    expect(lookup("h", 5)).toEqual({ feeCents: 80000, feeSource: "list" });
+  });
+  it("uses a consistent firm fee for confirmed shows even if the booking predates this month", () => {
+    const pack = {
+      id: "a",
+      firm_id: "f",
+      status: "completed",
+      pack_size: 10,
+      price_per_show: 1850,
+      price_per_show_cents: 185000,
+    };
+    const price = firmPrice([
+      pack,
+      { ...pack, id: "b", status: "active" },
+      { ...pack, id: "other", firm_id: "other", price_per_show_cents: 100000 },
+    ]);
+    const fee = price("f", null);
+    expect(fee).toEqual({ feeCents: 185000, feeSource: "firm" });
+    expect(price("f", "other")).toEqual(fee);
+    const rows = visits(
+      visit("show", { ...fee, booked_at: "2026-11-20T00:00:00Z" }),
+      visit("later", { ...fee, appointment_date: "2026-12-29" }),
+      visit("miss", { ...fee, outcome: "no_show" }),
+      visit("pending", { ...fee, outcome: null }),
+      visit("trial", { ...fee, free: true }),
+    );
+    const fees = feesForMonth("legal", rows, today);
+    expect(fees.firmRateShows).toBe(1);
+    expect(amounts({ ...f, ...fees }, a).earned).toBe(185000);
   });
   it("uses linked pack fees including zero, then the firm's own weighted price", () => {
     const pack = {
@@ -329,11 +363,19 @@ describe("owner revenue and gross profit", () => {
       { ...pack, id: "gift", price_per_show_cents: 0, firm_id: "other" },
       { ...pack, id: "x", status: "draft" },
     ]);
-    expect(lookup("f", "p")).toEqual({ feeCents: 185000, estimatedFee: false });
+    expect(lookup("f", "p")).toEqual({ feeCents: 185000, feeSource: "pack" });
     expect(lookup("f", "early").feeCents).toBe(100000);
     expect(lookup("other", "gift").feeCents).toBe(0);
-    expect(lookup("f", "gift")).toEqual({ feeCents: 156667, estimatedFee: true });
+    expect(lookup("f", "gift")).toEqual({ feeCents: 156667, feeSource: "mixed" });
     expect(lookup("unknown", "p").feeCents).toBeUndefined();
+    const rows = visits(visit("no-link", lookup("f", null)));
+    const fees = feesForMonth("legal", rows, today);
+    expect(fees.unpricedShows).toBe(1);
+    expect(amounts({ ...f, ...fees }, a)).toMatchObject({
+      earned: null,
+      profit: null,
+      expected: Math.round(156667 * 0.725),
+    });
   });
   it("prices recorded Hair shifts only once and flags missing hours and unmatched bonuses", () => {
     const wages = hairLabour(

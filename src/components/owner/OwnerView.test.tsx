@@ -36,7 +36,10 @@ const report: OwnerReport = {
   finance: {
     earned: [{ count: 8, cents: 80000 }],
     booked: [{ count: 15, cents: 80000 }],
-    fallbackShows: 0,
+    firmRateShows: 0,
+    listRateShows: 0,
+    standardRateShows: 0,
+    unpricedShows: 0,
     freeShows: 0,
     freeBookings: 0,
     excludedBookings: 0,
@@ -165,6 +168,13 @@ test("goal edits save the selected year and month only", async () => {
 
 test("financial summary totals and target comparison stay separate", async () => {
   await render();
+  expect([...host.querySelectorAll(".oh-sum > span:first-child")].map((el) => el.textContent)).toEqual([
+    "Revenue",
+    "Gross profit",
+    "Expected revenue",
+    "Expected gross profit",
+  ]);
+  expect(host.querySelector(".oh-summary")?.textContent).toContain("12 confirmed shows");
   expect([...host.querySelectorAll(".oh-sum strong")].map((el) => el.textContent)).toEqual([
     "$13,800",
     "$10,746",
@@ -175,7 +185,12 @@ test("financial summary totals and target comparison stay separate", async () =>
   const dialog = document.querySelector('[role="dialog"]')!;
   expect(dialog.textContent).toContain("15 × $800 × 80% ≈ $9,600.00");
   const target = dialog.querySelectorAll<HTMLButtonElement>('[role="group"] button')[1];
+  expect(dialog.textContent).not.toContain("Est.");
+  const currentFigures = () =>
+    [...dialog.querySelectorAll("tbody tr")].slice(0, 2).map((row) => row.textContent);
+  const before = currentFigures();
   await act(async () => target.click());
+  expect(currentFigures()).toEqual(before);
   expect(dialog.textContent).toContain("15 × $800 × 75% ≈ $9,000.00");
   expect(dialog.textContent).toContain("$5,946.00");
   expect(host.querySelectorAll(".oh-sum strong")[2]?.textContent).toBe("$9,600");
@@ -191,6 +206,12 @@ test("no fabricated combined earnings if a source fails, missing payroll is visi
     },
   });
   expect(host.textContent).toContain("Partial costs");
+  expect([...host.querySelectorAll(".oh-sum strong")].map((el) => el.textContent)).toEqual([
+    "$13,800",
+    "—",
+    "$9,600",
+    "—",
+  ]);
   await click("Revenue and gross profit breakdown");
   expect(document.querySelector('[role="dialog"]')?.textContent).toContain("0.4 h without a rate");
 });

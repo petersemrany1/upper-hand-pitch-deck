@@ -26,7 +26,7 @@ export type Visit = {
   zone?: string;
   free?: boolean;
   feeCents?: number;
-  estimatedFee?: boolean;
+  feeSource?: "pack" | "firm" | "list" | "standard" | "mixed";
   booking_rep_id?: string | null;
 };
 export type Dial = {
