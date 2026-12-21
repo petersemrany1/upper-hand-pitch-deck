@@ -1,8 +1,9 @@
+import type { Scenario } from "@/lib/owner-outlook";
 import { useState } from "react";
 import { ChevronRight } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { ALLOWED_SHOW_RATE, PRICE_PER_SHOW, monthName, type OwnerReport } from "@/lib/owner-dashboard";
-import { add, amounts, units, type Amount, type FeeGroup } from "@/lib/owner-finance";
+import { add, amounts, monthDays, units, type Amount, type FeeGroup } from "@/lib/owner-finance";
 
 type Reports = { hair: OwnerReport; legal: OwnerReport };
 const money = (cents: Amount, precise = false) =>
@@ -20,32 +21,39 @@ const margin = (profit: Amount, revenue: Amount) =>
 const formula = (groups: FeeGroup[]) =>
   groups.map((g) => g.count + " × " + money(g.cents, !!(g.cents % 100))).join(" + ");
 
-function totals({ hair, legal }: Reports, target = false) {
-  const h = amounts(hair.finance, hair.activity, target),
+const quantity = (n: number) => n.toLocaleString("en-AU", { maximumFractionDigits: 2 });
+function totals({ hair, legal }: Reports, target = false, scenario: Scenario = "weighted") {
+  const h = amounts(hair.finance, hair.activity, target, scenario),
     l = amounts(legal.finance, legal.activity, target);
   return {
     h,
     l,
     earned: add(h.earned, l.earned),
-    expected: add(h.expected, l.expected),
     profit: add(h.profit, l.profit),
-    expectedProfit: add(h.expectedProfit, l.expectedProfit),
     costs: add(h.costs, l.costs),
+    extraSales: (h.plan?.bookings ?? 0) + (l.plan?.bookings ?? 0),
+    additionalRevenue: add(h.additionalRevenue, l.additionalRevenue),
+    forecastRevenue: add(h.forecastRevenue, l.forecastRevenue),
+    forecastCosts: add(h.forecastCosts, l.forecastCosts),
+    forecastProfit: add(h.forecastProfit, l.forecastProfit),
     partial: h.partial || l.partial,
     unpriced: hair.finance.unpricedShows + legal.finance.unpricedShows,
-    booked: units(hair.finance.booked) + units(legal.finance.booked),
-    showed: units(hair.finance.earned) + units(legal.finance.earned),
+    remaining: units(hair.finance.remaining) + units(legal.finance.remaining),
+    hairShows: units(hair.finance.earned),
+    legalShows: units(legal.finance.earned),
   };
 }
 
 function Summary({
   label,
+  month,
   value,
   note,
   profit = false,
   warning = false,
 }: {
   label: string;
+  month?: string;
   value: Amount;
   note: string;
   profit?: boolean;
@@ -53,7 +61,10 @@ function Summary({
 }) {
   return (
     <span className="oh-sum">
-      <span>{label}</span>
+      <span>
+        {label}
+        {month && <span className="oh-forecast-month"> for {month}</span>}
+      </span>
       <strong className={profit && value != null && value !== 0 ? (value < 0 ? "loss" : "gain") : ""}>
         {money(value)}
       </strong>
@@ -72,11 +83,14 @@ export function OwnerFinance({ hair, legal }: Partial<Reports>) {
       : t.partial
         ? "Partial costs · " + money(t.costs)
         : money(t.costs) + " in ads & sales";
-  const singleRate = !hair?.finance?.booked.length
-    ? t?.l.rate
-    : !legal?.finance?.booked.length
-      ? t?.h.rate
-      : null;
+  const month = hair && monthName(hair.today);
+  const forecastWarning = t?.unpriced
+    ? "Waiting for fees"
+    : t && (!t.h.plan || !t.l.plan)
+      ? "Forecast unavailable"
+      : t?.forecastRevenue === null
+        ? "Awaiting show rate"
+        : "";
   return (
     <section aria-label="Revenue and gross profit" className="oh-finance">
       <button
@@ -94,7 +108,7 @@ export function OwnerFinance({ hair, legal }: Partial<Reports>) {
             t?.unpriced
               ? t.unpriced + (t.unpriced === 1 ? " fee to confirm" : " fees to confirm")
               : t
-                ? t.showed + " confirmed " + (t.showed === 1 ? "show" : "shows")
+                ? t.hairShows + " Hair · " + t.legalShows + " Legal"
                 : ""
           }
           warning={!!t?.unpriced}
@@ -107,29 +121,25 @@ export function OwnerFinance({ hair, legal }: Partial<Reports>) {
           warning={!!warning || !!t?.unpriced}
         />
         <Summary
-          label="Expected revenue"
-          value={t?.expected ?? null}
+          label="Forecasted revenue"
+          month={month}
+          value={t?.forecastRevenue ?? null}
           note={
-            t
-              ? t.expected === null
-                ? "Awaiting show rate"
-                : t.booked && singleRate != null
-                  ? t.booked + (t.booked === 1 ? " booking" : " bookings") + " × " + pct(singleRate)
-                  : "From " + t.booked + " eligible " + (t.booked === 1 ? "booking" : "bookings")
-              : ""
+            forecastWarning ||
+            (t
+              ? t.remaining +
+                " left · " +
+                (t.extraSales > 0 ? "~" + quantity(t.extraSales) + " new bookings" : "no new bookings")
+              : "")
           }
+          warning={!!forecastWarning}
         />
         <Summary
-          label="Expected gross profit"
-          value={t?.expectedProfit ?? null}
+          label="Forecasted gross profit"
+          value={t?.forecastProfit ?? null}
           profit
-          note={
-            t
-              ? margin(t.expectedProfit, t.expected) ||
-                warning ||
-                (t.expected === null ? "Awaiting show rate" : "After direct costs")
-              : ""
-          }
+          note={warning || forecastWarning || (t ? money(t.forecastCosts) + " in costs" : "")}
+          warning={!!warning || !!forecastWarning}
         />
         <ChevronRight className="oh-finance-arrow" aria-hidden size={17} />
       </button>
@@ -161,12 +171,21 @@ function Row({
   );
 }
 
-function FeeMath({ name, report, target }: { name: string; report: OwnerReport; target: boolean }) {
+function FeeMath({
+  name,
+  report,
+  values,
+}: {
+  name: string;
+  report: OwnerReport;
+  values: ReturnType<typeof amounts>;
+}) {
   const f = report.finance;
-  const { rate, earned, expected } = amounts(f, report.activity, target);
+  const { rate, earned, additionalRevenue, plan, newRevenue } = values;
   const w = f.wages;
   const standard = PRICE_PER_SHOW[name === "Hair" ? "hair" : "legal"];
   const gaps = [
+    !plan && "Forecast inputs unavailable",
     w === null && "rep costs unavailable",
     w?.missingHours && w.missingHours + " h without a rate",
     w?.missingBonuses && w.missingBonuses + " unpriced booking bonuses",
@@ -185,24 +204,41 @@ function FeeMath({ name, report, target }: { name: string; report: OwnerReport; 
             : "No billable shows"}
       </p>
       <p>
-        Bookings ·{" "}
-        {!f.booked.length
-          ? "No eligible bookings"
+        Remaining ·{" "}
+        {!f.remaining.length
+          ? "No billable visits left"
           : rate == null
-            ? "No recorded show rate yet"
-            : (f.booked.length > 1 ? "(" + formula(f.booked) + ")" : formula(f.booked)) +
+            ? units(f.remaining) + " left, awaiting a show rate"
+            : (f.remaining.length > 1 ? "(" + formula(f.remaining) + ")" : formula(f.remaining)) +
               " × " +
               pct(rate) +
               " ≈ " +
-              money(expected, true)}
+              money(additionalRevenue, true)}
       </p>
-      {!!(f.freeShows || f.freeBookings || f.excludedBookings) && (
+      {!!plan && plan.bookings > 0 && (
+        <p>
+          New · ~{quantity(plan.bookings)} bookings · ~{quantity(plan.inMonth)} billable visits this month
+          {plan.fees > 0 && rate != null && (
+            <>
+              {" "}
+              · {money(plan.fees, true)} × {pct(rate)} ≈ {money(newRevenue, true)}
+            </>
+          )}
+        </p>
+      )}
+      {!!plan && rate != null && (
+        <p>
+          Forecast · {quantity(report.activity.bookings + plan.bookings)} bookings ·{" "}
+          {quantity(units(f.earned) + (units(f.remaining) + plan.inMonth) * rate)} billable shows
+        </p>
+      )}
+      {!!(f.freeShows || f.freeUpcoming || report.activity.awaiting) && (
         <p>
           Excluded ·{" "}
           {[
             f.freeShows && f.freeShows + " free " + (f.freeShows === 1 ? "show" : "shows"),
-            f.freeBookings && f.freeBookings + " free " + (f.freeBookings === 1 ? "booking" : "bookings"),
-            f.excludedBookings && f.excludedBookings + " cancelled or disqualified",
+            f.freeUpcoming && f.freeUpcoming + " free upcoming",
+            report.activity.awaiting && report.activity.awaiting + " unmarked",
           ]
             .filter(Boolean)
             .join(" · ")}
@@ -238,10 +274,15 @@ function FeeMath({ name, report, target }: { name: string; report: OwnerReport; 
 
 function FinanceDetails({ hair, legal, close }: Reports & { close: () => void }) {
   const [target, setTarget] = useState(false);
+  const [scenario, setScenario] = useState<Scenario>("weighted");
   const h = hair.finance,
     l = legal.finance;
-  const month = hair.today.slice(0, 7);
-  const t = totals({ hair, legal }, target);
+  const month = monthName(hair.today);
+  const days = monthDays(hair.today);
+  const t = totals({ hair, legal }, target, scenario);
+  const model = h.outlook;
+  const history = model?.history;
+  const pending = model?.decision === "pending";
   return (
     <Dialog
       open
@@ -253,9 +294,21 @@ function FinanceDetails({ hair, legal, close }: Reports & { close: () => void })
         <div>
           <DialogTitle>Revenue &amp; gross profit</DialogTitle>
           <DialogDescription>
-            1–{Number(hair.today.slice(-2))} {monthName(month)} · AUD before GST
+            1–{days.elapsed} {month} · Forecast to {days.total} {month} · AUD before GST
           </DialogDescription>
         </div>
+        {pending && (
+          <div className="oh-fin-controls oh-branch">
+            <strong>Bec · 22 Dec</strong>
+            <div role="group" aria-label="Bec booking scenarios">
+              {(["weighted", "continue", "pause"] as const).map((s) => (
+                <button type="button" key={s} aria-pressed={scenario === s} onClick={() => setScenario(s)}>
+                  {s === "weighted" ? "Forecast" : s === "continue" ? "1+ · continue" : "0 · pause"}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
         <div className="oh-fin-controls">
           <strong>Forecast show rate</strong>
           <div role="group" aria-label="Forecast show rate">
@@ -271,7 +324,7 @@ function FinanceDetails({ hair, legal, close }: Reports & { close: () => void })
           <table aria-label="Revenue and costs by business">
             <thead>
               <tr>
-                <th scope="col">{monthName(month)}</th>
+                <th scope="col">{month}</th>
                 <th scope="col">Hair</th>
                 <th scope="col">Legal</th>
                 <th scope="col">Total</th>
@@ -279,25 +332,31 @@ function FinanceDetails({ hair, legal, close }: Reports & { close: () => void })
             </thead>
             <tbody>
               <Row title="Revenue" hair={t.h.earned} legal={t.l.earned} />
+              <Row title="Meta ads" hair={h.ads} legal={l.ads} />
+              <Row title="Rep wages" hair={h.wages?.wages ?? null} legal={l.wages?.wages ?? null} />
+              <Row title="Booking bonuses" hair={h.wages?.bonuses ?? null} legal={l.wages?.bonuses ?? null} />
+              <Row title={t.partial ? "Known costs" : "Costs so far"} hair={t.h.costs} legal={t.l.costs} />
               <Row title="Gross profit" hair={t.h.profit} legal={t.l.profit} emphasis />
             </tbody>
             <tbody>
-              <Row title="Meta ads" hair={h.ads} legal={l.ads} />
-              <Row title="Rep hours" hair={h.wages?.wages ?? null} legal={l.wages?.wages ?? null} />
-              <Row title="Booking bonuses" hair={h.wages?.bonuses ?? null} legal={l.wages?.bonuses ?? null} />
               <Row
-                title={t.partial ? "Known costs" : "Total costs"}
-                hair={t.h.costs}
-                legal={t.l.costs}
+                title="Revenue from visits left"
+                hair={t.h.additionalRevenue}
+                legal={t.l.additionalRevenue}
+              />
+              <Row title="From new bookings" hair={t.h.newRevenue} legal={t.l.newRevenue} />
+              <Row
+                title="Forecasted revenue"
+                hair={t.h.forecastRevenue}
+                legal={t.l.forecastRevenue}
                 emphasis
               />
-            </tbody>
-            <tbody>
-              <Row title="Expected revenue" hair={t.h.expected} legal={t.l.expected} />
+              <Row title="Remaining costs" hair={t.h.additionalCosts} legal={t.l.additionalCosts} />
+              <Row title="Full-month costs" hair={t.h.forecastCosts} legal={t.l.forecastCosts} />
               <Row
-                title="Expected gross profit"
-                hair={t.h.expectedProfit}
-                legal={t.l.expectedProfit}
+                title="Forecasted gross profit"
+                hair={t.h.forecastProfit}
+                legal={t.l.forecastProfit}
                 emphasis
               />
             </tbody>
@@ -311,28 +370,77 @@ function FinanceDetails({ hair, legal, close }: Reports & { close: () => void })
               {t.earned != null &&
                 t.earned > 0 &&
                 t.profit != null &&
-                "Shows · " + margin(t.profit, t.earned)}
+                "So far · " + margin(t.profit, t.earned)}
             </span>
           )}
           <span>
-            {t.expected && t.expectedProfit != null
-              ? "Expected · " + margin(t.expectedProfit, t.expected)
+            {t.forecastRevenue && t.forecastProfit != null
+              ? "Forecast · " + margin(t.forecastProfit, t.forecastRevenue)
               : ""}
           </span>
         </div>
         <div className="oh-fin-maths">
-          <FeeMath name="Hair" report={hair} target={target} />
-          <FeeMath name="Legal" report={legal} target={target} />
+          <FeeMath name="Hair" report={hair} values={t.h} />
+          <FeeMath name="Legal" report={legal} values={t.l} />
         </div>
         <div>
-          <p>
-            Revenue counts confirmed shows this month. Expected revenue uses bookings made this month at{" "}
-            {target ? "the target show rate" : "each business’s current show rate"}. These totals overlap.
-          </p>
-          <p>
-            Gross profit = revenue − Meta ads − sales hours − booking bonuses to date. Scott Logan is
-            excluded. {t.partial && "Missing pay rates need review before gross profit can be shown."}
-          </p>
+          {model && history && (
+            <>
+              <p>
+                <b>Bec</b> · {history.booked} bookings ÷ {history.days} weekday shifts ={" "}
+                {quantity(history.booked / history.days)} per shift. {history.wins} shifts had a booking.
+              </p>
+              {pending ? (
+                <p>
+                  {scenario === "weighted"
+                    ? "The forecast uses the share of shifts with a booking over the past 60 days."
+                    : scenario === "pause"
+                      ? "Zero bookings on 22 Dec assumes a pause from 23 Dec."
+                      : "At least one booking on 22 Dec assumes Bec continues."}{" "}
+                  {model.days.length} possible workdays, excluding weekends and NSW public holidays. Nina
+                  expected 11 Jan.
+                </p>
+              ) : (
+                <p>
+                  {model.decision === "pause"
+                    ? "Assumes Hair ads and sales pause until Nina’s expected return on 11 Jan."
+                    : "Assumes Bec continues until Nina’s expected return on 11 Jan."}
+                </p>
+              )}
+            </>
+          )}
+          {t.h.plan && t.l.plan && (
+            <p>
+              <b>Remaining costs</b> · {money(t.h.plan.ads + t.l.plan.ads, true)} ads +{" "}
+              {money(t.h.plan.wages + t.l.plan.wages, true)} wages +{" "}
+              {money(t.h.plan.bonuses + t.l.plan.bonuses, true)} bonuses.
+            </p>
+          )}
+          <details className="oh-method">
+            <summary>How the forecast works</summary>
+            <p>
+              Forecasted revenue = revenue earned + remaining and projected new visits in {month} at{" "}
+              {target
+                ? "75%"
+                : "each business’s current show rate, using recent results if there are none this month"}
+              . Past unmarked visits stay out.
+            </p>
+            <p>
+              New Hair visits use booking delays and available clinic slots. Sales workdays exclude weekends
+              and NSW public holidays. Legal uses this month’s weekday pace.
+            </p>
+            {model && (
+              <p>
+                Hair ad spend uses {money(model.adDaily, true)} per day based on the last week or the restart
+                period. The forecast allows ads to run on non-working days until a planned pause. No ads or
+                rosters are changed.
+              </p>
+            )}
+            <p>
+              Gross profit = revenue − ads − rep wages − booking bonuses. Scott Logan is excluded.{" "}
+              {t.partial && "Missing pay rates need review before gross profit can be shown."}
+            </p>
+          </details>
         </div>
       </DialogContent>
     </Dialog>

@@ -1,3 +1,5 @@
+import { readCalendar } from "./owner-capacity.server";
+import { historyStart, project } from "./owner-outlook";
 import { clinicPrice, firmPrice, feesForMonth } from "./owner-finance";
 import { hairLabour, legalLabour } from "./owner-labour";
 import { hairPay, legalPay } from "./owner-costs.server";
@@ -102,7 +104,7 @@ async function appointments(biz: Biz, since: string, from: string, today: string
         db
           .from("clinic_appointments")
           .select(
-            "id,lead_id,patient_name,clinic_id,booked_at,appointment_date,appointment_time,outcome,disqualified_at,is_free_trial",
+            "id,lead_id,patient_name,clinic_id,booking_rep_id,consultation_duration_minutes,booked_at,appointment_date,appointment_time,outcome,disqualified_at,is_free_trial",
           )
           .or(`booked_at.gte.${since},appointment_date.gte.${from}`)
           .order("id")
@@ -279,24 +281,50 @@ export async function ownerReport(biz: Biz): Promise<OwnerReport> {
   const from = today.slice(0, 7) + "-01",
     since = sydneyMidnight(from),
     until = now.toISOString();
-  const [visits, cohort, calls, spend, settings, hairHours, legalHours] = await Promise.all([
-    appointments(biz, since, from, today),
-    optional("leads", enquiries(biz, since, until)),
-    optional("calls", dials(biz, since, until)),
-    optional("ads", ads(biz, from, today)),
-    optional("goals", db.from("app_settings").select("value").eq("key", GOALS_SETTING_KEY).maybeSingle()),
-    biz === "hair" ? optional("hair pay", hairPay(from, today)) : null,
-    biz === "legal" ? optional("legal pay", legalPay(from, today, since, until)) : null,
-  ]);
-  const real = classifyVisits(
+  const start = historyStart(today);
+  const [visits, cohort, calls, spend, settings, hairHours, legalHours, calendar, attribution] =
+    await Promise.all([
+      appointments(biz, biz === "hair" ? sydneyMidnight(start) : since, from, today),
+      optional("leads", enquiries(biz, since, until)),
+      optional("calls", dials(biz, since, until)),
+      optional("ads", ads(biz, from, today)),
+      optional("goals", db.from("app_settings").select("value").eq("key", GOALS_SETTING_KEY).maybeSingle()),
+      biz === "hair" ? optional("hair pay", hairPay(start, today)) : null,
+      biz === "legal" ? optional("legal pay", legalPay(from, today, since, until)) : null,
+      biz === "hair" ? optional("clinic capacity", readCalendar(today)) : null,
+      biz === "hair"
+        ? optional(
+            "booking attribution",
+            collectPages((a, b) =>
+              db
+                .from("booking_rep_attribution")
+                .select("appointment_id,rep_id")
+                .gte("booked_date", start)
+                .lte("booked_date", today)
+                .order("appointment_id")
+                .range(a, b),
+            ),
+          )
+        : null,
+    ]);
+  const history = classifyVisits(
     visits.filter((v) => !cohort?.examples.has(v.lead_id ?? "")),
     today,
     now,
   );
+  const real = history.filter(
+    (v) =>
+      (v.day && v.day >= from) ||
+      (v.booked && v.booked >= from) ||
+      (biz === "legal" && v.day?.startsWith(String(LEGAL_GOAL_YEAR))),
+  );
   const results = activity(biz, real, today);
   const reportAds = spend && cohort ? marketing(biz, spend.feed, cohort.leads, real, spend.through) : null;
   const wages = hairHours
-    ? hairLabour(hairHours, results.activity.bookings)
+    ? hairLabour(
+        hairHours.filter((s) => s.work_date >= from),
+        results.activity.bookings,
+      )
     : legalHours
       ? legalLabour(
           legalHours.calls,
@@ -306,11 +334,28 @@ export async function ownerReport(biz: Biz): Promise<OwnerReport> {
           legalHours.excluded,
         )
       : null;
+  const outlook = await optional(
+    "month forecast",
+    (async () => {
+      if (!wages || !spend || (biz === "hair" && (!calendar || !hairHours))) return null;
+      const repByVisit = new Map(attribution?.map((r) => [r.appointment_id, r.rep_id]));
+      return project({
+        today,
+        business: biz,
+        visits: history.map((v) => ({ ...v, booking_rep_id: v.booking_rep_id ?? repByVisit.get(v.id) })),
+        sales: wages,
+        spend: spend.feed.delivery,
+        shifts: hairHours ?? [],
+        capacity: calendar?.(visits) ?? null,
+      });
+    })(),
+  );
   return {
     today,
     ...results,
     finance: {
       ...feesForMonth(biz, real, today),
+      outlook,
       wages,
       ads: reportAds && reportAds.through === today ? Math.round(reportAds.spend * 100) : null,
     },

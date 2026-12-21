@@ -22,6 +22,15 @@ for (const [k, value] of Object.entries(env))
 const { createRoot } = await import("react-dom/client");
 const { OwnerView } = await import("./OwnerView");
 const now = new Date("2026-12-21T03:00:00Z");
+const projection = (wages: number) => ({
+  decision: "regular" as const,
+  history: null,
+  days: [],
+  adDaily: 0,
+  ninaDays: 0,
+  priorRate: null,
+  weighted: { fees: 0, bookings: 0, inMonth: 0, ads: 0, wages, bonuses: 0 },
+});
 const report: OwnerReport = {
   today: "2026-12-21",
   activity: {
@@ -34,15 +43,15 @@ const report: OwnerReport = {
     dailyBookings: [15],
   },
   finance: {
+    outlook: projection(145238),
     earned: [{ count: 8, cents: 80000 }],
-    booked: [{ count: 15, cents: 80000 }],
+    remaining: [{ count: 2, cents: 80000 }],
     firmRateShows: 0,
     listRateShows: 0,
     standardRateShows: 0,
     unpricedShows: 0,
     freeShows: 0,
-    freeBookings: 0,
-    excludedBookings: 0,
+    freeUpcoming: 0,
     wages: { wages: 50000, bonuses: 75000, missingHours: 0, missingBonuses: 0, unassignedCalls: 0 },
     ads: 180000,
   },
@@ -67,14 +76,24 @@ const legal = {
   ...report,
   finance: {
     ...report.finance,
+    outlook: projection(190),
     earned: [{ count: 4, cents: 185000 }],
-    booked: [],
+    remaining: [],
     ads: 0,
     wages: { ...report.finance.wages!, wages: 400, bonuses: 0 },
   },
   marketing: null,
   sales: null,
-  activity: { ...report.activity, shows: 4, missed: 0, bookings: 0, dailyBookings: [0], dailyShows: [4] },
+  activity: {
+    ...report.activity,
+    shows: 4,
+    missed: 0,
+    bookings: 0,
+    upcoming: 0,
+    awaiting: 0,
+    dailyBookings: [0],
+    dailyShows: [4],
+  },
 };
 let host: HTMLDivElement, root: ReturnType<typeof createRoot>;
 beforeEach(() => {
@@ -171,29 +190,33 @@ test("financial summary totals and target comparison stay separate", async () =>
   expect([...host.querySelectorAll(".oh-sum > span:first-child")].map((el) => el.textContent)).toEqual([
     "Revenue",
     "Gross profit",
-    "Expected revenue",
-    "Expected gross profit",
+    "Forecasted revenue for December",
+    "Forecasted gross profit",
   ]);
-  expect(host.querySelector(".oh-summary")?.textContent).toContain("12 confirmed shows");
+  expect(host.querySelector(".oh-summary")?.textContent).toContain("8 Hair · 4 Legal");
   expect([...host.querySelectorAll(".oh-sum strong")].map((el) => el.textContent)).toEqual([
     "$13,800",
     "$10,746",
-    "$9,600",
-    "$6,546",
+    "$15,080",
+    "$10,572",
   ]);
   await click("Revenue and gross profit breakdown");
   const dialog = document.querySelector('[role="dialog"]')!;
-  expect(dialog.textContent).toContain("15 × $800 × 80% ≈ $9,600.00");
+  expect(dialog.textContent).toContain("2 × $800 × 80% ≈ $1,280.00");
+  expect(dialog.textContent).toContain("Forecast to 31 December");
+  expect(dialog.textContent).toContain("3 unmarked");
+  expect(dialog.textContent).toContain("$4,508.28");
+  expect(dialog.textContent).toContain("$10,571.72");
   const target = dialog.querySelectorAll<HTMLButtonElement>('[role="group"] button')[1];
   expect(dialog.textContent).not.toContain("Est.");
   const currentFigures = () =>
-    [...dialog.querySelectorAll("tbody tr")].slice(0, 2).map((row) => row.textContent);
+    [...dialog.querySelectorAll("tbody tr")].slice(0, 6).map((row) => row.textContent);
   const before = currentFigures();
   await act(async () => target.click());
   expect(currentFigures()).toEqual(before);
-  expect(dialog.textContent).toContain("15 × $800 × 75% ≈ $9,000.00");
-  expect(dialog.textContent).toContain("$5,946.00");
-  expect(host.querySelectorAll(".oh-sum strong")[2]?.textContent).toBe("$9,600");
+  expect(dialog.textContent).toContain("2 × $800 × 75% ≈ $1,200.00");
+  expect(dialog.textContent).toContain("$10,491.72");
+  expect(host.querySelectorAll(".oh-sum strong")[2]?.textContent).toBe("$15,080");
 });
 
 test("no fabricated combined earnings if a source fails, missing payroll is visible", async () => {
@@ -209,7 +232,7 @@ test("no fabricated combined earnings if a source fails, missing payroll is visi
   expect([...host.querySelectorAll(".oh-sum strong")].map((el) => el.textContent)).toEqual([
     "$13,800",
     "—",
-    "$9,600",
+    "$15,080",
     "—",
   ]);
   await click("Revenue and gross profit breakdown");
@@ -223,4 +246,31 @@ test("limits dashboard costs to ads and sales and has no cost editor", async () 
   expect(dialog.textContent).toContain("Scott Logan is excluded");
   expect(dialog.textContent).not.toMatch(/Other direct costs|Edit other costs/);
   expect(dialog.querySelector("form")).toBeNull();
+});
+
+test("Bec's pause scenario keeps the confirmed and already scheduled figures intact", async () => {
+  const base = projection(0);
+  const outlook = {
+    ...base,
+    decision: "pending" as const,
+    history: { days: 13, booked: 13, wins: 9 },
+    weighted: { ...base.weighted, ads: 50000, fees: 80000, inMonth: 1, bookings: 3 },
+    continue: { ...base.weighted, ads: 100000, fees: 160000, inMonth: 2, bookings: 6 },
+    pause: { ...base.weighted, ads: 10000 },
+  };
+  await render({ hair: { ...report, finance: { ...report.finance, outlook } } });
+  await click("Revenue and gross profit breakdown");
+  const dialog = document.querySelector('[role="dialog"]')!;
+  const choices = dialog.querySelectorAll<HTMLButtonElement>('[aria-label="Bec booking scenarios"] button');
+  const actual = () => [...dialog.querySelectorAll("tbody tr")].slice(0, 7).map((t) => t.textContent);
+  const start = actual();
+  expect(dialog.textContent).toContain("$15,720.00");
+  await act(async () => choices[1].click());
+  expect(actual()).toEqual(start);
+  expect(dialog.textContent).toContain("$16,360.00");
+  await act(async () => choices[2].click());
+  expect(actual()).toEqual(start);
+  expect(dialog.textContent).toContain("$15,080.00");
+  expect(dialog.textContent).toContain("$11,924.10");
+  expect(host.querySelectorAll(".oh-sum strong")[2]?.textContent).toBe("$15,720");
 });

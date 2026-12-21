@@ -74,7 +74,7 @@ describe("owner home", () => {
       visit("futureBooking", { booked_at: "2026-12-21T03:01:00Z" }),
     );
     const { activity: a } = activity("hair", rows, today);
-    expect(a).toMatchObject({ shows: 1, missed: 1, upcoming: 1, awaiting: 1, bookings: 6 });
+    expect(a).toMatchObject({ shows: 1, missed: 1, upcoming: 0, awaiting: 1, bookings: 6 });
     expect(a.dailyBookings[0]).toBe(1);
     expect(a.dailyShows[10]).toBe(1);
     expect(a.dailyBookings.reduce((x, y) => x + y, 0)).toBe(a.bookings);
@@ -83,10 +83,15 @@ describe("owner home", () => {
   it("respects the clinic's time zone and keeps unknown times out today", () => {
     const rows = visits(
       visit("earlier", { appointment_date: today, appointment_time: "12:30pm" }),
-      visit("perth", { appointment_date: today, appointment_time: "12:30:00", zone: "Australia/Perth" }),
+      visit("perth", {
+        appointment_date: today,
+        appointment_time: "12:30:00",
+        zone: "Australia/Perth",
+        outcome: null,
+      }),
       visit("missing", { appointment_date: today, appointment_time: null }),
     );
-    expect(activity("hair", rows, today).activity).toMatchObject({ shows: 1, upcoming: 2 });
+    expect(activity("hair", rows, today).activity).toMatchObject({ shows: 1, upcoming: 1 });
   });
   it("deduplicates only eligible repeated Legal misses per firm and lead", () => {
     const miss = { firm_id: "f", lead_id: "l", outcome: null, status: "no_show" };
@@ -102,7 +107,7 @@ describe("owner home", () => {
       bookings: 6,
       shows: 1,
       missed: 2,
-      upcoming: 1,
+      upcoming: 0,
     });
   });
   it("weights overall show rate by recorded outcomes", () => {
@@ -223,17 +228,27 @@ it("keeps inbound calls, unknown call states and failed or queued dials out of t
   });
 });
 
+import { monthCalendar, project, salesDay, type Shift, type Outlook } from "./owner-outlook";
 import { add, amounts, feesForMonth, clinicPrice, firmPrice, type Finance } from "./owner-finance";
 import { hairLabour, legalLabour } from "./owner-labour";
 
 describe("owner revenue and gross profit", () => {
-  const a = { ...activity("hair", [], today).activity, bookings: 53, shows: 29, missed: 11 };
+  const a = { ...activity("hair", [], today).activity, bookings: 53, shows: 29, missed: 11, upcoming: 13 };
+  const outlook = (wages: number): Outlook => ({
+    decision: "regular",
+    history: null,
+    days: [],
+    adDaily: 0,
+    ninaDays: 0,
+    priorRate: null,
+    weighted: { fees: 0, bookings: 0, inMonth: 0, ads: 0, wages, bonuses: 0 },
+  });
   const f: Finance = {
+    outlook: outlook(553150),
     earned: [{ count: 29, cents: 80000 }],
-    booked: [{ count: 53, cents: 80000 }],
+    remaining: [{ count: 13, cents: 80000 }],
     freeShows: 0,
-    freeBookings: 0,
-    excludedBookings: 0,
+    freeUpcoming: 0,
     firmRateShows: 0,
     listRateShows: 0,
     standardRateShows: 0,
@@ -241,36 +256,66 @@ describe("owner revenue and gross profit", () => {
     wages: { wages: 239612, bonuses: 265000, missingHours: 0, missingBonuses: 0, unassignedCalls: 0 },
     ads: 657003,
   };
-  it("models 53 bookings at 29/40 without rounding shows, adding delivered fees or double counting costs", () => {
-    expect(amounts(f, a)).toMatchObject({
+  it("adds only remaining appointment revenue to confirmed shows and forecasts costs to month end", () => {
+    const hair = amounts(f, a);
+    expect(hair).toMatchObject({
       rate: 0.725,
       earned: 2320000,
-      expected: 3074000,
+      additionalRevenue: 754000,
+      forecastRevenue: 3074000,
       costs: 1161615,
+      additionalCosts: 553150,
+      forecastCosts: 1714765,
       profit: 1158385,
-      expectedProfit: 1912385,
+      forecastProfit: 1359235,
       partial: false,
     });
+    expect(amounts(f, { ...a, bookings: 90 })).toEqual(hair);
     expect(amounts(f, a, true)).toMatchObject({
       rate: 0.75,
       earned: 2320000,
-      expected: 3180000,
-      expectedProfit: 2018385,
+      forecastRevenue: 3100000,
+      forecastProfit: 1385235,
     });
+    const legal = amounts(
+      {
+        ...f,
+        outlook: outlook(200),
+        earned: [{ count: 4, cents: 185000 }],
+        remaining: [],
+        ads: 0,
+        wages: { ...f.wages!, wages: 420, bonuses: 0 },
+      },
+      { ...a, shows: 4, missed: 0, bookings: 0, upcoming: 0 },
+    );
+    expect(legal.forecastRevenue).toBe(740000);
+    expect(add(hair.earned, legal.earned)).toBe(3060000);
+    expect(add(hair.forecastRevenue, legal.forecastRevenue)).toBe(3814000);
+    expect(add(hair.forecastProfit, legal.forecastProfit)).toBe(2098615);
   });
-  it("keeps day-of-visit revenue separate from booking-month volume, including across New Year", () => {
+  it("only prices open, future visits this month regardless of when they were booked", () => {
+    const later = { appointment_date: "2026-12-29", outcome: null };
     const rows = visits(
       visit("a", { booked_at: "2026-11-20T00:00:00Z", feeCents: 100000 }),
-      visit("b", { appointment_date: "2027-01-05", feeCents: 185000 }),
-      visit("c", { appointment_date: today, appointment_time: "6pm", feeCents: 180000 }),
+      visit("b", { ...later, appointment_date: "2027-01-05", feeCents: 185000 }),
+      visit("c", { appointment_date: today, appointment_time: "6pm", outcome: null, feeCents: 180000 }),
       visit("d", { outcome: "no_show", feeCents: 185000 }),
       visit("e", { outcome: null, feeCents: 185000 }),
       visit("f", { free: true }),
-      visit("g", { disqualified_at: "2026-12-10T00:00:00Z" }),
-      visit("h", { status: "cancelled" }),
+      visit("g", { ...later, disqualified_at: "2026-12-10T00:00:00Z" }),
+      visit("h", { ...later, status: "cancelled" }),
       visit("i", { feeCents: 0 }),
       visit("j"),
       visit("j"),
+      visit("old-booking", { ...later, booked_at: "2026-11-20T00:00:00Z", feeCents: 185000 }),
+      visit("old-booking", { ...later, booked_at: "2026-11-20T00:00:00Z", feeCents: 185000 }),
+      visit("free", { ...later, free: true }),
+      visit("early-miss", { ...later, outcome: "no_show" }),
+      visit("early-show", { ...later, outcome: "show" }),
+      visit("no-time", { ...later, appointment_date: today, appointment_time: null }),
+      visit("bad-time", { ...later, appointment_date: today, appointment_time: "invalid" }),
+      visit("earlier", { ...later, appointment_date: today, appointment_time: "10:30am" }),
+      visit("no-day", { ...later, appointment_date: null }),
     );
     expect(feesForMonth("legal", rows, today)).toEqual({
       earned: [
@@ -278,29 +323,69 @@ describe("owner revenue and gross profit", () => {
         { count: 1, cents: 185000 },
       ],
       freeShows: 2,
-      freeBookings: 2,
+      freeUpcoming: 1,
       firmRateShows: 0,
       listRateShows: 0,
       standardRateShows: 1,
       unpricedShows: 0,
-      excludedBookings: 2,
-      booked: [
-        { count: 4, cents: 185000 },
+      remaining: [
         { count: 1, cents: 180000 },
+        { count: 1, cents: 185000 },
       ],
+    });
+    expect(activity("legal", rows, today).activity).toMatchObject({ upcoming: 3, awaiting: 2 });
+  });
+  it("moves a visit out of the forecast exactly once when its result is recorded", () => {
+    const total = (day: string, outcome: string | null) => {
+      const rows = visits(
+        visit("served"),
+        visit("miss", { outcome: "no_show" }),
+        visit("next", { appointment_date: day, outcome }),
+      );
+      return amounts({ ...f, ...feesForMonth("hair", rows, today) }, activity("hair", rows, today).activity);
+    };
+    expect(total("2026-12-24", null)).toMatchObject({ earned: 80000, forecastRevenue: 120000 });
+    expect(total("2026-12-20", null)).toMatchObject({ earned: 80000, forecastRevenue: 80000 });
+    expect(total("2026-12-20", "show")).toMatchObject({ earned: 160000, forecastRevenue: 160000 });
+    expect(total("2026-12-20", "no_show")).toMatchObject({ earned: 80000, forecastRevenue: 80000 });
+  });
+  it("uses the Sydney calendar including leap years and stops extending costs at month end", () => {
+    expect(monthCalendar("2028-02-28").length).toBe(29);
+    for (const date of ["2026-12-31", "2027-04-30", "2028-02-29"]) {
+      const plan = project({
+        business: "legal",
+        today: date,
+        visits: [],
+        sales: f.wages!,
+        spend: [],
+        shifts: [],
+        capacity: null,
+      });
+      const actual = amounts({ ...f, remaining: [], outlook: plan }, a);
+      expect(actual.additionalCosts).toBe(0);
+      expect(actual.forecastProfit).toBe(actual.profit);
+    }
+  });
+  it("keeps actuals visible if the forecast source fails", () => {
+    expect(amounts({ ...f, outlook: null }, a)).toMatchObject({
+      earned: 2320000,
+      profit: 1158385,
+      forecastRevenue: null,
+      forecastProfit: null,
     });
   });
   it("keeps legitimate zeros, losses and missing inputs distinct", () => {
-    expect(amounts({ ...f, earned: [] }, a).profit).toBe(-1161615);
-    expect(amounts(f, { ...a, shows: 0 }).expected).toBe(0);
-    expect(amounts(f, { ...a, shows: 0, missed: 0 }).expected).toBeNull();
-    expect(amounts({ ...f, booked: [] }, { ...a, shows: 0, missed: 0 }).expected).toBe(0);
+    const empty = { ...f, earned: [] };
+    expect(amounts(empty, a).profit).toBe(-1161615);
+    expect(amounts(empty, { ...a, shows: 0 }).forecastRevenue).toBe(0);
+    expect(amounts(empty, { ...a, shows: 0, missed: 0 }).forecastRevenue).toBeNull();
+    expect(amounts({ ...empty, remaining: [] }, { ...a, shows: 0, missed: 0 }).forecastRevenue).toBe(0);
     expect(add(null, 1000)).toBeNull();
     for (const key of ["ads", "wages"] as const)
       expect(amounts({ ...f, [key]: null }, a)).toMatchObject({
         profit: null,
-        expectedProfit: null,
-        expected: 3074000,
+        forecastProfit: null,
+        forecastRevenue: 3074000,
       });
   });
   it("finds paid clinic slots after free trials and falls back to the listed rate", () => {
@@ -374,7 +459,7 @@ describe("owner revenue and gross profit", () => {
     expect(amounts({ ...f, ...fees }, a)).toMatchObject({
       earned: null,
       profit: null,
-      expected: Math.round(156667 * 0.725),
+      forecastRevenue: null,
     });
   });
   it("prices recorded Hair shifts only once and flags missing hours and unmatched bonuses", () => {
@@ -459,4 +544,116 @@ it("excludes only Scott Logan from hourly and bonus costs without flagging his b
     new Set(["s"]),
   );
   expect(legal).toEqual({ wages: 0, bonuses: 7000, missingHours: 0, missingBonuses: 0, unassignedCalls: 0 });
+});
+
+describe("Holiday forecast", () => {
+  const shift = (work_date: string, bookings: number, name = "Bec Oconnell"): Shift => ({
+    rep_name: name,
+    rep_id: name,
+    work_date,
+    effective_hours: 3,
+    hourly_rate: 35,
+    booking_bonus: 50,
+    bookings,
+  });
+  const shifts = [
+    shift("2026-12-01", 2),
+    shift("2026-12-02", 0),
+    shift("2026-12-05", 5),
+    shift("2026-12-03", 10, "Nina Sinclair"),
+    shift("2026-12-03", 30, "Scott Logan"),
+  ];
+  const sales = { wages: 10000, bonuses: 20000, missingHours: 0, missingBonuses: 0, unassignedCalls: 0 };
+  const sample = visits(
+    visit("rep", {
+      clinic_id: "h",
+      booking_rep_id: "Bec Oconnell",
+      booked_at: "2026-12-01T00:00:00Z",
+      appointment_date: "2026-12-03",
+    }),
+  );
+  const capacity = new Map([
+    [
+      "h",
+      {
+        price: 80000,
+        slots: new Map([
+          ["2026-12-24", 5],
+          ["2026-12-30", 10],
+        ]),
+      },
+    ],
+  ]);
+  const inputs = {
+    today,
+    business: "hair" as const,
+    visits: sample,
+    shifts,
+    capacity,
+    sales,
+    spend: [
+      { day: "2026-12-20", spend: 70000 },
+      { day: today, spend: 80000 },
+    ],
+  };
+  it("weights a zero day with a positive day, never uses Nina's December rate or pays for a holiday", () => {
+    const model = project(inputs)!;
+    expect(model.decision).toBe("pending");
+    expect(model.days.map((x) => x.slice(-2))).toEqual(["22", "23", "24", "29", "30", "31"]);
+    expect(model.history).toEqual({ days: 2, booked: 2, wins: 1 });
+    expect(model.continue).toMatchObject({
+      ads: 100000,
+      wages: 63000,
+      bonuses: 35000,
+      bookings: 7,
+      inMonth: 4,
+      fees: 320000,
+    });
+    expect(model.pause).toMatchObject({ ads: 10000, wages: 10500, bonuses: 0, bookings: 0, fees: 0 });
+    expect(model.weighted).toMatchObject({
+      ads: 55000,
+      wages: 36750,
+      bonuses: 17500,
+      bookings: 3.5,
+      fees: 160000,
+    });
+    expect(salesDay("2027-01-01")).toBe(false);
+  });
+  it("respects slot capacity, actual dates, and never creates revenue for sold out clinics", () => {
+    expect(project({ ...inputs, capacity: new Map() })?.weighted.fees).toBe(0);
+    expect(
+      project({
+        ...inputs,
+        capacity: new Map([["h", { price: 80000, slots: new Map([["2026-12-24", 1]]) }]]),
+      })?.continue?.fees,
+    ).toBe(80000);
+  });
+  it("only a real Bec booking on 22 December keeps the forecast running and actuals replace the trial day", () => {
+    const on = "2026-12-22";
+    const after = "2026-12-23";
+    const result = (rep: string) =>
+      classifyVisits(
+        [
+          visit("x", {
+            booked_at: on + "T00:00:00Z",
+            booking_rep_id: rep,
+            appointment_date: "2027-01-07",
+            outcome: null,
+          }),
+        ],
+        after,
+        new Date(after + "T02:00Z"),
+      );
+    expect(project({ ...inputs, today: on })?.decision).toBe("pending");
+    expect(project({ ...inputs, today: after, visits: result("Nina Sinclair") })?.decision).toBe("pause");
+    expect(project({ ...inputs, today: after })?.weighted).toMatchObject({ bookings: 0, ads: 0, wages: 0 });
+    expect(project({ ...inputs, today: after, visits: result("Bec Oconnell") })?.weighted.bookings).toBe(4);
+    const jan = project({ ...inputs, today: "2027-01-03" })!;
+    expect(jan.decision).toBe("pause");
+    expect(jan.ninaDays).toBe(14);
+    expect(jan.weighted.bookings).toBe(140);
+    const restart = project({ ...inputs, today: "2027-01-11" })!;
+    expect(restart.adDaily).toBe(Math.round(150000 / 7));
+    expect(restart.weighted.ads).toBe(Math.round((150000 * 20) / 7));
+  });
 });

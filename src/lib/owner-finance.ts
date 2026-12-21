@@ -1,4 +1,5 @@
 import { ALLOWED_SHOW_RATE, PRICE_PER_SHOW, showRate, type Biz, type MonthActivity } from "./owner-dashboard";
+import type { Outlook, Scenario } from "./owner-outlook";
 import type { classifyVisits } from "./owner-metrics";
 import { isCountedPack } from "@/legal/lib/firm-portal-credits";
 
@@ -14,14 +15,14 @@ export type Labour = {
 export type FeeGroup = { cents: number; count: number };
 export type Finance = {
   earned: FeeGroup[];
-  booked: FeeGroup[];
+  outlook: Outlook | null;
+  remaining: FeeGroup[];
   firmRateShows: number;
   listRateShows: number;
   standardRateShows: number;
   unpricedShows: number;
   freeShows: number;
-  excludedBookings: number;
-  freeBookings: number;
+  freeUpcoming: number;
   wages: Labour | null;
   ads: number | null;
 };
@@ -32,24 +33,40 @@ export const add = (...values: Amount[]): Amount =>
 const valueOf = (fees: FeeGroup[]) => fees.reduce((total, row) => total + row.count * row.cents, 0);
 export const units = (fees: FeeGroup[]) => fees.reduce((total, row) => total + row.count, 0);
 
-export function amounts(f: Finance, a: MonthActivity, useTarget = false) {
-  const observed = showRate(a.shows, a.missed);
-  const rate = useTarget ? ALLOWED_SHOW_RATE : observed;
+export function monthDays(today: string) {
+  // Use the report's Sydney date, independent of the viewer's time zone.
+  const [year, month, elapsed] = today.split("-").map(Number);
+  const total = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  return { elapsed, total, left: total - elapsed };
+}
+
+export function amounts(f: Finance, a: MonthActivity, useTarget = false, scenario: Scenario = "weighted") {
+  const plan = f.outlook?.[scenario] ?? f.outlook?.weighted;
+  const rate = useTarget ? ALLOWED_SHOW_RATE : (showRate(a.shows, a.missed) ?? f.outlook?.priorRate ?? null);
   const earned = f.unpricedShows ? null : valueOf(f.earned);
-  const totalFees = valueOf(f.booked);
-  // A scenario for the entire booking cohort, including later visit dates.
-  // Never add this to attendance-date revenue, or round to a whole patient.
-  const expected = !totalFees ? 0 : rate === null ? null : Math.round(totalFees * rate);
+  const openFees = valueOf(f.remaining);
+  // Weight only the remaining billable visits. Do not round expected attendees.
+  const additionalRevenue = !openFees ? 0 : rate === null ? null : Math.round(openFees * rate);
+  const newRevenue = !plan ? null : !plan.fees ? 0 : rate === null ? null : Math.round(plan.fees * rate);
+  const forecastRevenue = add(earned, additionalRevenue, newRevenue);
   const costs = add(f.ads, f.wages?.wages ?? null, f.wages?.bonuses ?? null);
   const partial = !!f.wages && !!(f.wages.missingHours || f.wages.missingBonuses || f.wages.unassignedCalls);
+  const additionalCosts = !plan || costs === null || partial ? null : plan.ads + plan.wages + plan.bonuses;
+  const forecastCosts = add(costs, additionalCosts);
   return {
     rate,
+    plan,
+    newRevenue,
     earned,
-    expected,
+    additionalRevenue,
+    forecastRevenue,
     costs,
+    additionalCosts,
+    forecastCosts,
     partial,
     profit: costs === null || earned === null || partial ? null : earned - costs,
-    expectedProfit: costs === null || expected === null || partial ? null : expected - costs,
+    forecastProfit:
+      forecastCosts === null || forecastRevenue === null ? null : forecastRevenue - forecastCosts,
   };
 }
 
@@ -57,7 +74,7 @@ type Visits = ReturnType<typeof classifyVisits>;
 export function feesForMonth(biz: Biz, rows: Visits, today: string) {
   const month = today.slice(0, 7);
   const earned: FeeGroup[] = [],
-    booked: FeeGroup[] = [];
+    remaining: FeeGroup[] = [];
   const include = (groups: FeeGroup[], cents: number) => {
     const row = groups.find((g) => g.cents === cents);
     if (row) row.count++;
@@ -68,11 +85,12 @@ export function feesForMonth(biz: Biz, rows: Visits, today: string) {
     standardRateShows = 0,
     unpricedShows = 0,
     freeShows = 0,
-    excludedBookings = 0,
-    freeBookings = 0;
+    freeUpcoming = 0;
   for (const v of rows) {
+    // Both groups use the appointment date. Booking creation only drives sales volume.
+    if (!v.day?.startsWith(month)) continue;
     const fee = v.free ? 0 : (v.feeCents ?? PRICE_PER_SHOW[biz] * 100);
-    if (v.due && v.day?.startsWith(month) && v.state === "attended") {
+    if (v.due && v.state === "attended") {
       // A weighted pack price is useful for a forecast, never for a delivered show.
       if (!v.free && v.feeSource === "mixed") unpricedShows++;
       else if (fee === 0) freeShows++;
@@ -82,23 +100,20 @@ export function feesForMonth(biz: Biz, rows: Visits, today: string) {
         else if (v.feeSource === "firm") firmRateShows++;
         else if (v.feeSource === "list") listRateShows++;
       }
-    }
-    if (v.booked?.startsWith(month) && v.booked <= today) {
-      if (v.state === "excluded") excludedBookings++;
-      else if (fee === 0) freeBookings++;
-      else include(booked, fee);
+    } else if (v.upcoming) {
+      if (fee === 0) freeUpcoming++;
+      else include(remaining, fee);
     }
   }
   return {
     earned,
-    booked,
+    remaining,
     firmRateShows,
     listRateShows,
     standardRateShows,
     unpricedShows,
     freeShows,
-    excludedBookings,
-    freeBookings,
+    freeUpcoming,
   };
 }
 

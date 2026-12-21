@@ -830,6 +830,11 @@
   letter-spacing: -0.012em;
   color: #37455c;
 }
+@container (max-width:1230px) {
+  .oh-forecast-month {
+    display: none;
+  }
+}
 .oh-sum + .oh-sum:before {
   content: "";
   position: absolute;
@@ -864,9 +869,9 @@
   font-weight: 590;
 }
 .oh-dialog.oh-money-dialog {
-  width: min(710px, calc(100vw - 20px));
+  width: min(760px, calc(100vw - 20px));
   max-width: none;
-  gap: 14px;
+  gap: 10px;
   grid-template-columns: minmax(0, 1fr);
 }
 .oh-fin-controls,
@@ -896,7 +901,15 @@
   color: var(--oh-blue);
   box-shadow: 0 1px 4px #14203918;
 }
+.oh-method summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--oh-blue);
+  padding-top: 5px;
+}
 .oh-fin-table {
+  min-height: min-content;
   overflow-x: auto;
 }
 .oh-fin-table table {
@@ -908,7 +921,7 @@
 .oh-fin-table :is(th, td) {
   white-space: nowrap;
   text-align: right;
-  padding: 7px 9px;
+  padding: 5px 9px;
 }
 .oh-fin-table th:first-child {
   text-align: left;
@@ -1100,6 +1113,9 @@
   }
   .oh-fin-table td {
     overflow-wrap: anywhere;
+  }
+  .oh-branch {
+    flex-wrap: wrap;
   }
   .oh-fin-controls {
     font-size: 12px;

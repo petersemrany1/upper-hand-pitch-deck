@@ -8,7 +8,9 @@ export async function hairPay(from: string, today: string) {
   return collectPages((a, b) =>
     db
       .rpc("rep_hours_report", { p_from: from, p_to: today })
-      .select("rep_id,rep_name,work_date,effective_hours,hourly_cost,bookings,bonus_cost")
+      .select(
+        "rep_id,rep_name,work_date,effective_hours,hourly_cost,bookings,bonus_cost,hourly_rate,booking_bonus",
+      )
       .order("work_date")
       .order("rep_id")
       .range(a, b),

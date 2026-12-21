@@ -20,6 +20,8 @@ export type Visit = {
   appointment_date: string | null;
   appointment_time: string | null;
   firm_id?: string | null;
+  clinic_id?: string;
+  consultation_duration_minutes?: number;
   status: string;
   outcome: string | null;
   disqualified_at: string | null;
@@ -50,14 +52,18 @@ export function classifyVisits(visits: Visit[], today: string, now: Date) {
       // Appointment dates and times are local to the clinic or firm. On the
       // boundary a missing clock cannot prove that a visit has happened.
       let due = !!day && day < today;
-      if (day && day === today) {
+      let later = !!day && day > today;
+      if (day === today && v.appointment_time) {
         try {
-          due = !!v.appointment_time && localInstant(day, v.appointment_time, v.zone ?? APP_TIMEZONE) < now;
+          const time = localInstant(day, v.appointment_time, v.zone ?? APP_TIMEZONE);
+          due = time < now;
+          later = time >= now;
         } catch {
-          due = false;
+          // A missing or invalid time today proves neither attendance nor a future visit.
         }
       }
-      return { ...v, ...record, due };
+      const upcoming = later && record.state === "open";
+      return { ...v, ...record, due, upcoming };
     });
 }
 type Visits = ReturnType<typeof classifyVisits>;
@@ -86,8 +92,11 @@ export function activity(biz: Biz, visits: Visits, today: string) {
     if (biz === "legal" && v.day.startsWith(String(LEGAL_GOAL_YEAR)) && v.due && v.state === "attended")
       legalShows[Number(v.day.slice(5, 7)) - 1]++;
     if (!v.day.startsWith(month)) continue;
-    if (!v.due) result.upcoming++;
-    else if (v.state === "attended") {
+    if (!v.due) {
+      if (v.upcoming) result.upcoming++;
+      continue;
+    }
+    if (v.state === "attended") {
       result.shows++;
       result.dailyShows[Number(v.day.slice(-2)) - 1]++;
     } else if (v.state === "missed") missed.push(v);
