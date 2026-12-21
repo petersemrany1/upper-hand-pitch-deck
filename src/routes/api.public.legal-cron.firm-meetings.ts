@@ -24,7 +24,19 @@ export const Route = createFileRoute("/api/public/legal-cron/firm-meetings")({
           console.error("[firm-setter-texts] run failed", e);
           return { error: (e as Error).message };
         });
-        return Response.json({ calendars, reminders, emails, setter });
+        // Calendly "running low on Discovery Call times" email to Peter: top of each hour, 7am–8pm Sydney.
+        const { sydneyHour } = await import("@/legal/lib/calendly-low-times");
+        const hour = sydneyHour(new Date());
+        const calendlyLow =
+          minute === 0 && hour >= 7 && hour <= 20
+            ? await import("@/legal/lib/calendly-low-times.server")
+                .then((m) => m.runCalendlyLowTimesCheck())
+                .catch((e) => {
+                  console.error("[calendly-low-times] check failed", e);
+                  return { error: (e as Error).message };
+                })
+            : "skipped";
+        return Response.json({ calendars, reminders, emails, setter, calendlyLow });
       },
     },
   },
