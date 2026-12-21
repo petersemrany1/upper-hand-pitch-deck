@@ -140,10 +140,16 @@ export async function generateDocument(o: Offer) {
   }
   for (const f of mergeFields) {
     if (revised && f.page === 0 && f.pattern === "{{preparedBy}}") continue;
-    const text = f.pattern.replace(
-      /\{\{(\w+)\}\}/g,
-      (_, key: string) => values[key] ?? "",
-    );
+    // The cover letter (page 2) signs off "Sincerely, Peter, BOLD" (Peter,
+    // 2026-12-21). It was blank wherever Bold's countersigner name is left for
+    // the signing page; older PDFs already print the full name and are unchanged.
+    const letterSignOff = f.page === 1 && f.pattern === "{{preparedBy}}" && editableCountersigner;
+    const text = letterSignOff
+      ? "Peter"
+      : f.pattern.replace(
+          /\{\{(\w+)\}\}/g,
+          (_, key: string) => values[key] ?? "",
+        );
     if (/\{\{|\[Law company|\[Client name/.test(text))
       throw new Error("Unresolved merge field");
     const font = f.bold ? bold : regular;
