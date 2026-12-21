@@ -230,7 +230,8 @@ export function OfferAdminView({
     e.preventDefault();
     setFormError("");
     try {
-      const validBusiness = businessDetailsSchema.parse(business);
+      // One email for everything (Peter, 2026-12-21): the payment link goes to the signer.
+      const validBusiness = businessDetailsSchema.parse({ ...business, billingEmail: draft.email });
       const value = offerDraftSchema.parse({
         ...draft,
         businessDetails: validBusiness,
@@ -441,24 +442,6 @@ export function OfferAdminView({
                         </label>
                       </>
                     )}
-                    <label>
-                      Billing email
-                      <input
-                        required
-                        maxLength={180}
-                        type="email"
-                        value={business.billingEmail}
-                        onChange={(e) =>
-                          setDraft({
-                            ...draft,
-                            businessDetails: {
-                              ...business,
-                              billingEmail: e.target.value,
-                            },
-                          })
-                        }
-                      />
-                    </label>
                     {!business.firmCompletes && (
                       <label className="wide">
                         Registered business address
@@ -491,7 +474,7 @@ export function OfferAdminView({
                     {input(
                       "email",
                       "Signer’s email",
-                      "The person authorised to sign for the firm.",
+                      "The person who signs. The payment link goes here too.",
                     )}
                   </div>
                   <h3 className="form-section">Start date</h3>
