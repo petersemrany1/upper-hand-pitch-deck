@@ -1,0 +1,281 @@
+import { supabaseAdmin as db } from "@/integrations/supabase/client.server";
+import { isExampleBooking as hairExample } from "./booking-performance";
+import { isExampleBooking as legalExample } from "@/legal/lib/booking-performance";
+import { TEST_FIRM_ID } from "@/legal/lib/firm-portal-credits";
+import { collectPages } from "@/legal/lib/collect-pages";
+import { addDays, sydneyMidnight } from "./reporting-period";
+import { sydneyTodayISO } from "./timezone";
+import {
+  GOALS_SETTING_KEY,
+  LEGAL_GOAL_YEAR,
+  type Biz,
+  type OwnerReport,
+  cleanGoals,
+} from "./owner-dashboard";
+import { activity, classifyVisits, marketing, sales, type Visit } from "./owner-metrics";
+import { delivery } from "./ad-doctor/feeds.server";
+import { sydneyAccount } from "./ad-doctor/evidence";
+import type { Feed } from "./ad-doctor/engine";
+import type { Enquiry } from "./ad-doctor/attribution";
+
+const tracking =
+  "id,created_at,first_name,last_name,ad_name,ad_set_name,campaign_name,snake:raw_payload->>ad_id,camel:raw_payload->>adId,nested:raw_payload->raw_payload->>ad_id,second:raw_payload->raw_payload->>adId,raw_ad:raw_payload->>ad_name,raw_set:raw_payload->>ad_set_name,raw_campaign:raw_payload->>campaign_name,source:raw_payload->>source,form:raw_payload->>form_name,nested_source:raw_payload->raw_payload->>source,nested_form:raw_payload->raw_payload->>form_name";
+async function enquiries(biz: Biz, since: string, until: string) {
+  const rows =
+    biz === "hair"
+      ? await collectPages((a, b) =>
+          db
+            .from("meta_leads")
+            .select(tracking)
+            .gte("created_at", since)
+            .lte("created_at", until)
+            .order("id")
+            .range(a, b),
+        )
+      : await collectPages((a, b) =>
+          db
+            .from("legal_client_leads")
+            .select(`${tracking},firm_id,city`)
+            .gte("created_at", since)
+            .lte("created_at", until)
+            .order("id")
+            .range(a, b),
+        );
+  const leads: Enquiry[] = [];
+  const examples = new Set<string>();
+  for (const r of rows) {
+    const name = [r.first_name, r.last_name].join(" ");
+    if (
+      biz === "hair"
+        ? /\b(test|demo)\b/i.test(name) || /^test/i.test(r.campaign_name ?? "")
+        : ("firm_id" in r && r.firm_id === TEST_FIRM_ID) || legalExample(name)
+    ) {
+      examples.add(r.id);
+      continue;
+    }
+    leads.push({
+      id: r.id,
+      created: r.created_at,
+      name: r.ad_name,
+      set: r.ad_set_name,
+      campaign: r.campaign_name,
+      city: "city" in r && typeof r.city === "string" ? r.city : null,
+      tracking: r,
+    });
+  }
+  return { leads, examples };
+}
+
+function dials(biz: Biz, since: string, until: string) {
+  return biz === "hair"
+    ? collectPages((a, b) =>
+        db
+          .from("call_records")
+          .select("lead_id,called_at,status,direction")
+          .eq("direction", "outbound")
+          .not("lead_id", "is", null)
+          .gte("called_at", since)
+          .lte("called_at", until)
+          .order("id")
+          .range(a, b),
+      )
+    : collectPages((a, b) =>
+        db
+          .from("legal_call_records")
+          .select("lead_id,called_at:created_at,status:call_status,direction")
+          .eq("direction", "outbound")
+          .not("lead_id", "is", null)
+          .gte("created_at", since)
+          .lte("created_at", until)
+          .order("id")
+          .range(a, b),
+      );
+}
+
+async function appointments(biz: Biz, since: string, from: string, today: string): Promise<Visit[]> {
+  if (biz === "hair") {
+    const [rows, settings, slots] = await Promise.all([
+      collectPages((a, b) =>
+        db
+          .from("clinic_appointments")
+          .select(
+            "id,lead_id,patient_name,clinic_id,booked_at,appointment_date,appointment_time,outcome,disqualified_at,is_free_trial",
+          )
+          .or(`booked_at.gte.${since},appointment_date.gte.${from}`)
+          .order("id")
+          .range(a, b),
+      ),
+      collectPages((a, b) =>
+        db.from("clinic_reminder_settings").select("clinic_id,timezone").order("clinic_id").range(a, b),
+      ),
+      collectPages((a, b) =>
+        db
+          .from("clinic_show_slots")
+          .select("appointment_id")
+          .eq("is_free", true)
+          .gte("appointment_date", from)
+          .lte("appointment_date", today)
+          .order("appointment_id")
+          .range(a, b),
+      ),
+    ]);
+    const zones = new Map(settings.map((r) => [r.clinic_id, r.timezone]));
+    const free = new Set(slots.map((r) => r.appointment_id));
+    return rows
+      .filter((r) => !hairExample(r.patient_name))
+      .map((r) => ({
+        ...r,
+        status: "",
+        zone: zones.get(r.clinic_id),
+        free: r.is_free_trial || free.has(r.id),
+      }));
+  }
+  const year = String(LEGAL_GOAL_YEAR);
+  const [rows, settings, packs] = await Promise.all([
+    collectPages((a, b) =>
+      db
+        .from("legal_firm_appointments")
+        .select(
+          "id,lead_id,client_name,firm_id,booked_at:created_at,appointment_date,appointment_time,outcome,status,disqualified_at,offer_pack_id",
+        )
+        .or(
+          `created_at.gte.${since},appointment_date.gte.${from},and(appointment_date.gte.${year}-01-01,appointment_date.lte.${year}-12-31)`,
+        )
+        .order("id")
+        .range(a, b),
+    ),
+    collectPages((a, b) =>
+      db.from("legal_firm_reminder_settings").select("firm_id,timezone").order("firm_id").range(a, b),
+    ),
+    collectPages((a, b) =>
+      db.from("legal_firm_packs").select("id,price_per_show,price_per_show_cents").order("id").range(a, b),
+    ),
+  ]);
+  const zones = new Map(settings.map((r) => [r.firm_id, r.timezone]));
+  const free = new Set(
+    packs.filter((p) => (p.price_per_show_cents ?? p.price_per_show) === 0).map((p) => p.id),
+  );
+  return rows
+    .filter((r) => r.firm_id !== TEST_FIRM_ID && !legalExample(r.client_name ?? ""))
+    .map((r) => ({
+      ...r,
+      zone: zones.get(r.firm_id ?? ""),
+      free: free.has(r.offer_pack_id ?? ""),
+    }));
+}
+
+// Keep historical ad identities for unique attribution, but only load this
+// month's enquiries, calls and reporting coverage. No contact data goes to the UI.
+async function ads(biz: Biz, from: string, today: string) {
+  const fields = "ad_id,ad_name,adset_name,campaign_name,location,spend_aud,date,impressions,source";
+  const [spend, sync, coverage] = await Promise.all([
+    biz === "hair"
+      ? collectPages(
+          (a, b) => db.from("ad_spend_daily").select(fields).lte("date", today).order("id").range(a, b),
+          1000,
+        )
+      : collectPages(
+          (a, b) =>
+            db
+              .from("legal_ad_spend_daily")
+              .select(`${fields},creative_id`)
+              .lte("date", today)
+              .order("id")
+              .range(a, b),
+          1000,
+        ),
+    biz === "hair"
+      ? db.from("ad_spend_sync_state").select("last_status,last_synced_at").eq("id", 1).single()
+      : db
+          .from("legal_ad_spend_sync_state")
+          .select("last_status,last_synced_at,currency,timezone")
+          .eq("id", 1)
+          .single(),
+    biz === "legal"
+      ? collectPages((a, b) =>
+          db
+            .from("legal_ad_spend_coverage")
+            .select("date")
+            .gte("date", from)
+            .lte("date", today)
+            .order("date")
+            .range(a, b),
+        )
+      : null,
+  ]);
+  const state = sync.data;
+  if (
+    sync.error ||
+    !state?.last_synced_at ||
+    state.last_status === "error" ||
+    ("currency" in state &&
+      (state.currency !== "AUD" || !("timezone" in state) || !sydneyAccount(state.timezone)))
+  )
+    return null;
+  const days = new Set((coverage ?? spend).map((d) => d.date));
+  const yesterday = addDays(today, -1);
+  const through = days.has(today) ? today : yesterday;
+  if (
+    through < from ||
+    !Number.isFinite(Date.parse(state.last_synced_at)) ||
+    sydneyTodayISO(new Date(state.last_synced_at)) < yesterday
+  )
+    return null;
+  for (let day = from; day <= through; day = addDays(day, 1)) if (!days.has(day)) return null;
+  const feed: Feed = {
+    business: biz,
+    today,
+    start: from,
+    end: through,
+    ads: [],
+    events: [],
+    delivery: [],
+    gaps: [],
+    warnings: [],
+  };
+  if (
+    spend.some(
+      (r) =>
+        r.date >= from && (r.spend_aud == null || !Number.isFinite(Number(r.spend_aud)) || r.spend_aud < 0),
+    )
+  )
+    return null;
+  delivery(feed, spend);
+  return { feed, through };
+}
+
+async function optional<T>(key: string, read: PromiseLike<T>) {
+  try {
+    return await read;
+  } catch {
+    console.warn("Owner dashboard unavailable", key);
+    return null;
+  }
+}
+
+export async function ownerReport(biz: Biz): Promise<OwnerReport> {
+  const now = new Date(),
+    today = sydneyTodayISO(now);
+  const from = today.slice(0, 7) + "-01",
+    since = sydneyMidnight(from),
+    until = now.toISOString();
+  const [visits, cohort, calls, spend, settings] = await Promise.all([
+    appointments(biz, since, from, today),
+    optional("leads", enquiries(biz, since, until)),
+    optional("calls", dials(biz, since, until)),
+    optional("ads", ads(biz, from, today)),
+    optional("goals", db.from("app_settings").select("value").eq("key", GOALS_SETTING_KEY).maybeSingle()),
+  ]);
+  const real = classifyVisits(
+    visits.filter((v) => !cohort?.examples.has(v.lead_id ?? "")),
+    today,
+    now,
+  );
+  return {
+    today,
+    ...activity(biz, real, today),
+    goals: !settings || settings.error ? null : cleanGoals(settings.data?.value),
+    sales: calls && cohort ? sales(cohort.leads, calls, real) : null,
+    marketing: spend && cohort ? marketing(biz, spend.feed, cohort.leads, real, spend.through) : null,
+  };
+}

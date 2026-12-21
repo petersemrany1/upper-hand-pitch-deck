@@ -148,7 +148,7 @@ type Spend = {
   creative_id?: string | null;
   video_metrics?: unknown;
 };
-function delivery(f: Feed, rows: Spend[]) {
+export function delivery(f: Feed, rows: Spend[]) {
   const changed = new Set<string>();
   const ads = new Map<string, Placement>(),
     seen = new Set<string>();
