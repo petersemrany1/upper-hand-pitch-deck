@@ -15,6 +15,8 @@ export type PortalField = {
   label: string;
   page: number;
   required: boolean;
+  /** Where it sits on its page (PDF points), so the signing page can put a "Sign here" tag on it. */
+  box: { x: number; w: number; h: number; top: number };
 };
 
 const EXTRA_LABELS: Record<string, string> = {
@@ -48,8 +50,22 @@ export function portalFields(fields: SigningField[]): PortalField[] {
       label,
       page: f.page,
       required: f.required !== false,
+      box: fieldBox(f, type),
     };
   });
+}
+
+/**
+ * The field's box. The template's own signature/date fields (no id) give the
+ * line they sit on; everything else gives its top edge (same rule as stamp()).
+ * `top` is the box's top edge measured up from the page's bottom (PDF points).
+ */
+export function fieldBox(f: SigningField, type: PortalField["type"]) {
+  const lineField = !f.id && (type === "signature" || type === "date");
+  // Signatures rise a little above their short (18pt) line; any taller and the tag covers the heading above.
+  const h = type === "signature" ? Math.max(f.height * 1.3, 22) : Math.max(f.height, 14);
+  const bottom = lineField ? f.y_coordinate : f.y_coordinate - f.height;
+  return { x: f.x_coordinate, w: f.width, h, top: bottom + h };
 }
 
 export type SignatureInput = { kind: "drawn"; png: string } | { kind: "typed"; text: string };

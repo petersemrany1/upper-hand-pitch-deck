@@ -22,7 +22,7 @@ function at(o: Offer, ...kinds: string[]) {
 
 /** Plain-English progress of one proposal revision, oldest step first. */
 export function proposalProgress(o: Offer): { headline: string; next: string; steps: ProgressStep[] } {
-  const first = o.draft.contactName.split(" ")[0] || "The firm";
+  const first = (o.portalSigning?.forwards?.at(-1)?.name ?? o.draft.contactName).split(" ")[0] || "The firm";
   const emailed = o.annatureEmailedAt;
   const linkMade = at(o, "Signing link requested after PDF review", "Signing requested");
   const bounced = o.firmDelivery?.status === "failed";
@@ -47,6 +47,10 @@ export function proposalProgress(o: Offer): { headline: string; next: string; st
           }
         : { label: "Send it: email it or create a signing link", state: "current" },
   ];
+  for (const f of o.portalSigning?.forwards ?? [])
+    steps.push({ label: `${f.byName} sent it on to ${f.name} to sign`, detail: `${f.email} · ${when(f.at)}`, state: "done" });
+  for (const q of o.portalSigning?.questions ?? [])
+    steps.push({ label: `${q.by} asked: "${q.text.length > 90 ? `${q.text.slice(0, 90)}…` : q.text}"`, detail: `${when(q.at)} · emailed to you`, state: "done" });
   if (bounced)
     steps.push({ label: "Email bounced", detail: "Check the email address", state: "problem" });
   if (emailed || linkMade)
@@ -136,7 +140,9 @@ export function proposalProgress(o: Offer): { headline: string; next: string; st
   const next = withdrawn
     ? "This revision was withdrawn. Prepare a new one to send again."
     : declined
-      ? "Annature shows this agreement as declined or voided. Talk to them, then prepare a new revision."
+      ? o.portalSigning?.declined
+        ? `${o.portalSigning.declined.by} declined to sign: "${o.portalSigning.declined.reason}". Talk to them, then prepare a new revision.`
+        : "Annature shows this agreement as declined or voided. Talk to them, then prepare a new revision."
       : done
         ? paid
           ? "All done. Signed by both and paid."

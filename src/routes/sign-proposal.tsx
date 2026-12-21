@@ -3,7 +3,10 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { createPortal } from "react-dom";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
-import { Check, ChevronDown, Download, FileText, Lock, PenLine, ShieldCheck, Type as TypeIcon, Eraser } from "lucide-react";
+import {
+  Check, ChevronDown, Download, Eraser, FileText, Lock, MessageCircle, MoreHorizontal, PenLine, Send, ShieldCheck,
+  Type as TypeIcon, UserPlus, X, XCircle,
+} from "lucide-react";
 import type { PortalField, SignatureInput } from "@/legal/lib/firm-offers/portal-signing";
 
 // The page a law firm opens from Peter's proposal email to read and sign it,
@@ -11,6 +14,10 @@ import type { PortalField, SignatureInput } from "@/legal/lib/firm-offers/portal
 // 2026-12-21 rebuilt to feel like DocuSign, phone first (Peter: "this is
 // showing them how professional we are"): the whole proposal as one scroll
 // of pages, a guided Start → Next → Finish button, and a proper finish screen.
+// Later that day (Peter: "it doesn't actually look like you're signing the
+// document"): yellow "Sign here" / field tags sit on the pages themselves and
+// fill in as you go, plus DocuSign's Other actions: ask a question, send to
+// someone else to sign, decline.
 export const Route = createFileRoute("/sign-proposal")({
   head: () => ({
     meta: [
@@ -36,10 +43,13 @@ type Session = {
   startDate: string | null;
   fields: PortalField[];
   consentText: string;
-  state: "ready" | "signed" | "waiting" | "closed";
+  state: "ready" | "signed" | "waiting" | "closed" | "declined";
   completed: boolean;
   signedAt: string | null;
+  forwardedBy: string | null;
 };
+
+type Gone = { kind: "forwarded"; name: string; email: string } | { kind: "declined" };
 
 const BLUE = "#1d33ff";
 const NAVY = "#0b1033";
@@ -169,6 +179,69 @@ const STYLES = `
 .sp-msg p{font-size:14px;color:#5b6180;margin:0;line-height:1.55}
 .sp-spin{width:34px;height:34px;border-radius:99px;border:3px solid #dfe2f0;border-top-color:${BLUE};animation:sp-rot .8s linear infinite;margin:0 auto}
 @keyframes sp-rot{to{transform:rotate(360deg)}}
+
+.sp-bar #sp-top-cta{display:flex;align-items:center;gap:8px}
+.sp-more{position:relative}
+.sp-more-btn{display:inline-flex;align-items:center;gap:6px;border:1px solid #ffffff33;background:#ffffff14;color:#fff;border-radius:10px;padding:9px 11px;font-size:13px;font-weight:600}
+.sp-more-btn:hover{background:#ffffff24}
+.sp-more-btn span{display:none}
+@media(min-width:760px){.sp-more-btn span{display:inline}}
+.sp-menu{position:absolute;right:0;top:calc(100% + 8px);width:280px;background:#fff;color:#111427;border-radius:14px;box-shadow:0 18px 50px -10px #0b103366,0 0 0 1px #e3e6ef;padding:6px;z-index:50;animation:sp-in .15s ease}
+.sp-menu button,.sp-menu a{display:flex;gap:11px;align-items:flex-start;width:100%;text-align:left;border:0;background:none;border-radius:10px;padding:10px 11px;color:#111427;text-decoration:none;font-size:12.5px}
+.sp-menu button:hover,.sp-menu a:hover{background:#f3f4f8}
+.sp-menu svg{flex:none;margin-top:1px;color:#5b6180}
+.sp-menu span{display:flex;flex-direction:column;color:#7a809e;line-height:1.35}
+.sp-menu b{color:#111427;font-size:14px;font-weight:600}
+.sp-menu .danger b,.sp-menu .danger svg{color:#c2261b}
+.sp-menu hr{border:0;border-top:1px solid #eceef4;margin:4px 6px}
+@keyframes sp-in{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
+
+.sp-tag{position:absolute;display:flex;align-items:center;justify-content:flex-start;gap:3px;padding:0 4px;border:1.5px dashed #d99a00;background:#fff3bfe8;border-radius:4px;color:#6b4d00;font-weight:700;font-size:11px;line-height:1;white-space:nowrap;cursor:pointer;transition:background .15s,border-color .15s,box-shadow .2s;z-index:2}
+.sp-tag:hover{background:#ffe98a}
+.sp-tag .req{color:#c2261b;margin-right:1px}
+.sp-tag.sig{border-style:solid;background:#ffd23f;color:#111427;box-shadow:0 2px 6px -2px #b38600aa}
+.sp-tag.filled{border:1px solid transparent;background:#1d33ff0a;color:#141a40;font-weight:500;box-shadow:none;padding:0 2px}
+.sp-tag.filled:hover{border-color:#1d33ff55;background:#1d33ff12}
+.sp-tag.sig.filled{align-items:flex-end;padding:0}
+.sp-tag img{max-height:100%;max-width:100%;object-fit:contain;object-position:left bottom}
+.sp-tag .script{font-family:"Dancing Script",cursive;font-weight:600;color:#141a40;line-height:1;padding-bottom:2px}
+.sp-tag .val{overflow:hidden;text-overflow:ellipsis;font-family:Helvetica,Arial,sans-serif;color:#141a40}
+.sp-tag.auto{cursor:default;border:1px solid #c9cee6;background:#eef0f8e6;color:#3b4060;font-weight:500;padding:0 3px}
+.sp-tag.cur{box-shadow:0 0 0 3px #ffd23f,0 0 0 6px #ffd23f55;animation:sp-pulse 1.6s ease-in-out infinite}
+@keyframes sp-pulse{0%,100%{box-shadow:0 0 0 3px #ffd23f,0 0 0 6px #ffd23f55}50%{box-shadow:0 0 0 3px #ffd23f,0 0 0 11px #ffd23f00}}
+.sp-flagtip{position:absolute;right:calc(100% + 5px);top:50%;transform:translateY(-50%);background:#111427;color:#ffd23f;font-size:9.5px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;padding:4px 11px 4px 7px;clip-path:polygon(0 0,80% 0,100% 50%,80% 100%,0 100%);pointer-events:none;white-space:nowrap}
+
+.sp-list{display:flex;flex-direction:column;gap:8px}
+.sp-li{display:flex;align-items:center;gap:12px;width:100%;text-align:left;border:1.5px solid #e3e6ef;background:#fbfbfd;border-radius:12px;padding:11px 13px;color:#111427}
+button.sp-li:hover{border-color:#c5cbe8;background:#fff}
+.sp-li i{width:26px;height:26px;border-radius:99px;flex:none;display:grid;place-items:center;background:#fff3bf;color:#8a6500;font-style:normal}
+.sp-li.ok i{background:#12a150;color:#fff}
+.sp-li span{flex:1;min-width:0;display:flex;flex-direction:column;font-size:12.5px;color:#7a809e;overflow:hidden}
+.sp-li span b{font-size:14px;color:#111427;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sp-li em{font-style:normal;font-size:13px;font-weight:600;color:${BLUE}}
+.sp-li.static{cursor:default}
+
+.sp-sheet-bg{position:fixed;inset:0;z-index:80;background:#0b103373;display:flex;align-items:flex-end;justify-content:center;animation:sp-fade .18s ease;font-family:Inter,system-ui,-apple-system,sans-serif}
+@keyframes sp-fade{from{opacity:0}to{opacity:1}}
+.sp-sheet{width:100%;max-width:540px;max-height:92dvh;overflow:auto;background:#fff;border-radius:22px 22px 0 0;padding:10px 18px calc(18px + env(safe-area-inset-bottom));box-shadow:0 -20px 60px -20px #0b103366;animation:sp-up .26s cubic-bezier(.2,.9,.3,1)}
+@keyframes sp-up{from{transform:translateY(40px);opacity:.4}to{transform:none;opacity:1}}
+@media(min-width:760px){.sp-sheet-bg{align-items:center}.sp-sheet{border-radius:18px;padding:22px 26px 24px}.sp-grab{display:none}}
+.sp-grab{width:40px;height:5px;border-radius:9px;background:#dfe2ec;margin:0 auto 12px}
+.sp-sheet-head{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;margin-bottom:16px}
+.sp-sheet-head h3{margin:0;font-size:19px;font-weight:700;letter-spacing:-.3px}
+.sp-sheet-head p{margin:4px 0 0;font-size:13.5px;color:#5b6180;line-height:1.45}
+.sp-x{border:0;background:#f1f2f7;border-radius:99px;width:34px;height:34px;display:grid;place-items:center;color:#3b4060;flex:none}
+.sp-sheet-actions{display:flex;gap:10px;justify-content:flex-end;margin-top:18px}
+.sp-sheet-actions .sp-cta{padding:13px 20px;font-size:15px}
+@media(max-width:759px){.sp-sheet-actions>*{flex:1;justify-content:center}}
+.sp-hint-err{margin-top:8px;font-size:13px;color:#b42318;font-weight:550}
+.sp-consent-note{font-size:12.5px;color:#5b6180;line-height:1.5;margin:14px 0 0}
+.sp-field.area textarea{width:100%;font:inherit;font-size:16px;color:#111427;background:#fbfbfd;border:1.5px solid #dadded;border-radius:12px;padding:24px 14px 10px;outline:none;resize:vertical;min-height:96px;-webkit-appearance:none}
+.sp-field.area textarea:focus{border-color:${BLUE};box-shadow:0 0 0 4px #1d33ff1f;background:#fff}
+.sp-field.area textarea:focus+span,.sp-field.area textarea:not(:placeholder-shown)+span{top:7px;font-size:11.5px;font-weight:600;color:#5b6180}
+.sp-cta.red{background:#c2261b;color:#fff;box-shadow:0 2px 0 #8f1a12}
+.sp-toast{position:fixed;left:50%;transform:translateX(-50%);bottom:96px;z-index:90;display:flex;align-items:center;gap:8px;background:#111427;color:#fff;font-size:14px;font-weight:600;padding:11px 16px;border-radius:12px;box-shadow:0 14px 40px -10px #0b103399;animation:sp-up .25s ease}
+@media(min-width:760px){.sp-toast{bottom:32px}}
 `;
 
 async function call<T>(body: Record<string, unknown>): Promise<T> {
@@ -204,6 +277,7 @@ function SignProposalPage() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [progress, setProgress] = useState(0);
+  const [gone, setGone] = useState<Gone | null>(null);
 
   const load = useCallback(async (r: string) => {
     setLoading(true);
@@ -234,7 +308,7 @@ function SignProposalPage() {
   }, [load]);
 
   const title = session ? `${session.firmName} — Family Law Marketing Proposal` : "Family Law Marketing Proposal";
-  const signing = session?.state === "ready" && !error;
+  const signing = session?.state === "ready" && !error && !gone;
 
   return (
     <div className="sp">
@@ -261,7 +335,15 @@ function SignProposalPage() {
             <p>{error} If you need help, reply to Peter's email.</p>
           </div>
         )}
-        {session && !error && <Body session={session} pdf={pdf} refValue={ref} onSigned={() => load(ref)} onProgress={setProgress} />}
+        {gone?.kind === "forwarded" && (
+          <Message title={`Sent to ${gone.name}`} icon="ok">
+            They'll get an email at <b>{gone.email}</b> with their own link to sign. This link no longer works. Peter has been told.
+          </Message>
+        )}
+        {gone?.kind === "declined" && (
+          <Message title="You've declined to sign">Peter has been told, along with your reason. He'll be in touch.</Message>
+        )}
+        {session && !error && !gone && <Body session={session} pdf={pdf} refValue={ref} onSigned={() => load(ref)} onProgress={setProgress} onGone={(g) => { setGone(g); window.scrollTo({ top: 0 }); }} />}
         <footer className="sp-foot">
           <span><ShieldCheck size={13} /> Encrypted connection</span>
           <span><Lock size={12} /> Every view and signature is recorded</span>
@@ -272,8 +354,10 @@ function SignProposalPage() {
   );
 }
 
-function Body({ session, pdf, refValue, onSigned, onProgress }: { session: Session; pdf: string; refValue: string; onSigned: () => void; onProgress: (n: number) => void }) {
+function Body({ session, pdf, refValue, onSigned, onProgress, onGone }: { session: Session; pdf: string; refValue: string; onSigned: () => void; onProgress: (n: number) => void; onGone: (g: Gone) => void }) {
   const first = session.signerName.split(" ")[0] || "there";
+  if (session.state === "declined")
+    return <Message title="This proposal was declined">Peter has been told. If that was a mistake, reply to his email and he'll send it again.</Message>;
   if (session.state === "closed")
     return <Message title="This proposal is no longer open for signing">Peter may have sent you a newer version. Check your email, or reply to Peter.</Message>;
   if (session.state === "waiting")
@@ -285,13 +369,13 @@ function Body({ session, pdf, refValue, onSigned, onProgress }: { session: Sessi
         {pdf && <DocView url={pdf} title="Your proposal" />}
       </>
     );
-  return <Signing session={session} pdf={pdf} refValue={refValue} onSigned={onSigned} onProgress={onProgress} first={first} />;
+  return <Signing session={session} pdf={pdf} refValue={refValue} onSigned={onSigned} onProgress={onProgress} onGone={onGone} first={first} />;
 }
 
-function Message({ title, children }: { title: string; children: ReactNode }) {
+function Message({ title, children, icon }: { title: string; children: ReactNode; icon?: "ok" }) {
   return (
     <div className="sp-card sp-msg">
-      <FileText size={34} color="#7a809e" />
+      {icon === "ok" ? <div className="sp-seal" style={{ width: 60, height: 60 }}><Send size={26} /></div> : <FileText size={34} color="#7a809e" />}
       <h1>{title}</h1>
       <p>{children}</p>
     </div>
@@ -344,10 +428,13 @@ function Done({ session, refValue, pdf, first }: { session: Session; refValue: s
 // ---------- the document ----------
 
 type PdfDoc = PDFDocumentProxy;
+type PageSize = { w: number; h: number };
+/** Things drawn on top of a page (the signing tags), given how much the page is scaled. */
+type Overlay = (n: number, scale: number, size: PageSize) => ReactNode;
 
 function usePdf(url: string) {
   const [doc, setDoc] = useState<PdfDoc>();
-  const [sizes, setSizes] = useState<number[]>([]);
+  const [sizes, setSizes] = useState<PageSize[]>([]);
   const [error, setError] = useState("");
   useEffect(() => {
     if (!url) return;
@@ -360,16 +447,16 @@ function usePdf(url: string) {
         destroy = () => task.destroy();
         const d = await task.promise;
         // Show the pages straight away sized like page 1, then correct any
-        // page that's a different shape.
+        // page that's a different size.
         const v1 = (await d.getPage(1)).getViewport({ scale: 1 });
-        const ratios = Array.from({ length: d.numPages }, () => v1.height / v1.width);
+        const all = Array.from({ length: d.numPages }, () => ({ w: v1.width, h: v1.height }));
         if (cancelled) return;
-        setSizes(ratios); setDoc(d);
+        setSizes(all); setDoc(d);
         for (let i = 2; i <= d.numPages; i++) {
           const v = (await d.getPage(i)).getViewport({ scale: 1 });
           if (cancelled) return;
-          const r = v.height / v.width;
-          if (Math.abs(r - ratios[i - 1]!) > 0.01) setSizes((s) => s.map((x, j) => (j === i - 1 ? r : x)));
+          if (Math.abs(v.width - all[i - 1]!.w) > 1 || Math.abs(v.height - all[i - 1]!.h) > 1)
+            setSizes((s) => s.map((x, j) => (j === i - 1 ? { w: v.width, h: v.height } : x)));
         }
       })
       .catch(() => { if (!cancelled) setError("The proposal couldn't be shown on this device. Use Download to open it."); });
@@ -378,11 +465,12 @@ function usePdf(url: string) {
   return { doc, sizes, error };
 }
 
-function DocView({ url, title, onPageSeen }: { url: string; title: string; onPageSeen?: (page: number, total: number) => void }) {
+function DocView({ url, title, onPageSeen, overlay, onReady }: { url: string; title: string; onPageSeen?: (page: number, total: number) => void; overlay?: Overlay; onReady?: (ok: boolean) => void }) {
   const { doc, sizes, error } = usePdf(url);
   const [current, setCurrent] = useState(1);
   const [pillOn, setPillOn] = useState(false);
   const hide = useRef<number | undefined>(undefined);
+  useEffect(() => { if (doc) onReady?.(true); else if (error) onReady?.(false); }, [doc, error, onReady]);
   const seen = (n: number) => {
     setCurrent(n);
     if (window.scrollY < 40) return onPageSeen?.(n, sizes.length);
@@ -400,14 +488,14 @@ function DocView({ url, title, onPageSeen }: { url: string; title: string; onPag
       {error && <div className="sp-card sp-msg"><p>{error}</p></div>}
       <div className="sp-pages">
         {!doc && !error && [0, 1].map((i) => <div key={i} className="sp-page" style={{ aspectRatio: "1 / 1.414" }}><div className="ph">Loading page…</div></div>)}
-        {doc && sizes.map((r, i) => <PdfPage key={i} doc={doc} n={i + 1} ratio={r} total={sizes.length} onSeen={seen} />)}
+        {doc && sizes.map((sz, i) => <PdfPage key={i} doc={doc} n={i + 1} size={sz} total={sizes.length} onSeen={seen} overlay={overlay} />)}
       </div>
       {doc && <div className="sp-pill" style={{ opacity: pillOn ? 1 : 0 }}>Page {current} of {sizes.length}</div>}
     </section>
   );
 }
 
-function PdfPage({ doc, n, ratio, total, onSeen }: { doc: PdfDoc; n: number; ratio: number; total: number; onSeen: (n: number) => void }) {
+function PdfPage({ doc, n, size, total, onSeen, overlay }: { doc: PdfDoc; n: number; size: PageSize; total: number; onSeen: (n: number) => void; overlay?: Overlay }) {
   const box = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const [near, setNear] = useState(n <= 2);
@@ -453,9 +541,10 @@ function PdfPage({ doc, n, ratio, total, onSeen }: { doc: PdfDoc; n: number; rat
   }, [doc, n, near, width]);
 
   return (
-    <div ref={box} className="sp-page" style={{ aspectRatio: `1 / ${ratio}` }}>
+    <div ref={box} className="sp-page" style={{ aspectRatio: `${size.w} / ${size.h}` }}>
       <canvas ref={canvas} role="img" aria-label={`Proposal page ${n} of ${total}`} />
       {!drawn && <div className="ph">Page {n}</div>}
+      {overlay && width > 0 && overlay(n, width / size.w, size)}
       <span className="sp-pno">{n} / {total}</span>
     </div>
   );
@@ -463,87 +552,160 @@ function PdfPage({ doc, n, ratio, total, onSeen }: { doc: PdfDoc; n: number; rat
 
 // ---------- signing ----------
 
-function Signing({ session, pdf, refValue, onSigned, onProgress, first }: {
-  session: Session; pdf: string; refValue: string; onSigned: () => void; onProgress: (n: number) => void; first: string;
+type Adopted = { kind: "type"; text: string } | { kind: "draw"; png: string };
+type Sheet =
+  | { kind: "field"; key: string }
+  | { kind: "signature" }
+  | { kind: "question" }
+  | { kind: "forward" }
+  | { kind: "decline" };
+
+const todayLabel = () => new Date().toLocaleDateString("en-AU", { timeZone: "Australia/Sydney", day: "2-digit", month: "2-digit", year: "numeric" });
+
+function fieldHelp(f: PortalField) {
+  if (/ABN|ACN/.test(f.label)) return "Your 11-digit ABN or 9-digit ACN.";
+  if (/legal name/i.test(f.label)) return "The registered name of the business entering this agreement.";
+  if (/address/i.test(f.label)) return "The firm's registered business address.";
+  if (/position/i.test(f.label)) return "Your role at the firm, e.g. Principal or Director.";
+  if (/full name/i.test(f.label)) return "Your full name, as it should appear on the agreement.";
+  return "";
+}
+
+function fieldError(f: PortalField, v: string) {
+  const t = v.trim();
+  if (!t && f.required) return `Fill in ${f.label.toLowerCase()}.`;
+  if (f.key === "firm_registration" && t && !/^(\d{9}|\d{11})$/.test(t.replace(/\s/g, ""))) return "Enter a 9-digit ACN or an 11-digit ABN.";
+  return "";
+}
+
+function Signing({ session, pdf, refValue, onSigned, onProgress, onGone, first }: {
+  session: Session; pdf: string; refValue: string; onSigned: () => void; onProgress: (n: number) => void; onGone: (g: Gone) => void; first: string;
 }) {
-  const inputs = session.fields.filter((f) => f.type === "input");
-  const needsSignature = session.fields.some((f) => f.type === "signature");
   const firm = session.party === "firm";
+  // Reading order: page by page, top to bottom, left to right.
+  const fields = useMemo(
+    () => [...session.fields].sort((a, b) => a.page - b.page || b.box.top - a.box.top || a.box.x - b.box.x),
+    [session.fields],
+  );
+  const inputs = fields.filter((f) => f.type === "input");
+  const sigFields = fields.filter((f) => f.type === "signature");
   const [values, setValues] = useState<Record<string, string>>(() =>
     Object.fromEntries(inputs.map((f) => [f.key, /full_name$/.test(f.key) ? session.signerName : ""])),
   );
-  const [mode, setMode] = useState<"draw" | "type">("type");
-  const [typed, setTyped] = useState(session.signerName);
-  const [drawn, setDrawn] = useState<string | null>(null);
-  const [consent, setConsent] = useState(false);
+  const [adopted, setAdopted] = useState<Adopted | null>(null);
+  const [sheet, setSheet] = useState<Sheet | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [tried, setTried] = useState(false);
-  const [readPages, setReadPages] = useState(0);
   const [started, setStarted] = useState(false);
+  const [readPages, setReadPages] = useState(0);
   const [pageCount, setPageCount] = useState(0);
-  const signRef = useRef<HTMLElement>(null);
+  const [pagesOk, setPagesOk] = useState<boolean | null>(null);
+  const [toast, setToast] = useState("");
+  const finishRef = useRef<HTMLElement>(null);
 
-  const missingFields = inputs.filter((f) => f.required && !(values[f.key] ?? "").trim());
-  const sigDone = !needsSignature || (mode === "type" ? typed.trim().length >= 2 : !!drawn);
-  const total = inputs.filter((f) => f.required).length + (needsSignature ? 1 : 0) + 1;
-  const done = total - missingFields.length - (sigDone ? 0 : 1) - (consent ? 0 : 1);
-  const ready = done === total;
+  // What's still to do, in reading order. One signature covers every "Sign here".
+  const todo = fields.filter((f) =>
+    f.type === "input" ? f.required && !!fieldError(f, values[f.key] ?? "") : f.type === "signature" ? !adopted && f === sigFields[0] : false,
+  );
+  const total = inputs.filter((f) => f.required).length + (sigFields.length ? 1 : 0);
+  const done = total - todo.length;
+  const ready = todo.length === 0;
+  const nextField = todo[0];
   const reviewed = started || (pageCount > 0 && readPages >= pageCount);
 
-  useEffect(() => { onProgress(started || tried ? Math.round((done / total) * 100) : 0); }, [done, total, started, tried, onProgress]);
+  useEffect(() => { onProgress(started ? Math.round((done / Math.max(total, 1)) * 100) : 0); }, [done, total, started, onProgress]);
+  useEffect(() => { if (!toast) return; const t = window.setTimeout(() => setToast(""), 3800); return () => window.clearTimeout(t); }, [toast]);
 
-  const flash = (el: Element | null) => {
-    if (!el) return;
-    el.scrollIntoView({ behavior: "smooth", block: "center" });
+  const open = (f: PortalField) => setSheet(f.type === "signature" ? { kind: "signature" } : { kind: "field", key: f.key });
+
+  /** Takes you to a tag on the page, puts it in the top part of the screen and flashes it. */
+  const goTo = (f: PortalField, thenOpen: boolean) => {
+    const el = document.querySelector<HTMLElement>(`[data-tag="${CSS.escape(f.key)}"]`);
+    if (!el || pagesOk === false) return thenOpen ? open(f) : undefined;
+    const y = el.getBoundingClientRect().top + window.scrollY - Math.min(220, window.innerHeight * 0.3);
+    window.scrollTo({ top: Math.max(0, y), behavior: "smooth" });
     el.classList.remove("sp-flash");
-    void (el as HTMLElement).offsetWidth;
+    void el.offsetWidth;
     el.classList.add("sp-flash");
-    const input = el.querySelector("input");
-    if (input && input.type !== "checkbox") window.setTimeout(() => input.focus({ preventScroll: true }), 350);
+    if (thenOpen) window.setTimeout(() => open(f), 520);
+  };
+
+  /** DocuSign-style guide: jump to the next spot still to fill. */
+  const next = (after?: { values?: Record<string, string>; adopted?: Adopted | null }) => {
+    setStarted(true);
+    const v = after?.values ?? values;
+    const a = after && "adopted" in after ? after.adopted : adopted;
+    const left = fields.filter((f) =>
+      f.type === "input" ? f.required && !!fieldError(f, v[f.key] ?? "") : f.type === "signature" ? !a && f === sigFields[0] : false,
+    );
+    if (left[0]) return goTo(left[0], true);
+    finishRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
   };
 
   const submit = async () => {
     setError("");
-    setTried(true);
-    const signature: SignatureInput | null = !needsSignature
-      ? null
-      : mode === "type"
-        ? { kind: "typed", text: typed }
-        : drawn
-          ? { kind: "drawn", png: drawn }
-          : null;
+    setStarted(true);
     if (!ready) return next();
     setBusy(true);
+    const signature: SignatureInput | null = !sigFields.length || !adopted
+      ? null
+      : adopted.kind === "type" ? { kind: "typed", text: adopted.text } : { kind: "drawn", png: adopted.png };
     try {
-      await call({ ref: refValue, action: "sign", values, signature, consent });
+      await call({ ref: refValue, action: "sign", values, signature, consent: true });
       window.scrollTo({ top: 0, behavior: "smooth" });
       onSigned();
     } catch (e) {
       setError((e as Error).message);
+      finishRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
     } finally {
       setBusy(false);
     }
   };
 
-  /** DocuSign-style guide: jump to the next thing still to do. */
-  const next = () => {
-    setStarted(true);
-    const root = signRef.current;
-    if (!root) return;
-    const field = missingFields[0];
-    if (field) return flash(root.querySelector(`[data-key="${CSS.escape(field.key)}"]`));
-    if (!sigDone) return flash(root.querySelector("[data-sig]"));
-    if (!consent) return flash(root.querySelector("[data-consent]"));
-  };
+  const overlay: Overlay = (n, scale, size) =>
+    fields.filter((f) => f.page === n).map((f) => {
+      const style: React.CSSProperties = {
+        left: `${(f.box.x / size.w) * 100}%`,
+        top: `${((size.h - f.box.top) / size.h) * 100}%`,
+        width: `${(f.box.w / size.w) * 100}%`,
+        height: `${(f.box.h / size.h) * 100}%`,
+      };
+      const current = started && nextField?.key === f.key;
+      // Text sized to the box, so tags never spill onto the lines around them.
+      const fs = Math.min(13, Math.max(7, f.box.h * scale * (f.type === "signature" ? 0.42 : 0.66)));
+      if (f.type === "date")
+        return <div key={f.key} className="sp-tag auto" style={style} title="Added automatically when you sign"><span style={{ fontSize: Math.max(8, 10 * scale) }}>{todayLabel()}</span></div>;
+      if (f.type === "signature") {
+        const ink = adopted
+          ? adopted.kind === "draw"
+            ? <img src={adopted.png} alt="Your signature" />
+            : <span className="script" style={{ fontSize: Math.max(12, f.box.h * scale * 0.72) }}>{adopted.text}</span>
+          : null;
+        return (
+          <button key={f.key} type="button" data-tag={f.key} className={`sp-tag sig${ink ? " filled" : ""}${current ? " cur" : ""}`} style={{ ...style, fontSize: fs }} onClick={() => open(f)} aria-label={ink ? "Change your signature" : "Sign here"}>
+            {ink ?? <><PenLine size={Math.round(fs + 1)} strokeWidth={2.4} /> Sign here</>}
+            {current && <Flag label="Sign" />}
+          </button>
+        );
+      }
+      const v = (values[f.key] ?? "").trim();
+      const ok = !fieldError(f, v);
+      return (
+        <button key={f.key} type="button" data-tag={f.key} className={`sp-tag${v && ok ? " filled" : ""}${current ? " cur" : ""}`} style={{ ...style, fontSize: fs }} onClick={() => open(f)} aria-label={v ? `${f.label}: ${v}. Tap to change` : `Fill in ${f.label}`}>
+          {v && ok ? <span className="val" style={{ fontSize: Math.max(8, 10 * scale) }}>{v}</span> : <><span className="req">*</span>{f.label}</>}
+          {current && <Flag label="Fill in" />}
+        </button>
+      );
+    });
 
-  const action = !started && !tried
-    ? { label: "Start", sub: firm ? "Review, fill in your details, sign" : "Check it over, then countersign", run: next }
+  const action = !started
+    ? { label: "Start", sub: "We'll take you to each spot to fill in", run: () => next() }
     : ready
       ? { label: busy ? "Signing…" : "Finish", sub: "Everything's filled in", run: submit }
-      : { label: "Next", sub: `${total - done} step${total - done === 1 ? "" : "s"} left`, run: next };
+      : { label: "Next", sub: `Next: ${nextField?.type === "signature" ? "your signature" : nextField?.label.toLowerCase()}`, run: () => next() };
 
   const topCta = useTopSlot();
+  const sheetField = sheet?.kind === "field" ? inputs.find((f) => f.key === sheet.key) : undefined;
 
   return (
     <>
@@ -551,96 +713,62 @@ function Signing({ session, pdf, refValue, onSigned, onProgress, first }: {
         <div className="sp-intro">
           <div className="sp-av">P</div>
           <div>
-            <h1>{firm ? `Hi ${first}, Peter from BOLD sent you a proposal to sign` : `${session.firmName} has signed. Your turn.`}</h1>
+            <h1>
+              {!firm
+                ? `${session.firmName} has signed. Your turn.`
+                : session.forwardedBy
+                  ? `Hi ${first}, ${session.forwardedBy} asked you to sign this proposal from BOLD`
+                  : `Hi ${first}, Peter from BOLD sent you a proposal to sign`}
+            </h1>
             <p>
               {firm
-                ? "Have a read through below. When you're ready, tap Start and we'll guide you through your details and signature. It takes about a minute."
-                : "Check it over, then countersign at the bottom."}
+                ? "Have a read through. When you're ready, tap Start and we'll take you to each spot on the document that needs you. It takes about a minute."
+                : "Check it over, then tap Start to countersign."}
             </p>
             {session.startDate && <div className="sp-start">Campaign start date <b>{session.startDate}</b></div>}
           </div>
         </div>
         <div className="sp-steps">
           <span className={`sp-step ${reviewed ? "done" : "on"}`}><i>{reviewed ? <Check size={11} strokeWidth={3} /> : 1}</i>Review</span>
-          <span className={`sp-step ${missingFields.length === 0 && inputs.length > 0 ? "done" : started ? "on" : ""}`}><i>{missingFields.length === 0 && inputs.length > 0 ? <Check size={11} strokeWidth={3} /> : 2}</i>Your details</span>
-          <span className={`sp-step ${sigDone && consent ? "done" : started && missingFields.length === 0 ? "on" : ""}`}><i>{sigDone && consent ? <Check size={11} strokeWidth={3} /> : 3}</i>Sign</span>
+          {inputs.some((f) => f.required) && (() => {
+            const ok = inputs.every((f) => !f.required || !fieldError(f, values[f.key] ?? ""));
+            return <span className={`sp-step ${ok ? "done" : started ? "on" : ""}`}><i>{ok ? <Check size={11} strokeWidth={3} /> : 2}</i>Your details</span>;
+          })()}
+          <span className={`sp-step ${adopted ? "done" : started ? "on" : ""}`}><i>{adopted ? <Check size={11} strokeWidth={3} /> : inputs.some((f) => f.required) ? 3 : 2}</i>Sign</span>
         </div>
       </section>
 
-      {pdf ? <DocView url={pdf} title="Proposal" onPageSeen={(n, t) => { setPageCount(t); setReadPages((p) => Math.max(p, n)); }} /> : (
+      {pdf ? <DocView url={pdf} title="Proposal" overlay={overlay} onReady={setPagesOk} onPageSeen={(n, t) => { setPageCount(t); setReadPages((p) => Math.max(p, n)); }} /> : (
         <div className="sp-docwrap"><div className="sp-pages"><div className="sp-page" style={{ aspectRatio: "1 / 1.414" }}><div className="ph">Loading the proposal…</div></div></div></div>
       )}
 
-      <section ref={signRef} className="sp-card sp-sign" aria-label={firm ? "Sign the agreement" : "Countersign"}>
+      <section ref={finishRef} className="sp-card sp-sign" aria-label={firm ? "Finish signing" : "Finish countersigning"}>
         <div className="sp-sign-head">
           <span className="ic"><PenLine size={18} /></span>
           <div>
-            <h2>{firm ? "Sign the agreement" : "Countersign"}</h2>
-            <p>Signing as <b>{session.signerName}</b> · {session.signerEmail}. Today's date is added for you.</p>
+            <h2>{ready ? "Ready to finish" : firm ? "Sign the agreement" : "Countersign"}</h2>
+            <p>Signing as <b>{session.signerName}</b> · {session.signerEmail}</p>
           </div>
         </div>
         <div className="sp-body">
-          {inputs.length > 0 && (
-            <>
-              <div className="sp-sec">Your details</div>
-              <div className="sp-grid">
-                {inputs.map((f) => {
-                  const v = values[f.key] ?? "";
-                  const miss = tried && f.required && !v.trim();
-                  return (
-                    <label key={f.key} data-key={f.key} className={`sp-field${miss ? " missing" : ""}${/address/i.test(f.label) ? " wide" : ""}`}>
-                      <input
-                        value={v}
-                        placeholder=" "
-                        maxLength={240}
-                        autoComplete={/full_name$/.test(f.key) ? "name" : /address/i.test(f.label) ? "street-address" : /legal name/i.test(f.label) ? "organization" : /position/i.test(f.label) ? "organization-title" : "off"}
-                        inputMode={/ABN|ACN/.test(f.label) ? "numeric" : undefined}
-                        onChange={(e) => setValues({ ...values, [f.key]: e.target.value })}
-                      />
-                      <span>{f.label}{!f.required && <em> (optional)</em>}</span>
-                      {v.trim() && <Check className="tick" size={17} strokeWidth={2.6} />}
-                    </label>
-                  );
-                })}
-              </div>
-            </>
-          )}
-
-          {needsSignature && (
-            <div data-sig style={{ marginTop: 20, borderRadius: 14 }}>
-              <div className="sp-sec">Your signature</div>
-              <div className="sp-tabs" role="tablist">
-                <button type="button" role="tab" aria-selected={mode === "type"} className={mode === "type" ? "on" : ""} onClick={() => setMode("type")}><TypeIcon size={14} /> Type</button>
-                <button type="button" role="tab" aria-selected={mode === "draw"} className={mode === "draw" ? "on" : ""} onClick={() => setMode("draw")}><PenLine size={14} /> Draw</button>
-              </div>
-              {mode === "draw" ? (
-                <SignaturePad onChange={setDrawn} name={session.signerName} />
-              ) : (
-                <>
-                  <label className="sp-field" style={{ marginBottom: 10 }}>
-                    <input value={typed} placeholder=" " maxLength={80} autoComplete="name" onChange={(e) => setTyped(e.target.value)} />
-                    <span>Type your full name</span>
-                  </label>
-                  <div className={`sp-pad${typed.trim() ? " inked" : ""}`}>
-                    <div className="sp-typed">{typed || "\u00a0"}</div>
-                    <div className="line" /><div className="x">×</div>
-                    <div className="meta">{session.signerName} · {new Date().toLocaleDateString("en-AU", { day: "numeric", month: "long", year: "numeric" })}</div>
-                  </div>
-                </>
-              )}
-            </div>
-          )}
-
-          <label data-consent className={`sp-consent${tried && !consent ? " missing" : ""}`}>
-            <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
-            <span className={`sp-box${consent ? " on" : ""}`} aria-hidden>{consent && <Check size={14} strokeWidth={3} />}</span>
-            <span>{session.consentText}</span>
-          </label>
+          <div className="sp-list">
+            {fields.filter((f) => f.type !== "date" && (f.type === "signature" ? f === sigFields[0] : true)).map((f) => {
+              const filled = f.type === "signature" ? !!adopted : !fieldError(f, values[f.key] ?? "") && !!(values[f.key] ?? "").trim();
+              return (
+                <button key={f.key} type="button" className={`sp-li${filled ? " ok" : ""}`} onClick={() => (pagesOk ? goTo(f, true) : open(f))}>
+                  <i>{filled ? <Check size={13} strokeWidth={3} /> : f.type === "signature" ? <PenLine size={13} /> : <TypeIcon size={13} />}</i>
+                  <span><b>{f.type === "signature" ? "Your signature" : f.label}</b>{filled ? (f.type === "signature" ? (adopted?.kind === "type" ? adopted.text : "Drawn") : values[f.key]) : f.required ? "Needed" : "Optional"} · page {f.page}</span>
+                  <em>{filled ? "Change" : "Fill in"}</em>
+                </button>
+              );
+            })}
+            <div className="sp-li ok static"><i><Check size={13} strokeWidth={3} /></i><span><b>Date signed</b>{todayLabel()} · added automatically</span></div>
+          </div>
 
           {error && <div className="sp-err" role="alert">{error}</div>}
 
           <button type="button" className="sp-cta blue sp-finish" disabled={busy} onClick={submit}>
-            {busy ? "Signing…" : ready ? (firm ? "Finish and sign" : "Finish and countersign") : `Finish (${total - done} step${total - done === 1 ? "" : "s"} left)`}
+            {busy ? "Signing…" : ready ? (firm ? "Finish and sign" : "Finish and countersign") : `Next: ${nextField?.type === "signature" ? "your signature" : nextField?.label.toLowerCase()}`}
           </button>
           <div className="sp-legal">
             <ShieldCheck size={15} style={{ flex: "none", marginTop: 1 }} />
@@ -649,13 +777,56 @@ function Signing({ session, pdf, refValue, onSigned, onProgress, first }: {
         </div>
       </section>
 
-      {topCta && createPortalSafe(<button type="button" className="sp-cta" disabled={busy} onClick={action.run}>{action.label}{action.label === "Start" && <ChevronDown size={16} />}</button>, topCta)}
+      {topCta && createPortal(
+        <>
+          <button type="button" className="sp-cta" disabled={busy} onClick={action.run}>{action.label}{action.label === "Start" && <ChevronDown size={16} />}</button>
+          {firm && <MoreMenu pdf={pdf} onPick={(k) => setSheet({ kind: k })} />}
+        </>,
+        topCta,
+      )}
       <div className="sp-dock">
-        <div className="txt"><b>{!started && !tried ? "Takes about a minute" : ready ? "Ready to sign" : `${done} of ${total} done`}</b>{action.sub}</div>
+        <div className="txt"><b>{!started ? "Takes about a minute" : ready ? "Ready to finish" : `${done} of ${total} done`}</b>{action.sub}</div>
         <button type="button" className={`sp-cta${ready ? " blue" : ""}`} disabled={busy} onClick={action.run}>{action.label}{action.label === "Start" && <ChevronDown size={16} />}</button>
       </div>
+      {toast && <div className="sp-toast" role="status"><Check size={15} strokeWidth={3} /> {toast}</div>}
+
+      {sheetField && (
+        <FieldSheet
+          key={sheetField.key}
+          field={sheetField}
+          initial={values[sheetField.key] ?? ""}
+          last={todo.filter((f) => f.key !== sheetField.key).length === 0}
+          onClose={() => setSheet(null)}
+          onSave={(v) => {
+            const nv = { ...values, [sheetField.key]: v };
+            setValues(nv);
+            setSheet(null);
+            window.setTimeout(() => next({ values: nv }), 120);
+          }}
+        />
+      )}
+      {sheet?.kind === "signature" && (
+        <SignatureSheet
+          name={session.signerName}
+          consentText={session.consentText}
+          initial={adopted}
+          onClose={() => setSheet(null)}
+          onAdopt={(a) => {
+            setAdopted(a);
+            setSheet(null);
+            window.setTimeout(() => next({ adopted: a }), 120);
+          }}
+        />
+      )}
+      {sheet?.kind === "question" && <QuestionSheet refValue={refValue} email={session.signerEmail} onClose={() => setSheet(null)} onSent={() => { setSheet(null); setToast("Sent. Peter will reply by email."); }} />}
+      {sheet?.kind === "forward" && <ForwardSheet refValue={refValue} onClose={() => setSheet(null)} onSent={(to) => onGone({ kind: "forwarded", ...to })} />}
+      {sheet?.kind === "decline" && <DeclineSheet refValue={refValue} onClose={() => setSheet(null)} onDone={() => onGone({ kind: "declined" })} />}
     </>
   );
+}
+
+function Flag({ label }: { label: string }) {
+  return <span className="sp-flagtip" aria-hidden>{label}</span>;
 }
 
 function useTopSlot() {
@@ -663,7 +834,211 @@ function useTopSlot() {
   useEffect(() => { setEl(document.getElementById("sp-top-cta")); }, []);
   return el;
 }
-const createPortalSafe = (node: ReactNode, el: HTMLElement) => createPortal(node, el);
+
+/** DocuSign's "Other actions": ask a question, send it on, download, decline. */
+function MoreMenu({ pdf, onPick }: { pdf: string; onPick: (k: "question" | "forward" | "decline") => void }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: Event) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
+    document.addEventListener("pointerdown", close);
+    return () => document.removeEventListener("pointerdown", close);
+  }, [open]);
+  const pick = (k: "question" | "forward" | "decline") => { setOpen(false); onPick(k); };
+  return (
+    <div className="sp-more" ref={ref}>
+      <button type="button" className="sp-more-btn" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <MoreHorizontal size={18} /><span>Other actions</span>
+      </button>
+      {open && (
+        <div className="sp-menu" role="menu">
+          <button type="button" role="menuitem" onClick={() => pick("question")}><MessageCircle size={16} /><span><b>Ask Peter a question</b>He'll reply by email</span></button>
+          <button type="button" role="menuitem" onClick={() => pick("forward")}><UserPlus size={16} /><span><b>Send to someone else to sign</b>If another person signs for the firm</span></button>
+          {pdf && <a role="menuitem" href={pdf} download="BOLD proposal.pdf" onClick={() => setOpen(false)}><Download size={16} /><span><b>Download PDF</b>Save or print a copy</span></a>}
+          <hr />
+          <button type="button" role="menuitem" className="danger" onClick={() => pick("decline")}><XCircle size={16} /><span><b>Decline to sign</b>Let Peter know it's not right</span></button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function SheetFrame({ title, sub, onClose, children }: { title: string; sub?: ReactNode; onClose: () => void; children: ReactNode }) {
+  useEffect(() => {
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", esc);
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => { window.removeEventListener("keydown", esc); document.body.style.overflow = prev; };
+  }, [onClose]);
+  return (
+    <div className="sp-sheet-bg" onPointerDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="sp-sheet" role="dialog" aria-modal="true" aria-label={title}>
+        <div className="sp-grab" />
+        <div className="sp-sheet-head">
+          <div><h3>{title}</h3>{sub && <p>{sub}</p>}</div>
+          <button type="button" className="sp-x" aria-label="Close" onClick={onClose}><X size={18} /></button>
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function FieldSheet({ field, initial, last, onClose, onSave }: { field: PortalField; initial: string; last: boolean; onClose: () => void; onSave: (v: string) => void }) {
+  const [v, setV] = useState(initial);
+  const [tried, setTried] = useState(false);
+  const err = fieldError(field, v);
+  const save = () => { setTried(true); if (!err) onSave(v.trim().replace(/\s+/g, " ")); };
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => { const t = window.setTimeout(() => input.current?.focus(), 60); return () => window.clearTimeout(t); }, []);
+  return (
+    <SheetFrame title={field.label} sub={fieldHelp(field) || undefined} onClose={onClose}>
+      <form onSubmit={(e) => { e.preventDefault(); save(); }}>
+        <label className={`sp-field${tried && err ? " missing" : ""}`}>
+          <input
+            ref={input}
+            value={v}
+            placeholder=" "
+            maxLength={240}
+            enterKeyHint={last ? "done" : "next"}
+            autoComplete={/full_name$/.test(field.key) ? "name" : /address/i.test(field.label) ? "street-address" : /legal name/i.test(field.label) ? "organization" : /position/i.test(field.label) ? "organization-title" : "off"}
+            inputMode={/ABN|ACN/.test(field.label) ? "numeric" : undefined}
+            onChange={(e) => setV(e.target.value)}
+          />
+          <span>{field.label}{!field.required && <em> (optional)</em>}</span>
+          {!err && v.trim() && <Check className="tick" size={17} strokeWidth={2.6} />}
+        </label>
+        {tried && err && <div className="sp-hint-err">{err}</div>}
+        <div className="sp-sheet-actions">
+          <button type="button" className="sp-ghost" onClick={onClose}>Cancel</button>
+          <button type="submit" className="sp-cta blue">{last ? "Done" : "Save and next"}</button>
+        </div>
+      </form>
+    </SheetFrame>
+  );
+}
+
+/** "Adopt your signature", as DocuSign calls it: type or draw it once, it goes on every "Sign here". */
+function SignatureSheet({ name, consentText, initial, onClose, onAdopt }: { name: string; consentText: string; initial: Adopted | null; onClose: () => void; onAdopt: (a: Adopted) => void }) {
+  const [mode, setMode] = useState<"type" | "draw">(initial?.kind ?? "type");
+  const [typed, setTyped] = useState(initial?.kind === "type" ? initial.text : name);
+  const [drawn, setDrawn] = useState<string | null>(initial?.kind === "draw" ? initial.png : null);
+  const ok = mode === "type" ? typed.trim().length >= 2 : !!drawn;
+  const onDrawn = useCallback((png: string | null) => setDrawn(png), []);
+  return (
+    <SheetFrame title="Adopt your signature" sub="It goes on the agreement wherever it says Sign here." onClose={onClose}>
+      <div className="sp-tabs" role="tablist">
+        <button type="button" role="tab" aria-selected={mode === "type"} className={mode === "type" ? "on" : ""} onClick={() => setMode("type")}><TypeIcon size={14} /> Type</button>
+        <button type="button" role="tab" aria-selected={mode === "draw"} className={mode === "draw" ? "on" : ""} onClick={() => setMode("draw")}><PenLine size={14} /> Draw</button>
+      </div>
+      {mode === "draw" ? (
+        <SignaturePad onChange={onDrawn} name={name} />
+      ) : (
+        <>
+          <label className="sp-field" style={{ marginBottom: 10 }}>
+            <input value={typed} placeholder=" " maxLength={80} autoComplete="name" onChange={(e) => setTyped(e.target.value)} />
+            <span>Your full name</span>
+          </label>
+          <div className={`sp-pad${typed.trim() ? " inked" : ""}`}>
+            <div className="sp-typed">{typed || "\u00a0"}</div>
+            <div className="line" /><div className="x">×</div>
+            <div className="meta">{name} · {new Date().toLocaleDateString("en-AU", { day: "numeric", month: "long", year: "numeric" })}</div>
+          </div>
+        </>
+      )}
+      <p className="sp-consent-note">By tapping Adopt and sign, {consentText}</p>
+      <div className="sp-sheet-actions">
+        <button type="button" className="sp-ghost" onClick={onClose}>Cancel</button>
+        <button type="button" className="sp-cta blue" disabled={!ok} onClick={() => onAdopt(mode === "type" ? { kind: "type", text: typed.trim() } : { kind: "draw", png: drawn! })}>Adopt and sign</button>
+      </div>
+    </SheetFrame>
+  );
+}
+
+function useSend() {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const send = async (body: Record<string, unknown>) => {
+    setBusy(true);
+    setError("");
+    try {
+      await call(body);
+      return true;
+    } catch (e) {
+      setError((e as Error).message);
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+  return { busy, error, send };
+}
+
+function QuestionSheet({ refValue, email, onClose, onSent }: { refValue: string; email: string; onClose: () => void; onSent: () => void }) {
+  const [text, setText] = useState("");
+  const { busy, error, send } = useSend();
+  return (
+    <SheetFrame title="Ask Peter a question" sub={<>He'll reply to <b>{email}</b>. You can still sign afterwards.</>} onClose={onClose}>
+      <label className="sp-field area">
+        <textarea value={text} placeholder=" " maxLength={1500} rows={4} autoFocus onChange={(e) => setText(e.target.value)} />
+        <span>Your question</span>
+      </label>
+      {error && <div className="sp-hint-err">{error}</div>}
+      <div className="sp-sheet-actions">
+        <button type="button" className="sp-ghost" onClick={onClose}>Cancel</button>
+        <button type="button" className="sp-cta blue" disabled={busy || text.trim().length < 2} onClick={async () => { if (await send({ ref: refValue, action: "question", message: text })) onSent(); }}>
+          <Send size={15} /> {busy ? "Sending…" : "Send to Peter"}
+        </button>
+      </div>
+    </SheetFrame>
+  );
+}
+
+function ForwardSheet({ refValue, onClose, onSent }: { refValue: string; onClose: () => void; onSent: (to: { name: string; email: string }) => void }) {
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [note, setNote] = useState("");
+  const { busy, error, send } = useSend();
+  const ok = name.trim().length >= 2 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
+  return (
+    <SheetFrame title="Send to someone else to sign" sub="For when another person signs for the firm. They'll get their own link by email, and this link will stop working." onClose={onClose}>
+      <div className="sp-grid">
+        <label className="sp-field"><input value={name} placeholder=" " maxLength={120} autoComplete="off" autoFocus onChange={(e) => setName(e.target.value)} /><span>Their full name</span></label>
+        <label className="sp-field"><input value={email} placeholder=" " maxLength={180} type="email" inputMode="email" autoComplete="off" onChange={(e) => setEmail(e.target.value)} /><span>Their email</span></label>
+        <label className="sp-field area wide"><textarea value={note} placeholder=" " maxLength={600} rows={3} onChange={(e) => setNote(e.target.value)} /><span>Note for them <em>(optional)</em></span></label>
+      </div>
+      {error && <div className="sp-hint-err">{error}</div>}
+      <div className="sp-sheet-actions">
+        <button type="button" className="sp-ghost" onClick={onClose}>Cancel</button>
+        <button type="button" className="sp-cta blue" disabled={busy || !ok} onClick={async () => { if (await send({ ref: refValue, action: "forward", to: { name: name.trim(), email: email.trim() }, message: note })) onSent({ name: name.trim(), email: email.trim() }); }}>
+          <Send size={15} /> {busy ? "Sending…" : "Send"}
+        </button>
+      </div>
+    </SheetFrame>
+  );
+}
+
+function DeclineSheet({ refValue, onClose, onDone }: { refValue: string; onClose: () => void; onDone: () => void }) {
+  const [reason, setReason] = useState("");
+  const { busy, error, send } = useSend();
+  return (
+    <SheetFrame title="Decline to sign" sub="This closes the proposal and lets Peter know. If something just needs changing, Ask Peter a question instead." onClose={onClose}>
+      <label className="sp-field area">
+        <textarea value={reason} placeholder=" " maxLength={1000} rows={4} autoFocus onChange={(e) => setReason(e.target.value)} />
+        <span>Why are you declining?</span>
+      </label>
+      {error && <div className="sp-hint-err">{error}</div>}
+      <div className="sp-sheet-actions">
+        <button type="button" className="sp-ghost" onClick={onClose}>Go back</button>
+        <button type="button" className="sp-cta red" disabled={busy || reason.trim().length < 2} onClick={async () => { if (await send({ ref: refValue, action: "decline", message: reason })) onDone(); }}>
+          {busy ? "Declining…" : "Decline to sign"}
+        </button>
+      </div>
+    </SheetFrame>
+  );
+}
 
 /** Finger or mouse signature. Exports a trimmed PNG with a transparent background. */
 function SignaturePad({ onChange, name }: { onChange: (png: string | null) => void; name: string }) {

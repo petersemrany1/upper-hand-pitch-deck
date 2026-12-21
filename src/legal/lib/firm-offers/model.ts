@@ -208,6 +208,12 @@ export type PortalSigning = {
   signedDigest?: string;
   completedAt?: string;
   copiesEmailedAt?: string;
+  /** "Send to someone else to sign" (2026-12-21). The last one is who signs now; each forward gives a new link. */
+  forwards?: { name: string; email: string; byName: string; byEmail: string; at: string; note?: string }[];
+  /** "Decline to sign" from the signing page, with their reason. */
+  declined?: { at: string; by: string; reason: string; ip: string };
+  /** "Ask Peter a question" messages from the signing page. */
+  questions?: { at: string; by: string; text: string }[];
 };
 export type Offer = {
   id: string;

@@ -7,7 +7,9 @@ import { z } from "zod";
 const schema = z
   .object({
     ref: z.string().max(120),
-    action: z.enum(["open", "pdf", "sign", "signed", "certificate"]),
+    action: z.enum(["open", "pdf", "sign", "signed", "certificate", "question", "forward", "decline"]),
+    message: z.string().max(1500).optional(),
+    to: z.object({ name: z.string().max(120), email: z.string().max(180) }).strict().optional(),
     values: z.record(z.string(), z.string().max(300)).optional(),
     signature: z
       .union([
@@ -62,6 +64,9 @@ export const Route = createFileRoute("/api/public/proposal-sign")({
               ),
               { headers },
             );
+          if (input.action === "question") return Response.json(await s.askQuestion(input.ref, input.message), { headers });
+          if (input.action === "forward") return Response.json(await s.forwardSigning(input.ref, input.to, input.message), { headers });
+          if (input.action === "decline") return Response.json(await s.declineSigning(input.ref, input.message, meta), { headers });
           return Response.json(await s.signedFile(input.ref, input.action), { headers });
         } catch (error) {
           const message =

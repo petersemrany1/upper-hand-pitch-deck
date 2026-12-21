@@ -30,9 +30,17 @@ function tokenKey() {
   return key;
 }
 
-function token(o: Offer, party: SigningParty) {
+function token(o: Offer, party: SigningParty, forwardAt = party === "firm" ? o.portalSigning?.forwards?.at(-1)?.at : undefined) {
   const digest = o.portalSigning?.documentDigest ?? o.documentDigest ?? "";
-  return createHmac("sha256", tokenKey()).update(`portal-sign:${party}:${o.id}:${o.revision}:${digest}`).digest("base64url");
+  // Each "send to someone else" gives the firm a new link, and the old one stops working (as DocuSign does).
+  const base = `portal-sign:${party}:${o.id}:${o.revision}:${digest}`;
+  return createHmac("sha256", tokenKey()).update(forwardAt ? `${base}:fwd:${forwardAt}` : base).digest("base64url");
+}
+
+/** Who signs for the firm now: the original contact, or whoever it was last sent on to. */
+export function firmSigner(o: Offer) {
+  const f = o.portalSigning?.forwards?.at(-1);
+  return f ? { name: f.name, email: f.email } : { name: o.draft.contactName, email: o.details?.signatoryEmail ?? o.draft.email };
 }
 
 /** theboldportal.com/sign-proposal#<offer>.<f|p>.<token> — the hash never reaches server logs. */
@@ -56,8 +64,18 @@ async function fromRef(ref: string) {
   const party: SigningParty = m[2] === "f" ? "firm" : "peter";
   const expected = Buffer.from(token(o, party));
   const given = Buffer.from(m[3]!);
-  if (!o.portalSigning || expected.length !== given.length || !timingSafeEqual(expected, given))
+  const same = (t: string) => {
+    const b = Buffer.from(t);
+    return b.length === given.length && timingSafeEqual(b, given);
+  };
+  if (!o.portalSigning || !same(expected.toString())) {
+    // An older firm link from before it was sent on to someone else.
+    const forwards = o.portalSigning?.forwards ?? [];
+    const old = party === "firm" && forwards.findIndex((_, i) => same(token(o, "firm", i === 0 ? undefined : forwards[i - 1]!.at)));
+    if (typeof old === "number" && old >= 0)
+      throw new Error(`This proposal was sent to ${forwards[old]!.name} to sign, so this link no longer works.`);
     throw new Error("This signing link isn't valid any more. Ask Peter for a new one.");
+  }
   return { o, party };
 }
 
@@ -196,10 +214,12 @@ export async function certificate(o: Offer, signedDigest: string) {
     ["Sent for signing", s.startedAt],
     [`Emailed to ${o.details?.signatoryEmail ?? o.draft.email}`, o.annatureEmailedAt],
     [`First opened${s.viewIp ? ` (IP ${s.viewIp})` : ""}`, s.firstViewedAt],
+    ...(s.forwards ?? []).map((f): [string, string] => [`Sent on by ${f.byName} to ${f.name} (${f.email}) to sign`, f.at]),
     [`Signed by ${s.firm?.name ?? "the firm"}`, s.firm?.signedAt],
     [`Countersigned by ${s.peter?.name ?? o.company.preparedBy}`, s.peter?.signedAt],
     ["Completed", s.completedAt],
   ];
+  events.sort((a, b) => (a[1] ?? "").localeCompare(b[1] ?? ""));
   for (const [label, at] of events) if (at) line(`${certificateTime(at, zone)} — ${label}`, { size: 9.5 });
   pdf.setTitle(`${o.draft.firmName} — signing certificate`);
   pdf.setProducer("Bold Marketing");
@@ -216,13 +236,13 @@ const esc = (v: string) => v.replace(/&/g, "&amp;").replace(/</g, "&lt;").replac
 const firstName = (n: string) => n.trim().split(/\s+/)[0] || "there";
 
 export function inviteEmail(o: Offer, url: string) {
-  const to = o.details?.signatoryEmail ?? o.draft.email;
+  const to = firmSigner(o).email;
   const start = o.draft.startDate ? ` starting ${startDateLabel(o.draft.startDate)}` : "";
   const intro = `As discussed, here is the proposal for ${o.draft.firmName}${start}. You can read it and sign it online here:`;
   const after = "Once it's signed, I'll get you onboarded onto our software and we'll get started. Any questions, just reply to this email.";
-  const text = [`Hi ${firstName(o.draft.contactName)},`, intro, url, after, "Peter\nBOLD"].join("\n\n");
+  const text = [`Hi ${firstName(firmSigner(o).name)},`, intro, url, after, "Peter\nBOLD"].join("\n\n");
   const html = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.55;color:#1a1a1a;max-width:560px">
-<p>Hi ${esc(firstName(o.draft.contactName))},</p>
+<p>Hi ${esc(firstName(firmSigner(o).name))},</p>
 <p>${esc(intro)}</p>
 <p style="margin:22px 0"><a href="${esc(url)}" style="background:#1d33ff;color:#fff;text-decoration:none;padding:13px 24px;border-radius:6px;font-weight:bold;display:inline-block">Review and sign</a></p>
 <p>${esc(after)}</p>
@@ -235,7 +255,7 @@ export function inviteEmail(o: Offer, url: string) {
 export async function emailInvite(o: Offer, previousSend?: string) {
   if (!o.portalSigning) throw new Error("Create the signing link first.");
   if (o.signature !== "pending") throw new Error("The firm is no longer waiting to sign.");
-  const email = o.details?.signatoryEmail ?? o.draft.email;
+  const email = firmSigner(o).email;
   if (o.annatureEmailedAt && previousSend !== o.annatureEmailedAt) return { offer: o, emailedTo: email };
   const key = `portal-sign-email:${o.id}:${o.portalSigning.documentDigest}:${previousSend ?? "first"}`;
   if (!(await claimOperation(o, key, "signing_email"))) {
@@ -265,7 +285,7 @@ export async function emailInvite(o: Offer, previousSend?: string) {
 
 async function emailCountersignDue(o: Offer) {
   const url = signingUrl(o, "peter");
-  const who = o.portalSigning?.firm?.name ?? o.draft.contactName;
+  const who = o.portalSigning?.firm?.name ?? firmSigner(o).name;
   await sendFirmHandover({
     to: [o.company.email],
     from: peterFrom(),
@@ -283,16 +303,19 @@ async function emailSignedCopies(o: Offer) {
     const { data } = await db.from("firm_offer_operations").update({ state: "claimed" }).eq("key", key).eq("state", "failed").select("key").maybeSingle();
     if (!data) return o;
   }
-  const signer = o.details?.signatoryEmail ?? o.draft.email;
+  const signer = firmSigner(o).email;
+  // Whoever first got it still hears it's done when it was sent on to someone else.
+  const original = o.details?.signatoryEmail ?? o.draft.email;
+  const cc = [o.company.email, ...(original.toLowerCase() !== signer.toLowerCase() ? [original] : [])];
   const text = [
-    `Hi ${firstName(o.draft.contactName)},`,
+    `Hi ${firstName(o.portalSigning?.firm?.name ?? firmSigner(o).name)},`,
     `Thanks for signing. Attached is the fully signed agreement for ${o.draft.firmName}, plus its signing certificate.`,
     "I'll be in touch about onboarding and getting you started.",
     "Peter\nBOLD",
   ].join("\n\n");
   const result = await sendFirmHandover({
     to: [signer],
-    cc: [o.company.email],
+    cc,
     from: peterFrom(),
     replyTo: o.company.email,
     subject: `Signed: ${o.draft.firmName} agreement with BOLD`,
@@ -308,7 +331,7 @@ async function emailSignedCopies(o: Offer) {
   return saveOffer(
     { ...o, portalSigning: { ...o.portalSigning!, copiesEmailedAt: new Date().toISOString() } },
     "Signed copies emailed",
-    `To ${signer}, cc ${o.company.email}.`,
+    `To ${signer}, cc ${cc.join(", ")}.`,
   );
 }
 
@@ -348,12 +371,14 @@ export async function openSigning(ref: string, meta: Meta) {
   return {
     party,
     firmName: o.draft.firmName,
-    signerName: party === "firm" ? o.draft.contactName : o.company.preparedBy,
-    signerEmail: party === "firm" ? (o.details?.signatoryEmail ?? o.draft.email) : o.company.email,
+    signerName: party === "firm" ? firmSigner(o).name : o.company.preparedBy,
+    signerEmail: party === "firm" ? firmSigner(o).email : o.company.email,
     startDate: o.draft.startDate ? startDateLabel(o.draft.startDate) : null,
     fields: portalFields(fields).filter((f) => f.party === party),
     consentText: CONSENT_TEXT,
-    state: !open(o) && o.signature !== "executed"
+    state: o.portalSigning?.declined && o.signature === "pending"
+      ? ("declined" as const)
+      : !open(o) && o.signature !== "executed"
       ? ("closed" as const)
       : signed
         ? ("signed" as const)
@@ -362,6 +387,7 @@ export async function openSigning(ref: string, meta: Meta) {
           : ("ready" as const),
     completed: o.signature === "executed",
     signedAt: signed?.signedAt ?? null,
+    forwardedBy: party === "firm" ? (o.portalSigning?.forwards?.at(-1)?.byName ?? null) : null,
   };
 }
 
@@ -400,10 +426,10 @@ export async function submitSignature(
     values["firm_full_name"] ||
     values["bold_full_name"] ||
     (input.signature?.kind === "typed" ? input.signature.text.trim() : "") ||
-    (party === "firm" ? o.draft.contactName : o.company.preparedBy);
+    (party === "firm" ? firmSigner(o).name : o.company.preparedBy);
   const signer: PortalSigner = {
     name,
-    email: party === "firm" ? (o.details?.signatoryEmail ?? o.draft.email) : o.company.email,
+    email: party === "firm" ? firmSigner(o).email : o.company.email,
     signedAt: now,
     ip: meta.ip,
     userAgent: meta.userAgent.slice(0, 400),
@@ -467,4 +493,124 @@ export async function signedFile(ref: string, kind: "signed" | "certificate") {
   const path = kind === "signed" ? o.signedPath : o.certificatePath;
   if (o.signature !== "executed" || !path) throw new Error("The signed copy isn't ready yet.");
   return { pdf: await privateDownload(path) };
+}
+
+// ---------- other actions: ask a question, send to someone else, decline ----------
+
+const firmOnly = async (ref: string) => {
+  const { o, party } = await fromRef(ref);
+  if (party !== "firm") throw new Error("Only the firm can do this.");
+  if (!open(o)) throw new Error("This proposal is no longer open for signing.");
+  if (o.signature !== "pending") throw new Error("This has already been signed.");
+  return o;
+};
+
+const cleanText = (v: string | undefined, max: number) => (v ?? "").replace(/\r/g, "").trim().slice(0, max);
+
+/** "Ask Peter a question": emails Peter, who replies straight to the signer. */
+export async function askQuestion(ref: string, message: string | undefined) {
+  const o = await firmOnly(ref);
+  const text = cleanText(message, 1500);
+  if (text.length < 2) throw new Error("Type your question first.");
+  if ((o.portalSigning!.questions ?? []).length >= 10) throw new Error("You've sent a lot of questions. Reply to Peter's email instead.");
+  const who = firmSigner(o);
+  const key = `portal-question:${o.id}:${hash(text)}`;
+  if (!(await claimOperation(o, key, "signing_question"))) {
+    // The same question again: only send it if the last try failed.
+    const { data } = await db.from("firm_offer_operations").update({ state: "claimed" }).eq("key", key).eq("state", "failed").select("key").maybeSingle();
+    if (!data) return { sent: true };
+  }
+  const result = await sendFirmHandover({
+    to: [o.company.email],
+    from: peterFrom(),
+    replyTo: who.email,
+    subject: `Question about the ${o.draft.firmName} proposal`,
+    text: `${who.name} (${who.email}) asked a question from the signing page:\n\n${text}\n\nJust reply to this email to answer them.`,
+    idempotencyKey: key,
+  });
+  await finishOperation(key, result.ok ? "succeeded" : "failed", { receipt: result.receipt, error: result.error });
+  if (!result.ok) throw new Error("Your question didn't send. Please try again, or reply to Peter's email.");
+  const latest = await loadOffer(o.id);
+  const q = { at: new Date().toISOString(), by: who.name, text };
+  await saveOffer({ ...latest, portalSigning: { ...latest.portalSigning!, questions: [...(latest.portalSigning!.questions ?? []), q] } }, "Firm asked a question", `${who.name}: ${text}`);
+  return { sent: true };
+}
+
+/** "Send to someone else to sign": they get their own link, the old one stops working. */
+export async function forwardSigning(ref: string, to: { name: string; email: string } | undefined, message: string | undefined) {
+  const o = await firmOnly(ref);
+  const name = cleanText(to?.name, 120).replace(/\s+/g, " ");
+  const email = cleanText(to?.email, 180).toLowerCase();
+  if (name.length < 2) throw new Error("Enter the name of the person who'll sign.");
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("Enter a valid email address.");
+  const forwards = o.portalSigning!.forwards ?? [];
+  if (forwards.length >= 3) throw new Error("This has been passed on a few times already. Ask Peter to send it to the right person.");
+  const by = firmSigner(o);
+  if (email === by.email.toLowerCase()) throw new Error("That's your own email. Enter the email of the person who'll sign.");
+  const note = cleanText(message, 600);
+  const at = new Date().toISOString();
+  const next: Offer = {
+    ...o,
+    portalSigning: { ...o.portalSigning!, forwards: [...forwards, { name, email, byName: by.name, byEmail: by.email, at, ...(note ? { note } : {}) }] },
+  };
+  const url = signingUrl(next, "firm");
+  const first = firstName(name);
+  const intro = `${by.name} asked you to review and sign the BOLD proposal for ${o.draft.firmName}.`;
+  const after = "Any questions, just reply to this email.";
+  const result = await sendFirmHandover({
+    to: [email],
+    from: peterFrom(),
+    replyTo: o.company.email,
+    subject: `Please sign: BOLD proposal for ${o.draft.firmName}`,
+    text: [`Hi ${first},`, intro, ...(note ? [`Their note: "${note}"`] : []), url, after, "Peter\nBOLD"].join("\n\n"),
+    html: `<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.55;color:#1a1a1a;max-width:560px">
+<p>Hi ${esc(first)},</p>
+<p>${esc(intro)}</p>
+${note ? `<p style="border-left:3px solid #d6d9e6;padding:4px 0 4px 12px;color:#444">${esc(note)}<br><span style="color:#888;font-size:13px">— ${esc(by.name)}</span></p>` : ""}
+<p style="margin:22px 0"><a href="${esc(url)}" style="background:#1d33ff;color:#fff;text-decoration:none;padding:13px 24px;border-radius:6px;font-weight:bold;display:inline-block">Review and sign</a></p>
+<p>${esc(after)}</p>
+<p>Peter<br>BOLD</p>
+</div>`,
+    idempotencyKey: `portal-forward:${o.id}:${o.revision}:${forwards.length}:${email}`,
+  });
+  if (!result.ok) throw new Error("The email didn't send. Check the address and try again.");
+  const latest = await loadOffer(o.id);
+  if ((latest.portalSigning?.forwards ?? []).length !== forwards.length) return { sentTo: email };
+  await saveOffer(
+    { ...latest, annatureEmailedAt: at, firmDelivery: { status: "sent", sentAt: at, checkedAt: at }, portalSigning: { ...latest.portalSigning!, forwards: next.portalSigning!.forwards } },
+    "Sent on to someone else to sign",
+    `${by.name} sent it to ${name} (${email}).${note ? ` Note: ${note}` : ""}`,
+  );
+  await sendFirmHandover({
+    to: [o.company.email],
+    from: peterFrom(),
+    subject: `${o.draft.firmName}: proposal sent on to ${name}`,
+    text: `${by.name} sent the ${o.draft.firmName} proposal on to ${name} (${email}) to sign.${note ? `\n\nTheir note: ${note}` : ""}\n\nThey have their own signing link now; the one you sent ${firstName(by.name)} no longer works.`,
+    idempotencyKey: `portal-forward-note:${o.id}:${o.revision}:${forwards.length}`,
+  }).catch(() => undefined);
+  return { sentTo: email };
+}
+
+/** "Decline to sign": closes this version and tells Peter why. */
+export async function declineSigning(ref: string, reason: string | undefined, meta: Meta) {
+  const o = await firmOnly(ref);
+  const why = cleanText(reason, 1000);
+  if (why.length < 2) throw new Error("Tell Peter briefly why, so he can help.");
+  const who = firmSigner(o);
+  const latest = await loadOffer(o.id);
+  if (latest.signature !== "pending" || latest.portalSigning?.declined) return { declined: true };
+  await saveOffer(
+    { ...latest, proposal: "declined", paused: true, portalSigning: { ...latest.portalSigning!, declined: { at: new Date().toISOString(), by: who.name, reason: why, ip: meta.ip } } },
+    "Declined to sign",
+    `${who.name}: ${why}`,
+  );
+  await sendFirmHandover({
+    to: [o.company.email],
+    from: peterFrom(),
+    replyTo: who.email,
+    subject: `${o.draft.firmName} declined to sign`,
+    text: `${who.name} (${who.email}) declined to sign the ${o.draft.firmName} proposal.\n\nTheir reason:\n${why}\n\nReply to this email to talk to them. To send a new version, prepare a new revision in the CRM.`,
+    idempotencyKey: `portal-decline:${o.id}:${o.revision}`,
+  }).catch((e) => console.error("[portal-signing] decline email", (e as Error).message));
+  return { declined: true };
 }
