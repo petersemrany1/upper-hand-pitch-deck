@@ -126,6 +126,10 @@ test("only the owner loads the report and switching tabs never contacts a custom
   expect(host.textContent).toContain("Start with Check");
   await click("No-shows");
   expect(host.querySelectorAll("article").length).toBe(2);
+  expect(host.textContent).toContain("1 with delivery confirmed");
+  await click("SMS delivered (1)");
+  expect(host.querySelectorAll("article").length).toBe(1);
+  expect(host.querySelector("article")?.textContent).toContain("Silent");
   await click("Any failed SMS");
   expect(host.querySelectorAll("article").length).toBe(1);
   await click("Missing");

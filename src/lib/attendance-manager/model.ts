@@ -212,7 +212,11 @@ export function inspect(
     (m) => inbound(m) && visit != null && Date.parse(m.at) >= visit,
   );
   function priority() {
+    if (reason === "ai_wrong_number") return "Ruby flagged a wrong number";
     if (stop) return "Check contact details";
+    if (reason === "ai_cancel_request") return "Asked Ruby to cancel";
+    if (reason === "ai_wants_person") return "Asked Ruby for a team member";
+    if (reason === "ai_follow_up") return "Ruby flagged a follow-up";
     if (location) return "Check the location";
     if (flagged || unresolved) return "Review their request";
     if (confirmed) return "Confirmed";
@@ -235,6 +239,12 @@ export function inspect(
       return "Review the later booking before taking any further action.";
     if (!upcoming && postReply)
       return "Read the follow-up before reopening this booking.";
+    if (reason === "ai_cancel_request")
+      return upcoming
+        ? "The appointment is still open. Check the cancellation request before another reminder goes out."
+        : "Check whether the cancellation request was handled before counting this as an unexplained absence.";
+    if (reason === "ai_wants_person")
+      return "Check the last conversation and whether a team member followed up.";
     if (location)
       return "Check whether a closer location was offered and which address they agreed to.";
     if (flagged || unresolved)

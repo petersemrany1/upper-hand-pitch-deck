@@ -208,7 +208,7 @@ test("prioritises near-term and failed visits, holds recent sends, respects opt-
   expect(next(history([item(-4)])).queue).toBe("action");
   expect(next(history([item(-5)], item(-4).at)).queue).toBe("confirmed");
   expect(next(history([], undefined, "ai_cancel_request")).risk).toBe(
-    "Review their request",
+    "Asked Ruby to cancel",
   );
   expect(next(history([item(-1, "", "STOP", "reply")])).action).toContain(
     "Do not text",

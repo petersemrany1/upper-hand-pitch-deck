@@ -381,16 +381,22 @@ function ReviewRow({ v, up, ...props }: Props & { v: Case; up: boolean }) {
                 ? "Confirmation unverified"
                 : v.replies
                   ? "Replied · confirmation unverified"
-                  : "No reply or confirmation logged"}
+                  : v.sent
+                    ? "No SMS reply or confirmation logged"
+                    : "No confirmation logged"}
           </small>
         </span>
         <span className="am-preview">
           {v.later && <strong>{v.later}</strong>}
+          {!up && v.flag && callLabel[v.flag] && (
+            <strong>{callLabel[v.flag]}</strong>
+          )}
           {summary ||
             (up
               ? v.action
-              : (v.flag && callLabel[v.flag]) ||
-                "Reason unknown. No explanation found in the available messages or calls.")}
+              : v.flag && callLabel[v.flag]
+                ? v.action
+                : "Reason unknown. No explanation found in the available messages or calls.")}
         </span>
         <ChevronDown size={17} aria-hidden />
       </button>
@@ -515,6 +521,9 @@ export function AttendanceBoard(props: Props) {
       (filter === "all" ||
         (up ? v.queue : v.group) === filter ||
         (filter === "failure" && v.failed > 0) ||
+        (filter === "no-log" && v.delivery === "missing") ||
+        (filter === "receipt" && v.delivery === "delivered") ||
+        (filter === "confirmed-before" && !!v.confirmation) ||
         (filter === "followup" && followup(v))) &&
       match(v),
   );
@@ -523,11 +532,28 @@ export function AttendanceBoard(props: Props) {
     ["missed", "No-shows", r.missed.length],
     ["outcomes", "Check outcomes", outcomes.length],
   ] as const;
+  const delivered = r.missed.filter((v) => v.delivery === "delivered").length;
+  const missingSMS = r.missed.filter((v) => v.delivery === "missing").length;
+  const unverified = r.missed.filter((v) => v.delivery === "unverified").length;
   const failures = r.missed.filter((v) => v.failed > 0).length;
   const later = r.missed.filter((v) => v.later === "Attended later").length;
   const confirmation = r.missed.filter((v) => v.confirmation).length;
   const unavailable = r.missed.filter((v) => v.delivery === "unknown").length;
   const unknownCalls = r.missed.filter((v) => v.calls == null).length;
+  const deliverySummary = [
+    delivered + " with delivery confirmed",
+    missingSMS + " with no SMS logged",
+    failures + " with a failed SMS",
+    unverified && unverified + " with delivery unknown",
+    unavailable && unavailable + " with incomplete records",
+    later && later + " attended later",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const methods = ["Ruby", "SMS", "Phone", "Recorded"].flatMap((method) => {
+    const n = r.missed.filter((v) => v.confirmation === method).length;
+    return n ? [n + " " + (method === "Recorded" ? "other" : method)] : [];
+  });
   return (
     <>
       <Score report={r} />
@@ -543,7 +569,10 @@ export function AttendanceBoard(props: Props) {
           <span>
             <strong>
               {r.upcoming.length
-                ? urgent.length + " of " + r.upcoming.length + " need attention"
+                ? urgent.length +
+                  " of " +
+                  r.upcoming.length +
+                  (urgent.length === 1 ? " needs attention" : " need attention")
                 : "No appointments in the next 48 hours"}
             </strong>
             <small>
@@ -574,8 +603,9 @@ export function AttendanceBoard(props: Props) {
                 : "No recorded no-shows"}
             </strong>
             <small>
-              {failures} with a failed SMS · {later} attended later
-              {unavailable ? " · " + unavailable + " unknown histories" : ""}
+              {r.missed.length
+                ? deliverySummary
+                : "Only recorded attendance outcomes count"}
             </small>
           </span>
           <ArrowUpRight size={16} />
@@ -646,6 +676,22 @@ export function AttendanceBoard(props: Props) {
         )}
         {view === "missed" && r.missed.length > 0 && (
           <div className="am-extra">
+            {delivered > 0 && (
+              <button
+                aria-pressed={filter === "receipt"}
+                onClick={() => select(filter === "receipt" ? "all" : "receipt")}
+              >
+                SMS delivered ({delivered})
+              </button>
+            )}
+            {missingSMS > 0 && (
+              <button
+                aria-pressed={filter === "no-log"}
+                onClick={() => select(filter === "no-log" ? "all" : "no-log")}
+              >
+                No SMS logged ({missingSMS})
+              </button>
+            )}
             <button
               aria-pressed={filter === "failure"}
               onClick={() => select(filter === "failure" ? "all" : "failure")}
@@ -658,6 +704,18 @@ export function AttendanceBoard(props: Props) {
             >
               Review for rebooking ({r.missed.filter(followup).length})
             </button>
+            {confirmation > 0 && (
+              <button
+                aria-pressed={filter === "confirmed-before"}
+                onClick={() =>
+                  select(
+                    filter === "confirmed-before" ? "all" : "confirmed-before",
+                  )
+                }
+              >
+                Confirmed before visit · {methods.join(" + ")} = {confirmation}
+              </button>
+            )}
             {(unavailable > 0 || unknownCalls > 0) && (
               <small>
                 Incomplete evidence · {unavailable} SMS histories or times and{" "}
