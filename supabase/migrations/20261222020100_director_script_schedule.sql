@@ -12,13 +12,13 @@ with pending as (
  and (l.deposit_paid_at is null or a.booked_at is null)
  and coalesce(l.status,'') <> 'already_booked' and concat_ws(' ',l.first_name,l.last_name) !~* '\m(test|demo)\M'
  and (length(c.call_analysis->>'transcript')>0 or c.recording_sid is not null or c.recording_url is not null)
- and (d.call_id is null or (d.state='ready' and d.source_hash<>encode(sha256(convert_to(coalesce(c.call_analysis->>'transcript',''),'UTF8')),'hex')) or (d.state in ('queued','running','error') and d.attempts<2 and d.updated_at<now()-interval '10 minutes'))
+ and (d.call_id is null or (d.state='ready' and d.source_hash<>encode(sha256(convert_to(coalesce(c.call_analysis->>'transcript',''),'UTF8')),'hex')) or (d.state in ('queued','running','error') and d.attempts<4 and d.updated_at<now()-interval '4 minutes'))
  order by c.called_at desc limit 6
 ), jobs as (
  insert into public.sales_director_scripts as d (call_id,rep_id,lead_id,ticket)
  select id,rep_id,lead_id,gen_random_uuid() from pending
  on conflict(call_id) do update set ticket=excluded.ticket,state='queued',updated_at=now(),attempts=d.attempts+1
- where d.state='ready' or d.state in ('error','queued','running') and d.attempts<2 and d.updated_at<now()-interval '10 minutes'
+ where d.state='ready' or d.state in ('error','queued','running') and d.attempts<4 and d.updated_at<now()-interval '4 minutes'
  returning ticket
 )
 select net.http_post(url:='https://theboldportal.com/api/director-review',

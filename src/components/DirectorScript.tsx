@@ -29,15 +29,20 @@ export function DailyCoach({ calls }: { calls: Entry[] }) {
     let live = true;
     directorDaily({ data: { rep, day: sydneyTodayISO(new Date(at)) } })
       .then((message) => {
-        if (message && live) ready({ key, message });
+        if (live) ready({ key, message: message ?? "" });
       })
-      .catch(() => {});
+      .catch(() => {
+        if (live) ready({ key, message: "" });
+      });
     return () => {
       live = false;
     };
   }, [key, rep, at, n]);
   if (!day) return null;
-  const message = summary?.key === key ? summary.message : day.message;
+  const writing = day.reviewed >= 2 && summary?.key !== key;
+  const message = writing
+    ? ""
+    : (summary?.key === key && summary.message) || day.message;
 
   return (
     <section className="sd-panel sd-daily" aria-label="Daily coaching draft">
@@ -83,9 +88,11 @@ export function DailyCoach({ calls }: { calls: Entry[] }) {
         <p>{message}</p>
       ) : (
         <p>
-          {day.reviewed === day.total
-            ? "No clear coaching point in these calls."
-            : "Waiting for enough call evidence to draft a message."}
+          {writing
+            ? "Reading the day’s reviews…"
+            : day.reviewed === day.total
+              ? "No clear coaching point in these calls."
+              : "Waiting for enough call evidence to draft a message."}
         </p>
       )}
       <small>
@@ -150,7 +157,7 @@ export function CallScript({
               </button>
             )}
           </div>
-          <div className="sd-dialogue">
+          <div className="sd-dialogue" key={full ? "full" : "excerpt"}>
             {shown.map((l, i) => {
               const index = full ? i : i + from;
               const name =

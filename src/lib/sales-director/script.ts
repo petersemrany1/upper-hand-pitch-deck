@@ -98,7 +98,12 @@ export function coachingDays(calls: DailyCall[]) {
       reviewed: done.length,
       focus: top?.focus,
       count: top ? themes.get(top.focus)!.size : 0,
-      message: top && score(top) >= 0 ? group[0].rep + ", " + top.draft : "",
+      message:
+        top && score(top) >= 0
+          ? group[0].rep +
+            ", " +
+            top.draft.replace(/^([A-HJ-Z])/, (x) => x.toLowerCase())
+          : "",
     };
   });
 }

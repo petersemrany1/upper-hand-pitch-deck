@@ -7,7 +7,7 @@ import {
   safeLines,
   sensitiveAudio,
 } from "./channel.server";
-import { combine } from "./script-coach.server";
+import { combine, chooseAnchor } from "./script-coach.server";
 import { coachingDays, passage } from "./script";
 import { story, type Lead, type Call } from "./evidence";
 const words = (s: string) =>
@@ -144,4 +144,16 @@ test("draft uses one vote per lead, separates reps and Sydney dates, and ignores
     total: 5,
     reviewed: 5,
   });
+});
+
+test("a later explicit reply can correct an earlier deposit reference", () => {
+  const conversation = [
+    "Why the deposit?",
+    "Will it be an issue later?",
+    "No, not in the New Year.",
+    "Bye.",
+  ];
+  expect(chooseAnchor(conversation, 1, "No, not in the New Year.")).toBe(3);
+  expect(() => chooseAnchor(conversation, 4, "Bye")).toThrow();
+  expect(() => chooseAnchor(conversation, 200, "unfounded")).toThrow();
 });

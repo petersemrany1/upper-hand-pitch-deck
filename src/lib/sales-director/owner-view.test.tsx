@@ -166,7 +166,7 @@ test("private owner flow starts on yesterday, includes closed calls, filters, an
     expect(rows()).toHaveLength(2);
     expect(rows()[0]).toContain("The caller wanted to think about it");
     expect(host.textContent).toContain(
-      "Bec, Tomorrow, ask what needs clarifying.",
+      "Bec, tomorrow, ask what needs clarifying.",
     );
     expect(host.textContent).not.toContain("I need to think about it.");
     expect(rows()[1]).toContain("Closed");
