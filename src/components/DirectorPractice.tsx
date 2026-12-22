@@ -230,10 +230,10 @@ export function CoachingCard({ call }: { call: Entry }) {
       </div>
       {d.quote && (
         <blockquote className="space-y-1 border-l-2 border-teal-600 pl-3">
-          <p>“{d.quote}”</p>
-          {d.reply && <p>“{d.reply}”</p>}
+          <p>“{d.quote.replaceAll("[private]", "…")}”</p>
+          {d.reply && <p>“{d.reply.replaceAll("[private]", "…")}”</p>}
           <footer className="text-xs text-slate-500">
-            Transcript excerpts · Speaker identity unverified
+            Redacted excerpts · Speaker identity unverified
           </footer>
         </blockquote>
       )}
@@ -244,7 +244,7 @@ export function CoachingCard({ call }: { call: Entry }) {
       )}
       {d.change && (
         <p>
-          <b>Change</b> · {d.change}
+          <b>Next time</b> · {d.change}
         </p>
       )}
       {d.line && (
@@ -255,7 +255,7 @@ export function CoachingCard({ call }: { call: Entry }) {
       )}
       {d.check && (
         <p>
-          <b>Next call</b> · {d.check}
+          <b>Check for</b> · {d.check}
         </p>
       )}
       {funding && (
@@ -285,7 +285,7 @@ export function CoachingCard({ call }: { call: Entry }) {
       {win && (
         <div className="space-y-1 border-t pt-3">
           <b>{win.rep} · Paid example</b>
-          <p>“{win.words}”</p>
+          <p>“{win.words.replaceAll("[private]", "…")}”</p>
           <p className="text-xs text-slate-500">
             {days.format(win.at)} · Same direction and enquiry age band · Paid
             within seven days · Speaker unverified

@@ -137,3 +137,16 @@ test("fallback uses only redacted words and never persists provider error text",
     globalThis.fetch = original;
   }
 });
+
+test("source selection uses exact indexed turns even when speech is masked or repeated", () => {
+  const text =
+    "Hello there. I would rather wait until [time]. Is the link working? Hello there.";
+  const result = validate({ ...raw, quote: 2, reply: 3 }, text);
+  expect(result.quote).toBe("I would rather wait until [time].");
+  expect(result.reply).toBe("Is the link working?");
+  expect(validate({ ...raw, quote: 77 }, text).action).toBe(
+    "Check the recording",
+  );
+  expect(validate({ ...raw, quote: 2, reply: 1 }, text).reply).toBe("");
+  expect(validate({ ...raw, quote: 0 }, text).quote).toBe("");
+});

@@ -11,7 +11,7 @@ const reviews = () =>
   );
 const fingerprint = (source: string) =>
   createHash("sha256").update(source).digest("hex");
-const version = 1;
+const version = 2;
 const stale = (stamp: string) => Date.parse(stamp) < Date.now() - 180000;
 export async function readReviews(
   repId: string,
@@ -116,10 +116,10 @@ async function run(job: Claim, rep?: Rep): Promise<ReviewState> {
     stage = "analysis";
     const review = await assess(
       text,
-      process.env.OPENAI_API_KEY,
+      process.env.ANTHROPIC_API_KEY ? undefined : process.env.OPENAI_API_KEY,
       process.env.ANTHROPIC_API_KEY,
     );
-    return finish(job, { state: "ready", source_hash, ...review });
+    return finish(job, { state: "ready", version, source_hash, ...review });
   } catch (e) {
     return finish(job, {
       result: { failure: reason(e, stage) },

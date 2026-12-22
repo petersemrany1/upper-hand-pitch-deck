@@ -16,7 +16,16 @@ const properties = {
   issue: { type: "string", enum: issues },
   stage: { type: "integer", enum: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] },
   action: { type: "string", enum: actions },
-  ...Object.fromEntries(fields.map((k) => [k, { type: "string" }])),
+  ...Object.fromEntries(
+    fields.map((k) => [
+      k,
+      {
+        type: ["observed", "keep", "change", "line", "check"].includes(k)
+          ? "string"
+          : "integer",
+      },
+    ]),
+  ),
 };
 const schema = {
   type: "object",
@@ -35,8 +44,29 @@ Apply the BOLD training and walkthrough, with stage numbers from the portal. Onl
 7 Price & The Specialist. Explain why the specific consult fits their goals and its value before the fee. Clarify cost vs timing.
 8 Finance Check. A cost concern is never proof of inability. Payment plan first. If the plan does not work and they have confirmed Australian citizenship, ask whether they are open to official information on super. If they ask about super directly, refer to the ATO. No claims of eligibility, no recommendations. Respect a refusal. Never fault a rep just because super is absent. Do not mention super, citizenship, qualification, inability to pay or plan approval in your prose. Structured evidence fields handle this separately.
 9 Deposit & Book. Once ready, offer a date, explain the refundable-on-arrival hold, guide a safe link and verify. When they cannot talk, agree a safe specific callback and purpose. Do not press someone driving or refusing.
-Return the closest issue, relevant stage and one action. observed = what happened and what remained unresolved in <=22 words. quote = one short contiguous verbatim passage of 4-16 words anchoring that observation, reply = a second verbatim phrase immediately afterwards if useful. Preserve punctuation and casing. For any extract use an empty string if absent. Avoid redacted parts. keep = one precise thing worth repeating, if evidenced. change = one candid behaviour change grounded in that exchange, line = a natural question or sentence to practise in that moment, check = one observable check for the next similar call. Each <=20 words. No invented quotations except the practice line. If no improvement is supported choose Keep this approach or Check the recording and leave change and line empty. Honour refusals. Do not treat a bare mention as an offer.
-The remaining fields each require a short exact contiguous quote or empty string. plan = rep explicitly offered a payment plan. superInfo = rep offered official information about super or explained it as an option. barrier = caller explicitly said they still cannot afford it AFTER both offers. why = asked what prompted action now. link = rep reused a specific caller detail. ready = rep checked readiness with an open question. time = rep offered a specific appointment time. hold = explained deposit is refunded on arrival. No quote from any other source.`;
+The transcript has numbered segments. Numbers denote position, never a speaker. For ALL evidence fields use a segment number, never write out a quote. Zero means no evidence. quote MUST identify the single best segment capturing a concrete hesitation, decision, next step or question, even if the cause is unknown. Select meaningful words with few masks. reply is the next relevant response segment within the exchange, or zero. Do not join different parts of the call. Read the ending too. If the rep checks a link, distinguish asking about it from the customer confirming it worked. Never infer a concern was left unresolved just because it came up earlier. Do not report any step as skipped when you cannot verify it.
+Pick the closest issue, stage number and ONE action. observed = a literal account of the decision point anchored to the chosen segment in 15 words. Focus on what IS audible in the text. No guesses, no judgements about a missing step, no numbers. keep = specific skill worth keeping. change = ONE specific behaviour to improve in a comparable interaction. line = short natural phrase to rehearse in that moment. check = an observable test for the next relevant call. Use 15 words or fewer per field. No personal details, redaction markers or invented quotes in prose. A boundary is not a refusal of all contact. When a caller declines, honour the refusal. If an appropriate decision was made, choose Keep this approach. Use Check the recording only if unintelligible. Give constructive coaching even when a sale was inappropriate, without suggesting further contact.
+Additional segment IDs or zero. plan = rep explicitly offered a payment plan. superInfo = rep offered official information about super or explained it as an option. barrier = caller explicitly said they still cannot afford it AFTER both offers. why = asked what prompted action now. link = rep reused a specific personal detail raised by the caller. ready = checked readiness with an open question. time = offered a specific appointment time. hold = explained deposit is refunded on arrival.`;
+export function segments(text: string) {
+  const chunks: string[] = [];
+  for (const sentence of text.split(/(?<=[.?!])\s+/)) {
+    let line = "";
+    for (const word of sentence.split(/\s+/)) {
+      if (line.length + word.length > 205) {
+        chunks.push(line);
+        line = "";
+      }
+      line += (line ? " " : "") + word;
+    }
+    if (line) chunks.push(line);
+  }
+  return chunks;
+}
+function numbered(text: string) {
+  return segments(text)
+    .map((line, i) => i + 1 + ". " + line)
+    .join("\n");
+}
 const normalise = (s: string) =>
   s.replace(/[’‘]/g, "'").replace(/\s+/g, " ").trim();
 export function validate(
@@ -46,7 +76,20 @@ export function validate(
   const text = normalise(source);
   const val = (k: string) =>
     typeof raw[k] === "string" ? normalise(raw[k]) : "";
+  const choices = segments(text);
   const exact = (k: string) => {
+    const id = raw[k];
+    if (typeof id === "number" && Number.isInteger(id)) {
+      const line = choices[id - 1] ?? "";
+      const clear = line.replace(/\[(?:private|time)\]/g, "").trim();
+      if (
+        clear.length < 7 ||
+        clear.split(/\s+/).length < 2 ||
+        !text.includes(line)
+      )
+        return "";
+      return line;
+    }
     const q = val(k)
       .replace(/^["“]|["”]$/g, "")
       .trim();
@@ -62,8 +105,8 @@ export function validate(
   };
   const prose = (k: string) => {
     const s = val(k);
-    return s.length > 280 ||
-      /\[private\]|\d|[<>@]|https?:|\b(?:super(?:annuation)?|citizen(?:ship)?|eligib\w*|qualif\w*|approv\w*|unaffordable|afford|disqualif\w*|guarantee\w*|card details|credit card)\b/i.test(
+    return s.length > 340 ||
+      /\[private\]|\d{3,}|[<>@]|https?:|\b(?:super(?:annuation)?|citizen(?:ship)?|eligib\w*|qualif\w*|approv\w*|unaffordable|afford|disqualif\w*|guarantee\w*|card details|credit card)\b/i.test(
         s,
       )
       ? ""
@@ -96,6 +139,7 @@ export function validate(
     /\bi (?:still |just |really )*(?:can't|cannot|couldn't) (?:still )?afford (?:that|it|this|the cost)\b/i.test(
       barrier,
     ) &&
+    !barrier.includes("[") &&
     !/[?]|\b(?:if|unless|thought|used to|said|before|but|until)\b/i.test(
       barrier,
     );
@@ -121,7 +165,7 @@ export function validate(
       : 0;
   const action = actions.find((x) => x === raw.action);
   const issue = issues.find((x) => x === raw.issue);
-  const anchored = !!quote && !!action && !!issue && !!prose("observed");
+  const anchored = !!quote && !!action && !!issue;
   const canPractise =
     anchored &&
     action !== "Check the recording" &&
@@ -137,14 +181,17 @@ export function validate(
         : action
       : "Check the recording",
     observed: anchored
-      ? prose("observed")
+      ? prose("observed") ||
+        "See the exchange below. The underlying reason is unconfirmed."
       : "The transcript did not support a clear finding. Check this exchange before coaching.",
     quote,
     reply:
       quote &&
       reply &&
-      text.indexOf(reply) >= text.indexOf(quote) + quote.length &&
-      text.indexOf(reply) - text.indexOf(quote) - quote.length < 350
+      (typeof raw.quote === "number" && typeof raw.reply === "number"
+        ? raw.reply > raw.quote && raw.reply - raw.quote <= 6
+        : text.indexOf(reply) >= text.indexOf(quote) + quote.length &&
+          text.indexOf(reply) - text.indexOf(quote) - quote.length < 350)
         ? reply
         : "",
     keep: anchored ? prose("keep") : "",
@@ -211,7 +258,10 @@ export async function assess(text: string, key?: string, alternate?: string) {
           disable_parallel_tool_use: true,
         },
         messages: [
-          { role: "user", content: JSON.stringify({ transcript: text }) },
+          {
+            role: "user",
+            content: JSON.stringify({ transcript: numbered(text) }),
+          },
         ],
       }),
       signal: AbortSignal.timeout(38000),
@@ -263,7 +313,7 @@ async function openAiReview(text: string, key: string) {
       reasoning: { effort: "minimal" },
       max_output_tokens: 1700,
       instructions,
-      input: JSON.stringify({ transcript: text }),
+      input: JSON.stringify({ transcript: numbered(text) }),
       text: {
         format: {
           type: "json_schema",
