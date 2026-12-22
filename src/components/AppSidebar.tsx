@@ -1,7 +1,7 @@
 import { useLegalRole } from "@/legal/runtime/legal-menu";
 import { roleMayOpen } from "@/legal/lib/roles";
 import { sectionForPath } from "@/lib/business";
-import { DollarSign, Presentation, LayoutDashboard, Phone, Building2, LogOut, Settings as SettingsIcon, Users, Headphones, Trophy, ChevronDown, Calendar, GraduationCap, FileAudio, Megaphone, ListTodo, KanbanSquare, RefreshCcw } from "lucide-react";
+import { DollarSign, Presentation, LayoutDashboard, Phone, Building2, LogOut, CalendarCheck, Settings as SettingsIcon, Users, Headphones, Trophy, ChevronDown, Calendar, GraduationCap, FileAudio, Megaphone, ListTodo, KanbanSquare, RefreshCcw } from "lucide-react";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import { useState, useEffect } from "react";
 import {
@@ -150,6 +150,8 @@ export function AppSidebar() {
   if (canReview(user?.id, role)) {
     folders.find(folder => folder.title === "Sales Team")?.items.unshift({
       title: "AI Sales Director", url: "/sales-director", icon: Headphones, tab: "recordings",
+    }, {
+      title: "Attendance Manager", url: "/attendance-manager", icon: CalendarCheck, tab: "recordings",
     });
   }
 

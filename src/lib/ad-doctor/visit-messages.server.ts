@@ -1,5 +1,6 @@
 import { supabaseAdmin as db } from "@/integrations/supabase/client.server";
 import { collectPages as pages } from "@/legal/lib/collect-pages";
+import { appointmentTimeSeconds } from "@/legal/lib/firm-no-shows";
 import { APP_TIMEZONE } from "@/legal/lib/timezone";
 import { localInstant } from "@/legal/lib/appointment-reminders";
 import { addDays } from "@/legal/lib/reporting-period";
@@ -26,9 +27,20 @@ type Sent = {
   body: string | null;
   status: string | null;
   ack?: boolean;
+  purpose?: string;
   failed?: boolean;
 };
+export type Confirmation = {
+  at: string | null;
+  method: string | null;
+  state: string;
+  reason: string | null;
+  call: string | null;
+  calledAt: string | null;
+  changed: string | null;
+};
 type Trail = {
+  confirmation?: Confirmation;
   sent: Sent[];
   replies: TextItem[];
   confirmed: boolean;
@@ -37,6 +49,7 @@ type Trail = {
 const number = (s?: string | null) =>
   (s ?? "").replace(/\D/g, "").replace(/^61(?=\d{9}$)/, "0");
 export type History = {
+  confirmation?: Confirmation;
   sms: SmsHistory;
   end: number;
   start: number;
@@ -58,7 +71,7 @@ async function collect(appointments: Appointment[], hair: boolean) {
         db
           .from("appointment_reminders")
           .select(
-            "id,appointment_id,booking_date,confirmation_revision,confirmation_last_reply,confirmation_last_reply_at,confirmation_confirmed_at,confirmation_requested_at,three_day_sms_sent_at,twentyfour_hour_sms_sent_at,patient_phone",
+            "id,appointment_id,booking_date,booking_time,schedule_changed_at,confirmation_method,confirmation_state,confirmation_reason,confirmation_call_result,confirmation_last_call_at,confirmation_revision,confirmation_last_reply,confirmation_last_reply_at,confirmation_confirmed_at,confirmation_requested_at,confirmation_followup_at,three_day_sms_sent_at,twentyfour_hour_sms_sent_at,patient_phone",
           )
           .in("appointment_id", ids)
           .order("id")
@@ -108,8 +121,21 @@ async function collect(appointments: Appointment[], hair: boolean) {
       for (const r of reminders.filter(
         (r) =>
           r.appointment_id === a.id &&
-          (!r.booking_date || r.booking_date === a.appointment_date),
+          (!r.booking_date || r.booking_date === a.appointment_date) &&
+          (!r.booking_time ||
+            !a.appointment_time ||
+            appointmentTimeSeconds(r.booking_time) ===
+              appointmentTimeSeconds(a.appointment_time)),
       )) {
+        trail.confirmation = {
+          at: r.confirmation_confirmed_at,
+          method: r.confirmation_method,
+          state: r.confirmation_state,
+          reason: r.confirmation_reason,
+          call: r.confirmation_call_result,
+          calledAt: r.confirmation_last_call_at,
+          changed: r.schedule_changed_at,
+        };
         const sent = deliveries.filter(
           (d) =>
             d.reminder_id === r.id && d.revision === r.confirmation_revision,
@@ -122,9 +148,11 @@ async function collect(appointments: Appointment[], hair: boolean) {
             body: d.body,
             status: d.status,
             ack: d.kind === "ack",
+            purpose: d.kind,
           });
         for (const [kind, at] of [
           ["request", r.confirmation_requested_at],
+          ["followup", r.confirmation_followup_at],
           ["3day", r.three_day_sms_sent_at],
           ["24h", r.twentyfour_hour_sms_sent_at],
         ]) {
@@ -135,6 +163,7 @@ async function collect(appointments: Appointment[], hair: boolean) {
               at,
               body: null,
               status: "sent",
+              purpose: kind ?? undefined,
             });
         }
         if (r.confirmation_last_reply_at && r.confirmation_last_reply != null)
@@ -148,6 +177,7 @@ async function collect(appointments: Appointment[], hair: boolean) {
       for (const m of manual.filter((m) => m.appointment_id === a.id))
         trail.sent.push({
           sid: m.sms_sid,
+          purpose: "manual",
           at: m.created_at,
           status: m.sms_status,
           body: m.sms_body,
@@ -160,7 +190,7 @@ async function collect(appointments: Appointment[], hair: boolean) {
         db
           .from("legal_appointment_attendance")
           .select(
-            "appointment_id,booking_version,confirmed_at,latest_reply_at,latest_reply",
+            "appointment_id,booking_version,booking_changed_at,status,reason,call_outcome,called_at,confirmed_at,latest_reply_at,latest_reply",
           )
           .in("appointment_id", ids)
           .order("appointment_id")
@@ -204,6 +234,15 @@ async function collect(appointments: Appointment[], hair: boolean) {
       const current = attendance.find((r) => r.appointment_id === a.id);
       if (!current) continue;
       trail.confirmed = !!current.confirmed_at;
+      trail.confirmation = {
+        at: current.confirmed_at,
+        method: null,
+        state: current.status,
+        reason: current.reason,
+        call: current.call_outcome,
+        calledAt: current.called_at,
+        changed: current.booking_changed_at,
+      };
       for (const j of jobs.filter(
         (j) =>
           j.appointment_id === a.id &&
@@ -220,6 +259,7 @@ async function collect(appointments: Appointment[], hair: boolean) {
             status: j.delivery_status ?? j.state,
             failed: j.state === "failed",
             ack: j.kind === "ack",
+            purpose: j.kind,
           });
       }
       for (const e of events.filter(
@@ -332,10 +372,11 @@ export async function messages(
       const day = a.appointment_date!,
         zone = trail.zone ?? APP_TIMEZONE;
       const others = bookings.filter(
-        (v) => v.lead_id === a.lead_id && v.id !== a.id,
+        (v) => !!a.lead_id && v.lead_id === a.lead_id && v.id !== a.id,
       );
       const start = Math.max(
         Date.parse(a.created_at),
+        Date.parse(trail.confirmation?.changed ?? "") || 0,
         ...others
           .filter((v) => v.appointment_date && v.appointment_date < day)
           .map((v) =>
@@ -384,6 +425,7 @@ export async function messages(
           at: m.at,
           body: m.body ?? sent?.body ?? "",
           status: status ?? undefined,
+          purpose: m.purpose,
         });
         if (m.ack || kind === "failed" || !sent?.thread_id) continue;
         for (const reply of replies) {
@@ -421,6 +463,7 @@ export async function messages(
         }
       }
       out.set(a.id, {
+        confirmation: trail.confirmation,
         sms: smsHistory(
           items.map((m) => ({
             ...m,

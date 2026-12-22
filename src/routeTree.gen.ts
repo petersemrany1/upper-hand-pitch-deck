@@ -41,6 +41,7 @@ import { Route as DotwellKnownAppleDeveloperMerchantidDomainAssociationRouteImpo
 import { Route as DashboardIndexRouteImport } from './routes/_dashboard.index'
 import { Route as DashboardAdDoctorRouteImport } from './routes/_dashboard.ad-doctor'
 import { Route as DashboardAnalyticsRouteImport } from './routes/_dashboard.analytics'
+import { Route as DashboardAttendanceManagerRouteImport } from './routes/_dashboard.attendance-manager'
 import { Route as DashboardBookedAppointmentsRouteImport } from './routes/_dashboard.booked-appointments'
 import { Route as DashboardChaseQueueRouteImport } from './routes/_dashboard.chase-queue'
 import { Route as DashboardClientsRouteImport } from './routes/_dashboard.clients'
@@ -320,6 +321,12 @@ const DashboardAnalyticsRoute = DashboardAnalyticsRouteImport.update({
   path: '/analytics',
   getParentRoute: () => DashboardRoute,
 } as any)
+const DashboardAttendanceManagerRoute =
+  DashboardAttendanceManagerRouteImport.update({
+    id: '/attendance-manager',
+    path: '/attendance-manager',
+    getParentRoute: () => DashboardRoute,
+  } as any)
 const DashboardBookedAppointmentsRoute =
   DashboardBookedAppointmentsRouteImport.update({
     id: '/booked-appointments',
@@ -1020,6 +1027,7 @@ export interface FileRoutesByFullPath {
   '/.well-known/apple-developer-merchantid-domain-association': typeof DotwellKnownAppleDeveloperMerchantidDomainAssociationRoute
   '/ad-doctor': typeof DashboardAdDoctorRoute
   '/analytics': typeof DashboardAnalyticsRoute
+  '/attendance-manager': typeof DashboardAttendanceManagerRoute
   '/booked-appointments': typeof DashboardBookedAppointmentsRoute
   '/chase-queue': typeof DashboardChaseQueueRoute
   '/clients': typeof DashboardClientsRoute
@@ -1169,6 +1177,7 @@ export interface FileRoutesByTo {
   '/.well-known/apple-developer-merchantid-domain-association': typeof DotwellKnownAppleDeveloperMerchantidDomainAssociationRoute
   '/ad-doctor': typeof DashboardAdDoctorRoute
   '/analytics': typeof DashboardAnalyticsRoute
+  '/attendance-manager': typeof DashboardAttendanceManagerRoute
   '/booked-appointments': typeof DashboardBookedAppointmentsRoute
   '/chase-queue': typeof DashboardChaseQueueRoute
   '/clients': typeof DashboardClientsRoute
@@ -1320,6 +1329,7 @@ export interface FileRoutesById {
   '/.well-known/apple-developer-merchantid-domain-association': typeof DotwellKnownAppleDeveloperMerchantidDomainAssociationRoute
   '/_dashboard/ad-doctor': typeof DashboardAdDoctorRoute
   '/_dashboard/analytics': typeof DashboardAnalyticsRoute
+  '/_dashboard/attendance-manager': typeof DashboardAttendanceManagerRoute
   '/_dashboard/booked-appointments': typeof DashboardBookedAppointmentsRoute
   '/_dashboard/chase-queue': typeof DashboardChaseQueueRoute
   '/_dashboard/clients': typeof DashboardClientsRoute
@@ -1473,6 +1483,7 @@ export interface FileRouteTypes {
     | '/.well-known/apple-developer-merchantid-domain-association'
     | '/ad-doctor'
     | '/analytics'
+    | '/attendance-manager'
     | '/booked-appointments'
     | '/chase-queue'
     | '/clients'
@@ -1622,6 +1633,7 @@ export interface FileRouteTypes {
     | '/.well-known/apple-developer-merchantid-domain-association'
     | '/ad-doctor'
     | '/analytics'
+    | '/attendance-manager'
     | '/booked-appointments'
     | '/chase-queue'
     | '/clients'
@@ -1772,6 +1784,7 @@ export interface FileRouteTypes {
     | '/.well-known/apple-developer-merchantid-domain-association'
     | '/_dashboard/ad-doctor'
     | '/_dashboard/analytics'
+    | '/_dashboard/attendance-manager'
     | '/_dashboard/booked-appointments'
     | '/_dashboard/chase-queue'
     | '/_dashboard/clients'
@@ -2222,6 +2235,13 @@ declare module '@tanstack/react-router' {
       path: '/analytics'
       fullPath: '/analytics'
       preLoaderRoute: typeof DashboardAnalyticsRouteImport
+      parentRoute: typeof DashboardRoute
+    }
+    '/_dashboard/attendance-manager': {
+      id: '/_dashboard/attendance-manager'
+      path: '/attendance-manager'
+      fullPath: '/attendance-manager'
+      preLoaderRoute: typeof DashboardAttendanceManagerRouteImport
       parentRoute: typeof DashboardRoute
     }
     '/_dashboard/booked-appointments': {
@@ -3086,6 +3106,7 @@ const DashboardTrainingRouteWithChildren =
 interface DashboardRouteChildren {
   DashboardAdDoctorRoute: typeof DashboardAdDoctorRoute
   DashboardAnalyticsRoute: typeof DashboardAnalyticsRoute
+  DashboardAttendanceManagerRoute: typeof DashboardAttendanceManagerRoute
   DashboardBookedAppointmentsRoute: typeof DashboardBookedAppointmentsRoute
   DashboardChaseQueueRoute: typeof DashboardChaseQueueRoute
   DashboardClientsRoute: typeof DashboardClientsRoute
@@ -3123,6 +3144,7 @@ interface DashboardRouteChildren {
 const DashboardRouteChildren: DashboardRouteChildren = {
   DashboardAdDoctorRoute: DashboardAdDoctorRoute,
   DashboardAnalyticsRoute: DashboardAnalyticsRoute,
+  DashboardAttendanceManagerRoute: DashboardAttendanceManagerRoute,
   DashboardBookedAppointmentsRoute: DashboardBookedAppointmentsRoute,
   DashboardChaseQueueRoute: DashboardChaseQueueRoute,
   DashboardClientsRoute: DashboardClientsRoute,

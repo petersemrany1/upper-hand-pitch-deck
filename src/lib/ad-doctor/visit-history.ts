@@ -6,6 +6,7 @@ export type TextItem = {
   kind: "reminder" | "reply" | "inbound" | "failed" | "unverified" | "ack";
   status?: string;
   phase?: string;
+  purpose?: string;
 };
 export type SmsHistory = {
   label: string;
@@ -140,7 +141,7 @@ export const delivery = (
   hasSid: boolean,
 ): TextItem["kind"] => {
   if (
-    /^(failed|undelivered|rejected|cancelled|canceled|blocked|error)$/i.test(
+    /^(failed|undelivered|rejected|cancelled|canceled|blocked|error)\b/i.test(
       status ?? "",
     )
   )

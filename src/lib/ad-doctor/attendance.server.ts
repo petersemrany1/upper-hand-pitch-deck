@@ -16,6 +16,44 @@ import {
 import { z } from "zod";
 
 type Sector = "hair" | "legal";
+export async function readVisitCalls(hair: boolean, batch: string[]) {
+  return hair
+    ? (
+        await pages(
+          (a, z) =>
+            db
+              .from("call_records")
+              .select(
+                "id,lead_id,called_at,status,outcome,duration_seconds,duration,recording_url,recording_sid,call_analysis",
+              )
+              .in("lead_id", batch)
+              .order("id")
+              .range(a, z),
+          100,
+        )
+      ).map((c) => ({
+        ...c,
+        created_at: c.called_at,
+        disposition: (c.call_analysis as { call_outcome?: string } | null)
+          ?.call_outcome,
+        duration_seconds: c.duration_seconds ?? c.duration,
+        transcript: (c.call_analysis as { transcript?: string } | null)
+          ?.transcript,
+      }))
+    : await pages(
+        (a, z) =>
+          db
+            .from("legal_call_records")
+            .select(
+              "id,lead_id,created_at,status:call_status,duration_seconds,recording_url,recording_sid,transcript",
+            )
+            .in("lead_id", batch)
+            .order("id")
+            .range(a, z),
+        100,
+      );
+}
+
 export async function visits(
   b: Sector,
   days: number,
@@ -69,41 +107,7 @@ export async function visits(
   const result: Miss[] = [];
   for (let i = 0; i < ids.length; i += 50) {
     const batch = ids.slice(i, i + 50);
-    const calls = hair
-      ? (
-          await pages(
-            (a, z) =>
-              db
-                .from("call_records")
-                .select(
-                  "id,lead_id,called_at,status,outcome,duration_seconds,duration,recording_url,recording_sid,call_analysis",
-                )
-                .in("lead_id", batch)
-                .order("id")
-                .range(a, z),
-            100,
-          )
-        ).map((c) => ({
-          ...c,
-          created_at: c.called_at,
-          disposition: (c.call_analysis as { call_outcome?: string } | null)
-            ?.call_outcome,
-          duration_seconds: c.duration_seconds ?? c.duration,
-          transcript: (c.call_analysis as { transcript?: string } | null)
-            ?.transcript,
-        }))
-      : await pages(
-          (a, z) =>
-            db
-              .from("legal_call_records")
-              .select(
-                "id,lead_id,created_at,status:call_status,duration_seconds,recording_url,recording_sid,transcript",
-              )
-              .in("lead_id", batch)
-              .order("id")
-              .range(a, z),
-          100,
-        );
+    const calls = await readVisitCalls(hair, batch);
     const other = hair
       ? await pages((a, z) =>
           db
