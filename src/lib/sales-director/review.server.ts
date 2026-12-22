@@ -34,6 +34,7 @@ import {
 } from "./evidence";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { callSignals, disposition } from "./signals";
+import { relevantExample, type PaidMoment } from "./diagnosis";
 import { legalEnv } from "@/legal/runtime/env";
 
 export type Filter = {
@@ -421,13 +422,91 @@ async function evidenceFor(biz: Business, id: string, ids: string[]) {
   }
   return snippets;
 }
-export async function teamReport(filter: Omit<Filter, "rep">) {
-  const now = new Date();
-  return Promise.all(
-    (Object.keys(repNames) as Rep[]).map((rep) =>
-      report({ ...filter, rep }, now),
+// Compare behaviours only on reviewed, rep-attributed paid conversations.
+// Re-check the booking and deposit every time. Do not count several dials as wins.
+async function paidMoments(rep: Rep, now: Date): Promise<PaidMoment[]> {
+  const id = await repId("hair", rep);
+  const from = new Date(+now - 21 * 86400000).toISOString();
+  const ap = await db
+    .from("clinic_appointments")
+    .select("lead_id")
+    .eq("booking_rep_id", id)
+    .gte("booked_at", from)
+    .order("booked_at", { ascending: false })
+    .limit(60);
+  if (ap.error || !ap.data.length) return [];
+  const ids = [
+    ...new Set(ap.data.flatMap((a) => (a.lead_id ? [a.lead_id] : []))),
+  ];
+  if (!ids.length) return [];
+  const [history, stored] = await Promise.all([
+    calls("hair", from, now.toISOString(), id, ids),
+    memory("hair", id),
+  ]);
+  const people = await leads("hair", ids, stored ?? []);
+  const candidates = people
+    .flatMap((l) => {
+      const row = story(l, history, id, +now),
+        c = row.last;
+      if (
+        !row.paid ||
+        !c ||
+        !c.recorded ||
+        !l.paid ||
+        !l.booked ||
+        l.qualified === "no" ||
+        !["Booked and paid", "Attended"].includes(status(l)) ||
+        Math.max(l.paid, l.booked) > c.at + 7 * 86400000
+      )
+        return [];
+      return [{ l, c }];
+    })
+    .sort((a, b) => b.c.at - a.c.at);
+  const snippets = await evidenceFor(
+    "hair",
+    id,
+    candidates.map((x) => x.c.id),
+  );
+  const reviews = await (
+    await import("./diagnosis.server")
+  ).readReviews(id, snippets);
+  return candidates.flatMap(({ l, c }) =>
+    Object.entries(reviews.get(c.id)?.result?.evidence ?? {}).map(
+      ([skill, words]) => ({
+        skill,
+        words,
+        rep,
+        lead: l.id,
+        id: c.id,
+        at: c.at,
+        age: enquiryAge(c, l),
+        outbound: c.outbound,
+      }),
     ),
   );
+}
+export async function teamReport(filter: Omit<Filter, "rep">) {
+  const now = new Date();
+  const [reports, examples] = await Promise.all([
+    Promise.all(
+      (Object.keys(repNames) as Rep[]).map((rep) =>
+        report({ ...filter, rep }, now),
+      ),
+    ),
+    filter.biz === "hair"
+      ? Promise.all([
+          paidMoments("Nina", now).catch(() => []),
+          paidMoments("Bec", now).catch(() => []),
+        ]).then((xs) => xs.flat())
+      : Promise.resolve([]),
+  ]);
+  for (const r of reports)
+    for (const c of r.queue) {
+      const diagnosis = c.assessment?.result;
+      if (diagnosis && !c.paid)
+        c.example = relevantExample(diagnosis, c, examples);
+    }
+  return reports;
 }
 export async function report(filter: Filter, asOf = new Date()) {
   const { biz, target, rep } = filter;
@@ -440,6 +519,12 @@ export async function report(filter: Filter, asOf = new Date()) {
     id,
     rows.flatMap((row) => row.conversations.map((c) => c.id)),
   );
+  const assessments =
+    biz === "hair"
+      ? await (await import("./diagnosis.server"))
+          .readReviews(id, snippets)
+          .catch(() => null)
+      : null;
   const stats = overview(rows, target);
   const focus = notes.find((n) => n.action === "coached");
   const allChecks = notes
@@ -492,6 +577,9 @@ export async function report(filter: Filter, asOf = new Date()) {
           qualified: l.qualified,
           attributed: row.credited,
           ...disposition(row, c, +now),
+          assessment: assessments?.get(c.id),
+          example: undefined as PaidMoment | undefined,
+          age: enquiryAge(c, l),
           signals: snippet
             ? callSignals(snippet.text, snippet.analysis, c.secs)
             : [],
@@ -543,9 +631,10 @@ export async function report(filter: Filter, asOf = new Date()) {
       : null,
     progress,
     notesReady: !!stored,
+    coachingReady: !!assessments,
   };
 }
-async function fetchCall(biz: Business, rep: Rep, callId: string) {
+export async function fetchCall(biz: Business, rep: Rep, callId: string) {
   const id = await repId(biz, rep);
   const row =
     biz === "hair"

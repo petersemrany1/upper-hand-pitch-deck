@@ -73,6 +73,7 @@ import { Route as DashboardTodoRouteImport } from './routes/_dashboard.todo'
 import { Route as DashboardTrainingRouteImport } from './routes/_dashboard.training'
 import { Route as ApiCoachStreamRouteImport } from './routes/api.coach-stream'
 import { Route as ApiCrmCallPushRouteImport } from './routes/api.crm-call-push'
+import { Route as ApiDirectorReviewRouteImport } from './routes/api.director-review'
 import { Route as ApiLegalLiveRouteImport } from './routes/api.legal-live'
 import { Route as EmailUnsubscribeRouteImport } from './routes/email/unsubscribe'
 import { Route as MeetTokenRouteImport } from './routes/meet.$token'
@@ -493,6 +494,11 @@ const ApiCoachStreamRoute = ApiCoachStreamRouteImport.update({
 const ApiCrmCallPushRoute = ApiCrmCallPushRouteImport.update({
   id: '/api/crm-call-push',
   path: '/api/crm-call-push',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiDirectorReviewRoute = ApiDirectorReviewRouteImport.update({
+  id: '/api/director-review',
+  path: '/api/director-review',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiLegalLiveRoute = ApiLegalLiveRouteImport.update({
@@ -1046,6 +1052,7 @@ export interface FileRoutesByFullPath {
   '/training': typeof DashboardTrainingRouteWithChildren
   '/api/coach-stream': typeof ApiCoachStreamRoute
   '/api/crm-call-push': typeof ApiCrmCallPushRoute
+  '/api/director-review': typeof ApiDirectorReviewRoute
   '/api/legal-live': typeof ApiLegalLiveRoute
   '/email/unsubscribe': typeof EmailUnsubscribeRoute
   '/meet/$token': typeof MeetTokenRoute
@@ -1193,6 +1200,7 @@ export interface FileRoutesByTo {
   '/todo': typeof DashboardTodoRoute
   '/api/coach-stream': typeof ApiCoachStreamRoute
   '/api/crm-call-push': typeof ApiCrmCallPushRoute
+  '/api/director-review': typeof ApiDirectorReviewRoute
   '/api/legal-live': typeof ApiLegalLiveRoute
   '/email/unsubscribe': typeof EmailUnsubscribeRoute
   '/meet/$token': typeof MeetTokenRoute
@@ -1344,6 +1352,7 @@ export interface FileRoutesById {
   '/_dashboard/training': typeof DashboardTrainingRouteWithChildren
   '/api/coach-stream': typeof ApiCoachStreamRoute
   '/api/crm-call-push': typeof ApiCrmCallPushRoute
+  '/api/director-review': typeof ApiDirectorReviewRoute
   '/api/legal-live': typeof ApiLegalLiveRoute
   '/email/unsubscribe': typeof EmailUnsubscribeRoute
   '/meet/$token': typeof MeetTokenRoute
@@ -1496,6 +1505,7 @@ export interface FileRouteTypes {
     | '/training'
     | '/api/coach-stream'
     | '/api/crm-call-push'
+    | '/api/director-review'
     | '/api/legal-live'
     | '/email/unsubscribe'
     | '/meet/$token'
@@ -1643,6 +1653,7 @@ export interface FileRouteTypes {
     | '/todo'
     | '/api/coach-stream'
     | '/api/crm-call-push'
+    | '/api/director-review'
     | '/api/legal-live'
     | '/email/unsubscribe'
     | '/meet/$token'
@@ -1793,6 +1804,7 @@ export interface FileRouteTypes {
     | '/_dashboard/training'
     | '/api/coach-stream'
     | '/api/crm-call-push'
+    | '/api/director-review'
     | '/api/legal-live'
     | '/email/unsubscribe'
     | '/meet/$token'
@@ -1912,6 +1924,7 @@ export interface RootRouteChildren {
   DotwellKnownAppleDeveloperMerchantidDomainAssociationRoute: typeof DotwellKnownAppleDeveloperMerchantidDomainAssociationRoute
   ApiCoachStreamRoute: typeof ApiCoachStreamRoute
   ApiCrmCallPushRoute: typeof ApiCrmCallPushRoute
+  ApiDirectorReviewRoute: typeof ApiDirectorReviewRoute
   ApiLegalLiveRoute: typeof ApiLegalLiveRoute
   EmailUnsubscribeRoute: typeof EmailUnsubscribeRoute
   MeetTokenRoute: typeof MeetTokenRoute
@@ -2433,6 +2446,13 @@ declare module '@tanstack/react-router' {
       path: '/api/crm-call-push'
       fullPath: '/api/crm-call-push'
       preLoaderRoute: typeof ApiCrmCallPushRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/director-review': {
+      id: '/api/director-review'
+      path: '/api/director-review'
+      fullPath: '/api/director-review'
+      preLoaderRoute: typeof ApiDirectorReviewRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/legal-live': {
@@ -3174,6 +3194,7 @@ const rootRouteChildren: RootRouteChildren = {
     DotwellKnownAppleDeveloperMerchantidDomainAssociationRoute,
   ApiCoachStreamRoute: ApiCoachStreamRoute,
   ApiCrmCallPushRoute: ApiCrmCallPushRoute,
+  ApiDirectorReviewRoute: ApiDirectorReviewRoute,
   ApiLegalLiveRoute: ApiLegalLiveRoute,
   EmailUnsubscribeRoute: EmailUnsubscribeRoute,
   MeetTokenRoute: MeetTokenRoute,

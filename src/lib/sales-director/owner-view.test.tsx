@@ -87,6 +87,7 @@ mock.module("@/lib/sales-director/director.functions", () => ({
     plays++;
     throw Error("fixture");
   },
+  directorDiagnose: async () => ({ state: "error", result: null }),
   directorNote: async () => {},
   directorCoach: async () => {},
   directorCompare: async () => [],
@@ -146,6 +147,62 @@ test("private owner flow starts on yesterday, includes closed calls, filters, an
     expect(rows()).toHaveLength(0);
     expect(host.textContent).not.toContain("Sam B");
     expect(requests).toHaveLength(2);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
+test("the brief prioritises practice over playback and counts each enquiry once", async () => {
+  const { PracticeBrief, CoachingCard } =
+    await import("../../components/DirectorPractice");
+  const { validate } = await import("./assess.server");
+  const result = validate(
+    {
+      issue: "Readiness",
+      action: "Check readiness",
+      observed: "The caller had a question.",
+      stage: 6,
+      quote: "I wanted to ask a question.",
+      change: "Ask about the remaining question.",
+      line: "What would help you decide?",
+      check: "Check for the answer before moving on.",
+    },
+    "I wanted to ask a question.",
+  );
+  const c = {
+    ...entries[0],
+    assessment: { state: "ready", result },
+    evidence: "Transcript",
+  } as unknown as import("./summary").Entry;
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  let selected = "";
+  try {
+    await act(async () =>
+      root.render(
+        <>
+          <PracticeBrief
+            calls={[c, { ...c, id: "repeat" }]}
+            open={(id) => {
+              selected = id;
+            }}
+            save={() => {}}
+            refresh={() => {}}
+          />
+          <CoachingCard call={c} />
+        </>,
+      ),
+    );
+    expect(host.textContent).toContain("1 enquiry without a sale");
+    expect(host.textContent).toContain("2 / 2 calls reviewed");
+    expect(host.textContent).toContain("What would help you decide?");
+    expect(host.querySelector("audio")).toBeNull();
+    await act(async () =>
+      host.querySelector<HTMLButtonElement>(".sd-practice-focus")!.click(),
+    );
+    expect(selected).toBe(c.id);
   } finally {
     await act(async () => root.unmount());
     host.remove();

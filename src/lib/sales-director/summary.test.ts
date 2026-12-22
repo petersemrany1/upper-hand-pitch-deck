@@ -47,6 +47,9 @@ const entry = (props: Partial<Entry> = {}): Entry => ({
   later: false,
   attributed: false,
   evidence: "Transcript",
+  assessment: undefined,
+  example: undefined,
+  age: null,
   signals: [],
   ...props,
 });

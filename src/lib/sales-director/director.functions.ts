@@ -103,3 +103,12 @@ export const directorLocate = createServerFn({ method: "POST" })
   .middleware([privateOnly])
   .validator((input: unknown) => one.parse(input))
   .handler(async ({ data }) => (await import("./review.server")).locate(data));
+
+export const directorDiagnose = createServerFn({ method: "POST" })
+  .middleware([privateOnly])
+  .validator((input: unknown) =>
+    one.extend({ biz: z.literal("hair") }).parse(input),
+  )
+  .handler(async ({ data }) =>
+    (await import("./diagnosis.server")).diagnose(data.rep, data.callId),
+  );

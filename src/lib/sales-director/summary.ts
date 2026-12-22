@@ -3,6 +3,8 @@ import type { Report } from "./review.server";
 export type Entry = Report["queue"][number];
 export type Scope = Rep | "Team";
 export type View = "No sale" | "Paid" | "All calls" | "After coaching";
+export const reasonFor = (c: Entry) =>
+  c.assessment?.result?.issue ?? c.signals[0]?.label ?? "Reason unclear";
 export function summarise(reports: Report[], scope: Scope) {
   const selected = reports.filter((r) => scope === "Team" || scope === r.rep);
   const calls = selected
@@ -29,7 +31,7 @@ export function summarise(reports: Report[], scope: Scope) {
   const pickups = selected.reduce((n, r) => n + r.stats.reached.n, 0);
   const reasons = new Map<string, Set<string>>();
   for (const c of noSale) {
-    const label = c.signals[0]?.label ?? "Reason unclear";
+    const label = reasonFor(c);
     const leads = reasons.get(label) ?? new Set<string>();
     leads.add(c.lead);
     reasons.set(label, leads);

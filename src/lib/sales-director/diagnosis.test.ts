@@ -1,0 +1,102 @@
+import { test, expect } from "bun:test";
+import { redact } from "./redact.server";
+import { validate } from "./assess.server";
+import { relevantExample, isPractice } from "./diagnosis";
+const first = "We offer a payment plan.";
+const second = "Would you be open to information about super?";
+const last = "I still can't afford it.";
+const full = [first, second, last].join(" ");
+const raw = {
+  plan: first,
+  superInfo: second,
+  barrier: last,
+  stage: 8,
+  issue: "Cost concern",
+  quote: first,
+  action: "Clarify cost",
+  observed: "Cost came up.",
+  change: "Check what part matters.",
+  line: "Is it the total or the timing?",
+};
+test("only recognised words survive, including through a payment and contact exchange", () => {
+  const clean = redact(
+    "Hi Will, this is Nina. How long has this been going on? I live at 42 XYZ Road. My email is will@invalid.example. My credit card is four zero. 1234 5678. seven eight zero nine. I take finasteride. " +
+      full,
+    ["Will", "Nina"],
+  );
+  expect(clean).not.toMatch(
+    /will|nina|road|xyz|@|four|zero|seven|eight|nine|finasteride|\d/i,
+  );
+  expect(clean).toContain("How long has this been going on?");
+  expect(clean).toContain(first);
+  expect(clean).toContain(last);
+});
+test("cost needs two ordered offers and a subsequent explicit inability, never a tag", () => {
+  expect(validate(raw, full).barrier).toBe(last);
+  for (const source of [
+    first + " " + last,
+    second + " " + last,
+    last + " " + first + " " + second,
+    first + " " + last + " " + second,
+    first + " " + second,
+    first + " " + second + " No thanks.",
+  ]) {
+    expect(validate(raw, source).barrier).toBe("");
+  }
+  expect(
+    validate(
+      { ...raw, plan: "I don't have a payment plan." },
+      "I don't have a payment plan. " + second + " " + last,
+    ).barrier,
+  ).toBe("");
+});
+test("invented passages, quotes containing redactions and unsafe advice are suppressed", () => {
+  const result = validate(
+    {
+      ...raw,
+      quote: "I think you should book.",
+      why: "What made you come in?",
+      ready: "I was [private] about that.",
+    },
+    full + " I was [private] about that.",
+  );
+  expect(result.action).toBe("Check the recording");
+  expect(result.quote).toBe("");
+  expect(result.evidence).toEqual({});
+  expect(result.change).toBe("");
+  expect(validate({ ...raw, line: "You qualify for super." }, full).line).toBe(
+    "",
+  );
+  expect(
+    validate({ ...raw, change: "You get guaranteed access." }, full).change,
+  ).toBe("");
+});
+test("respect a decline without proposing a retry", () => {
+  const result = validate({ ...raw, issue: "Declined" }, full);
+  expect(result.action).toBe("Respect a boundary");
+  expect(isPractice(result)).toBe(false);
+  expect(result.line).toBe("");
+});
+test("comparison must match the behaviour, age, direction, different enquiry and rep", () => {
+  const c = { age: "Within 24 hours", rep: "Bec", outbound: true, lead: "a" };
+  const win = {
+    ...c,
+    rep: "Nina",
+    lead: "b",
+    words: "Why are you considering it now?",
+    skill: "why",
+    id: "b1",
+    at: 0,
+  };
+  const d = validate({ ...raw, action: "Explore why now" }, full);
+  expect(relevantExample(d, c, [win])).toEqual(win);
+  for (const overrides of [
+    { rep: "Bec" },
+    { lead: "a" },
+    { skill: "time" },
+    { outbound: false },
+    { age: null },
+  ]) {
+    expect(relevantExample(d, c, [{ ...win, ...overrides }])).toBeUndefined();
+  }
+});

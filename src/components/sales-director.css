@@ -328,10 +328,9 @@
 }
 .sd-row {
   display: grid;
-  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr) minmax(
-      0,
-      2.2fr
-    ) minmax(0, 1.55fr) 108px;
+  grid-template-columns:
+    minmax(0, 1.05fr) minmax(0, 1fr) minmax(0, 2.2fr)
+    minmax(0, 1.55fr) 108px;
   align-items: center;
   gap: 18px;
   padding: 15px 22px;
@@ -694,5 +693,92 @@
   }
   .sd-method {
     padding: 12px;
+  }
+}
+.sd-practice {
+  margin-top: 16px;
+  padding: 15px 22px;
+  font-size: 13px;
+  color: #354452;
+  line-height: 1.55;
+}
+.sd-practice-head,
+.sd-practice-focus {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+}
+.sd-practice-head h2 {
+  margin-right: auto;
+  color: var(--ink);
+  font-size: 16px;
+  font-weight: 650;
+  letter-spacing: -0.025em;
+}
+.sd-practice button {
+  color: var(--teal);
+  font-weight: 600;
+}
+.sd-practice-head span,
+.sd-practice details p,
+.sd-practice > p {
+  color: var(--muted);
+  font-size: 12px;
+}
+.sd-practice-head button {
+  padding: 4px 9px;
+  border-radius: 6px;
+  background: #e4f3ee;
+}
+.sd-practice button.sd-practice-focus {
+  width: 100%;
+  text-align: left;
+  flex-wrap: nowrap;
+  justify-content: space-between;
+  font-weight: 400;
+  color: var(--ink);
+  margin-top: 5px;
+}
+.sd-practice-focus b,
+.sd-practice-focus svg {
+  color: var(--teal);
+  flex: none;
+}
+.sd-practice details {
+  margin-top: 9px;
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+}
+.sd-practice summary {
+  font-size: 12px;
+  color: var(--muted);
+  font-weight: 550;
+}
+.sd-practice button:hover,
+.sd-practice summary:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.sd-practice-grid {
+  display: grid;
+  max-width: 620px;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 5px 22px;
+  margin: 12px 0;
+}
+.sd-practice-grid button {
+  text-align: left;
+}
+@media (max-width: 600px) {
+  .sd-practice {
+    padding: 12px 14px;
+  }
+  .sd-practice-head h2 {
+    width: 100%;
+  }
+  .sd-practice-grid {
+    gap: 6px 12px;
+    font-size: 12px;
   }
 }

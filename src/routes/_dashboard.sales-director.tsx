@@ -1,3 +1,8 @@
+import { PracticeBrief, CoachingCard } from "@/components/DirectorPractice";
+import {
+  coachingFocus,
+  type ReviewState,
+} from "@/lib/sales-director/diagnosis";
 import { useState, useEffect, useRef } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useAuth } from "@/hooks/useAuth";
@@ -40,6 +45,7 @@ import { APP_TIMEZONE, sydneyTodayISO } from "@/lib/timezone";
 import { addDays } from "@/lib/reporting-period";
 import {
   summarise,
+  reasonFor,
   type Entry,
   type View,
   type Scope,
@@ -254,6 +260,16 @@ function Brief({
       <Board
         key={scope}
         {...{ reports, scope, setScope, filter }}
+        updateReview={(id, value) =>
+          show((prev) =>
+            prev?.map((r) => ({
+              ...r,
+              queue: r.queue.map((c) =>
+                c.id === id ? { ...c, assessment: value } : c,
+              ),
+            })),
+          )
+        }
         onSave={() => saved((n) => n + 1)}
       />
     </>
@@ -262,12 +278,14 @@ function Brief({
 
 const callbackFilters = ["Callback overdue", "No time set", "Callback booked"];
 function Board({
+  updateReview,
   reports,
   scope,
   setScope,
   filter,
   onSave,
 }: {
+  updateReview: (id: string, value: ReviewState) => void;
   reports: Report[];
   scope: Scope;
   setScope: (v: Scope) => void;
@@ -287,7 +305,7 @@ function Board({
       !category ||
       (callbackFilters.includes(category)
         ? c.label === category
-        : (c.signals[0]?.label ?? "Reason unclear") === category),
+        : reasonFor(c) === category),
   );
   if (order === "Newest") list.sort((a, b) => b.at - a.at);
   if (order === "Longest") list.sort((a, b) => b.secs - a.secs);
@@ -301,6 +319,7 @@ function Board({
   }
   function review(id: string, listenNow = false) {
     play(listenNow);
+    if (!list.some((c) => c.id === id)) change("All calls");
     open(id);
     if (panel.current) panel.current.scrollTop = 0;
   }
@@ -433,6 +452,22 @@ function Board({
           )}
         </div>
       )}
+      {filter.biz === "hair" &&
+        selected.every((r) => r.coachingReady && r.enabled) && (
+          <PracticeBrief
+            calls={s.calls}
+            open={review}
+            save={updateReview}
+            refresh={onSave}
+          />
+        )}
+      {filter.biz === "hair" &&
+        selected.some((r) => r.coachingReady === false) && (
+          <p className="sd-coaching" role="alert">
+            Transcript reviews unavailable. Showing CRM outcomes and call
+            signals.
+          </p>
+        )}
       {selected.map(
         (r) =>
           r.focus &&
@@ -563,9 +598,11 @@ function Board({
         <p>
           Pickup is an estimate based on outbound calls marked connected or
           lasting at least 15 seconds, excluding known failures and voicemail. A
-          machine can still answer. Treat reasons as prompts for review. The
-          first signal per call is counted once per enquiry per reason. Either
-          speaker may be quoted. AI tags can come from earlier calls.
+          machine can still answer. AI reviews use redacted Hair transcripts
+          over two minutes. The owner checks speaker identity, qualification and
+          causation. The first signal per call is counted once per enquiry per
+          reason. Either speaker may be quoted. AI tags can come from earlier
+          calls.
         </p>
         {selected.map((r) => (
           <details key={r.rep}>
@@ -687,7 +724,14 @@ function CallRow({
         </small>
       </div>
       <div className="sd-why">
-        {signal ? (
+        {c.assessment?.result ? (
+          <>
+            <strong>{c.assessment.result.issue}</strong>
+            <small>
+              {c.assessment.result.change || c.assessment.result.observed}
+            </small>
+          </>
+        ) : signal ? (
           <>
             <strong>
               {signal.label}
@@ -776,6 +820,10 @@ function Review({
   const [topic, choose] = useState<Topic>();
   const [comparing, compareNow] = useState(false);
   const { biz, rep, callId } = sel;
+  const entry = report.queue.find((c) => c.id === callId);
+  const recommended = entry?.assessment?.result
+    ? coachingFocus(entry.assessment.result)
+    : undefined;
   useEffect(() => {
     let live = true;
     directorCall({ data: { biz, rep, callId } })
@@ -785,6 +833,7 @@ function Review({
           if (revision === 0)
             focus(
               v.focus ??
+                recommended ??
                 v.signals[0]?.skill ??
                 (v.state === "Disqualified" ? "Qualification" : "Callback"),
             );
@@ -796,7 +845,7 @@ function Review({
     return () => {
       live = false;
     };
-  }, [biz, rep, callId, revision]);
+  }, [biz, rep, callId, revision, recommended]);
   async function save(action: Note["action"]) {
     wait(true);
     fail("");
@@ -857,47 +906,51 @@ function Review({
           {d.due ? " · Callback " + date.format(d.due) : ""}
         </p>
       </div>
-      <div className="space-y-2 rounded-xl bg-slate-50 p-4">
-        <h3 className={caption}>What happened</h3>
-        {d.signals.map((signal) => (
-          <div key={signal.label}>
-            <b>{signal.label}</b>
-            {signal.quote ? (
-              <blockquote className="mt-1 border-l-2 border-teal-600 pl-3">
-                “{signal.quote}”
-              </blockquote>
-            ) : (
-              <span className={small}>
-                {" "}
-                · AI flag from enquiry history · {signal.suggested}
-              </span>
-            )}
-          </div>
-        ))}
-        {d.signals.length > 0 ? (
-          <p className={small}>
-            Check the speaker and context. A concern may have been resolved
-            during the call.
+      {entry?.assessment?.result ? (
+        <CoachingCard call={entry} />
+      ) : (
+        <div className="space-y-2 rounded-xl bg-slate-50 p-4">
+          <h3 className={caption}>What happened</h3>
+          {d.signals.map((signal) => (
+            <div key={signal.label}>
+              <b>{signal.label}</b>
+              {signal.quote ? (
+                <blockquote className="mt-1 border-l-2 border-teal-600 pl-3">
+                  “{signal.quote}”
+                </blockquote>
+              ) : (
+                <span className={small}>
+                  {" "}
+                  · AI flag from enquiry history · {signal.suggested}
+                </span>
+              )}
+            </div>
+          ))}
+          {d.signals.length > 0 ? (
+            <p className={small}>
+              Check the speaker and context. A concern may have been resolved
+              during the call.
+            </p>
+          ) : (
+            !d.paid && <p>No clear reason in the available evidence.</p>
+          )}
+          <p className="border-t pt-2 font-medium">{d.disposition.action}</p>
+          <p>
+            {d.assignedElsewhere
+              ? "Confirm who owns the next step before assessing this rep."
+              : d.overdue
+                ? "No return call was found after the scheduled time. Check messages and any changes to the agreement before acting."
+                : d.state === "Closed" || d.state === "Disqualified"
+                  ? "Check the reason for closing the enquiry against the call. Respect any request for no further contact."
+                  : d.state === "No-show" || d.state === "Cancelled"
+                    ? "Review the confirmation and reminder history before assessing the original sale."
+                    : (d.signals[0]?.prompt ??
+                      (d.paid && d.booked
+                        ? "Listen for how the rep agreed on a time and explained the deposit."
+                        : "Listen to the close. What did the person agree to, and who was responsible for the next step?"))}
           </p>
-        ) : (
-          !d.paid && <p>No clear reason in the available evidence.</p>
-        )}
-        <p className="border-t pt-2 font-medium">{d.disposition.action}</p>
-        <p>
-          {d.assignedElsewhere
-            ? "Confirm who owns the next step before assessing this rep."
-            : d.overdue
-              ? "No return call was found after the scheduled time. Check messages and any changes to the agreement before acting."
-              : d.state === "Closed" || d.state === "Disqualified"
-                ? "Check the reason for closing the enquiry against the call. Respect any request for no further contact."
-                : d.state === "No-show" || d.state === "Cancelled"
-                  ? "Review the confirmation and reminder history before assessing the original sale."
-                  : (d.signals[0]?.prompt ??
-                    (d.paid && d.booked
-                      ? "Listen for how the rep agreed on a time and explained the deposit."
-                      : "Listen to the close. What did the person agree to, and who was responsible for the next step?"))}
-        </p>
-      </div>
+        </div>
+      )}
       <Recording sel={sel} d={d} enabled={report.enabled} listen={listen} />
       {!report.notesReady && (
         <p className={small}>
@@ -979,7 +1032,7 @@ function Review({
         ))}
         <p className={small}>
           {report.enabled
-            ? "Astra uses rep first names, signals, comparisons and recent chat turns. Leave out client details. API usage may incur charges."
+            ? "Astra uses rep first names, signals, saved analysis, comparisons and recent chat turns. Leave out client details. API usage may incur charges."
             : "Astra is not connected for this business. The evidence review still works."}
         </p>
         {report.enabled && (
