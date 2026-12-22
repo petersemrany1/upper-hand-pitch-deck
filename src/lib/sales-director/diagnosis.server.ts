@@ -1,3 +1,4 @@
+import { inContext } from "./context.server";
 import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
@@ -39,7 +40,7 @@ export async function readReviews(
           : row.state;
       out.set(row.call_id, {
         state,
-        result: state === "ready" ? row.result : null,
+        result: state === "ready" ? inContext(row.result, source) : null,
       });
     }
   }
@@ -119,7 +120,13 @@ async function run(job: Claim, rep?: Rep): Promise<ReviewState> {
       process.env.ANTHROPIC_API_KEY ? undefined : process.env.OPENAI_API_KEY,
       process.env.ANTHROPIC_API_KEY,
     );
-    return finish(job, { state: "ready", version, source_hash, ...review });
+    return finish(job, {
+      state: "ready",
+      version,
+      source_hash,
+      ...review,
+      result: inContext(review.result, call.transcript),
+    });
   } catch (e) {
     return finish(job, {
       result: { failure: reason(e, stage) },
@@ -177,7 +184,7 @@ export async function diagnose(rep: Rep, callId: string): Promise<ReviewState> {
     row.version === version &&
     row.source_hash === fingerprint(call.transcript)
   )
-    return { state: "ready", result: row.result };
+    return { state: "ready", result: inContext(row.result, call.transcript) };
   if (row?.state === "running" && !stale(row.updated_at)) return pending;
   const record = {
     call_id: callId,

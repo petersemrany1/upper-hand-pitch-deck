@@ -226,7 +226,10 @@ export function CoachingCard({ call }: { call: Entry }) {
       </div>
       <div>
         <h3 className="text-base font-semibold">{d.issue}</h3>
-        <p>{d.observed}</p>
+        <p className="mt-1">
+          <span className="text-slate-500">Astra’s read · </span>
+          {d.observed}
+        </p>
       </div>
       {d.quote && (
         <blockquote className="space-y-1 border-l-2 border-teal-600 pl-3">
@@ -244,7 +247,7 @@ export function CoachingCard({ call }: { call: Entry }) {
       )}
       {d.change && (
         <p>
-          <b>Next time</b> · {d.change}
+          <b>Next time</b> · {d.change.replaceAll("*", "")}
         </p>
       )}
       {d.line && (

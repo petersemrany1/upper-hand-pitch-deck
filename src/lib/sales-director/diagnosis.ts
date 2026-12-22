@@ -109,25 +109,45 @@ export function relevantExample(
   call: { age: string | null; outbound: boolean; rep: string; lead: string },
   examples: PaidMoment[],
 ) {
-  const key = (
-    {
-      "Explore why now": "why",
-      "Reflect their words": "link",
-      "Check understanding": "link",
-      "Personalise the example": "link",
-      "Check readiness": "ready",
-      "Explain the match": "link",
-      "Offer a time": "time",
-      "Explain the deposit": "hold",
-    } as Record<string, string>
-  )[d.action];
+  const key =
+    d.issue === "Deposit concern"
+      ? "hold"
+      : (
+          {
+            "Explore why now": "why",
+            "Reflect their words": "link",
+            "Check understanding": "link",
+            "Personalise the example": "link",
+            "Check readiness": "ready",
+            "Explain the match": "link",
+            "Offer a time": "time",
+            "Explain the deposit": "hold",
+          } as Record<string, string>
+        )[d.action];
   if (!key || !call.age || !isPractice(d)) return;
-  return examples.find(
-    (x) =>
-      x.skill === key &&
-      x.rep !== call.rep &&
-      x.lead !== call.lead &&
-      x.age === call.age &&
-      x.outbound === call.outbound,
-  );
+  return examples
+    .filter(
+      (x) =>
+        !x.words.includes("[") &&
+        x.words.split(/\s+/).length >= 5 &&
+        (key !== "link" ||
+          /\b(?:you (?:mentioned|said|told me)|you were saying|because you)\b/i.test(
+            x.words,
+          )) &&
+        (key !== "hold" || /\brefund/i.test(x.words)) &&
+        (key !== "ready" || x.words.includes("?")),
+    )
+    .sort(
+      (a, b) =>
+        Number(/secure your/i.test(b.words)) -
+        Number(/secure your/i.test(a.words)),
+    )
+    .find(
+      (x) =>
+        x.skill === key &&
+        x.rep !== call.rep &&
+        x.lead !== call.lead &&
+        x.age === call.age &&
+        x.outbound === call.outbound,
+    );
 }

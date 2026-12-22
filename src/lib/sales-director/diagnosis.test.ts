@@ -150,3 +150,45 @@ test("source selection uses exact indexed turns even when speech is masked or re
   expect(validate({ ...raw, quote: 2, reply: 1 }, text).reply).toBe("");
   expect(validate({ ...raw, quote: 0 }, text).quote).toBe("");
 });
+
+import { inContext } from "./context.server";
+test("an earlier refund explanation changes the coaching when the caller asks again", () => {
+  const d = validate(raw, full);
+  const objection = "I don't understand why you need a deposit";
+  const intro =
+    "This is just to secure your spot, and then you get that fully refunded when you arrive.";
+  const next = inContext(d, intro + " " + objection);
+  expect(next.action).toBe("Check understanding");
+  expect(next.reply).toBe(objection);
+  expect(next.evidence.hold).toContain("secure your spot");
+  expect(inContext(d, objection + " " + intro).action).toBe(d.action);
+  const masked = {
+    rep: "Nina",
+    lead: "b",
+    age: "old",
+    outbound: true,
+    words: "your [private] is fully refunded when you arrive",
+    skill: "hold",
+    id: "1",
+    at: 1,
+  };
+  const c = { rep: "Bec", lead: "a", age: "old", outbound: true };
+  expect(relevantExample(next, c, [masked])).toBeUndefined();
+  expect(
+    relevantExample(next, c, [masked, { ...masked, words: next.evidence.hold }])
+      ?.words,
+  ).toBe(next.evidence.hold);
+});
+test("payment reluctance and subsequent link check are both shown without revealing intervening details", () => {
+  const d = validate(raw, full);
+  const q =
+    "I don't know if I'm comfortable enough to give that over the phone.";
+  const next = inContext(
+    d,
+    q + " My name is [contact]. Has that link come through to you?",
+  );
+  expect(next.quote).toContain("comfortable");
+  expect(next.reply).toContain("link");
+  expect(next.action).toBe("Respect a boundary");
+  expect(JSON.stringify(next)).not.toContain("contact");
+});
