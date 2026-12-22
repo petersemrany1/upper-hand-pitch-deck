@@ -14,7 +14,7 @@ export const Route = createFileRoute("/api/director-review")({
         if (data.script === true) {
           const { consumeScript } =
             await import("@/lib/sales-director/scripts.server");
-          await consumeScript(data.ticket);
+          await consumeScript(data.ticket, data.practice === true);
           return new Response(null, { status: 204 });
         }
         const { consume } =

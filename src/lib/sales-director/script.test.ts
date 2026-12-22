@@ -8,7 +8,8 @@ import {
   sensitiveAudio,
 } from "./channel.server";
 import { combine, chooseAnchor } from "./script-coach.server";
-import { coachingDays, passage } from "./script";
+import { passage } from "./script";
+import { coachingDays } from "./daily";
 import { story, type Lead, type Call } from "./evidence";
 const words = (s: string) =>
   s.split(" ").map((word, i) => ({ word, start: i, end: i + 1 }));
@@ -113,7 +114,7 @@ test("over two minutes, still unsold after a booking alone, no service calls aft
     story({ ...l, paid: 10 }, [c], "A", 30, true).conversations,
   ).toHaveLength(0);
 });
-test("draft uses one vote per lead, separates reps and Sydney dates, and ignores paid calls", () => {
+test("draft uses one vote per lead, separates reps and Sydney dates, and splits paid outcomes from unsold reviews", () => {
   const read = combine(safeLines("Hello. Is this required?"), v).read;
   const c = {
     lead: "a",
@@ -135,12 +136,14 @@ test("draft uses one vote per lead, separates reps and Sydney dates, and ignores
     { ...b, lead: "c" },
     { ...b, rep: "Nina" },
     { ...b, at: c.at - 120000 },
-    { ...c, paid: true },
+    { ...c, lead: "paid", paid: true, won: true },
   ]);
   expect(days.length).toBe(3);
+  expect(days[0].paid).toHaveLength(1);
+  expect(days[0].people).toHaveLength(4);
+  expect(days[0].groups.flatMap((g) => g.people)).toHaveLength(3);
   expect(days[0]).toMatchObject({
-    count: 2,
-    focus: "Callback",
+    goal: 2,
     total: 5,
     reviewed: 5,
   });

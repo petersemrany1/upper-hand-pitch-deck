@@ -1,49 +1,94 @@
-import { directorDaily } from "@/lib/sales-director/director.functions";
-import { sydneyTodayISO } from "@/lib/timezone";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Copy, Check, Play } from "lucide-react";
+import { passage, type Script } from "@/lib/sales-director/script";
 import {
   coachingDays,
-  passage,
-  type Script,
-} from "@/lib/sales-director/script";
+  clock,
+  steps,
+  keys,
+  buckets,
+  type Example,
+} from "@/lib/sales-director/daily";
 import type { Entry } from "@/lib/sales-director/summary";
-export function DailyCoach({ calls }: { calls: Entry[] }) {
+const sampleDate = new Intl.DateTimeFormat("en-AU", {
+  timeZone: "Australia/Sydney",
+  day: "numeric",
+  month: "short",
+  hour: "numeric",
+  minute: "2-digit",
+});
+function FundingNote() {
+  const base =
+    "https://www.ato.gov.au/individuals-and-families/super-for-individuals-and-families/super/withdrawing-and-using-your-super/early-access-to-super/access-on-compassionate-grounds/";
+  return (
+    <details className="sd-audit">
+      <summary>Could super apply?</summary>
+      <p>
+        A declined plan or citizenship alone doesn’t qualify someone. Current
+        temporary residents are excluded. The ATO considers Australian citizens,
+        permanent residents and New Zealand citizens, with rules for former
+        residents. Don’t infer immigration status from the call.
+      </p>
+      <p>
+        A cosmetic goal alone doesn’t qualify. Treatment must be needed for a
+        life-threatening condition, acute or chronic pain or an acute or chronic
+        mental illness, and not readily available publicly.
+      </p>
+      <p>
+        The ATO requires evidence the applicant cannot otherwise pay, an
+        outstanding eligible expense, two reports including one from a relevant
+        specialist, and a quote or invoice. Borrowed amounts have extra rules.
+      </p>
+      <p>
+        If they want information, refer them to their doctor and the ATO. Never
+        promise access.
+      </p>
+      <a
+        href={
+          base + "eligibility-conditions-for-compassionate-release-of-super"
+        }
+        target="_blank"
+        rel="noreferrer"
+      >
+        ATO eligibility
+      </a>{" "}
+      ·{" "}
+      <a
+        href={
+          base +
+          "eligible-expenses-for-compassionate-release-of-super/medical-treatment"
+        }
+        target="_blank"
+        rel="noreferrer"
+      >
+        Medical requirements
+      </a>
+    </details>
+  );
+}
+export function DailyCoach({
+  calls,
+  open,
+  player,
+}: {
+  calls: Entry[];
+  open: (id: string) => void;
+  player: (example: Example) => React.ReactNode;
+}) {
   const days = coachingDays(calls);
   const [which, pick] = useState("");
-  const [copied, setCopied] = useState("");
+  const [selected, set] = useState("");
+  const [copied, copy] = useState("");
   const day = days.find((d) => d.label === which) ?? days[0];
-  const [summary, ready] = useState<{ key: string; message: string }>();
-  const rep = day?.rep,
-    at = day?.at,
-    n = day?.reviewed;
-  const key = day?.label + "-" + n + "-" + day?.total;
-  useEffect(() => {
-    if (
-      !at ||
-      !n ||
-      n < 2 ||
-      !(rep === "Bec" || rep === "Nina" || rep === "Peter")
-    )
-      return;
-    let live = true;
-    directorDaily({ data: { rep, day: sydneyTodayISO(new Date(at)) } })
-      .then((message) => {
-        if (live) ready({ key, message: message ?? "" });
-      })
-      .catch(() => {
-        if (live) ready({ key, message: "" });
-      });
-    return () => {
-      live = false;
-    };
-  }, [key, rep, at, n]);
   if (!day) return null;
-  const writing = day.reviewed >= 2 && summary?.key !== key;
-  const message = writing
-    ? ""
-    : (summary?.key === key && summary.message) || day.message;
-
+  const { message, groups, peer, scores } = day;
+  const active = groups.find((g) => day.label + g.id === selected);
+  const inspect = (c: Entry) => (
+    <button className="sd-evidence" key={c.id} onClick={() => open(c.id)}>
+      <b>{clock.format(c.at)}</b>
+      <span>{c.script?.read?.decision ?? "Open call"}</span>
+    </button>
+  );
   return (
     <section className="sd-panel sd-daily" aria-label="Daily coaching draft">
       <div className="sd-daily-heading">
@@ -52,7 +97,10 @@ export function DailyCoach({ calls }: { calls: Entry[] }) {
           <select
             aria-label="Coaching day and rep"
             value={day.label}
-            onChange={(e) => pick(e.target.value)}
+            onChange={(e) => {
+              pick(e.target.value);
+              set("");
+            }}
           >
             {days.map((d) => (
               <option key={d.label}>{d.label}</option>
@@ -61,48 +109,107 @@ export function DailyCoach({ calls }: { calls: Entry[] }) {
         ) : (
           <span>{day.label}</span>
         )}
-        {message && (
+        <button
+          onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(message);
+              copy(message);
+            } catch {
+              copy("error");
+            }
+          }}
+        >
+          {copied === message ? (
+            <>
+              <Check size={14} />
+              Copied
+            </>
+          ) : (
+            <>
+              <Copy size={14} />
+              Copy draft
+            </>
+          )}
+        </button>
+      </div>
+      <div className="sd-message">
+        {message.split("\n\n").map((paragraph, i) => (
+          <p key={i}>{paragraph}</p>
+        ))}
+      </div>
+      <div className="sd-buckets">
+        {groups.map((g) => (
           <button
-            onClick={async () => {
-              try {
-                await navigator.clipboard.writeText(message);
-                setCopied(message);
-              } catch {
-                setCopied("error");
-              }
-            }}
+            key={g.id}
+            aria-expanded={active === g}
+            onClick={() => set(active === g ? "" : day.label + g.id)}
           >
-            {copied === message ? (
-              <>
-                <Check size={14} /> Copied
-              </>
-            ) : (
-              <>
-                <Copy size={14} /> Copy draft
-              </>
-            )}
+            <b>{g.people.length}</b> {g.label}
           </button>
+        ))}
+      </div>
+      {active && (
+        <div className="sd-drill">
+          {day.group
+            .filter((c) => active.people.some((p) => p.lead === c.lead))
+            .map(inspect)}
+          {active.id === "funding" && <FundingNote />}
+        </div>
+      )}
+      <div className="sd-proof">
+        <small>
+          {day.reviewed}/{day.total} unsold calls reviewed · {day.scored.length}
+          /{day.people.length - day.paid.length - day.other} unsold enquiries
+          checked against the script
+          {copied === "error" ? " · Select the text to copy it." : ""}
+        </small>
+        {day.scored.length > 0 && (
+          <details key={day.label} className="sd-audit">
+            <summary>Check the script</summary>
+            <p>
+              One count per unsold enquiry. Reconnected calls are combined. Only
+              assessable steps count. Select a step to check the calls.
+            </p>
+            {scores.map((s) => (
+              <details key={s.name}>
+                <summary>
+                  {s.name}{" "}
+                  <b>
+                    {s.total
+                      ? s.done.length + " / " + s.total + " heard"
+                      : "Not assessed"}
+                  </b>
+                </summary>
+                {s.missed.length > 0 && (
+                  <>
+                    <small>Not heard in the available transcript</small>
+                    {s.missed.map(inspect)}
+                  </>
+                )}
+                {s.done.length > 0 && (
+                  <>
+                    <small>Heard</small>
+                    {s.done.map(inspect)}
+                  </>
+                )}
+              </details>
+            ))}
+          </details>
+        )}
+        {peer && (
+          <details key={peer.id} className="sd-audit">
+            <summary>
+              {peer.rep} · Paid booking · {sampleDate.format(peer.at)}
+            </summary>
+            <p>“{peer.words}”</p>
+            <small>
+              Speaker inferred from a mixed transcript. Booking and deposit
+              confirmed. Use the question as a practice example.
+            </small>
+            {player(peer)}
+          </details>
         )}
       </div>
-      {message ? (
-        <p>{message}</p>
-      ) : (
-        <p>
-          {writing
-            ? "Reading the day’s reviews…"
-            : day.reviewed === day.total
-              ? "No clear coaching point in these calls."
-              : "Waiting for enough call evidence to draft a message."}
-        </p>
-      )}
-      <small>
-        {day.reviewed} of {day.total} unsold{" "}
-        {day.total === 1 ? "call" : "calls"} reviewed
-        {message && summary?.key !== key && day.count > 1
-          ? " · " + day.focus + " came up in " + day.count + " enquiries"
-          : ""}
-        {copied === "error" ? " · Select the text above to copy it." : ""}
-      </small>
     </section>
   );
 }
@@ -121,7 +228,16 @@ export function CallScript({
 }) {
   const [full, expand] = useState(false);
   const { read, lines } = script;
-  const { from, to } = passage(lines, read?.anchor ?? 0);
+  const p = read?.practice;
+  const [at, change] = useState<number>();
+  const earlier = p && p.early - 1;
+  const anchor = at ?? earlier ?? read?.anchor ?? 0;
+  const decision = anchor === read?.anchor;
+  const point = (n: number) => {
+    change(n);
+    expand(false);
+  };
+  const { from, to } = passage(lines, anchor);
   const shown = full ? lines : lines.slice(from, to);
   const timed = lines.slice(from, to).find((l) => l.at !== null);
   const pending = ["queued", "running"].includes(script.state);
@@ -133,7 +249,12 @@ export function CallScript({
           {read?.decision ??
             (pending ? "Review in progress" : "Reason unconfirmed")}
         </h2>
-        {read ? (
+        {p ? (
+          <p>
+            <b>{p.stage}</b>
+            {p.observation}
+          </p>
+        ) : read ? (
           <p>
             <b>Coach’s read</b> {read.why}
           </p>
@@ -145,19 +266,76 @@ export function CallScript({
           </p>
         )}
       </div>
+      {p && read && (
+        <>
+          <div className="sd-pivot">
+            <button
+              aria-pressed={!full && anchor === p.early - 1}
+              onClick={() => point(p.early - 1)}
+            >
+              Coaching moment
+            </button>
+            <button
+              aria-pressed={!full && decision}
+              onClick={() => point(read.anchor)}
+            >
+              Decision
+            </button>
+            <button aria-pressed={full} onClick={() => expand(!full)}>
+              Full transcript
+            </button>
+          </div>
+          <details className="sd-audit">
+            <summary>Script check · {buckets[p.bucket]}</summary>
+            {keys.map((k) => (
+              <button
+                className="sd-step"
+                key={k}
+                disabled={p.marks[k] <= 0}
+                onClick={() => point(p.marks[k] - 1)}
+              >
+                <span>{steps[k]}</span>
+                <b>
+                  {p.marks[k] > 0
+                    ? "See words ›"
+                    : p.marks[k] === 0
+                      ? "Not heard"
+                      : "Not assessed"}
+                </b>
+              </button>
+            ))}
+            <small>
+              Checks use the available transcript. An unassessed step may have
+              been irrelevant, unclear or cut short.
+            </small>
+          </details>
+        </>
+      )}
       {lines.length > 0 ? (
         <div>
           <div className="sd-dialogue-head">
             <h3>
-              {full ? "Full transcript" : read ? "The exchange" : "Transcript"}
+              {full
+                ? "Full transcript"
+                : p
+                  ? decision
+                    ? "The decision"
+                    : anchor === earlier
+                      ? "What happened"
+                      : steps[
+                          keys.find((k) => p.marks[k] === anchor + 1) ?? "intro"
+                        ]
+                  : read
+                    ? "The exchange"
+                    : "Transcript"}
             </h3>
-            {timed && recorded && (
+            {!full && timed && recorded && (
               <button onClick={() => seek(Math.max(0, timed.at! - 3))}>
                 <Play size={13} /> Play exchange
               </button>
             )}
           </div>
-          <div className="sd-dialogue" key={full ? "full" : "excerpt"}>
+          <div className="sd-dialogue" key={full ? "full" : anchor}>
             {shown.map((l, i) => {
               const index = full ? i : i + from;
               const name =
@@ -170,7 +348,7 @@ export function CallScript({
                 <div
                   key={index}
                   data-role={l.who}
-                  data-anchor={read?.anchor === index}
+                  data-anchor={anchor === index}
                 >
                   <div>
                     <b>
@@ -198,7 +376,7 @@ export function CallScript({
               ? " · Private details hidden"
               : ""}
           </div>
-          {(from > 0 || to < lines.length) && (
+          {!p && (from > 0 || to < lines.length) && (
             <button
               className="sd-expand"
               aria-expanded={full}
@@ -213,11 +391,19 @@ export function CallScript({
       )}
       {read && (
         <div className="sd-practise">
-          <h3>Next call</h3>
-          <p>{read.next}</p>
-          <blockquote>“{read.say}”</blockquote>
+          <h3>{p && !decision ? "What to practise" : "Next call"}</h3>
+          {(!p || decision) && (
+            <p>
+              {p ? read.why + " " : ""}
+              {read.next}
+            </p>
+          )}
+          <blockquote>“{p && !decision ? p.question : read.say}”</blockquote>
         </div>
       )}
+      {(p?.bucket === "funding" ||
+        p?.bucket === "price" ||
+        read?.focus === "Payment options") && <FundingNote />}
     </div>
   );
 }

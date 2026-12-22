@@ -1,3 +1,4 @@
+import type { Practice, Example } from "./daily";
 export type Line = {
   text: string;
   who: "rep" | "caller" | "unknown";
@@ -27,8 +28,13 @@ export type Readout = {
   say: string;
   anchor: number;
   draft: string;
+  practice?: Practice;
 };
-export type ScriptBrief = { state: string; read: Readout | null };
+export type ScriptBrief = {
+  model?: Example;
+  state: string;
+  read: Readout | null;
+};
 export type Script = ScriptBrief & { lines: Line[]; dual: boolean };
 
 // Keep a continuous passage around the decision, including both sides of the response.
@@ -49,61 +55,4 @@ export function passage(lines: Line[], anchor: number) {
   )
     to++;
   return { from, to };
-}
-const day = new Intl.DateTimeFormat("en-AU", {
-  timeZone: "Australia/Sydney",
-  day: "numeric",
-  month: "short",
-  year: "numeric",
-});
-type DailyCall = {
-  at: number;
-  rep: string;
-  lead: string;
-  paid: boolean;
-  script?: ScriptBrief;
-};
-export function coachingDays(calls: DailyCall[]) {
-  const groups = new Map<string, DailyCall[]>();
-  for (const c of [...calls].sort((a, b) => b.at - a.at)) {
-    if (c.paid) continue;
-    const key = c.rep + " · " + day.format(c.at);
-    const group = groups.get(key) ?? [];
-    group.push(c);
-    groups.set(key, group);
-  }
-  return Array.from(groups, ([label, group]) => {
-    const themes = new Map<string, Set<string>>();
-    const done = group.flatMap((c) => {
-      const read = c.script?.read;
-      if (!read) return [];
-      const leads = themes.get(read.focus) ?? new Set<string>();
-      leads.add(c.lead);
-      themes.set(read.focus, leads);
-      return [read];
-    });
-    // One vote per enquiry and behaviour. A repeat dial must not dominate the day.
-    const score = (r: Readout) =>
-      r.focus === "Unclear"
-        ? -1
-        : ["Good process", "Respect a no"].includes(r.focus)
-          ? 0
-          : themes.get(r.focus)!.size;
-    const top = done.sort((a, b) => score(b) - score(a))[0];
-    return {
-      label,
-      at: group[0].at,
-      rep: group[0].rep,
-      total: group.length,
-      reviewed: done.length,
-      focus: top?.focus,
-      count: top ? themes.get(top.focus)!.size : 0,
-      message:
-        top && score(top) >= 0
-          ? group[0].rep +
-            ", " +
-            top.draft.replace(/^([A-HJ-Z])/, (x) => x.toLowerCase())
-          : "",
-    };
-  });
 }

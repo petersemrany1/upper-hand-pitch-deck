@@ -35,6 +35,7 @@ import {
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { callSignals, disposition } from "./signals";
 import { relevantExample, type PaidMoment } from "./diagnosis";
+import { matchQuestion, paidQuestions } from "./example.server";
 import { legalEnv } from "@/legal/runtime/env";
 
 export type Filter = {
@@ -422,7 +423,7 @@ async function evidenceFor(biz: Business, id: string, ids: string[]) {
   }
   return snippets;
 }
-// Compare behaviours only on reviewed, rep-attributed paid conversations.
+// Match paid examples from recorded, rep-attributed conversations.
 // Re-check the booking and deposit every time. Do not count several dials as wins.
 async function paidMoments(rep: Rep, now: Date): Promise<PaidMoment[]> {
   const id = await repId("hair", rep);
@@ -471,18 +472,22 @@ async function paidMoments(rep: Rep, now: Date): Promise<PaidMoment[]> {
     await import("./diagnosis.server")
   ).readReviews(id, snippets);
   return candidates.flatMap(({ l, c }) =>
-    Object.entries(reviews.get(c.id)?.result?.evidence ?? {}).map(
-      ([skill, words]) => ({
-        skill,
-        words,
-        rep,
-        lead: l.id,
-        id: c.id,
-        at: c.at,
-        age: enquiryAge(c, l),
-        outbound: c.outbound,
-      }),
-    ),
+    [
+      ...Object.entries(reviews.get(c.id)?.result?.evidence ?? {}),
+      ...paidQuestions(snippets.get(c.id)?.text ?? "", [
+        l.name ?? "",
+        ...Object.values(repNames),
+      ]).map(({ skill, words }) => [skill, words] as const),
+    ].map(([skill, words]) => ({
+      skill,
+      words,
+      rep,
+      lead: l.id,
+      id: c.id,
+      at: c.at,
+      age: enquiryAge(c, l),
+      outbound: c.outbound,
+    })),
   );
 }
 export async function teamReport(filter: Omit<Filter, "rep">) {
@@ -502,6 +507,13 @@ export async function teamReport(filter: Omit<Filter, "rep">) {
   ]);
   for (const r of reports)
     for (const c of r.queue) {
+      if (c.script?.read)
+        c.script.model = matchQuestion(
+          c.script.read.practice,
+          c.rep,
+          c.lead,
+          examples,
+        );
       const diagnosis = c.assessment?.result;
       if (diagnosis && !c.paid)
         c.example = relevantExample(diagnosis, c, examples);

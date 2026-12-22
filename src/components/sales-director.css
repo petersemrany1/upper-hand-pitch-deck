@@ -937,3 +937,129 @@
     max-width: 100%;
   }
 }
+.sd-message p {
+  max-width: 110ch;
+  line-height: 1.47;
+}
+.sd-message p:first-child {
+  color: #112b39;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.sd-buckets,
+.sd-pivot {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin: 12px 0 6px;
+}
+.sd-buckets button,
+.sd-pivot button {
+  border: 1px solid #d8e2e5;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 550;
+  padding: 5px 9px;
+  background: #fff;
+  color: #36485a;
+}
+.sd-buckets button b {
+  color: #096451;
+  margin-right: 3px;
+  font-variant-numeric: tabular-nums;
+}
+.sd-buckets button[aria-expanded="true"],
+.sd-pivot button[aria-pressed="true"] {
+  color: #075a47;
+  border-color: #82baab;
+  background: #edf8f5;
+}
+.sd-pivot {
+  margin: 0;
+}
+.sd-proof {
+  display: flex;
+  align-items: baseline;
+  gap: 6px 16px;
+  flex-wrap: wrap;
+  margin-top: 9px;
+}
+.sd-audit {
+  font-size: 13px;
+  line-height: 1.5;
+  color: #34465a;
+}
+.sd-audit summary {
+  cursor: pointer;
+  color: #07624e;
+  font-weight: 600;
+  font-size: 12px;
+}
+.sd-audit[open],
+.sd-drill {
+  width: 100%;
+  background: #f6f9fa;
+  border-radius: 8px;
+  padding: 12px;
+}
+.sd-audit p {
+  font-size: 13px;
+  margin: 7px 0;
+}
+.sd-audit a {
+  text-decoration: underline;
+  color: #096451;
+}
+.sd-audit details,
+.sd-step {
+  width: 100%;
+  border-top: 1px solid #dee7eb;
+  padding: 6px 0;
+}
+.sd-audit details summary b {
+  float: right;
+  font-variant-numeric: tabular-nums;
+}
+.sd-step {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  color: #075e4c;
+  font-weight: 500;
+}
+.sd-step:disabled {
+  cursor: default;
+  color: #526174;
+  text-decoration: none !important;
+}
+.sd-step b {
+  font-size: 12px;
+}
+.sd-evidence {
+  width: 100%;
+  text-align: left;
+  display: grid;
+  grid-template-columns: 70px 1fr;
+  gap: 8px;
+  font-size: 13px;
+  padding: 5px;
+}
+.sd-evidence b {
+  color: #0f6456;
+  font-variant-numeric: tabular-nums;
+}
+.sd-audit > small {
+  display: block;
+  margin: 6px 0;
+}
+@media (max-width: 600px) {
+  .sd-pivot button {
+    padding: 7px 6px;
+  }
+  .sd-buckets button {
+    min-height: 34px;
+  }
+  .sd-daily p {
+    font-size: 13px;
+  }
+}

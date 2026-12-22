@@ -71,7 +71,6 @@ mock.module("@/components/ui/sheet", () => ({
   SheetDescription: "p",
 }));
 mock.module("@/lib/sales-director/director.functions", () => ({
-  directorDaily: async () => null,
   directorReport: async ({
     data,
   }: {
@@ -166,7 +165,7 @@ test("private owner flow starts on yesterday, includes closed calls, filters, an
     expect(rows()).toHaveLength(2);
     expect(rows()[0]).toContain("The caller wanted to think about it");
     expect(host.textContent).toContain(
-      "Bec, tomorrow, ask what needs clarifying.",
+      "Bec, 3 calls with 3 people. 1/3 booked and paid with you.",
     );
     expect(host.textContent).not.toContain("I need to think about it.");
     expect(rows()[1]).toContain("Closed");
@@ -251,6 +250,68 @@ test("the brief prioritises practice over playback and counts each enquiry once"
       host.querySelector<HTMLButtonElement>(".sd-practice-focus")!.click(),
     );
     expect(selected).toBe(c.id);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
+test("script drill-down separates the earlier exchange from the final decision", async () => {
+  const { CallScript } = await import("../../components/DirectorScript");
+  const { safeLines } = await import("./channel.server");
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const lines = safeLines(
+    "What matters most? I miss my old look. Fair enough. Has it been long? A long time. Okay. Do you want details? Yes. Here is the range. It costs too much. I understand.",
+  );
+  const read = {
+    ...entries[0].script!.read,
+    focus: "Price" as const,
+    anchor: 9,
+    practice: {
+      bucket: "price" as const,
+      stage: "Discovery" as const,
+      marks: {
+        intro: -1,
+        enquiry: -1,
+        timing: -1,
+        invite: 1,
+        why: 0,
+        impact: 0,
+        reflect: 0,
+        future: 0,
+      },
+      early: 2,
+      observation: "You changed the subject.",
+      question: "What would you most like back?",
+    },
+  };
+  try {
+    await act(async () =>
+      root.render(
+        <CallScript
+          script={{ lines, read, state: "ready", dual: false }}
+          rep="Bec"
+          recorded={false}
+          seek={() => {}}
+        />,
+      ),
+    );
+    const dialogue = () => host.querySelector(".sd-dialogue")?.textContent;
+    expect(dialogue()).toContain("I miss my old look.");
+    expect(dialogue()).not.toContain("It costs too much.");
+    expect(host.textContent).toContain("What would you most like back?");
+    await act(async () =>
+      host.querySelectorAll<HTMLButtonElement>(".sd-pivot button")[1].click(),
+    );
+    expect(dialogue()).toContain("It costs too much.");
+    expect(dialogue()).not.toContain("I miss my old look.");
+    await act(async () =>
+      host.querySelectorAll<HTMLButtonElement>(".sd-pivot button")[2].click(),
+    );
+    expect(dialogue()).toContain("I miss my old look.");
+    expect(dialogue()).toContain("It costs too much.");
   } finally {
     await act(async () => root.unmount());
     host.remove();

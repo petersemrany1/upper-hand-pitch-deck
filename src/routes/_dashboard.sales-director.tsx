@@ -443,7 +443,26 @@ function Board({
           )}
         </div>
       )}
-      {filter.biz === "hair" && <DailyCoach calls={s.calls} />}
+      {filter.biz === "hair" && (
+        <DailyCoach
+          calls={s.calls}
+          open={review}
+          player={(x) => (
+            <Recording
+              key={x.id}
+              simple
+              sel={{ biz: "hair", rep: x.rep, callId: x.id }}
+              d={{
+                call: { recorded: true },
+                hasText: true,
+                passages: [],
+                canTime: false,
+              }}
+              enabled={false}
+            />
+          )}
+        />
+      )}
       {selected.map(
         (r) =>
           r.focus &&
@@ -709,13 +728,21 @@ function CallRow({
       </div>
       <div className="sd-why">
         {hair && !c.paid ? (
-          <strong>
-            {c.script?.read?.decision ??
-              (c.script?.state === "error" ||
-              (!c.recorded && c.evidence === "No transcript")
-                ? "Reason unconfirmed"
-                : (c.assessment?.result?.observed ?? "Review in progress"))}
-          </strong>
+          <>
+            <strong>
+              {c.script?.read?.decision ??
+                (c.script?.state === "error" ||
+                (!c.recorded && c.evidence === "No transcript")
+                  ? "Reason unconfirmed"
+                  : (c.assessment?.result?.observed ?? "Review in progress"))}
+            </strong>
+            {c.script?.read?.practice && (
+              <small>
+                {c.script.read.practice.stage} ·{" "}
+                {c.script.read.practice.observation}
+              </small>
+            )}
+          </>
         ) : c.assessment?.result ? (
           <>
             <strong>{c.assessment.result.issue}</strong>
@@ -891,6 +918,7 @@ function Review({
     <section className="space-y-4 p-5 text-sm">
       {d.script ? (
         <CallScript
+          key={callId}
           script={d.script}
           rep={rep}
           recorded={d.call.recorded}

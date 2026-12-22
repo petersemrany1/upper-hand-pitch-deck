@@ -277,11 +277,9 @@ export function CoachingCard({ call }: { call: Entry }) {
           </p>
           {d.barrier && <p>After both offers · “{d.barrier}”</p>}
           <p className="mt-2 text-xs text-slate-600">
-            If the plan falls through and the customer has confirmed Australian
-            citizenship, first check whether they want information. Refer
-            questions to the ATO. Citizenship alone doesn’t establish
-            eligibility. Respect a refusal. Only count a genuine barrier if the
-            caller still cannot afford it after both options.
+            If the caller asks, or wants information after a plan falls through,
+            refer them to the ATO and their doctor. Never promise access or
+            treat a cost concern as proof they can’t pay.
           </p>
         </details>
       )}
