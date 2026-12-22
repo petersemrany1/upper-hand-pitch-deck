@@ -1,4 +1,6 @@
-import { useState } from "react";
+import { directorDaily } from "@/lib/sales-director/director.functions";
+import { sydneyTodayISO } from "@/lib/timezone";
+import { useEffect, useState } from "react";
 import { Copy, Check, Play } from "lucide-react";
 import {
   coachingDays,
@@ -11,7 +13,32 @@ export function DailyCoach({ calls }: { calls: Entry[] }) {
   const [which, pick] = useState("");
   const [copied, setCopied] = useState("");
   const day = days.find((d) => d.label === which) ?? days[0];
+  const [summary, ready] = useState<{ key: string; message: string }>();
+  const rep = day?.rep,
+    at = day?.at,
+    n = day?.reviewed;
+  const key = day?.label + "-" + n + "-" + day?.total;
+  useEffect(() => {
+    if (
+      !at ||
+      !n ||
+      n < 2 ||
+      !(rep === "Bec" || rep === "Nina" || rep === "Peter")
+    )
+      return;
+    let live = true;
+    directorDaily({ data: { rep, day: sydneyTodayISO(new Date(at)) } })
+      .then((message) => {
+        if (message && live) ready({ key, message });
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [key, rep, at, n]);
   if (!day) return null;
+  const message = summary?.key === key ? summary.message : day.message;
+
   return (
     <section className="sd-panel sd-daily" aria-label="Daily coaching draft">
       <div className="sd-daily-heading">
@@ -29,18 +56,18 @@ export function DailyCoach({ calls }: { calls: Entry[] }) {
         ) : (
           <span>{day.label}</span>
         )}
-        {day.message && (
+        {message && (
           <button
             onClick={async () => {
               try {
-                await navigator.clipboard.writeText(day.message);
-                setCopied(day.message);
+                await navigator.clipboard.writeText(message);
+                setCopied(message);
               } catch {
                 setCopied("error");
               }
             }}
           >
-            {copied === day.message ? (
+            {copied === message ? (
               <>
                 <Check size={14} /> Copied
               </>
@@ -52,8 +79,8 @@ export function DailyCoach({ calls }: { calls: Entry[] }) {
           </button>
         )}
       </div>
-      {day.message ? (
-        <p>{day.message}</p>
+      {message ? (
+        <p>{message}</p>
       ) : (
         <p>
           {day.reviewed === day.total
@@ -64,7 +91,7 @@ export function DailyCoach({ calls }: { calls: Entry[] }) {
       <small>
         {day.reviewed} of {day.total} unsold{" "}
         {day.total === 1 ? "call" : "calls"} reviewed
-        {day.message && day.count > 1
+        {message && summary?.key !== key && day.count > 1
           ? " · " + day.focus + " came up in " + day.count + " enquiries"
           : ""}
         {copied === "error" ? " · Select the text above to copy it." : ""}

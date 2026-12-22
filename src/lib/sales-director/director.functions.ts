@@ -112,3 +112,15 @@ export const directorDiagnose = createServerFn({ method: "POST" })
   .handler(async ({ data }) =>
     (await import("./diagnosis.server")).diagnose(data.rep, data.callId),
   );
+
+export const directorDaily = createServerFn({ method: "POST" })
+  .middleware([privateOnly])
+  .validator((v: unknown) =>
+    base
+      .pick({ rep: true })
+      .extend({ day: z.string().length(10) })
+      .parse(v),
+  )
+  .handler(async ({ data }) =>
+    (await import("./scripts.server")).dailyMessage(data.rep, data.day),
+  );

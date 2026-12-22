@@ -71,6 +71,7 @@ mock.module("@/components/ui/sheet", () => ({
   SheetDescription: "p",
 }));
 mock.module("@/lib/sales-director/director.functions", () => ({
+  directorDaily: async () => null,
   directorReport: async ({
     data,
   }: {

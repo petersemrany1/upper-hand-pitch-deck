@@ -92,6 +92,8 @@ export function coachingDays(calls: DailyCall[]) {
     const top = done.sort((a, b) => score(b) - score(a))[0];
     return {
       label,
+      at: group[0].at,
+      rep: group[0].rep,
       total: group.length,
       reviewed: done.length,
       focus: top?.focus,

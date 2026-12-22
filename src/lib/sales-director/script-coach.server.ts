@@ -11,7 +11,8 @@ const system = `You coach Hair reps privately for the owner. Read the entire num
 ${manual}
 Report one concrete reason this call stopped. Distinguish stated facts from the coach's interpretation. Identify the customer's LAST material obstacle or agreed next step, what the rep actually did about it and how the customer reacted. A topic that got resolved earlier is not the reason. If the customer questioned why a deposit is needed, explaining the refund timing is not the same as explaining the hold. Check how the rep responded AFTER the question. Do not claim someone could not afford it or presume eligibility, fear, intent, or a missing callback. If they preferred to wait, said no, or were busy, honour that. Don't invent a sales failure. If they agreed to pay later, explain what still had to happen. If the call doesn't tell you why, say so explicitly and give the last verified next step.
 Use direct, kind, concise Australian English. Avoid jargon, colons, semicolons, long sentences, names, personal or medical details, advice about funding, digits, placeholders, promises and fake quotes. Never ask someone to pay while driving. No follow-up after a no.
-decision = one short specific factual sentence for the owner's list, at most 15 words. why = one or two sentences, max 32 words. Give the coach's read, connect the rep's actual response with what remained unresolved. Don't repeat decision. anchor = line number of the customer's decisive words or last meaningful statement. Choose the exchange that PROVES your point. next = one concrete improvement in 14 words, or what to keep if handled well. say = a single natural line the rep could have said AT THAT MOMENT, no quotation marks. draft = short supportive blunt coaching text to the rep in second person, no greeting. Name the behaviour, give ONE useful question or phrase to practise and an observable test for tomorrow. Under 50 words, no assumptions about other calls. Use focus Unclear only if evidence unusable. For unknown speakers only, identify high-confidence lines using context. Return rep and caller as comma-separated inclusive ranges of line numbers e.g. 1-3,7,10-12. Omit ambiguous lines. Never rewrite the dialogue.`;
+decision = one short specific factual sentence for the owner's list, at most 15 words. why = one or two sentences, max 32 words. Give the coach's read, connect the rep's actual response with what remained unresolved. Don't repeat decision. anchor = line number of the customer's decisive words or last meaningful statement. Choose the exchange that PROVES your point. next = one concrete improvement in 14 words, or what to keep if handled well. say = a single natural line the rep could have said AT THAT MOMENT, no quotation marks. draft = short supportive blunt coaching text to the rep in second person, no greeting. Name the behaviour, give ONE useful question or phrase to practise and an observable test for tomorrow. Under 50 words, no assumptions about other calls. Use focus Unclear only if evidence unusable. For unknown speakers only, identify high-confidence lines using context. Return rep and caller as comma-separated inclusive ranges of line numbers e.g. 1-3,7,10-12. Omit ambiguous lines. Never rewrite the dialogue.
+MANDATORY STYLE. Never print line numbers, position references, timestamps or brackets. The UI selects the exchange. Do not quote the transcript in your explanation. Short plain sentences. Write "Bec" or "Nina" nowhere. Say "The caller" or "The rep". No sales jargon, no scripts about a scale of one to ten. If the customer asks for price, answer directly. Never tell reps to avoid answering a price question. When the caller reacts to a range, ask if the total or the timing is the issue before proposing a plan. If a service is not offered, this is Good process, no pressure. If a caller explicitly accepts a later callback, distinguish the delay from a refusal. A booking deferred until after the holidays is not automatically a deposit problem. A person still researching may need a comparison question. Look at the final answer before stating what was unresolved. Never claim that a future action did not happen. Avoid predictions. Draft should feel like a short message from a real manager, no headings or test labels. Never include evidence references in ANY text field. If words are hidden, omit the reference and use the next clear response.`;
 const string = { type: "string" };
 const fields = {
   decision: string,
@@ -44,13 +45,27 @@ export function combine(lines: Line[], v: Record<string, unknown>) {
     if (
       l.source === "channel" ||
       rep.has(i + 1) === caller.has(i + 1) ||
-      l.text === "[private]"
+      l.text === "[private]" ||
+      /^(?:(?:yeah|yes|okay|yep|right|no|nah|oh|sure|ok|uh|um|alright|absolutely)[.!?, ]*)+$/i.test(
+        l.text,
+      )
     )
       return l;
     return { ...l, source: "inferred", who: rep.has(i + 1) ? "rep" : "caller" };
   });
   const field = (key: string) => {
-    const s = v[key];
+    const raw = v[key];
+    const s =
+      typeof raw === "string"
+        ? raw
+            .replace(
+              /(?:\s*\(?\b(?:at |on |from |in )?lines?\s+#?\d+(?:\s*(?:and|to|[-–])\s*\d+)?(?: onwards)?\)?[, ]*)/gi,
+              " ",
+            )
+            .replace(/\s+([.?!])/g, "$1")
+            .replace(/\s+/g, " ")
+            .trim()
+        : raw;
     if (
       typeof s !== "string" ||
       !s.trim() ||
@@ -59,7 +74,13 @@ export function combine(lines: Line[], v: Record<string, unknown>) {
       paymentRisk.test(s)
     )
       throw Error("unsafe_result");
-    return s.trim();
+    return (
+      s[0].toUpperCase() +
+      s
+        .slice(1)
+        .replace(/; /g, ". ")
+        .replace(/\bTest: /g, "")
+    );
   };
   const anchor = Number(v.anchor) - 1;
   if (

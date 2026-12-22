@@ -1,5 +1,12 @@
 import { expect, test } from "bun:test";
-import { align, splitWav, safeLines, sensitiveAudio } from "./channel.server";
+import {
+  blocks,
+  compact,
+  align,
+  splitWav,
+  safeLines,
+  sensitiveAudio,
+} from "./channel.server";
 import { combine } from "./script-coach.server";
 import { coachingDays, passage } from "./script";
 import { story, type Lead, type Call } from "./evidence";
@@ -29,7 +36,7 @@ test("two-channel alignment keeps exact original lines, rejects ambiguity, never
   expect(a.lines.map((l) => l.source)).toEqual([
     "channel",
     "channel",
-    "inferred",
+    "unknown",
   ]);
   expect(a.lines[0].who).toBe("rep");
   expect(a.read.anchor).toBe(1);
@@ -47,7 +54,7 @@ test("credential exchanges stay out of channel requests and owner script", () =>
   ).toBe(true);
   expect(sensitiveAudio("Why do you need a deposit?")).toBe(false);
 });
-test("PCM stereo is separated without confusing the channels or processing mono", () => {
+test("PCM stereo is separated without confusing the channels or processing mono", async () => {
   const buffer = new ArrayBuffer(32044),
     w = new DataView(buffer);
   w.setUint32(0, 0x52494646);
@@ -64,6 +71,26 @@ test("PCM stereo is separated without confusing the channels or processing mono"
     w.setInt16(i, 1100, true);
     w.setInt16(i + 2, -2010, true);
   }
+  const streamed = [];
+  const stream = new ReadableStream({
+    start(c) {
+      for (let j = 0; j < buffer.byteLength; j += 57)
+        c.enqueue(new Uint8Array(buffer.slice(j, j + 57)));
+      c.close();
+    },
+  });
+  for await (const pair of blocks(stream)) streamed.push(pair);
+  expect(streamed.length).toBe(1);
+  expect(compact(streamed[0].a).restore(0.3)).toBe(0.3);
+  expect(safeLines("That is $12,500 or $150 a week.")[0].text).toBe(
+    "That is $12,500 or $150 a week.",
+  );
+  expect(
+    combine(safeLines("Okay. Why a deposit?"), {
+      ...v,
+      why: "The caller at line 183 asked why the hold was needed.",
+    }).read.why,
+  ).toBe("The caller asked why the hold was needed.");
   const audio = splitWav(buffer)!;
   expect(new DataView(audio.a).getInt16(44, true)).toBe(1100);
   expect(new DataView(audio.b).getInt16(44, true)).toBe(-2010);
