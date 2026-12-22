@@ -1,3 +1,4 @@
+import { interruption } from "./recovery";
 import { withProcess } from "./process.server";
 import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -27,10 +28,13 @@ export async function summaries(
         r.source_hash !== hash(snippets.get(r.call_id)!.text)
       )
         continue;
+      const read =
+        r.state === "ready" ? withProcess(r.result, r.turns ?? []) : null;
       out.set(r.call_id, {
         lead: r.lead_id,
         state: r.state,
-        read: r.state === "ready" ? withProcess(r.result, r.turns ?? []) : null,
+        read,
+        pause: interruption(read, r.turns ?? []),
       });
     }
   }

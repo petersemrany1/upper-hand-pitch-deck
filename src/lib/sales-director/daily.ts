@@ -1,3 +1,4 @@
+import { interruption, type FollowThrough, type Recovered } from "./recovery";
 import type { ScriptBrief } from "./script";
 import type { Rep } from "./evidence";
 
@@ -85,13 +86,56 @@ type DailyCall = {
   won?: boolean;
   later?: boolean;
   script?: ScriptBrief;
+  label?: string;
+  followThrough?: FollowThrough;
+  recovered?: Recovered;
 };
 const count = (n: number, s: string, plural = s + "s") =>
   n + " " + (n === 1 ? s : plural);
-const list = (parts: string[]) =>
-  parts.length < 2
-    ? parts.join("")
-    : parts.slice(0, -1).join(", ") + " and " + parts.at(-1);
+export const groupAdvice: Record<Bucket, string> = {
+  price: "Give the range first. Ask what result would make it worthwhile.",
+  comparing: "Ask what they still need to compare before choosing.",
+  outcome: "Find out what result would make the consult worth their time.",
+  value: "Explain what’s free, what’s paid and when it’s refunded.",
+  timing: "Agree who calls, when and where to resume.",
+  funding:
+    "Respect the wait. Check eligibility before discussing alternatives.",
+  fit: "Confirm what the clinic can offer. Respect a mismatch.",
+  declined: "Respect their decision. Stop here.",
+  pending: "Check who owns the next step and the agreed time.",
+  unknown: "Verify the exchange before judging the call.",
+};
+const reviewOnly = (c: DailyCall) =>
+  !!c.label &&
+  ![
+    "Open",
+    "Callback overdue",
+    "No time set",
+    "Callback booked",
+    "Attempt only",
+    "Later call logged",
+    "Short follow-up",
+    "Later call over 2 min",
+    "Follow-up logged",
+  ].includes(c.label);
+export function pausePlan(c: DailyCall) {
+  const pause = c.script?.pause ?? interruption(c.script?.read ?? null);
+  if (!pause) return;
+  const trace = c.followThrough;
+  const status = reviewOnly(c)
+    ? c.label + " · Review only"
+    : (trace?.after ?? c.label ?? "Check the history");
+  const next = reviewOnly(c)
+    ? "Review the original conversation only. Check the current status before any action."
+    : trace?.talk
+      ? "Review the newer conversation first. Their decision may have changed."
+      : trace?.scheduled || c.label === "Callback booked"
+        ? "Keep the scheduled callback. " + pause.resume
+        : trace?.generic
+          ? "Check for a reply before any further contact. " + pause.resume
+          : "Check for a reply and permission first. " + pause.resume;
+  return { ...pause, status, next };
+}
 function groupOf(c: DailyCall): Bucket {
   const r = c.script?.read;
   if (r?.practice) return r.practice.bucket;
@@ -123,7 +167,17 @@ export function coachingDays<T extends DailyCall>(calls: T[]) {
     );
     const paid = people.filter((c) => c.paid && c.won);
     const other = people.filter((c) => c.paid && !c.won).length;
-    const later = paid.filter((c) => c.later).length;
+    const recovered = paid.flatMap((c) => {
+      const original = byLead.get(c.lead)?.find((x) => x.recovered);
+      return original?.recovered
+        ? [{ c: original, win: original.recovered }]
+        : [];
+    });
+    const later = paid.filter((c) =>
+      c.recovered
+        ? day.format(c.recovered.paidAt) !== day.format(c.at)
+        : c.later,
+    ).length;
     const unsold = people.filter((c) => !c.paid);
     const total = group.filter((c) => !c.paid).length;
     const reviewed = group.filter((c) => !c.paid && c.script?.read).length;
@@ -172,35 +226,56 @@ export function coachingDays<T extends DailyCall>(calls: T[]) {
       "/" +
       people.length +
       " booked and paid with you" +
-      (later ? " (" + later + " after the report period)" : "") +
+      (later ? " (" + later + " paid later)" : "") +
       ". " +
       (gap > 0
         ? "Our 50% target is " + goal + ". That’s " + gap + " short."
         : "You hit the 50% target of " + goal + ".") +
       (other ? " " + other + " paid without credit to you." : "");
-    const split = groups.map(
-      (g) =>
-        g.people.length +
-        " " +
-        {
-          price: "concerned about price",
-          comparing: "still deciding",
-          outcome: "unsure about the result",
-          value: "with questions about the consult or deposit",
-          timing: "interrupted or busy",
-          funding: "with finance on hold",
-          fit: "with a different service or goal",
-          declined: "who said no",
-          pending: "with a next step agreed",
-          unknown: "with no confirmed grouping",
-        }[g.id],
+    const questions = groups.filter((g) => coachable.has(g.id));
+    const nQuestions = questions.reduce((n, g) => n + g.people.length, 0);
+    const pauses =
+      groups
+        .find((g) => g.id === "timing")
+        ?.people.map((c) => ({ c, plan: pausePlan(c)! }))
+        .sort((a, b) => a.plan.rank - b.plan.rank || a.c.at - b.c.at) ?? [];
+    const otherGroups = groups.filter(
+      (g) => !coachable.has(g.id) && g.id !== "timing",
     );
-    const tally = split.length
-      ? count(unsold.length, "person", "people") +
-        " without a sale — " +
-        list(split) +
-        "."
-      : "";
+    const advanced = pauses.filter(({ plan }) => plan.rank <= 1).length;
+    const practiceOnly = questions
+      .flatMap((g) => g.people)
+      .filter(reviewOnly).length;
+    const scheduled = questions
+      .flatMap((g) => g.people)
+      .filter((c) => c.label === "Callback booked").length;
+    const stillOpen =
+      nQuestions -
+      practiceOnly +
+      pauses.filter(({ c }) => !reviewOnly(c)).length;
+    const remaining = Math.max(0, gap);
+    const reality =
+      practiceOnly && remaining > stillOpen
+        ? "Only " +
+          stillOpen +
+          " remain open across both groups. Even if each paid, you’d be " +
+          (remaining - stillOpen) +
+          " short. Focus on the first conversation."
+        : "";
+    const minimum = Math.max(0, remaining - nQuestions);
+    const illustration =
+      minimum && pauses.length && minimum <= pauses.length && nQuestions
+        ? "If all " +
+          nQuestions +
+          " with questions paid, we’d still need " +
+          minimum +
+          " from interruptions."
+        : remaining > nQuestions + pauses.length &&
+            nQuestions + pauses.length > 0
+          ? "Even if both groups booked and paid, we’d still be " +
+            (remaining - nQuestions - pauses.length) +
+            " short."
+          : "";
     const ranked = opportunities
       .map((c) => {
         const p = c.script!.read!.practice!;
@@ -215,35 +290,18 @@ export function coachingDays<T extends DailyCall>(calls: T[]) {
           Number(!!b.c.script?.model) - Number(!!a.c.script?.model) ||
           a.c.at - b.c.at,
       );
-    const primary =
-      ranked[0] ?? scored.map((c) => ({ c, p: c.script!.read!.practice! }))[0];
+    const primary = ranked[0];
     const peer = primary?.c.script?.model;
     const paidLine = peer
       ? "From " + peer.rep + "’s paid call — “" + peer.words + "”"
       : "";
-    const evidence = primary
-      ? "At " +
-        clock.format(primary.c.at) +
-        ", " +
-        primary.p.observation.replace(
-          /^(You|The|A |They|It |When|After|Before|He |She )/,
-          (x) => x.toLowerCase(),
-        )
-      : "";
-    const issue = primary?.p.bucket;
+    const evidence =
+      primary && !primary.p.wording
+        ? clock.format(primary.c.at) + " · " + primary.p.observation
+        : "";
     const next = primary ? "Try “" + primary.p.question + "”" : "";
     const future = opportunities.filter((c) => mark(c, "future") >= 0);
     const linked = future.filter((c) => mark(c, "future") > 0).length;
-    const point =
-      issue === "price"
-        ? "Give the price guide early, then ask what would make it worthwhile."
-        : issue === "comparing"
-          ? "Ask what they still need to compare before offering a time."
-          : issue === "outcome"
-            ? "Find out what an acceptable result means to them before asking for a decision."
-            : issue === "value"
-              ? "Ask what they want the consult to settle before you explain the deposit."
-              : "";
     const assessed = opportunities.filter((c) => mark(c, "why") >= 0);
     const asked = assessed.filter((c) => mark(c, "why") > 0).length;
     const reflections = opportunities.filter((c) => mark(c, "reflect") >= 0);
@@ -255,22 +313,23 @@ export function coachingDays<T extends DailyCall>(calls: T[]) {
             ? "You asked why now on " + asked + "/" + assessed.length + "."
             : "",
           reflections.length
-            ? "You reflected their goal and checked it on " +
+            ? "You repeated their goal and checked it on " +
               reflected +
               "/" +
               reflections.length +
               "."
             : "",
-          future.length
-            ? "You personalised the audiobook moment on " +
-              linked +
-              "/" +
-              future.length +
-              " where it applied."
-            : "",
         ]
           .filter(Boolean)
           .join(" ");
+    const futureLine =
+      !wording && future.length && linked < future.length
+        ? "You personalised the audiobook moment on " +
+          linked +
+          "/" +
+          future.length +
+          ". Ask them to picture the change they described."
+        : "";
     const open = scores[0];
     const openingGap = opening
       .map((k) => ({
@@ -295,36 +354,79 @@ export function coachingDays<T extends DailyCall>(calls: T[]) {
           )[openingGap.k] +
           "."
         : "";
-    const boundary = groups
-      .filter((g) => ["fit", "timing", "funding", "declined"].includes(g.id))
-      .reduce((n, g) => n + g.people.length, 0);
-    const focus =
-      opportunities.length && boundary
-        ? "Let’s work on " + count(opportunities.length, "conversation") + "."
-        : "";
-    const drill =
-      issue === "price"
-        ? "Tomorrow, take their answer one question deeper. Then play it back and ask if you got it right."
-        : "Tomorrow, give their answer one more question before you move on.";
-    const positive =
-      !wording &&
-      asked > 0 &&
+    const generic = pauses.filter((x) => x.c.followThrough?.generic).length;
+    const practice = [
+      opener,
+      strength,
+      futureLine,
+      [evidence, next].filter(Boolean).join(" "),
+      paidLine,
+    ].filter(Boolean);
+    const breakdown = [
+      nQuestions
+        ? nQuestions +
+          " with questions — " +
+          questions
+            .map((g) => g.people.length + " " + g.label.toLowerCase())
+            .join(", ") +
+          "."
+        : "",
+      recovered.length
+        ? "You converted " +
+          recovered.length +
+          " of " +
+          (recovered.length + pauses.length) +
+          " interrupted enquiries. Keep that follow-through."
+        : "",
+      pauses.length
+        ? pauses.length +
+          (recovered.length ? " interruptions still unpaid" : " interrupted") +
+          (advanced
+            ? " — " + advanced + " reached scheduling or the deposit step."
+            : ".")
+        : "",
+      ...otherGroups.map((g) => g.people.length + " · " + g.label),
+    ].filter(Boolean);
+    const handover = pauses.length
+      ? [
+          clock.format(pauses[0].c.at) +
+            " · " +
+            pauses[0].plan.title +
+            ". Try “" +
+            pauses[0].plan.say +
+            "”",
+          generic
+            ? "A generic text went to " +
+              generic +
+              " after the interruption. Check for replies and pick up where you left off."
+            : "",
+        ].filter(Boolean)
+      : [];
+    const finish = [
+      asked &&
       asked === assessed.length &&
+      !wording &&
       reflected < reflections.length
-        ? "You’re getting them talking. "
-        : "";
-    const message = [
-      stats,
-      tally,
-      [focus, opener, strength, evidence].filter(Boolean).join(" "),
-      [paidLine, point, next].filter(Boolean).join(" "),
-      primary && coachable.has(primary.p.bucket)
-        ? positive + drill
+        ? "You’re getting them talking. Stay with their answer for one more question."
+        : "",
+      pauses.length
+        ? "Tomorrow, agree who calls, when and what you’ll finish. If they’re driving, let them go safely."
         : paid.length === people.length
           ? "Keep that standard. Pick one question that helped someone decide and repeat it tomorrow."
           : !primary && total > reviewed
             ? "Some calls still need review. Hold off on judging those."
             : "",
+    ]
+      .filter(Boolean)
+      .join(" ");
+    const bullets = (xs: string[]) => xs.map((x) => "• " + x).join("\n");
+    const message = [
+      stats,
+      bullets(breakdown),
+      reality || illustration,
+      bullets(practice),
+      bullets(handover),
+      finish,
     ]
       .filter(Boolean)
       .join("\n\n");
@@ -336,6 +438,18 @@ export function coachingDays<T extends DailyCall>(calls: T[]) {
       reviewed,
       scores,
       groups,
+      questions,
+      nQuestions,
+      pauses,
+      advanced,
+      recovered,
+      practiceOnly,
+      scheduled,
+      stillOpen,
+      reality,
+      otherGroups,
+      remaining,
+      strength,
       people,
       paid,
       other,

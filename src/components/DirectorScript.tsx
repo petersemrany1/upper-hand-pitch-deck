@@ -1,14 +1,17 @@
 import { useState } from "react";
-import { Copy, Check, Play } from "lucide-react";
+import { Copy, Check, Play, ChevronDown, ChevronRight } from "lucide-react";
 import { passage, type Script } from "@/lib/sales-director/script";
 import {
   coachingDays,
+  groupAdvice,
+  pausePlan,
   clock,
   steps,
   keys,
   buckets,
   type Example,
 } from "@/lib/sales-director/daily";
+import { scenario } from "@/lib/sales-director/recovery";
 import type { Entry } from "@/lib/sales-director/summary";
 const sampleDate = new Intl.DateTimeFormat("en-AU", {
   timeZone: "Australia/Sydney",
@@ -67,6 +70,121 @@ function FundingNote() {
     </details>
   );
 }
+function TargetPlan({
+  gap,
+  questions,
+  interrupted,
+  paid,
+  reality,
+}: {
+  paid: number;
+  reality: string;
+  gap: number;
+  questions: number;
+  interrupted: number;
+}) {
+  const max = Math.min(questions, gap);
+  const [choice, choose] = useState<number>();
+  const best = scenario(gap, questions, interrupted, max);
+  const s = scenario(
+    gap,
+    questions,
+    interrupted,
+    choice ??
+      (best.short
+        ? max
+        : Math.round((gap * questions) / Math.max(1, questions + interrupted))),
+  );
+  if (!questions && !interrupted)
+    return (
+      <div className="sd-target">
+        No confirmed questions or interruptions to model. Check the recorded
+        outcomes below.
+      </div>
+    );
+  if (!questions || !interrupted || best.short)
+    return (
+      <div className="sd-target">
+        {best.short
+          ? "Even if all " +
+            (questions + interrupted) +
+            " with questions or interruptions paid, the gap would still be " +
+            best.short +
+            ". Review lead fit and the other outcomes."
+          : interrupted
+            ? "Reaching the target from interruptions alone would take " +
+              gap +
+              " of " +
+              interrupted +
+              " paid bookings."
+            : "Reaching the target from the group with questions would take " +
+              gap +
+              " of " +
+              questions +
+              " paid bookings."}
+      </div>
+    );
+  return (
+    <div className="sd-target">
+      <div>
+        <strong>What it would have taken</strong>
+        <small>
+          {reality ||
+            (best.need
+              ? "If all " +
+                questions +
+                " with questions paid, you’d still need " +
+                best.need +
+                " from interruptions."
+              : "Try a mix of paid bookings across both groups. Coaching scenario only.")}
+        </small>
+      </div>
+      <div className="sd-equation">
+        {paid > 0 && (
+          <>
+            <div>
+              <strong>{paid}</strong>
+              <span>paid</span>
+            </div>
+            <b>+</b>
+          </>
+        )}
+        <label>
+          <select
+            aria-label="Hypothetical paid bookings from people with questions"
+            value={s.wins}
+            onChange={(e) => choose(Number(e.target.value))}
+          >
+            {Array.from({ length: max + 1 }, (_, i) => (
+              <option key={i} value={i}>
+                {i} of {questions}
+              </option>
+            ))}
+          </select>
+          <span>with questions</span>
+        </label>
+        <b>+</b>
+        <div aria-live="polite">
+          <strong>
+            {s.fromInterruptions} of {interrupted}
+          </strong>
+          <span>interrupted</span>
+        </div>
+        <b>=</b>
+        <div aria-live="polite">
+          <strong>{paid + s.wins + s.fromInterruptions} paid</strong>
+          <span>
+            {s.short
+              ? s.short + " still short"
+              : paid
+                ? "incl. " + paid + " actual"
+                : "target met"}
+          </span>
+        </div>
+      </div>
+    </div>
+  );
+}
 export function DailyCoach({
   calls,
   open,
@@ -82,18 +200,61 @@ export function DailyCoach({
   const [copied, copy] = useState("");
   const day = days.find((d) => d.label === which) ?? days[0];
   if (!day) return null;
-  const { message, groups, peer, scores } = day;
-  const active = groups.find((g) => day.label + g.id === selected);
+  const { message, peer, scores, nQuestions, pauses, remaining } = day;
   const inspect = (c: Entry) => (
     <button className="sd-evidence" key={c.id} onClick={() => open(c.id)}>
       <b>{clock.format(c.at)}</b>
       <span>{c.script?.read?.decision ?? "Open call"}</span>
     </button>
   );
+  const reason = (g: (typeof day.groups)[number]) => {
+    const active = selected === day.label + g.id;
+    return (
+      <div className="sd-reason" key={g.id}>
+        <button
+          aria-label={g.people.length + " " + g.label}
+          aria-expanded={active}
+          onClick={() => set(active ? "" : day.label + g.id)}
+        >
+          <b>{g.people.length}</b>
+          <span>
+            <strong>{g.label}</strong>
+            <small>{groupAdvice[g.id]}</small>
+          </span>
+          <ChevronDown size={15} />
+        </button>
+        {active && (
+          <div className="sd-drill">
+            {g.people.map((person) => (
+              <div className="sd-person" key={person.lead}>
+                <b>{person.name}</b> · {person.label}
+                {day.group.filter((c) => c.lead === person.lead).map(inspect)}
+                {person.script?.read?.practice && (
+                  <div className="sd-say">
+                    Practise “{person.script.read.practice.question}”
+                  </div>
+                )}
+              </div>
+            ))}
+            {g.id === "funding" && <FundingNote />}
+          </div>
+        )}
+      </div>
+    );
+  };
+  const interruptedCount = pauses.length + day.recovered.length;
+  const otherCount = day.otherGroups.reduce((n, g) => n + g.people.length, 0);
   return (
     <section className="sd-panel sd-daily" aria-label="Daily coaching draft">
       <div className="sd-daily-heading">
-        <h2>Tomorrow’s coaching</h2>
+        <h2>
+          {remaining
+            ? remaining +
+              " more paid " +
+              (remaining === 1 ? "booking" : "bookings") +
+              " to reach 50%"
+            : "50% target reached"}
+        </h2>
         {days.length > 1 ? (
           <select
             aria-label="Coaching day and rep"
@@ -110,53 +271,159 @@ export function DailyCoach({
         ) : (
           <span>{day.label}</span>
         )}
-        <button
-          onClick={async () => {
-            try {
-              await navigator.clipboard.writeText(message);
-              copy(message);
-            } catch {
-              copy("error");
-            }
-          }}
+        <span className="sd-formula">
+          {day.people.length} × 50% {day.people.length % 2 ? "→" : "="}{" "}
+          {day.goal} needed · {day.paid.length} paid
+          {day.other ? " · " + day.other + " paid elsewhere" : ""}
+        </span>
+      </div>
+      {remaining > 0 && (
+        <TargetPlan
+          key={day.label}
+          gap={remaining}
+          paid={day.paid.length}
+          reality={day.reality}
+          questions={nQuestions}
+          interrupted={pauses.length}
+        />
+      )}
+      {(day.groups.length > 0 || interruptedCount > 0) && (
+        <div
+          className={
+            "sd-plan" +
+            (interruptedCount && (nQuestions || otherCount)
+              ? " sd-plan-pair"
+              : "")
+          }
         >
-          {copied === message ? (
-            <>
-              <Check size={14} />
-              Copied
-            </>
-          ) : (
-            <>
-              <Copy size={14} />
-              Copy draft
-            </>
+          {!!(nQuestions || otherCount) && (
+            <div>
+              {nQuestions > 0 && (
+                <>
+                  <h3>{nQuestions} with questions</h3>
+                  {(day.practiceOnly > 0 || day.scheduled > 0) && (
+                    <small>
+                      {[
+                        day.practiceOnly
+                          ? day.practiceOnly + " review only"
+                          : "",
+                        day.scheduled
+                          ? day.scheduled + " scheduled for later"
+                          : "",
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </small>
+                  )}
+                  {day.questions.map(reason)}
+                </>
+              )}
+              {otherCount > 0 && (
+                <>
+                  <h3>
+                    {otherCount} other{" "}
+                    {otherCount === 1 ? "outcome" : "outcomes"}
+                  </h3>
+                  {day.otherGroups.map(reason)}
+                </>
+              )}
+            </div>
           )}
-        </button>
-      </div>
-      <div className="sd-message">
-        {message.split("\n\n").map((paragraph, i) => (
-          <p key={i}>{paragraph}</p>
-        ))}
-      </div>
-      <div className="sd-buckets">
-        {groups.map((g) => (
-          <button
-            key={g.id}
-            aria-expanded={active === g}
-            onClick={() => set(active === g ? "" : day.label + g.id)}
-          >
-            <b>{g.people.length}</b> {g.label}
-          </button>
-        ))}
-      </div>
-      {active && (
-        <div className="sd-drill">
-          {day.group
-            .filter((c) => active.people.some((p) => p.lead === c.lead))
-            .map(inspect)}
-          {active.id === "funding" && <FundingNote />}
+          {interruptedCount > 0 && (
+            <div>
+              <h3>{interruptedCount} interrupted or busy</h3>
+              {day.recovered.length ? (
+                <small>
+                  {day.recovered.length} booked and paid later · {pauses.length}{" "}
+                  still unpaid
+                </small>
+              ) : day.advanced > 0 ? (
+                <small>
+                  {day.advanced} of {pauses.length} reached scheduling or the
+                  deposit step.
+                </small>
+              ) : null}
+              {day.recovered.map(({ c, win }) => (
+                <button
+                  key={c.id}
+                  className="sd-pause sd-recovered"
+                  onClick={() => open(c.id)}
+                >
+                  <span className="sd-pause-top">
+                    <strong>{win.title}</strong>
+                    <span>{clock.format(c.at)}</span>
+                    <ChevronRight size={15} />
+                  </span>
+                  <small>
+                    {win.returned
+                      ? "Called back " +
+                        sampleDate.format(win.returned.at) +
+                        " · "
+                      : ""}
+                    Booked and paid {sampleDate.format(win.paidAt)}
+                  </small>
+                </button>
+              ))}
+              {pauses.map(({ c, plan }) => (
+                <button
+                  type="button"
+                  className="sd-pause"
+                  key={c.id}
+                  onClick={() => open(c.id)}
+                >
+                  <span className="sd-pause-top">
+                    <strong>{plan.title}</strong>
+                    <span>{clock.format(c.at)}</span>
+                    <ChevronRight size={15} />
+                  </span>
+                  <span>{plan.move}</span>
+                  <small>{plan.status}</small>
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       )}
+      <details className="sd-draft" key={day.label + "draft"}>
+        <summary>
+          Tomorrow’s coaching for {day.rep} <span>View draft</span>
+        </summary>
+        <div className="sd-message">
+          {message.split("\n\n").map((part, i) =>
+            part.startsWith("• ") ? (
+              <ul key={i}>
+                {part.split("\n").map((line, j) => (
+                  <li key={j}>{line.replace(/^• /, "")}</li>
+                ))}
+              </ul>
+            ) : (
+              <p key={i}>{part}</p>
+            ),
+          )}
+          <button
+            onClick={async () => {
+              try {
+                await navigator.clipboard.writeText(message);
+                copy(message);
+              } catch {
+                copy("error");
+              }
+            }}
+          >
+            {copied === message ? (
+              <>
+                <Check size={14} />
+                Copied
+              </>
+            ) : (
+              <>
+                <Copy size={14} />
+                Copy draft
+              </>
+            )}
+          </button>
+        </div>
+      </details>
       <div className="sd-proof">
         <small>
           {day.reviewed}/{day.total} unsold calls reviewed · {day.scored.length}
@@ -232,7 +499,9 @@ export function CallScript({
   rep,
   seek,
   recorded,
+  entry,
 }: {
+  entry?: Entry;
   script: Script;
   rep: string;
   seek: (s: number) => void;
@@ -241,6 +510,8 @@ export function CallScript({
   const [full, expand] = useState(false);
   const { read, lines } = script;
   const p = read?.practice;
+  const won = entry?.recovered;
+  const plan = entry && !won ? pausePlan(entry) : undefined;
   const superLine = lines.findIndex((l) =>
     /\bsuper(?:annuation)?\b/i.test(l.text),
   );
@@ -257,7 +528,8 @@ export function CallScript({
         );
   const [at, change] = useState<number>();
   const earlier = p && p.early - 1;
-  const anchor = at ?? earlier ?? read?.anchor ?? 0;
+  const anchor =
+    at ?? (plan || won ? read?.anchor : earlier) ?? read?.anchor ?? 0;
   const decision = anchor === read?.anchor;
   const point = (n: number) => {
     change(n);
@@ -280,7 +552,22 @@ export function CallScript({
           {read?.decision ??
             (pending ? "Review in progress" : "Reason unconfirmed")}
         </h2>
-        {p ? (
+        {won ? (
+          <div className="sd-return">
+            <h3>Booked and paid {sampleDate.format(won.paidAt)}</h3>
+            {won.returned && (
+              <p>
+                Return call {sampleDate.format(won.returned.at)}. Review how{" "}
+                {rep} resumed the conversation.
+              </p>
+            )}
+          </div>
+        ) : plan ? (
+          <p>
+            <b>At the interruption</b>
+            {plan.move}
+          </p>
+        ) : p ? (
           <p>
             <b>{p.stage}</b>
             {p.observation}
@@ -297,6 +584,18 @@ export function CallScript({
           </p>
         )}
       </div>
+      {plan && (
+        <div className="sd-return">
+          <h3>What happened next</h3>
+          <p>{entry?.followThrough?.outcome ?? entry?.label}</p>
+          {entry?.followThrough?.evidence && (
+            <small>{entry.followThrough.evidence}</small>
+          )}
+          <p>
+            <b>Now</b> {plan.next}
+          </p>
+        </div>
+      )}
       {feeLine >= 0 && (
         <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm">
           <strong>Check the super fee</strong>
@@ -440,16 +739,30 @@ export function CallScript({
       ) : (
         <p>No transcript available for this call.</p>
       )}
-      {read && (!p || anchor === earlier || decision) && (
+      {!won && read && (!p || anchor === earlier || decision) && (
         <div className="sd-practise">
-          <h3>{p && !decision ? "What to practise" : "Next call"}</h3>
-          {(!p || decision) && (
+          <h3>
+            {plan && decision
+              ? "What to say at the interruption"
+              : p && !decision
+                ? "What to practise"
+                : "Next call"}
+          </h3>
+          {(!p || decision) && !plan && (
             <p>
               {p ? read.why + " " : ""}
               {read.next}
             </p>
           )}
-          <blockquote>“{p && !decision ? p.question : read.say}”</blockquote>
+          <blockquote>
+            “
+            {plan && decision
+              ? plan.say
+              : p && !decision
+                ? p.question
+                : read.say}
+            ”
+          </blockquote>
         </div>
       )}
       {(superLine >= 0 ||

@@ -33,6 +33,12 @@ import {
   type FollowCheck,
 } from "./evidence";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import {
+  recoveredPause,
+  followThrough,
+  messageFlag,
+  type MessageFlag,
+} from "./recovery";
 import { callSignals, disposition } from "./signals";
 import { relevantExample, type PaidMoment } from "./diagnosis";
 import { matchQuestion, paidQuestions } from "./example.server";
@@ -543,6 +549,41 @@ export async function report(filter: Filter, asOf = new Date()) {
           .summaries(id, snippets)
           .catch(() => null)
       : null;
+  // Only read delivered outgoing messages for the interrupted Hair enquiries.
+  // Optional SMS evidence must never hide the call history or delay other businesses.
+  const flags = new Map<string, MessageFlag[]>();
+  const interrupted = rows
+    .filter(
+      (row) =>
+        !(row.l.paid && row.l.booked) &&
+        row.conversations.some(
+          (c) =>
+            scripts?.get(c.id)?.pause && scripts.get(c.id)?.lead === row.l.id,
+        ),
+    )
+    .map((row) => row.l.id);
+  for (let i = 0; i < interrupted.length; i += 60) {
+    const batch = interrupted.slice(i, i + 60);
+    const messages = await paged((a, b) =>
+      db
+        .from("sms_messages")
+        .select("lead_id,created_at,sent_at,auto_text_kind,body,status")
+        .in("lead_id", batch)
+        .eq("direction", "outbound")
+        .eq("status", "delivered")
+        .gte("created_at", from)
+        .lt("created_at", now.toISOString())
+        .order("id")
+        .range(a, b),
+    ).catch(() => []);
+    for (const m of messages) {
+      const flag = messageFlag(m);
+      if (!m.lead_id || !flag) continue;
+      const store = flags.get(m.lead_id) ?? [];
+      store.push(flag);
+      flags.set(m.lead_id, store);
+    }
+  }
   const stats = overview(rows, target);
   const focus = notes.find((n) => n.action === "coached");
   const allChecks = notes
@@ -594,7 +635,17 @@ export async function report(filter: Filter, asOf = new Date()) {
           due: l.due,
           qualified: l.qualified,
           attributed: row.credited,
-          ...disposition(row, c, +now),
+          ...disposition(row, c, +now, biz === "hair"),
+          recovered:
+            scripts?.get(c.id)?.lead === l.id
+              ? recoveredPause(row, c, scripts.get(c.id)?.pause)
+              : undefined,
+          followThrough:
+            !saleAt &&
+            scripts?.get(c.id)?.pause &&
+            scripts.get(c.id)?.lead === l.id
+              ? followThrough(row, c, +now, flags.get(l.id))
+              : undefined,
           script:
             !saleAt && scripts?.get(c.id)?.lead === l.id
               ? scripts.get(c.id)
@@ -720,16 +771,20 @@ export async function detail(sel: Selection, internal = false) {
   const focus = notes.find(
     (n) => n.action === "coached" && Date.parse(n.created_at) < call.at,
   );
+  const script =
+    !internal && biz === "hair"
+      ? await (
+          await import("./scripts.server")
+        ).scriptFor(callId, id, lead, transcript)
+      : null;
   return {
     call,
     script:
-      !internal && biz === "hair" && !(l.booked && l.paid)
-        ? await (
-            await import("./scripts.server")
-          ).scriptFor(callId, id, lead, transcript)
-        : null,
+      l.booked && l.paid && script?.read?.practice?.bucket !== "timing"
+        ? null
+        : script,
     signals: callSignals(transcript, analysis, call.secs),
-    disposition: disposition(r, call, +now),
+    disposition: disposition(r, call, +now, biz === "hair"),
     trail,
     passages,
     age: enquiryAge(call, l),

@@ -603,7 +603,12 @@ function Board({
           machine can still answer. AI reviews use redacted Hair transcripts
           over two minutes. Speaker labels marked * are inferred. A coach’s read
           is an interpretation. Check the recording for exact words. Each daily
-          draft focuses on one skill, counting each enquiry once per skill.
+          draft counts each enquiry once per skill. The 50% goal rounds up.
+          Scenarios describe what it would have taken that day. They include
+          closed enquiries for coaching only. Current contact preferences and
+          agreed times take priority. Follow-up counts include short calls by
+          any rep. Only recognised delivered text templates linked to the
+          enquiry are flagged.
         </p>
         {selected.map((r) => (
           <details key={r.rep}>
@@ -920,6 +925,7 @@ function Review({
         <CallScript
           key={callId}
           script={d.script}
+          entry={entry ? { ...entry, label: d.disposition.label } : undefined}
           rep={rep}
           recorded={d.call.recorded}
           seek={(at) => jump({ at })}
@@ -936,7 +942,9 @@ function Review({
               {d.paid
                 ? "Deposit " + date.format(d.paid)
                 : "No deposit recorded"}
-              {d.due ? " · Callback " + date.format(d.due) : ""}
+              {d.due && d.due > d.call.at
+                ? " · Callback " + date.format(d.due)
+                : ""}
             </p>
           </div>
           {entry?.assessment?.result ? (
@@ -996,12 +1004,30 @@ function Review({
         simple={!!d.script}
         seek={seek}
       />
+      {entry?.recovered?.returned?.recorded && (
+        <div className="sd-return">
+          <h3>Return call · {date.format(entry.recovered.returned.at)}</h3>
+          <Recording
+            sel={{ biz, rep, callId: entry.recovered.returned.id }}
+            d={{
+              call: { recorded: true },
+              hasText: false,
+              canTime: false,
+              passages: [],
+            }}
+            enabled={false}
+            simple
+          />
+        </div>
+      )}
       {d.script && (
         <p className={small}>
           {d.disposition.label} ·{" "}
           {d.booked ? "Booked " + date.format(d.booked) : "No booking"} ·{" "}
           {d.paid ? "Deposit recorded" : "No deposit"}
-          {d.due ? " · Callback " + date.format(d.due) : ""}
+          {d.due && d.due > d.call.at
+            ? " · Callback " + date.format(d.due)
+            : ""}
         </p>
       )}
       <details className="sd-tools space-y-3" open={!d.script}>

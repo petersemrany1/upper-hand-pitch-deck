@@ -31,6 +31,7 @@ export type Readout = {
   practice?: Practice;
 };
 export type ScriptBrief = {
+  pause?: import("./recovery").Pause;
   model?: Example;
   state: string;
   read: Readout | null;

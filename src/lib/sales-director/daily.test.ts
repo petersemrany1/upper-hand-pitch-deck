@@ -216,3 +216,221 @@ test("generic result claims are never recommended as consult or price examples",
     ]),
   ).toBeUndefined();
 });
+
+import { scenario, interruption, messageFlag, followThrough } from "./recovery";
+import { pausePlan } from "./daily";
+import { story, type Call, type Lead } from "./evidence";
+import { disposition } from "./signals";
+test("the daily gap cannot be closed with impossible or duplicate sales", () => {
+  for (const [wins, need, short] of [
+    [5, 1, 0],
+    [4, 2, 0],
+    [3, 3, 0],
+    [2, 4, 0],
+    [1, 4, 1],
+    [0, 4, 2],
+  ])
+    expect(scenario(6, 5, 4, wins)).toMatchObject({
+      wins,
+      fromInterruptions: need,
+      short,
+    });
+  expect(scenario(0, 5, 4, 2)).toMatchObject({ wins: 0, need: 0 });
+  const [d] = coachingDays([
+    call(1),
+    { ...call(2), lead: "l1" },
+    call(3, "price"),
+    call(4, "fit"),
+    call(5, "funding"),
+    call(6, "fit"),
+  ]);
+  expect([d.pauses.length, d.nQuestions, d.remaining]).toEqual([1, 1, 3]);
+  expect(d.message).toContain("still be 1 short");
+  expect(d.message).toContain("• ");
+});
+test("match the interruption to the step, preserve scheduling cues and keep the action safe", () => {
+  const read = call(0).script.read;
+  const cue = (decision: string, text = "") =>
+    interruption({ ...read, decision }, [
+      { who: "caller", source: "channel", at: 2, text },
+    ])!;
+  expect(cue("Driving and left the deposit link unfinished.").say).toContain(
+    "parked",
+  );
+  expect(
+    cue("The caller was on the road and asked for information.").say,
+  ).toContain("parked");
+  expect(
+    cue("Work meeting.", "I prefer Thursday and Friday. Can you text me?").move,
+  ).toContain("Thursday or Friday");
+  expect(
+    cue(
+      "A call from home interrupted the appointment search.",
+      "First week of March? No, I'm going to be back at the end.",
+    ).say,
+  ).toContain("late March");
+  expect(cue("Call interrupted.").say).not.toContain("deposit");
+  expect(interruption(call(3, "price").script.read)).toBeUndefined();
+  expect(pausePlan({ ...call(1), label: "Do not call" })?.status).toContain(
+    "Review only",
+  );
+  expect(pausePlan({ ...call(1), label: "Reassigned" })?.next).toContain(
+    "Review the original",
+  );
+});
+test("only delivered SMS templates produce restricted flags", () => {
+  const sms = {
+    body: "No worries Sample, we'll give you a call today around 5pm.",
+    status: "delivered",
+    auto_text_kind: "reply",
+    sent_at: null,
+    created_at: "2026-12-21T04:00Z",
+  };
+  expect(messageFlag(sms)).toEqual({
+    kind: "promise",
+    time: "5pm",
+    at: Date.parse(sms.created_at),
+  });
+  expect(messageFlag({ ...sms, status: "failed" })).toBeUndefined();
+  expect(messageFlag({ ...sms, auto_text_kind: null })).toBeUndefined();
+  expect(
+    messageFlag({ ...sms, body: "A consultant is free right now. Sample." })
+      ?.kind,
+  ).toBe("generic");
+  expect(
+    JSON.stringify(
+      messageFlag({
+        ...sms,
+        body: "Pay a refundable consultation deposit here https://example.org/secret",
+      }),
+    ),
+  ).not.toContain("secret");
+});
+test("a dial is not a conversation, callbacks show the first dial from the due time and ignore stale dates", () => {
+  const start = Date.parse("2026-12-21T01:00Z");
+  const due = start + 5 * 3600000;
+  const now = due + 86400000;
+  const lead: Lead = {
+    id: "l1",
+    created: 0,
+    assigned: "Bec",
+    booked: null,
+    paid: null,
+    due,
+    bookedBy: null,
+    attendance: null,
+    qualified: "unknown",
+    source: null,
+    status: "had_convo_chase_up",
+  };
+  const c: Call = {
+    id: "0",
+    lead: lead.id,
+    rep: "Bec",
+    at: start,
+    secs: 700,
+    status: "completed",
+    outcome: "",
+    outbound: true,
+    recorded: true,
+  };
+  const later = (mins: number, secs: number) => ({
+    ...c,
+    at: due + mins * 60000,
+    id: String(mins),
+    secs,
+  });
+  const row = story(
+    lead,
+    [c, later(-30, 2), later(1200, 2), later(1205, 4)],
+    "Bec",
+    now,
+    true,
+  );
+  const facts = followThrough(row, c, now, [
+    { at: due - 100000, kind: "promise", time: "5pm" },
+  ]);
+  expect(facts.after).toContain("22 Dec");
+  expect(facts.outcome).toContain("3 return dials");
+  expect(facts.talk).toBe(false);
+  expect(disposition(row, c, now, true).label).toBe("Attempt only");
+  expect(
+    followThrough({ ...row, l: { ...row.l, due: start - 1 } }, c, now).evidence,
+  ).not.toContain("CRM callback");
+  const follow = story(lead, [c, later(1, 31)], "Bec", now, true);
+  expect(followThrough(follow, c, now).outcome).toContain("31s");
+  expect(followThrough(follow, c, now).talk).toBe(false);
+  expect(
+    followThrough(story(lead, [c, later(1, 121)], "Bec", now, true), c, now)
+      .talk,
+  ).toBe(true);
+});
+
+import { recoveredPause } from "./recovery";
+test("a paid return from a meeting stays visible once and reduces the scenario gap", () => {
+  const morning = call(1);
+  const first: Call = {
+    id: "meeting",
+    rep: "Bec",
+    lead: morning.lead,
+    at: morning.at,
+    secs: 1000,
+    status: "completed",
+    outcome: "",
+    outbound: true,
+    recorded: true,
+  };
+  const retry = { ...first, id: "won", at: first.at + 86400000, secs: 300 };
+  const paid = retry.at + 225000;
+  const lead: Lead = {
+    id: first.lead,
+    created: 0,
+    assigned: "Bec",
+    booked: paid,
+    paid,
+    due: null,
+    bookedBy: "Bec",
+    attendance: null,
+    qualified: "unknown",
+    source: null,
+    status: "booked",
+  };
+  const success = story(lead, [first, retry], "Bec", paid + 600000, true);
+  const pause = interruption({
+    ...morning.script.read,
+    decision: "Work meeting.",
+  });
+  const recovered = recoveredPause(success, first, pause);
+  expect(recovered?.returned?.id).toBe("won");
+  expect(recoveredPause(success, retry, pause)).toBeUndefined();
+  expect(
+    recoveredPause({ ...success, paid: false }, first, pause),
+  ).toBeUndefined();
+  const c = { ...morning, recovered, paid: true, won: true };
+  const [d] = coachingDays([
+    c,
+    { ...c, id: "repeated" },
+    call(2),
+    call(3),
+    call(4),
+    ...Array.from({ length: 5 }, (_, i) => ({
+      ...call(5 + i, "price"),
+      label: i === 4 ? "Callback booked" : "No sale",
+    })),
+    call(10, "funding"),
+    call(11, "fit"),
+    call(12, "fit"),
+  ]);
+  expect(d.recovered.length).toBe(1);
+  expect(d.pauses.length).toBe(3);
+  expect(d.paid.length).toBe(1);
+  expect(d.remaining).toBe(5);
+  expect(d.practiceOnly).toBe(4);
+  expect(d.scheduled).toBe(1);
+  expect(d.stillOpen).toBe(4);
+  expect(d.reality).toContain("1 short");
+  expect(d.message).toContain("1 of 4 interrupted");
+  expect(
+    scenario(d.remaining, d.nQuestions, d.pauses.length, 3).fromInterruptions,
+  ).toBe(2);
+});

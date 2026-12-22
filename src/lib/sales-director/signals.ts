@@ -1,6 +1,7 @@
 import {
   canFollowUp,
   endAt,
+  reached,
   status,
   type Call,
   type Story,
@@ -232,7 +233,7 @@ export function callSignals(raw: string, analysis: unknown, seconds: number) {
     .slice(0, 3);
 }
 
-export function disposition(row: Story, c: Call, now: number) {
+export function disposition(row: Story, c: Call, now: number, hair = false) {
   const l = row.l,
     state = status(l);
   const later = row.all.filter((x) => x.at >= endAt(c) && x.id !== c.id);
@@ -280,6 +281,17 @@ export function disposition(row: Story, c: Call, now: number) {
     return result("Callback booked", "Wait for the agreed time", 3);
   if (last && row.missingTime)
     return result("No time set", "Check the callback agreement", 1);
+  if (hair && later.length) {
+    if (later.some((x) => reached(x) && x.secs > 120))
+      return result("Later call over 2 min", "Check the later conversation", 2);
+    if (later.some(reached))
+      return result("Short follow-up", "Check the outcome", 2);
+    return result(
+      later.some((x) => x.outbound) ? "Attempt only" : "Later call logged",
+      "Contact unconfirmed",
+      2,
+    );
+  }
   if (later.length) return result("Follow-up logged", "Check the next call", 2);
   if (l.status === "on_hold")
     return result("On hold", "Check the reason for the hold", 3);

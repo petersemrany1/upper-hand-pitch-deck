@@ -317,3 +317,87 @@ test("script drill-down separates the earlier exchange from the final decision",
     host.remove();
   }
 });
+
+test("the owner can change the six-sale scenario, open a specific pause and see a bulleted draft", async () => {
+  const { DailyCoach } = await import("../../components/DirectorScript");
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  let selected = "";
+  const calls = [
+    "price",
+    "price",
+    "outcome",
+    "comparing",
+    "comparing",
+    "timing",
+    "timing",
+    "timing",
+    "timing",
+    "fit",
+    "fit",
+    "funding",
+  ].map((bucket, i) => ({
+    ...entries[0],
+    id: String(i),
+    lead: "person" + i,
+    at: at + i * 1000,
+    label: "Attempt only",
+    script: {
+      ...entries[0].script,
+      read: {
+        ...entries[0].script!.read,
+        decision: i === 7 ? "Driving with a deposit link." : "Work meeting.",
+        practice: {
+          marks: {},
+          bucket,
+          question: "What came up?",
+          observation: "You paused.",
+        },
+      },
+    },
+  })) as unknown as import("./summary").Entry[];
+  try {
+    await act(async () =>
+      root.render(
+        <DailyCoach
+          calls={calls}
+          open={(id) => (selected = id)}
+          player={() => null}
+        />,
+      ),
+    );
+    expect(host.textContent).toContain("6 more paid bookings");
+    expect(host.querySelectorAll(".sd-pause")).toHaveLength(4);
+    expect(host.querySelector(".sd-equation strong")?.textContent).toBe(
+      "3 of 4",
+    );
+    const selector = host.querySelector("select")!;
+    await act(async () => {
+      selector.value = "4";
+      selector.dispatchEvent(new window.Event("change", { bubbles: true }));
+    });
+    expect(host.querySelector(".sd-equation strong")?.textContent).toBe(
+      "2 of 4",
+    );
+    await act(async () => {
+      selector.value = "0";
+      selector.dispatchEvent(new window.Event("change", { bubbles: true }));
+    });
+    expect(host.querySelector(".sd-equation")?.textContent).toContain(
+      "2 still short",
+    );
+    await act(async () =>
+      host.querySelector<HTMLButtonElement>(".sd-pause")!.click(),
+    );
+    expect(selected).toBe("7");
+    await act(async () =>
+      host.querySelector<HTMLButtonElement>('[aria-label="2 Price"]')!.click(),
+    );
+    expect(host.querySelectorAll(".sd-drill .sd-person")).toHaveLength(2);
+    expect(host.querySelectorAll(".sd-message li").length).toBeGreaterThan(2);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
