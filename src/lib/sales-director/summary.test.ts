@@ -32,6 +32,7 @@ const now = 2000000;
 const state = (changes: Partial<Lead>, calls = [call]) =>
   disposition(story({ ...lead, ...changes }, calls, "Bec", now), call, now);
 const entry = (props: Partial<Entry> = {}): Entry => ({
+  script: undefined,
   ...state({}),
   ...call,
   name: "Customer",

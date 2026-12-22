@@ -109,14 +109,26 @@ export function status(l: Lead) {
 export function canFollowUp(l: Lead) {
   return status(l) === "Open" && l.qualified !== "no" && !stopped.has(l.status);
 }
-export function story(l: Lead, history: Call[], rep: string, now: number) {
+export function story(
+  l: Lead,
+  history: Call[],
+  rep: string,
+  now: number,
+  hair = false,
+) {
   const all = history
     .filter((c) => c.lead === l.id && c.at <= now && !pending.has(c.status))
     .sort((a, b) => a.at - b.at || a.id.localeCompare(b.id));
   const firstSuccess = Math.min(l.booked ?? Infinity, l.paid ?? Infinity);
-  const sales = all.filter((c) => c.at <= firstSuccess);
+  const sales = all.filter((c) =>
+    hair
+      ? c.at <= (l.booked && l.paid ? Math.max(l.booked, l.paid) : Infinity)
+      : c.at <= firstSuccess,
+  );
   const mine = sales.filter((c) => c.rep === rep);
-  const conversations = mine.filter((c) => reached(c) && c.secs >= 120);
+  const conversations = mine.filter(
+    (c) => reached(c) && (hair ? c.secs > 120 : c.secs >= 120),
+  );
   const last = conversations.at(-1);
   const author = l.bookedBy;
   const credited = !!last && author === rep && !!l.booked && l.booked <= now;

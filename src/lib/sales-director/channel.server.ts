@@ -1,0 +1,245 @@
+import { clean } from "./evidence";
+import { paymentRisk } from "./matching";
+import type { Line } from "./script";
+
+export const sensitiveAudio = (s: string) =>
+  paymentRisk.test(s) ||
+  /\b(?:card (?:ready|in front|digits)|digits on|read (?:it|them|that) out|security digits|valid (?:to|thru)|expir(?:es|ation)|cardholder|account number|three (?:numbers|digits) on|pin code)\b/i.test(
+    s,
+  );
+export function safeLines(raw: string): Line[] {
+  // Do not re-upload flagged recordings. Suppress the entire credential exchange
+  // even when individual digits or the expiry are spoken in separate turns.
+  let hide = 0;
+  const parts = raw
+    .replace(/\b(?:https?:\/\/|www\.)\S+|\S+@\S+/gi, "[private]")
+    .split(/(?<=[.!?])\s+|\n+/)
+    .filter((s) => s.trim());
+  return parts.map((s) => {
+    if (sensitiveAudio(s)) hide = 16;
+    else if (
+      /\b(?:date of birth|e-?mail address|home address|street address|phone number|mobile number|postcode)\b/i.test(
+        s,
+      )
+    )
+      hide = Math.max(hide, 3);
+    const text =
+      hide > 0 ||
+      /^(?:\s*(?:\d+|one|two|three|four|five|six|seven|eight|nine|zero|oh)[,.!? ]*)+$/i.test(
+        s,
+      )
+        ? "[private]"
+        : clean(s);
+    hide--;
+    return { text, who: "unknown", source: "unknown", at: null };
+  });
+}
+export function splitWav(body: ArrayBuffer) {
+  const src = new DataView(body);
+  if (
+    body.byteLength < 48 ||
+    src.getUint32(0) !== 0x52494646 ||
+    src.getUint32(8) !== 0x57415645
+  )
+    return null;
+  let rate = 0;
+  for (let p = 12; p + 8 <= body.byteLength; ) {
+    const tag = src.getUint32(p),
+      size = src.getUint32(p + 4, true);
+    p += 8;
+    if (p + size > body.byteLength) return null;
+    if (tag === 0x666d7420) {
+      if (
+        size < 16 ||
+        src.getUint16(p, true) !== 1 ||
+        src.getUint16(p + 2, true) !== 2 ||
+        src.getUint16(p + 14, true) !== 16
+      )
+        return null;
+      rate = src.getUint32(p + 4, true);
+    }
+    if (
+      tag === 0x64617461 &&
+      rate >= 8000 &&
+      rate <= 48000 &&
+      size % 4 === 0 &&
+      size >= rate * 4
+    ) {
+      const side = (ch: number) => {
+        const v = new DataView(new ArrayBuffer(44 + size / 2));
+        v.setUint32(0, 0x52494646);
+        v.setUint32(4, 36 + size / 2, true);
+        v.setUint32(8, 0x57415645);
+        v.setUint32(12, 0x666d7420);
+        v.setUint32(16, 16, true);
+        v.setUint16(20, 1, true);
+        v.setUint16(22, 1, true);
+        v.setUint32(24, rate, true);
+        v.setUint32(28, rate * 2, true);
+        v.setUint16(32, 2, true);
+        v.setUint16(34, 16, true);
+        v.setUint32(36, 0x64617461);
+        v.setUint32(40, size / 2, true);
+        let voiced = 0;
+        for (let i = 0; i < size; i += 4) {
+          const a = src.getInt16(p + i + 2 * ch, true);
+          if (Math.abs(a) > 300) voiced++;
+          v.setInt16(44 + i / 2, a, true);
+        }
+        return voiced > rate / 10 ? v.buffer : null;
+      };
+      const a = side(0),
+        b = side(1);
+      return a && b ? { a, b, seconds: size / 4 / rate } : null;
+    }
+    p += size + (size % 2);
+  }
+  return null;
+}
+export type Word = { word: string; start: number; end: number };
+const tokens = (text: string) =>
+  text
+    .toLowerCase()
+    .replace(/[’']/g, "")
+    .match(/[a-z0-9]+/g) ?? [];
+// Use separate audio to identify speakers. Preserve the original transcript's
+// order and wording. Never splice a second transcription into an existing one.
+export function align(lines: Line[], rep: Word[], caller: Word[]) {
+  const index = new Map<string, { who: Line["who"]; at: number } | null>();
+  for (const who of ["rep", "caller"] as const) {
+    const words = (who === "rep" ? rep : caller).flatMap((w) =>
+      tokens(w.word).map((word) => ({ word, start: w.start })),
+    );
+    for (let i = 0; i < words.length; i++)
+      for (const n of [3, 4, 5]) {
+        if (i + n > words.length) break;
+        const k = words
+          .slice(i, i + n)
+          .map((w) => w.word)
+          .join(" ");
+        index.set(k, index.has(k) ? null : { who, at: words[i].start });
+      }
+  }
+  let last = -1;
+  return lines.map((line) => {
+    const words = tokens(line.text);
+    const hits = [];
+    for (let i = 0; i < words.length; i++) {
+      for (const n of [5, 4, 3]) {
+        if (i + n > words.length) continue;
+        const hit = index.get(words.slice(i, i + n).join(" "));
+        if (hit) {
+          hits.push(hit);
+          break;
+        }
+      }
+    }
+    const first = hits[0];
+    if (
+      !first ||
+      hits.some((h) => h.who !== first.who) ||
+      first.at < last - 2 ||
+      hits.length < Math.max(1, Math.floor(words.length / 4))
+    )
+      return line;
+    last = first.at;
+    return {
+      ...line,
+      who: first.who,
+      source: "channel" as const,
+      at: first.at,
+    };
+  });
+}
+export function channelOnly(rep: Word[], caller: Word[]): Line[] {
+  const turns: { text: string; at: number; who: "rep" | "caller" }[] = [];
+  for (const w of [
+    ...rep.map((w) => ({ ...w, who: "rep" as const })),
+    ...caller.map((w) => ({ ...w, who: "caller" as const })),
+  ].sort((a, b) => a.start - b.start)) {
+    const prev = turns.at(-1);
+    if (prev && prev.who === w.who && w.start - prev.at < 10)
+      prev.text += " " + w.word;
+    else turns.push({ who: w.who, at: w.start, text: w.word });
+  }
+  const cleanTurns = safeLines(
+    turns.map((t) => t.text.replace(/[.!?]/g, "")).join("\n"),
+  );
+  return cleanTurns.map((t, i) => ({
+    ...t,
+    who: turns[i].who,
+    at: turns[i].at,
+    source: "channel",
+  }));
+}
+async function transcribe(audio: ArrayBuffer, key: string) {
+  const form = new FormData();
+  form.append("file", new Blob([audio], { type: "audio/wav" }), "audio.wav");
+  form.append("model", "whisper-1");
+  form.append("language", "en");
+  form.append("response_format", "verbose_json");
+  form.append("timestamp_granularities[]", "word");
+  const res = await fetch("https://api.openai.com/v1/audio/transcriptions", {
+    method: "POST",
+    body: form,
+    headers: { Authorization: "Bearer " + key },
+    signal: AbortSignal.timeout(60000),
+  });
+  if (!res.ok) throw Error("speech_" + res.status);
+  const { words } = (await res.json()) as { words?: Word[] };
+  if (!words?.length) throw Error("empty_channel");
+  return words.filter(
+    (w) => w.word?.trim() && Number.isFinite(w.start) && w.start >= 0,
+  );
+}
+export async function hear(
+  raw: string,
+  sid: string | undefined,
+  outbound: boolean,
+) {
+  const lines = safeLines(raw);
+  const fallback = (mode: string) => ({ lines, mode, seconds: 0 });
+  const {
+    TWILIO_ACCOUNT_SID: account,
+    TWILIO_AUTH_TOKEN: token,
+    OPENAI_API_KEY: key,
+  } = process.env;
+  if (sensitiveAudio(raw)) return fallback("protected");
+  if (!sid || !/^RE[a-f0-9]{32}$/i.test(sid)) return fallback("no_audio");
+  if (!account || !token || !key) return fallback("config");
+  try {
+    const res = await fetch(
+      "https://api.twilio.com/2010-04-01/Accounts/" +
+        account +
+        "/Recordings/" +
+        sid +
+        ".wav?RequestedChannels=2",
+      {
+        headers: { Authorization: "Basic " + btoa(account + ":" + token) },
+        signal: AbortSignal.timeout(21000),
+      },
+    );
+    if (!res.ok) return fallback("audio_" + res.status);
+    if (Number(res.headers.get("content-length")) > 46000000)
+      return fallback("size");
+    const bytes = await res.arrayBuffer();
+    if (bytes.byteLength > 46000000) return fallback("size");
+    const stereo = splitWav(bytes);
+    if (!stereo) return fallback("mixed");
+    const [rep, caller] = await Promise.all(
+      (outbound ? [stereo.a, stereo.b] : [stereo.b, stereo.a]).map((w) =>
+        transcribe(w, key),
+      ),
+    );
+    const result = lines.length
+      ? align(lines, rep, caller)
+      : channelOnly(rep, caller);
+    return { lines: result, mode: "dual", seconds: Math.ceil(stereo.seconds) };
+  } catch (e) {
+    return fallback(
+      e instanceof Error && /^speech_\d+$/.test(e.message)
+        ? e.message
+        : "audio_unavailable",
+    );
+  }
+}

@@ -4,7 +4,10 @@ export type Entry = Report["queue"][number];
 export type Scope = Rep | "Team";
 export type View = "No sale" | "Paid" | "All calls" | "After coaching";
 export const reasonFor = (c: Entry) =>
-  c.assessment?.result?.issue ?? c.signals[0]?.label ?? "Reason unclear";
+  c.script?.read?.focus ??
+  c.assessment?.result?.issue ??
+  c.signals[0]?.label ??
+  "Reason unclear";
 export function summarise(reports: Report[], scope: Scope) {
   const selected = reports.filter((r) => scope === "Team" || scope === r.rep);
   const calls = selected

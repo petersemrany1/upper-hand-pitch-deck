@@ -343,7 +343,7 @@ async function loadRows(filter: Filter, now = new Date()) {
       if (c.rep !== id || c.at >= end) index.get(c.lead)?.push(c);
   }
   const rows = people.map((l) => {
-    const full = story(l, index.get(l.id) ?? [], id, +now);
+    const full = story(l, index.get(l.id) ?? [], id, +now, biz === "hair");
     return {
       ...full,
       mine: full.mine.filter((c) => c.at < end),
@@ -446,7 +446,7 @@ async function paidMoments(rep: Rep, now: Date): Promise<PaidMoment[]> {
   const people = await leads("hair", ids, stored ?? []);
   const candidates = people
     .flatMap((l) => {
-      const row = story(l, history, id, +now),
+      const row = story(l, history, id, +now, true),
         c = row.last;
       if (
         !row.paid ||
@@ -525,6 +525,12 @@ export async function report(filter: Filter, asOf = new Date()) {
           .readReviews(id, snippets)
           .catch(() => null)
       : null;
+  const scripts =
+    biz === "hair"
+      ? await (await import("./scripts.server"))
+          .summaries(id, snippets)
+          .catch(() => null)
+      : null;
   const stats = overview(rows, target);
   const focus = notes.find((n) => n.action === "coached");
   const allChecks = notes
@@ -577,6 +583,10 @@ export async function report(filter: Filter, asOf = new Date()) {
           qualified: l.qualified,
           attributed: row.credited,
           ...disposition(row, c, +now),
+          script:
+            !saleAt && scripts?.get(c.id)?.lead === l.id
+              ? scripts.get(c.id)
+              : undefined,
           assessment: assessments?.get(c.id),
           example: undefined as PaidMoment | undefined,
           age: enquiryAge(c, l),
@@ -669,7 +679,7 @@ export async function fetchCall(biz: Business, rep: Rep, callId: string) {
   };
 }
 export type Selection = Pick<Filter, "biz" | "rep"> & { callId: string };
-export async function detail(sel: Selection) {
+export async function detail(sel: Selection, internal = false) {
   const { biz, rep, callId } = sel;
   const { id, lead, transcript, analysis } = await fetchCall(biz, rep, callId);
   const now = new Date();
@@ -682,7 +692,7 @@ export async function detail(sel: Selection) {
   const call = history.find((c) => c.id === callId);
   if (!l || !call || !reached(call) || call.secs < 120)
     throw new Error("Not an eligible sales call");
-  const r = story(l, history, id, +now);
+  const r = story(l, history, id, +now, biz === "hair");
   if (!r.conversations.some((c) => c.id === callId))
     throw new Error("Excluded service call");
   const passages = cues(transcript, call.secs);
@@ -700,6 +710,12 @@ export async function detail(sel: Selection) {
   );
   return {
     call,
+    script:
+      !internal && biz === "hair" && !(l.booked && l.paid)
+        ? await (
+            await import("./scripts.server")
+          ).scriptFor(callId, id, lead, transcript)
+        : null,
     signals: callSignals(transcript, analysis, call.secs),
     disposition: disposition(r, call, +now),
     trail,

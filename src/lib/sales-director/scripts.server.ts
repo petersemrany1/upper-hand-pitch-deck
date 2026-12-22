@@ -1,0 +1,159 @@
+import { createHash } from "node:crypto";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { supabaseAdmin as db } from "@/integrations/supabase/client.server";
+import type { Script, ScriptBrief, Line } from "./script";
+import { repNames, type Rep } from "./evidence";
+import { hear, safeLines } from "./channel.server";
+import { analyse } from "./script-coach.server";
+const table = () =>
+  (db as unknown as SupabaseClient).from("sales_director_scripts");
+const hash = (text: string) => createHash("sha256").update(text).digest("hex");
+export async function summaries(
+  rep: string,
+  snippets: Map<string, { text: string }>,
+) {
+  const out = new Map<string, ScriptBrief & { lead: string }>();
+  const ids = [...snippets.keys()];
+  for (let i = 0; i < ids.length; i += 70) {
+    const { data, error } = await table()
+      .select("call_id,lead_id,source_hash,state,result")
+      .eq("rep_id", rep)
+      .in("call_id", ids.slice(i, i + 70));
+    if (error) throw Error();
+    for (const r of data ?? []) {
+      if (
+        r.source_hash &&
+        r.source_hash !== hash(snippets.get(r.call_id)!.text)
+      )
+        continue;
+      out.set(r.call_id, {
+        lead: r.lead_id,
+        state: r.state,
+        read: r.state === "ready" ? r.result : null,
+      });
+    }
+  }
+  return out;
+}
+export async function scriptFor(
+  id: string,
+  rep: string,
+  lead: string,
+  text: string,
+): Promise<Script> {
+  const { data: r, error } = await table()
+    .select("source_hash,mode,state,result,turns")
+    .eq("rep_id", rep)
+    .eq("lead_id", lead)
+    .eq("call_id", id)
+    .maybeSingle();
+  if (!r || r.source_hash !== hash(text))
+    return {
+      state: error ? "error" : "queued",
+      read: null,
+      lines: safeLines(text),
+      dual: false,
+    };
+  return {
+    state: r.state,
+    read: r.state === "ready" ? r.result : null,
+    lines: r.turns?.length ? r.turns : safeLines(text),
+    dual: r.mode === "dual",
+  };
+}
+export async function consumeScript(ticket: string) {
+  const stamp = new Date().toISOString();
+  const { data: job } = await table()
+    .update({ state: "running", ticket: null, updated_at: stamp })
+    .eq("ticket", ticket)
+    .eq("state", "queued")
+    .gt("updated_at", new Date(Date.now() - 120000).toISOString())
+    .select("call_id,rep_id,lead_id,mode,turns,source_hash,seconds")
+    .maybeSingle();
+  if (!job) return;
+  const save = async (values: Record<string, unknown>) => {
+    const { error } = await table()
+      .update(values)
+      .eq("call_id", job.call_id)
+      .eq("state", "running")
+      .eq("updated_at", stamp);
+    if (error) throw Error("store");
+  };
+  let phase = "eligibility";
+  try {
+    const { detail, fetchCall } = await import("./review.server");
+    const { data: staff } = await db
+      .from("sales_reps")
+      .select("name")
+      .eq("id", job.rep_id)
+      .single();
+    const rep = (Object.keys(repNames) as Rep[]).find(
+      (k) => repNames[k] === staff?.name,
+    );
+    if (!rep) return await save({ state: "skipped" });
+    const d = await detail({ biz: "hair", rep, callId: job.call_id }, true);
+    if (
+      d.call.lead !== job.lead_id ||
+      d.call.secs <= 120 ||
+      (d.paid && d.booked)
+    )
+      return await save({ state: "skipped" });
+    const [call, person] = await Promise.all([
+      fetchCall("hair", rep, job.call_id),
+      db
+        .from("meta_leads")
+        .select("first_name,last_name")
+        .eq("id", job.lead_id)
+        .single(),
+    ]);
+    if (call.id !== job.rep_id || call.lead !== job.lead_id || person.error)
+      throw Error();
+    const source_hash = hash(call.transcript);
+    phase = "speech";
+    const audio =
+      job.turns?.length && job.source_hash === source_hash
+        ? { lines: job.turns as Line[], mode: job.mode, seconds: job.seconds }
+        : await hear(call.transcript, call.sid, d.call.outbound);
+    await save({
+      source_hash,
+      mode: audio.mode,
+      seconds: audio.seconds,
+      turns: audio.lines,
+    });
+    if (!audio.lines.length)
+      return await save({ state: "error", failure: "no_transcript" });
+    phase = "coach";
+    const a = await analyse(
+      audio.lines,
+      [
+        person.data.first_name ?? "",
+        person.data.last_name ?? "",
+        ...Object.values(repNames),
+      ],
+      !!d.booked,
+      !!d.paid,
+    );
+    await save({
+      state: "ready",
+      result: a.read,
+      turns: a.lines,
+      input_tokens: a.input_tokens,
+      output_tokens: a.output_tokens,
+      failure: null,
+      updated_at: new Date().toISOString(),
+    });
+  } catch (e) {
+    const code =
+      e instanceof Error &&
+      /^(analysis_\d+|bad_anchor|unsafe_result|no_result|store|length)$/.test(
+        e.message,
+      )
+        ? e.message
+        : phase;
+    await save({
+      state: "error",
+      failure: code,
+      updated_at: new Date().toISOString(),
+    });
+  }
+}

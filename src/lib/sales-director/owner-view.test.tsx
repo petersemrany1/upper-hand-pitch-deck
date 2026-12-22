@@ -25,6 +25,21 @@ const requests: string[] = [];
 let plays = 0;
 const at = Date.parse("2026-12-21T02:00:00Z");
 const entries = ["Sam B", "Taylor C", "Lee A"].map((name, i) => ({
+  script:
+    i === 0
+      ? {
+          state: "ready",
+          read: {
+            decision: "The caller wanted to think about it.",
+            why: "The caller left the question open.",
+            next: "Check the concern.",
+            say: "What is still unclear?",
+            anchor: 1,
+            draft: "Tomorrow, ask what needs clarifying.",
+            focus: "Readiness",
+          },
+        }
+      : undefined,
   name,
   id: String(i),
   lead: String(i),
@@ -76,6 +91,27 @@ mock.module("@/lib/sales-director/director.functions", () => ({
     const call = entries[Number(data.callId)];
     return {
       call,
+      script: call.script
+        ? {
+            ...call.script,
+            dual: true,
+            lines: [
+              {
+                who: "rep",
+                source: "channel",
+                at: 40,
+                text: "How do you feel about it?",
+              },
+              {
+                who: "caller",
+                source: "inferred",
+                at: null,
+                text: "I need to think about it.",
+              },
+              { who: "rep", source: "channel", at: 50, text: "Of course." },
+            ],
+          }
+        : null,
       disposition: call,
       signals: call.signals,
       trail: [],
@@ -127,7 +163,11 @@ test("private owner flow starts on yesterday, includes closed calls, filters, an
     await render();
     expect(requests).toEqual(["hair/true/paid"]);
     expect(rows()).toHaveLength(2);
-    expect(rows()[0]).toContain("I need to think about it");
+    expect(rows()[0]).toContain("The caller wanted to think about it");
+    expect(host.textContent).toContain(
+      "Bec, Tomorrow, ask what needs clarifying.",
+    );
+    expect(host.textContent).not.toContain("I need to think about it.");
     expect(rows()[1]).toContain("Closed");
     await click(".sd-urgent");
     expect(rows()).toHaveLength(1);
@@ -138,6 +178,13 @@ test("private owner flow starts on yesterday, includes closed calls, filters, an
     await click(".sd-open");
     expect(host.querySelector(".sd-sheet")?.textContent).toContain("Sam B");
     expect(plays).toBe(0);
+    expect(host.querySelector(".sd-dialogue")?.textContent).toContain(
+      "Caller*I need to think about it.",
+    );
+    expect(host.querySelector(".sd-practise")?.textContent).toContain(
+      "What is still unclear?",
+    );
+    expect(host.querySelector(".sd-tools")?.hasAttribute("open")).toBe(false);
     await click('[aria-label="Next call"]');
     expect(host.querySelector(".sd-sheet")?.textContent).toContain("Taylor C");
     await click(".sd-listen button");

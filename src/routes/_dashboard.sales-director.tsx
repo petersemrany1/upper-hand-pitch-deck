@@ -1,8 +1,6 @@
-import { PracticeBrief, CoachingCard } from "@/components/DirectorPractice";
-import {
-  coachingFocus,
-  type ReviewState,
-} from "@/lib/sales-director/diagnosis";
+import { CallScript, DailyCoach } from "@/components/DirectorScript";
+import { CoachingCard } from "@/components/DirectorPractice";
+import { coachingFocus } from "@/lib/sales-director/diagnosis";
 import { useState, useEffect, useRef } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useAuth } from "@/hooks/useAuth";
@@ -34,7 +32,6 @@ import {
   LockKeyhole,
   Headphones,
   AlarmClock,
-  AudioLines,
   ChevronRight,
   ChevronLeft,
   X,
@@ -218,6 +215,24 @@ function Brief({
       live = false;
     };
   }, [biz, days, day, yesterday, target, revision]);
+  useEffect(() => {
+    if (
+      biz !== "hair" ||
+      !reports?.some((r) =>
+        r.queue.some(
+          (c) =>
+            !c.paid &&
+            (c.recorded || c.evidence === "Transcript") &&
+            (!c.script || ["queued", "running"].includes(c.script.state)),
+        ),
+      )
+    )
+      return;
+    const timer = setTimeout(() => {
+      if (document.visibilityState !== "hidden") saved((n) => n + 1);
+    }, 30000);
+    return () => clearTimeout(timer);
+  }, [reports, biz]);
   if (error && !reports)
     return (
       <div role="alert" className="sd-empty">
@@ -260,16 +275,6 @@ function Brief({
       <Board
         key={scope}
         {...{ reports, scope, setScope, filter }}
-        updateReview={(id, value) =>
-          show((prev) =>
-            prev?.map((r) => ({
-              ...r,
-              queue: r.queue.map((c) =>
-                c.id === id ? { ...c, assessment: value } : c,
-              ),
-            })),
-          )
-        }
         onSave={() => saved((n) => n + 1)}
       />
     </>
@@ -278,14 +283,12 @@ function Brief({
 
 const callbackFilters = ["Callback overdue", "No time set", "Callback booked"];
 function Board({
-  updateReview,
   reports,
   scope,
   setScope,
   filter,
   onSave,
 }: {
-  updateReview: (id: string, value: ReviewState) => void;
   reports: Report[];
   scope: Scope;
   setScope: (v: Scope) => void;
@@ -323,9 +326,6 @@ function Board({
     open(id);
     if (panel.current) panel.current.scrollTop = 0;
   }
-  const common = s.topics.find(
-    (t) => t.label !== "Reason unclear" && t.count > 1,
-  );
   const low = s.rate.value !== null && s.rate.value < 0.5;
   return (
     <>
@@ -335,8 +335,8 @@ function Board({
             <span>Conversations</span>
             <strong>{s.conversations}</strong>
             <small>
-              {s.calls.length} {s.calls.length === 1 ? "call" : "calls"} of 2
-              min or more
+              {s.calls.length} {s.calls.length === 1 ? "call" : "calls"}{" "}
+              {filter.biz === "hair" ? "over 2 min" : "of 2 min or more"}
             </small>
           </button>
           <button onClick={() => change("Paid")}>
@@ -350,8 +350,8 @@ function Board({
             <span>Without a sale</span>
             <strong>{s.without}</strong>
             <small>
-              {s.scheduled} {s.scheduled === 1 ? "callback" : "callbacks"}{" "}
-              scheduled
+              {s.views["No sale"].length}{" "}
+              {s.views["No sale"].length === 1 ? "call" : "calls"} to review
             </small>
           </button>
           <div>
@@ -399,9 +399,7 @@ function Board({
               <>
                 Qualified conversion <b>{fractions(s.qualified)}</b>
               </>
-            ) : (
-              "No manually confirmed qualifications"
-            )}
+            ) : null}
           </div>
         </div>
         {(s.later > 0 || s.other > 0) && (
@@ -443,31 +441,9 @@ function Board({
               <ChevronRight size={14} />
             </button>
           )}
-          {common && (
-            <button onClick={() => change("No sale", common.label)}>
-              <AudioLines size={15} />
-              {common.label} flagged on {common.count} enquiries
-              <ChevronRight size={14} />
-            </button>
-          )}
         </div>
       )}
-      {filter.biz === "hair" &&
-        selected.every((r) => r.coachingReady && r.enabled) && (
-          <PracticeBrief
-            calls={s.calls}
-            open={review}
-            save={updateReview}
-            refresh={onSave}
-          />
-        )}
-      {filter.biz === "hair" &&
-        selected.some((r) => r.coachingReady === false) && (
-          <p className="sd-coaching" role="alert">
-            Transcript reviews unavailable. Showing CRM outcomes and call
-            signals.
-          </p>
-        )}
+      {filter.biz === "hair" && <DailyCoach calls={s.calls} />}
       {selected.map(
         (r) =>
           r.focus &&
@@ -546,7 +522,11 @@ function Board({
             <div className="sd-row sd-legend" aria-hidden="true">
               <span>Enquiry / Rep</span>
               <span>Call</span>
-              <span>What came up</span>
+              <span>
+                {filter.biz === "hair" && view === "No sale"
+                  ? "Why it stopped"
+                  : "What came up"}
+              </span>
               <span>Current outcome</span>
               <span>Recording</span>
             </div>
@@ -556,6 +536,7 @@ function Board({
                 c={c}
                 repeat={s.repeats.get(c.lead)!}
                 review={review}
+                hair={filter.biz === "hair"}
                 multi={filter.days > 1}
               />
             ))}
@@ -584,9 +565,11 @@ function Board({
         <summary>How the numbers work · Calling times and ad sources</summary>
         <p>
           Each enquiry counts once per business in the team total. The list
-          shows all connected sales calls lasting at least two minutes,
-          including repeats. Calls after the first booking or deposit, known
-          voicemail and failed calls are excluded from conversations.
+          shows connected sales calls{" "}
+          {filter.biz === "hair"
+            ? "over two minutes up to a paid booking"
+            : "of at least two minutes up to the first booking or deposit"}
+          , including repeats. Known voicemail and failed calls are excluded.
         </p>
         <p>
           Conversion = enquiries with both a booking and a deposit to date ÷
@@ -599,10 +582,9 @@ function Board({
           Pickup is an estimate based on outbound calls marked connected or
           lasting at least 15 seconds, excluding known failures and voicemail. A
           machine can still answer. AI reviews use redacted Hair transcripts
-          over two minutes. The owner checks speaker identity, qualification and
-          causation. The first signal per call is counted once per enquiry per
-          reason. Either speaker may be quoted. AI tags can come from earlier
-          calls.
+          over two minutes. Speaker labels marked * are inferred. A coach’s read
+          is an interpretation. Check the recording for exact words. Each daily
+          draft focuses on one skill, counting each enquiry once per skill.
         </p>
         {selected.map((r) => (
           <details key={r.rep}>
@@ -693,11 +675,13 @@ function CallRow({
   repeat,
   review,
   multi,
+  hair,
 }: {
   c: Entry;
   repeat: number;
   review: (id: string, listenNow?: boolean) => void;
   multi: boolean;
+  hair: boolean;
 }) {
   const signal = c.signals[0];
   return (
@@ -724,7 +708,15 @@ function CallRow({
         </small>
       </div>
       <div className="sd-why">
-        {c.assessment?.result ? (
+        {hair && !c.paid ? (
+          <strong>
+            {c.script?.read?.decision ??
+              (c.script?.state === "error" ||
+              (!c.recorded && c.evidence === "No transcript")
+                ? "Reason unconfirmed"
+                : (c.assessment?.result?.observed ?? "Review in progress"))}
+          </strong>
+        ) : c.assessment?.result ? (
           <>
             <strong>{c.assessment.result.issue}</strong>
             <small>
@@ -807,6 +799,7 @@ function Review({
   report: Report;
   onSave: () => void;
 }) {
+  const [seek, jump] = useState<{ at: number }>();
   const [d, show] = useState<Detail>(),
     [error, fail] = useState(""),
     [busy, wait] = useState(false);
@@ -845,7 +838,7 @@ function Review({
     return () => {
       live = false;
     };
-  }, [biz, rep, callId, revision, recommended]);
+  }, [biz, rep, callId, revision, recommended, entry?.script?.state]);
   async function save(action: Note["action"]) {
     wait(true);
     fail("");
@@ -896,248 +889,285 @@ function Review({
     );
   return (
     <section className="space-y-4 p-5 text-sm">
-      <div>
-        <h2 className="text-lg font-semibold">{d.disposition.label}</h2>
+      {d.script ? (
+        <CallScript
+          script={d.script}
+          rep={rep}
+          recorded={d.call.recorded}
+          seek={(at) => jump({ at })}
+        />
+      ) : (
+        <>
+          <div>
+            <h2 className="text-lg font-semibold">{d.disposition.label}</h2>
+            <p className={small}>
+              {d.booked
+                ? "First booking " + date.format(d.booked)
+                : "No linked booking"}{" "}
+              ·{" "}
+              {d.paid
+                ? "Deposit " + date.format(d.paid)
+                : "No deposit recorded"}
+              {d.due ? " · Callback " + date.format(d.due) : ""}
+            </p>
+          </div>
+          {entry?.assessment?.result ? (
+            <CoachingCard call={entry} />
+          ) : (
+            <div className="space-y-2 rounded-xl bg-slate-50 p-4">
+              <h3 className={caption}>What happened</h3>
+              {d.signals.map((signal) => (
+                <div key={signal.label}>
+                  <b>{signal.label}</b>
+                  {signal.quote ? (
+                    <blockquote className="mt-1 border-l-2 border-teal-600 pl-3">
+                      “{signal.quote}”
+                    </blockquote>
+                  ) : (
+                    <span className={small}>
+                      {" "}
+                      · AI flag from enquiry history · {signal.suggested}
+                    </span>
+                  )}
+                </div>
+              ))}
+              {d.signals.length > 0 ? (
+                <p className={small}>
+                  Check the speaker and context. A concern may have been
+                  resolved during the call.
+                </p>
+              ) : (
+                !d.paid && <p>No clear reason in the available evidence.</p>
+              )}
+              <p className="border-t pt-2 font-medium">
+                {d.disposition.action}
+              </p>
+              <p>
+                {d.assignedElsewhere
+                  ? "Confirm who owns the next step before assessing this rep."
+                  : d.overdue
+                    ? "No return call was found after the scheduled time. Check messages and any changes to the agreement before acting."
+                    : d.state === "Closed" || d.state === "Disqualified"
+                      ? "Check the reason for closing the enquiry against the call. Respect any request for no further contact."
+                      : d.state === "No-show" || d.state === "Cancelled"
+                        ? "Review the confirmation and reminder history before assessing the original sale."
+                        : (d.signals[0]?.prompt ??
+                          (d.paid && d.booked
+                            ? "Listen for how the rep agreed on a time and explained the deposit."
+                            : "Listen to the close. What did the person agree to, and who was responsible for the next step?"))}
+              </p>
+            </div>
+          )}
+        </>
+      )}
+      <Recording
+        sel={sel}
+        d={d}
+        enabled={report.enabled}
+        listen={listen}
+        simple={!!d.script}
+        seek={seek}
+      />
+      {d.script && (
         <p className={small}>
-          {d.booked
-            ? "First booking " + date.format(d.booked)
-            : "No linked booking"}{" "}
-          · {d.paid ? "Deposit " + date.format(d.paid) : "No deposit recorded"}
+          {d.disposition.label} ·{" "}
+          {d.booked ? "Booked " + date.format(d.booked) : "No booking"} ·{" "}
+          {d.paid ? "Deposit recorded" : "No deposit"}
           {d.due ? " · Callback " + date.format(d.due) : ""}
         </p>
-      </div>
-      {entry?.assessment?.result ? (
-        <CoachingCard call={entry} />
-      ) : (
-        <div className="space-y-2 rounded-xl bg-slate-50 p-4">
-          <h3 className={caption}>What happened</h3>
-          {d.signals.map((signal) => (
-            <div key={signal.label}>
-              <b>{signal.label}</b>
-              {signal.quote ? (
-                <blockquote className="mt-1 border-l-2 border-teal-600 pl-3">
-                  “{signal.quote}”
-                </blockquote>
-              ) : (
-                <span className={small}>
-                  {" "}
-                  · AI flag from enquiry history · {signal.suggested}
-                </span>
-              )}
+      )}
+      <details className="sd-tools space-y-3" open={!d.script}>
+        <summary>Compare a sale, view history or add a note</summary>
+        {!report.notesReady && (
+          <p className={small}>
+            Read only. The private review journal is unavailable.
+          </p>
+        )}
+        <details
+          className="rounded-xl border border-teal-100 bg-teal-50/50 p-3 space-y-3"
+          onToggle={(e) => compareNow(e.currentTarget.open)}
+        >
+          <summary className="cursor-pointer font-semibold text-teal-900">
+            Compare a paid booking
+          </summary>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className={caption}>Match by topic</h3>
+            <select
+              className={control}
+              aria-label="Compare topic"
+              value={topic ?? ""}
+              onChange={(e) => {
+                choose(e.target.value ? (e.target.value as Topic) : undefined);
+                if (e.target.value) focus(e.target.value as Topic);
+              }}
+            >
+              <option value="">Best match</option>
+              {topics.map((t) => (
+                <option key={t}>{t}</option>
+              ))}
+            </select>
+          </div>
+          {comparing && (
+            <MatchedCall
+              key={topic ?? "auto"}
+              sel={sel}
+              topic={topic}
+              enabled={report.enabled}
+            />
+          )}
+        </details>
+        <details>
+          <summary className="cursor-pointer font-semibold">
+            Enquiry history · {d.trail.length} calls across the team
+          </summary>
+          {d.trail.map((c) => (
+            <div
+              key={c.id}
+              className={
+                "border-b py-2 " +
+                (c.id === callId ? "font-semibold text-teal-800" : "")
+              }
+            >
+              {date.format(c.at)} · {c.sameRep ? rep : "Other / unknown"} ·{" "}
+              {c.outbound ? "Out" : "In"} · {time(c.secs)} ·{" "}
+              {c.answered ? "Likely connected" : "Unconfirmed"}
             </div>
           ))}
-          {d.signals.length > 0 ? (
-            <p className={small}>
-              Check the speaker and context. A concern may have been resolved
-              during the call.
-            </p>
-          ) : (
-            !d.paid && <p>No clear reason in the available evidence.</p>
-          )}
-          <p className="border-t pt-2 font-medium">{d.disposition.action}</p>
-          <p>
-            {d.assignedElsewhere
-              ? "Confirm who owns the next step before assessing this rep."
-              : d.overdue
-                ? "No return call was found after the scheduled time. Check messages and any changes to the agreement before acting."
-                : d.state === "Closed" || d.state === "Disqualified"
-                  ? "Check the reason for closing the enquiry against the call. Respect any request for no further contact."
-                  : d.state === "No-show" || d.state === "Cancelled"
-                    ? "Review the confirmation and reminder history before assessing the original sale."
-                    : (d.signals[0]?.prompt ??
-                      (d.paid && d.booked
-                        ? "Listen for how the rep agreed on a time and explained the deposit."
-                        : "Listen to the close. What did the person agree to, and who was responsible for the next step?"))}
-          </p>
-        </div>
-      )}
-      <Recording sel={sel} d={d} enabled={report.enabled} listen={listen} />
-      {!report.notesReady && (
-        <p className={small}>
-          Read only. The private review journal is unavailable.
-        </p>
-      )}
-      <details
-        className="rounded-xl border border-teal-100 bg-teal-50/50 p-3 space-y-3"
-        onToggle={(e) => compareNow(e.currentTarget.open)}
-      >
-        <summary className="cursor-pointer font-semibold text-teal-900">
-          Compare a paid booking
-        </summary>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className={caption}>Match by topic</h3>
-          <select
-            className={control}
-            aria-label="Compare topic"
-            value={topic ?? ""}
-            onChange={(e) => {
-              choose(e.target.value ? (e.target.value as Topic) : undefined);
-              if (e.target.value) focus(e.target.value as Topic);
-            }}
-          >
-            <option value="">Best match</option>
-            {topics.map((t) => (
-              <option key={t}>{t}</option>
-            ))}
-          </select>
-        </div>
-        {comparing && (
-          <MatchedCall
-            key={topic ?? "auto"}
-            sel={sel}
-            topic={topic}
-            enabled={report.enabled}
-          />
-        )}
-      </details>
-      <details>
-        <summary className="cursor-pointer font-semibold">
-          Enquiry history · {d.trail.length} calls across the team
-        </summary>
-        {d.trail.map((c) => (
-          <div
-            key={c.id}
-            className={
-              "border-b py-2 " +
-              (c.id === callId ? "font-semibold text-teal-800" : "")
-            }
-          >
-            {date.format(c.at)} · {c.sameRep ? rep : "Other / unknown"} ·{" "}
-            {c.outbound ? "Out" : "In"} · {time(c.secs)} ·{" "}
-            {c.answered ? "Likely connected" : "Unconfirmed"}
-          </div>
-        ))}
-      </details>
-      <div className="space-y-2 border-t pt-3">
-        <h3 className="font-semibold">Ask the director</h3>
-        {turns.map(({ q, a, comparison }, i) => (
-          <div key={i}>
-            <p className="font-semibold text-teal-900">{q}</p>
-            <p className={small}>
-              Reviewing {rep}
-              {comparison ? " · Separate example from " + comparison : ""}
-            </p>
-            <p className="whitespace-pre-line">
-              {a
-                .split(/(\*\*[^*]+\*\*)/g)
-                .map((part, i) =>
-                  part.startsWith("**") ? (
-                    <strong key={i}>{part.slice(2, -2)}</strong>
-                  ) : (
-                    part
-                  ),
-                )}
-            </p>
-          </div>
-        ))}
-        <p className={small}>
-          {report.enabled
-            ? "Astra uses rep first names, signals, saved analysis, comparisons and recent chat turns. Leave out client details. API usage may incur charges."
-            : "Astra is not connected for this business. The evidence review still works."}
-        </p>
-        {report.enabled && (
-          <>
-            <textarea
-              aria-label="Ask Astra"
-              className={control + " w-full"}
-              value={question}
-              onChange={(e) => ask(e.target.value)}
-              maxLength={550}
-              placeholder="Why didn’t this convert? What would you change?"
-            />
-            <button disabled={busy} className={primary} onClick={review}>
-              {busy ? "Working…" : "Ask Astra privately"}
-            </button>
-          </>
-        )}
-      </div>
-      {report.notesReady && (
+        </details>
         <div className="space-y-2 border-t pt-3">
-          <h3 className="font-semibold">
-            Peter’s review · Qualification {d.qualified}
-          </h3>
-          <div className="flex flex-wrap gap-2">
-            {(["qualify", "exclude", "reset"] as const).map((action, i) => (
-              <button
-                key={action}
-                disabled={busy}
-                className={control}
-                onClick={() => save(action)}
-              >
-                {["Qualified", "Unqualified", "Unknown"][i]}
-              </button>
-            ))}
-          </div>
-          <select
-            aria-label="Skill"
-            value={skill}
-            onChange={(e) => focus(e.target.value as Topic)}
-            className={control}
-          >
-            {topics.map((t) => (
-              <option key={t}>{t}</option>
-            ))}
-          </select>
-          <textarea
-            aria-label="Private feedback"
-            className={control + " w-full"}
-            value={note}
-            maxLength={1600}
-            onChange={(e) => write(e.target.value)}
-            placeholder="What should the rep do differently? Leave out client details."
-          />
-          <div className="flex flex-wrap gap-2">
-            {(["approve", "reject", "correct", "coached"] as const).map(
-              (action, i) => (
-                <button
-                  className={action === "coached" ? primary : control}
-                  key={action}
-                  disabled={busy || (i >= 2 && !note.trim())}
-                  onClick={() => save(action)}
-                >
-                  {
-                    ["Agree", "Disagree", "Save correction", "I coached this"][
-                      i
-                    ]
-                  }
-                </button>
-              ),
-            )}
-          </div>
+          <h3 className="font-semibold">Ask the director</h3>
+          {turns.map(({ q, a, comparison }, i) => (
+            <div key={i}>
+              <p className="font-semibold text-teal-900">{q}</p>
+              <p className={small}>
+                Reviewing {rep}
+                {comparison ? " · Separate example from " + comparison : ""}
+              </p>
+              <p className="whitespace-pre-line">
+                {a
+                  .split(/(\*\*[^*]+\*\*)/g)
+                  .map((part, i) =>
+                    part.startsWith("**") ? (
+                      <strong key={i}>{part.slice(2, -2)}</strong>
+                    ) : (
+                      part
+                    ),
+                  )}
+              </p>
+            </div>
+          ))}
           <p className={small}>
-            “I coached this” starts tracking from now. Use it only after
-            speaking to the rep yourself.
+            {report.enabled
+              ? "Astra uses rep first names, signals, saved analysis, comparisons and recent chat turns. Leave out client details. API usage may incur charges."
+              : "Astra is not connected for this business. The evidence review still works."}
           </p>
-          {d.focus && (
+          {report.enabled && (
             <>
-              <p>Previously coached on {d.focus}. Did they apply it?</p>
-              <div className="flex flex-wrap gap-2">
-                {(
-                  ["applied", "missed", "no_opportunity", "unclear"] as const
-                ).map((action) => (
-                  <button
-                    key={action}
-                    disabled={busy || skill !== d.focus}
-                    className={control}
-                    onClick={() => save(action)}
-                  >
-                    {action.replaceAll("_", " ")}
-                  </button>
-                ))}
-              </div>
+              <textarea
+                aria-label="Ask Astra"
+                className={control + " w-full"}
+                value={question}
+                onChange={(e) => ask(e.target.value)}
+                maxLength={550}
+                placeholder="Why didn’t this convert? What would you change?"
+              />
+              <button disabled={busy} className={primary} onClick={review}>
+                {busy ? "Working…" : "Ask Astra privately"}
+              </button>
             </>
           )}
-          {d.feedback.map((n, i) => (
-            <div className="border-t py-1" key={i}>
-              <p className={small}>
-                {date.format(new Date(n.at))} · {n.skill} ·{" "}
-                {n.action.replaceAll("_", " ")}
-              </p>
-              {n.note}
-            </div>
-          ))}
         </div>
-      )}
+        {report.notesReady && (
+          <div className="space-y-2 border-t pt-3">
+            <h3 className="font-semibold">
+              Peter’s review · Qualification {d.qualified}
+            </h3>
+            <div className="flex flex-wrap gap-2">
+              {(["qualify", "exclude", "reset"] as const).map((action, i) => (
+                <button
+                  key={action}
+                  disabled={busy}
+                  className={control}
+                  onClick={() => save(action)}
+                >
+                  {["Qualified", "Unqualified", "Unknown"][i]}
+                </button>
+              ))}
+            </div>
+            <select
+              aria-label="Skill"
+              value={skill}
+              onChange={(e) => focus(e.target.value as Topic)}
+              className={control}
+            >
+              {topics.map((t) => (
+                <option key={t}>{t}</option>
+              ))}
+            </select>
+            <textarea
+              aria-label="Private feedback"
+              className={control + " w-full"}
+              value={note}
+              maxLength={1600}
+              onChange={(e) => write(e.target.value)}
+              placeholder="What should the rep do differently? Leave out client details."
+            />
+            <div className="flex flex-wrap gap-2">
+              {(["approve", "reject", "correct", "coached"] as const).map(
+                (action, i) => (
+                  <button
+                    className={action === "coached" ? primary : control}
+                    key={action}
+                    disabled={busy || (i >= 2 && !note.trim())}
+                    onClick={() => save(action)}
+                  >
+                    {
+                      [
+                        "Agree",
+                        "Disagree",
+                        "Save correction",
+                        "I coached this",
+                      ][i]
+                    }
+                  </button>
+                ),
+              )}
+            </div>
+            <p className={small}>
+              “I coached this” starts tracking from now. Use it only after
+              speaking to the rep yourself.
+            </p>
+            {d.focus && (
+              <>
+                <p>Previously coached on {d.focus}. Did they apply it?</p>
+                <div className="flex flex-wrap gap-2">
+                  {(
+                    ["applied", "missed", "no_opportunity", "unclear"] as const
+                  ).map((action) => (
+                    <button
+                      key={action}
+                      disabled={busy || skill !== d.focus}
+                      className={control}
+                      onClick={() => save(action)}
+                    >
+                      {action.replaceAll("_", " ")}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+            {d.feedback.map((n, i) => (
+              <div className="border-t py-1" key={i}>
+                <p className={small}>
+                  {date.format(new Date(n.at))} · {n.skill} ·{" "}
+                  {n.action.replaceAll("_", " ")}
+                </p>
+                {n.note}
+              </div>
+            ))}
+          </div>
+        )}
+      </details>
       {error && (
         <p role="alert" className="text-red-800">
           {error}
@@ -1273,7 +1303,11 @@ function Recording({
   enabled,
   only,
   listen = false,
+  simple = false,
+  seek,
 }: {
+  simple?: boolean;
+  seek?: { at: number };
   listen?: boolean;
   d: PlayerInfo & Partial<Pick<Detail, "signals">>;
   sel: Selection;
@@ -1288,6 +1322,9 @@ function Recording({
     [timing, locating] = useState(false);
   const [marks, update] = useState<Detail["passages"]>();
   const [requested, request] = useState(listen && d.call.recorded);
+  useEffect(() => {
+    if (seek && d.call.recorded) request(true);
+  }, [seek, d.call.recorded]);
   const { biz, rep, callId } = sel;
   useEffect(() => {
     if (!requested) return;
@@ -1322,14 +1359,15 @@ function Recording({
   useEffect(() => {
     const audio = player.current;
     if (!src || !audio) return;
-    if (listen)
+    if (seek) audio.currentTime = seek.at;
+    if (listen || seek)
       void audio.play().catch(() => {
         if (audio.isConnected) fail("Press play to start the recording.");
       });
     return () => {
       audio.pause();
     };
-  }, [src, listen]);
+  }, [src, listen, seek]);
   async function locate() {
     locating(true);
     fail("");
@@ -1402,71 +1440,75 @@ function Recording({
         <div>No linked recording</div>
       )}
       {error && <p role="alert">{error}</p>}
-      {!only && (
-        <p className={small}>
-          {!d.hasText
-            ? "No transcript available."
-            : d.passages.length
-              ? "Transcript cues · Check the speaker and context."
-              : "No recognised cues in this transcript."}
-        </p>
-      )}
-      {src && !marks && d.canTime && enabled && (
-        <details>
-          <summary className="cursor-pointer font-semibold text-teal-900">
-            Find audio moments
-          </summary>
-          <p className={small}>
-            The existing transcript has no timecodes. Timing sends this
-            recording to OpenAI for transcription and may incur a charge. Only
-            continue if the call is safe to process.
-          </p>
-          <button disabled={timing} className={control} onClick={locate}>
-            {timing ? "Finding clips…" : "Transcribe for timing"}
-          </button>
-        </details>
-      )}
-      {d.signals?.map(
-        (signal) =>
-          signal.start !== null &&
-          signal.end !== null && (
-            <button
-              className={control}
-              key={signal.label}
-              disabled={!src}
-              onClick={() => play(signal.start!, signal.end!)}
-            >
-              Play {signal.label.toLowerCase()} · {time(signal.start)}
-            </button>
-          ),
-      )}
-      {src &&
-        !marks &&
-        !d.signals?.some((x) => x.start !== null) &&
-        !d.canTime &&
-        !d.passages.some((x) => x.start !== null) && (
-          <p className={small}>
-            No verified timestamps. Use the full recording.
-          </p>
-        )}
-      {(marks ?? d.passages).map((p) => (
-        <div key={p.topic} className="flex flex-wrap items-center gap-2">
-          {p.start !== null && p.end !== null && (
-            <button
-              className={control}
-              disabled={!src}
-              onClick={() => play(p.start!, p.end!)}
-            >
-              Play clip · {time(p.start)}–{time(p.end)}
-            </button>
+      {!simple && (
+        <>
+          {!only && (
+            <p className={small}>
+              {!d.hasText
+                ? "No transcript available."
+                : d.passages.length
+                  ? "Transcript cues · Check the speaker and context."
+                  : "No recognised cues in this transcript."}
+            </p>
           )}
-          {(!only || marks) && (
-            <span>
-              <strong>{p.topic}</strong> · “{p.quote}”
-            </span>
+          {src && !marks && d.canTime && enabled && (
+            <details>
+              <summary className="cursor-pointer font-semibold text-teal-900">
+                Find audio moments
+              </summary>
+              <p className={small}>
+                The existing transcript has no timecodes. Timing sends this
+                recording to OpenAI for transcription and may incur a charge.
+                Only continue if the call is safe to process.
+              </p>
+              <button disabled={timing} className={control} onClick={locate}>
+                {timing ? "Finding clips…" : "Transcribe for timing"}
+              </button>
+            </details>
           )}
-        </div>
-      ))}
+          {d.signals?.map(
+            (signal) =>
+              signal.start !== null &&
+              signal.end !== null && (
+                <button
+                  className={control}
+                  key={signal.label}
+                  disabled={!src}
+                  onClick={() => play(signal.start!, signal.end!)}
+                >
+                  Play {signal.label.toLowerCase()} · {time(signal.start)}
+                </button>
+              ),
+          )}
+          {src &&
+            !marks &&
+            !d.signals?.some((x) => x.start !== null) &&
+            !d.canTime &&
+            !d.passages.some((x) => x.start !== null) && (
+              <p className={small}>
+                No verified timestamps. Use the full recording.
+              </p>
+            )}
+          {(marks ?? d.passages).map((p) => (
+            <div key={p.topic} className="flex flex-wrap items-center gap-2">
+              {p.start !== null && p.end !== null && (
+                <button
+                  className={control}
+                  disabled={!src}
+                  onClick={() => play(p.start!, p.end!)}
+                >
+                  Play clip · {time(p.start)}–{time(p.end)}
+                </button>
+              )}
+              {(!only || marks) && (
+                <span>
+                  <strong>{p.topic}</strong> · “{p.quote}”
+                </span>
+              )}
+            </div>
+          ))}
+        </>
+      )}
     </div>
   );
 }
