@@ -2,7 +2,8 @@ import { afterAll, expect, mock, test } from "bun:test";
 import { act } from "react";
 import { Window } from "happy-dom";
 import { OWNER } from "../sales-director/evidence";
-import { inspect, hour } from "./model";
+import { inspect, hour, reportRange } from "./model";
+import { textCategory, type RubyCategory } from "./categories";
 import { smsHistory } from "../ad-doctor/visit-history";
 
 const dom = new Window({ url: "http://localhost/" });
@@ -24,9 +25,34 @@ for (const [k, value] of Object.entries(globals))
 let id = "other";
 const loaded: string[] = [];
 const now = Date.parse("2026-12-22T00:00:00Z");
-function row(name: string, failed: boolean, up = false) {
-  const at = up ? now + hour : now - 5 * hour;
+function row(
+  name: string,
+  failed: boolean,
+  ruby: RubyCategory = "not_called",
+  replied = false,
+) {
+  const at = now - 5 * hour;
   const time = new Date(at - 10 * hour).toISOString();
+  const evidence = inspect(
+    {
+      sms: smsHistory([
+        {
+          at: time,
+          kind: failed ? "failed" : "reminder",
+          status: failed ? "failed" : "delivered",
+          body: "Please confirm your visit",
+        },
+        ...(replied ? [{ at: time, kind: "reply" as const, body: "Yes" }] : []),
+      ]),
+      start: 0,
+      end: now,
+      visit: at,
+    },
+    at,
+    now,
+    false,
+    null,
+  );
   return {
     id: name,
     name,
@@ -36,25 +62,9 @@ function row(name: string, failed: boolean, up = false) {
     lead: "lead-" + name,
     rep: "Rep",
     place: "Example",
-    ...inspect(
-      {
-        sms: smsHistory([
-          {
-            at: time,
-            kind: failed ? "failed" : "reminder",
-            status: failed ? "failed" : "delivered",
-            body: "Please confirm your visit",
-          },
-        ]),
-        start: 0,
-        end: now,
-        visit: at,
-      },
-      at,
-      now,
-      up,
-      null,
-    ),
+    ...evidence,
+    textCategory: textCategory(evidence),
+    ruby: { category: ruby, events: [] },
     calls: [],
   };
 }
@@ -76,17 +86,32 @@ mock.module("@/lib/ad-doctor/doctor.functions", () => ({
   getAttendance: async ({
     data,
   }: {
-    data: { business: string; period: string };
+    data: {
+      business: string;
+      period: Parameters<typeof reportRange>[1];
+      range?: { from: string; through: string };
+    };
   }) => {
     loaded.push(data.business + "-" + data.period);
+    const dates = reportRange("2026-12-22", data.period, data.range);
+    const inRange = (v: ReturnType<typeof row>) =>
+      v.day >= dates.from && v.day <= dates.through;
     return {
+      ...dates,
       business: data.business,
-      from: "2026-12-01",
       today: "2026-12-22",
       asOf: new Date(now).toISOString(),
-      attended: 8,
-      upcoming: [row("Check", true, true)],
-      missed: [row("Missing", true), row("Silent", false)],
+      attended: 2,
+      shown: [
+        row("Attended", false, "confirmed", true),
+        row("Arrived", false, "unanswered"),
+      ].filter(inRange),
+      upcoming: [],
+      missed: [
+        row("Missing", true),
+        row("Silent", false, "unanswered"),
+        row("Promised", false, "confirmed", true),
+      ].filter(inRange),
       unmarked: [row("Unmarked", false)],
       uncertain: [],
     };
@@ -115,35 +140,79 @@ async function click(name: string) {
   if (!el) throw Error("Button not found " + name);
   await act(async () => el.click());
 }
-test("only the owner loads the report and switching tabs never contacts a customer", async () => {
+test("private folders cross text and Ruby with attendance counts, people and no advice", async () => {
   await act(async () => root.render(<Page />));
   expect(host.textContent).toContain("Private page");
   expect(loaded).toEqual([]);
   id = OWNER;
   await act(async () => root.render(<Page />));
   expect(loaded).toEqual(["hair-month"]);
-  expect(host.textContent).toContain("80.0%");
-  expect(host.textContent).toContain("Start with Check");
-  await click("No-shows");
-  expect(host.querySelectorAll("article").length).toBe(2);
-  expect(host.textContent).toContain("1 with delivery confirmed");
-  await click("SMS delivered (1)");
-  expect(host.querySelectorAll("article").length).toBe(1);
-  expect(host.querySelector("article")?.textContent).toContain("Silent");
-  await click("Any failed SMS");
-  expect(host.querySelectorAll("article").length).toBe(1);
-  await click("Missing");
-  expect(host.textContent).toContain("Please confirm your visit");
+  expect(host.textContent).toContain("Attendance folders");
+  for (const advice of [
+    "Next step",
+    "Target 85",
+    "Ask Astra",
+    "Needs attention",
+    "Review for rebooking",
+  ])
+    expect(host.textContent).not.toContain(advice);
+  await click("Replied to the text");
+  const count = host.querySelector(
+    'button[aria-label="Replied to the text / Answered Ruby · said they’d show up: 1 didn’t show up"]',
+  ) as HTMLButtonElement;
+  expect(count).not.toBeNull();
+  await act(async () => count.click());
+  expect(
+    host.querySelector('[aria-label="People in selected folder"]')?.textContent,
+  ).toContain("Promised");
+  expect(
+    host.querySelector('[aria-label="People in selected folder"]')?.textContent,
+  ).not.toContain("Attended");
   expect(
     host.querySelector('a[href*="sales-call"]')?.getAttribute("href"),
-  ).toContain("biz=hair&leadId=lead-Missing");
-  await click("Check outcomes");
-  expect(host.textContent).toContain("Unmarked");
+  ).toContain("biz=hair&leadId=lead-Promised");
+  await click("Ruby calls");
+  await click("Didn’t answer Ruby");
+  const unanswered = host.querySelector(
+    'button[aria-label="Didn’t answer Ruby / No text reply recorded: 1 showed up"]',
+  ) as HTMLButtonElement;
+  await act(async () => unanswered.click());
+  expect(
+    host.querySelector('[aria-label="People in selected folder"]')?.textContent,
+  ).toContain("Arrived");
   await click("Legal");
-  await click("No-shows");
-  await click("Silent");
-  expect(
-    host.querySelector('a[href*="sales-call"]')?.getAttribute("href"),
-  ).toContain("biz=legal&lead=lead-Silent");
   expect(loaded).toEqual(["hair-month", "legal-month"]);
+});
+test("custom dates reload the report with both boundaries and invalid drafts remain editable", async () => {
+  const period = host.querySelector(
+    'select[aria-label="Appointment date range"]',
+  ) as HTMLSelectElement;
+  await act(async () => {
+    period.value = "custom";
+    period.dispatchEvent(
+      new dom.Event("change", { bubbles: true }) as unknown as Event,
+    );
+  });
+  expect(
+    host.querySelector('input[aria-label="From appointment date"]'),
+  ).not.toBeNull();
+  expect(loaded.at(-1)).toBe("legal-custom");
+  const form = host.querySelector("form")!;
+  await act(async () =>
+    form.dispatchEvent(
+      new dom.Event("submit", {
+        bubbles: true,
+        cancelable: true,
+      }) as unknown as Event,
+    ),
+  );
+  expect(host.textContent).toContain("Appointment dates");
+  await act(async () => {
+    period.value = "yesterday";
+    period.dispatchEvent(
+      new dom.Event("change", { bubbles: true }) as unknown as Event,
+    );
+  });
+  expect(loaded.at(-1)).toBe("legal-yesterday");
+  expect(host.querySelector(".am-range")?.textContent).toContain("21 Dec 2026");
 });

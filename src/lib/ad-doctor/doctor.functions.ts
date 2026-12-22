@@ -291,7 +291,8 @@ export const getAttendance = createServerFn({ method: "POST" })
   .validator(
     z.object({
       business: z.enum(["hair", "legal"]),
-      period: z.enum(["week", "month", "30", "60"]),
+      period: z.enum(["today", "yesterday", "week", "month", "last-month", "30", "60", "90", "custom"]),
+      range: z.object({ from: z.string(), through: z.string() }).optional(),
     }),
   )
   .handler(async ({ data, context }) => {
@@ -299,5 +300,5 @@ export const getAttendance = createServerFn({ method: "POST" })
     await checkArea(context.supabase, data.business);
     const { attendanceReport } =
       await import("../attendance-manager/report.server");
-    return attendanceReport(data.business, data.period);
+    return attendanceReport(data.business, data.period, new Date(), data.range);
   });
