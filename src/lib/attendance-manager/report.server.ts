@@ -13,11 +13,13 @@ import {
   hour,
   inspect,
   selectBookings,
-  startDate,
+  reportRange,
+  type DateRange,
   type Booking,
   type Period,
   type Talk,
 } from "./model";
+import { rubyCategory, textCategory, type RubyCall } from "./categories";
 
 async function bookings(hair: boolean, from: string): Promise<Booking[]> {
   const [places, reps, zones] = await Promise.all([
@@ -184,15 +186,17 @@ export async function attendanceReport(
   biz: Biz,
   period: Period,
   now = new Date(),
+  custom?: DateRange,
 ) {
   const hair = biz === "hair",
     today = sydneyTodayISO(now),
-    from = startDate(today, period);
+    { from, through } = reportRange(today, period, custom);
   const all = await bookings(hair, from);
   const { missed, attended, upcoming, unmarked, uncertain, later } =
-    selectBookings(all, biz, today, from, now);
-  const review = [...upcoming, ...missed];
+    selectBookings(all, biz, today, from, now, through);
+  const review = [...attended, ...missed];
   const trails = new Map<string, History>();
+  const ruby = new Map<string, RubyCall[]>();
   const offline = new Set<string>();
   const calls: Calls = [];
   const leads = [
@@ -221,7 +225,37 @@ export async function attendanceReport(
       }
     }
   };
-  await Promise.all([fetchMessages(0), fetchMessages(30), fetchCalls()]);
+  const fetchRuby = async () => {
+    if (!hair) return;
+    for (let i = 0; i < review.length; i += 40) {
+      const ids = review.slice(i, i + 40).map((v) => v.id);
+      try {
+        const result = await pages((f, t) =>
+          db
+            .from("appointment_ai_calls")
+            .select(
+              "id,appointment_id,revision,created_at,ended_at,updated_at,answered,outcome,status,disconnection_reason",
+            )
+            .in("appointment_id", ids)
+            .order("id")
+            .range(f, t),
+        );
+        for (const id of ids)
+          ruby.set(
+            id,
+            result.filter((c) => c.appointment_id === id),
+          );
+      } catch {
+        /* unavailable remains distinct from no call logged */
+      }
+    }
+  };
+  await Promise.all([
+    fetchMessages(0),
+    fetchMessages(30),
+    fetchCalls(),
+    fetchRuby(),
+  ]);
   function basic(v: (typeof review)[number]) {
     return {
       id: v.id,
@@ -238,11 +272,14 @@ export async function attendanceReport(
   function detail(v: (typeof review)[number]) {
     const h = trails.get(v.id),
       future = v.upcoming,
-      result = future ? null : later(v);
+      result = future ? null : later(v),
+      evidence = inspect(h, v.at, +now, future, result);
     return {
       ...basic(v),
       later: result,
-      ...inspect(h, v.at, +now, future, result),
+      ...evidence,
+      textCategory: textCategory(evidence),
+      ruby: rubyCategory(hair, ruby.get(v.id), h, v.at, +now),
       calls:
         future || !v.lead_id || offline.has(v.lead_id) || !v.at
           ? null
@@ -252,11 +289,15 @@ export async function attendanceReport(
   return {
     today,
     from,
+    through,
     asOf: now.toISOString(),
     business: biz,
-    days: Math.round((Date.parse(today) - Date.parse(from)) / 86400000) + 1,
+    days: Math.round((Date.parse(through) - Date.parse(from)) / 86400000) + 1,
     attended: attended.length,
-    upcoming: upcoming.map(detail).sort((a, b) => a.at! - b.at!),
+    shown: attended
+      .map(detail)
+      .sort((a, b) => b.day.localeCompare(a.day) || (b.at ?? 0) - (a.at ?? 0)),
+    upcoming: upcoming.map(basic).sort((a, b) => a.at! - b.at!),
     missed: missed
       .map(detail)
       .sort((a, b) => b.day.localeCompare(a.day) || (b.at ?? 0) - (a.at ?? 0)),

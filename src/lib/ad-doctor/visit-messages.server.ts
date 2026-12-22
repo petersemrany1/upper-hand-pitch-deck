@@ -31,6 +31,7 @@ type Sent = {
   failed?: boolean;
 };
 export type Confirmation = {
+  revision?: string;
   at: string | null;
   method: string | null;
   state: string;
@@ -128,6 +129,7 @@ async function collect(appointments: Appointment[], hair: boolean) {
               appointmentTimeSeconds(a.appointment_time)),
       )) {
         trail.confirmation = {
+          revision: r.confirmation_revision,
           at: r.confirmation_confirmed_at,
           method: r.confirmation_method,
           state: r.confirmation_state,

@@ -8,11 +8,63 @@ import { quotes, type TextItem } from "../ad-doctor/visit-history";
 import type { History } from "../ad-doctor/visit-messages.server";
 import type { Miss } from "../ad-doctor/attendance";
 
-export type Period = "month" | "week" | "30" | "60";
+export type Period =
+  | "today"
+  | "yesterday"
+  | "month"
+  | "last-month"
+  | "week"
+  | "30"
+  | "60"
+  | "90"
+  | "custom";
 export const startDate = (today: string, period: Period) =>
-  period === "month"
-    ? today.slice(0, 7) + "-01"
-    : addDays(today, 1 - (period === "week" ? 7 : Number(period)));
+  reportRange(today, period).from;
+export type DateRange = { from: string; through: string };
+export function reportRange(
+  today: string,
+  period: Period,
+  custom?: DateRange,
+): DateRange {
+  const month = today.slice(0, 7) + "-01";
+  const lastMonth = addDays(month, -1);
+  const range =
+    period === "custom"
+      ? custom
+      : period === "today"
+        ? { from: today, through: today }
+        : period === "yesterday"
+          ? { from: addDays(today, -1), through: addDays(today, -1) }
+          : period === "last-month"
+            ? { from: lastMonth.slice(0, 7) + "-01", through: lastMonth }
+            : {
+                from:
+                  period === "month"
+                    ? month
+                    : addDays(
+                        today,
+                        1 - (period === "week" ? 7 : Number(period)),
+                      ),
+                through: today,
+              };
+  const valid = (day: string) =>
+    /^\d{4}-\d{2}-\d{2}$/.test(day) &&
+    Number.isFinite(Date.parse(day)) &&
+    new Date(day).toISOString().slice(0, 10) === day;
+  if (
+    !range ||
+    !valid(range.from) ||
+    !valid(range.through) ||
+    range.from > range.through ||
+    range.through > today
+  )
+    throw new Error(
+      "Choose a valid appointment date range ending today or earlier.",
+    );
+  if (Date.parse(range.through) - Date.parse(range.from) >= 366 * 86400000)
+    throw new Error("Choose up to 366 days at a time.");
+  return range;
+}
 export const hour = 3600000;
 export type Booking = Visit & {
   name: string;
@@ -40,12 +92,15 @@ export function selectBookings(
   today: string,
   from: string,
   now: Date,
+  through = today,
 ) {
   const map = new Map(rows.map((v) => [v.id, v]));
   const visits = classifyVisits(rows, today, now)
     .filter((v) => v.day && v.day >= from && v.state !== "excluded")
     .map((v) => ({ ...map.get(v.id)!, ...v, at: appointmentAt(v) }));
-  const due = visits.filter((v) => v.due && (v.at == null || v.at < +now));
+  const due = visits.filter(
+    (v) => v.day! <= through && v.due && (v.at == null || v.at < +now),
+  );
   const attended = due.filter((v) => v.state === "attended");
   const rawMissed = due.filter((v) => v.state === "missed");
   const missed = biz === "legal" ? deduplicateNoShows(rawMissed) : rawMissed;
@@ -55,7 +110,7 @@ export function selectBookings(
   );
   const unmarked = due.filter((v) => v.state === "open");
   const uncertain = visits.filter(
-    (v) => !v.due && v.at == null && v.day! <= addDays(today, 2),
+    (v) => !v.due && v.at == null && v.day! <= through,
   );
   function later(v: Booking) {
     if (!v.lead_id) return null;

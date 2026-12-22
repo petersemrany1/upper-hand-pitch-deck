@@ -5,17 +5,15 @@ import { RefreshCw, LockKeyhole } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import { canReview } from "@/lib/sales-director/evidence";
 import { rememberedView, rememberView, type Business } from "@/lib/business";
-import {
-  getAttendance,
-  reviewDoctorCall,
-  reviewMissedVisits,
-} from "@/lib/ad-doctor/doctor.functions";
+import { getAttendance } from "@/lib/ad-doctor/doctor.functions";
 import { reliableRead } from "@/lib/reliable-read";
-import type {
-  AttendanceReport,
-  Case,
-} from "@/lib/attendance-manager/report.server";
-import type { Period } from "@/lib/attendance-manager/model";
+import type { AttendanceReport } from "@/lib/attendance-manager/report.server";
+import {
+  reportRange,
+  type Period,
+  type DateRange,
+} from "@/lib/attendance-manager/model";
+import { sydneyTodayISO } from "@/lib/timezone";
 import { AttendanceBoard } from "@/components/AttendanceBoard";
 import "@/components/attendance-manager.css";
 
@@ -36,21 +34,25 @@ function AttendanceManager() {
     rememberedView(false) === "legal" ? "legal" : "hair",
   );
   const [period, setPeriod] = useState<Period>("month");
+  const today = sydneyTodayISO();
+  const [draft, setDraft] = useState<DateRange>(() =>
+    reportRange(today, "month"),
+  );
+  const [range, setRange] = useState<DateRange>();
+  const [rangeError, setRangeError] = useState("");
   const [attempt, retry] = useState(0);
   const [result, setResult] = useState<{
     key: string;
     report?: AttendanceReport;
   }>();
-  const load = useServerFn(getAttendance),
-    ask = useServerFn(reviewMissedVisits),
-    audio = useServerFn(reviewDoctorCall);
-  const key = [biz, period, attempt].join("/");
+  const load = useServerFn(getAttendance);
+  const key = [biz, period, range?.from, range?.through, attempt].join("/");
   const report = result?.key === key ? result.report : undefined;
   const loading = result?.key !== key;
   useEffect(() => {
     let active = true;
     reliableRead(
-      () => load({ data: { business: biz, period } }),
+      () => load({ data: { business: biz, period, range } }),
       30000,
       () => active,
     )
@@ -63,26 +65,8 @@ function AttendanceManager() {
     return () => {
       active = false;
     };
-  }, [load, biz, period, key]);
+  }, [load, biz, period, range, key]);
   const refresh = () => retry((n) => n + 1);
-  async function question(row: Case) {
-    if (!report) return;
-    const advice = await ask({
-      data: {
-        business: biz,
-        days: report.days,
-        through: report.today,
-        ids: [row.id],
-      },
-    });
-    return advice.find((x) => x.id === row.id)?.check;
-  }
-  async function listen(lead: string, id: string) {
-    const res = await audio({
-      data: { business: biz, lead, id, analyse: false },
-    });
-    return res.audio;
-  }
   return (
     <div className="am">
       <header className="am-header">
@@ -108,14 +92,31 @@ function AttendanceManager() {
             ))}
           </div>
           <select
-            aria-label="Show rate period"
+            aria-label="Appointment date range"
             value={period}
-            onChange={(e) => setPeriod(e.target.value as Period)}
+            onChange={(e) => {
+              const next = e.target.value as Period;
+              setRangeError("");
+              if (next === "custom") {
+                try {
+                  setRange(reportRange(today, "custom", draft));
+                } catch (error) {
+                  setRange(reportRange(today, "month"));
+                  setRangeError((error as Error).message);
+                }
+              } else setRange(undefined);
+              setPeriod(next);
+            }}
           >
             <option value="month">This month</option>
+            <option value="today">Today</option>
+            <option value="yesterday">Yesterday</option>
+            <option value="last-month">Last month</option>
             <option value="week">Last 7 days</option>
             <option value="30">Last 30 days</option>
             <option value="60">Last 60 days</option>
+            <option value="90">Last 90 days</option>
+            <option value="custom">Custom dates</option>
           </select>
           <button
             className="am-icon"
@@ -128,9 +129,49 @@ function AttendanceManager() {
           </button>
         </div>
       </header>
+      {period === "custom" && (
+        <form
+          className="am-dates"
+          onSubmit={(e) => {
+            e.preventDefault();
+            try {
+              setRange(reportRange(today, "custom", draft));
+              setRangeError("");
+            } catch (error) {
+              setRangeError((error as Error).message);
+            }
+          }}
+        >
+          <label>
+            From
+            <input
+              type="date"
+              aria-label="From appointment date"
+              required
+              max={today}
+              value={draft.from}
+              onChange={(e) => setDraft({ ...draft, from: e.target.value })}
+            />
+          </label>
+          <label>
+            Through
+            <input
+              type="date"
+              aria-label="Through appointment date"
+              required
+              min={draft.from}
+              max={today}
+              value={draft.through}
+              onChange={(e) => setDraft({ ...draft, through: e.target.value })}
+            />
+          </label>
+          <button type="submit">Apply dates</button>
+          {rangeError && <p role="alert">{rangeError}</p>}
+        </form>
+      )}
       {loading ? (
         <div role="status" className="am-empty">
-          Checking appointments, reminders and replies…
+          Counting appointments, text replies and Ruby calls…
         </div>
       ) : !report ? (
         <div role="alert" className="am-empty">
@@ -138,12 +179,7 @@ function AttendanceManager() {
           <button onClick={refresh}>Try again</button>
         </div>
       ) : (
-        <AttendanceBoard
-          key={key}
-          report={report}
-          question={question}
-          listen={listen}
-        />
+        <AttendanceBoard key={key} report={report} />
       )}
     </div>
   );

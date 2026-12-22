@@ -228,3 +228,89 @@ test("a source failure does not erase a miss or manufacture an unsent reminder",
     down.clear();
   }
 });
+
+test("shown and missed appointments both receive text and Ruby categories within the selected dates", async () => {
+  const originalAppointments = rows.clinic_appointments;
+  const originalReminders = rows.appointment_reminders;
+  rows.clinic_appointments = [
+    ...originalAppointments,
+    {
+      ...a,
+      id: "show",
+      patient_name: "Arrived",
+      clinic_id: "address",
+      booked_at: created_at,
+      outcome: "show",
+    },
+    {
+      ...a,
+      id: "later",
+      patient_name: "Later",
+      clinic_id: "address",
+      booked_at: created_at,
+      outcome: "show",
+      appointment_date: "2026-12-19",
+    },
+  ];
+  rows.appointment_reminders = [
+    ...originalReminders,
+    {
+      ...contact,
+      id: "show-reminder",
+      appointment_id: "show",
+      confirmation_last_reply: "Yes",
+      confirmation_last_reply_at: before,
+    },
+  ];
+  rows.appointment_ai_calls = [
+    {
+      id: "ruby",
+      appointment_id: "show",
+      revision: "new",
+      created_at: before,
+      ended_at: before,
+      updated_at: before,
+      answered: true,
+      outcome: "confirmed",
+      status: "ended",
+    },
+    {
+      id: "old-ruby",
+      appointment_id: "a",
+      revision: "old",
+      created_at: before,
+      ended_at: before,
+      updated_at: before,
+      answered: true,
+      outcome: "confirmed",
+      status: "ended",
+    },
+  ];
+  try {
+    const r = await attendanceReport("hair", "custom", now, {
+      from: "2026-12-18",
+      through: "2026-12-18",
+    });
+    expect(r.attended).toBe(1);
+    expect(r.shown).toHaveLength(1);
+    expect(r.shown[0]).toMatchObject({
+      name: "Arrived",
+      textCategory: "replied",
+      ruby: { category: "confirmed" },
+    });
+    expect(r.missed[0]).toMatchObject({
+      textCategory: "silent",
+      ruby: { category: "not_called" },
+    });
+    expect(r.days).toBe(1);
+    down.add("appointment_ai_calls");
+    const unavailable = await attendanceReport("hair", "month", now);
+    expect(unavailable.shown[0].ruby.category).toBe("unknown");
+    expect(unavailable.missed[0].ruby.category).toBe("unknown");
+  } finally {
+    rows.clinic_appointments = originalAppointments;
+    rows.appointment_reminders = originalReminders;
+    rows.appointment_ai_calls = [];
+    down.clear();
+  }
+});
