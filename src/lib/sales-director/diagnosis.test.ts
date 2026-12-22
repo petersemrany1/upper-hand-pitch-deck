@@ -100,3 +100,40 @@ test("comparison must match the behaviour, age, direction, different enquiry and
     expect(relevantExample(d, c, [{ ...win, ...overrides }])).toBeUndefined();
   }
 });
+
+test("fallback uses only redacted words and never persists provider error text", async () => {
+  const { assess } = await import("./assess.server");
+  const original = globalThis.fetch;
+  const sent: string[] = [];
+  try {
+    globalThis.fetch = (async (_url, init) => {
+      sent.push(String(init?.body));
+      if (sent.length === 1)
+        return Response.json(
+          {
+            error: {
+              code: "model_not_found",
+              message: "private provider message",
+            },
+          },
+          { status: 404 },
+        );
+      return Response.json({
+        content: [{ type: "tool_use", name: "hair_coaching", input: raw }],
+        usage: { input_tokens: 1200, output_tokens: 220 },
+      });
+    }) as typeof fetch;
+    const result = await assess(
+      redact("Hello Monica. " + full, ["Monica"]),
+      "first",
+      "second",
+    );
+    expect(sent).toHaveLength(2);
+    expect(sent.join("")).not.toContain("Monica");
+    expect(result.result.provider).toBe("haiku-4-5");
+    expect(result.result.quote).toBe(first);
+    expect(JSON.stringify(result)).not.toContain("private provider message");
+  } finally {
+    globalThis.fetch = original;
+  }
+});

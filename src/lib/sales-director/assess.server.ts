@@ -157,7 +157,95 @@ export function validate(
     evidence,
   };
 }
-export async function assess(text: string, key: string) {
+class ReviewFailure extends Error {}
+// Error identifiers only. Never retain provider error messages or prompt fragments.
+function failure(e: unknown) {
+  return e instanceof ReviewFailure
+    ? e.message
+    : e instanceof Error && e.name === "TimeoutError"
+      ? "timeout"
+      : "request_failed";
+}
+async function serviceError(response: Response) {
+  const payload = (await response.json().catch(() => null)) as {
+    error?: { code?: string; type?: string };
+  } | null;
+  const code = payload?.error?.code ?? payload?.error?.type ?? "";
+  throw new ReviewFailure(
+    String(response.status) + (/^[a-z_]{3,45}$/.test(code) ? "_" + code : ""),
+  );
+}
+export async function assess(text: string, key?: string, alternate?: string) {
+  let issue = "no_key";
+  if (key)
+    try {
+      const value = await openAiReview(text, key);
+      return { ...value, result: { ...value.result, provider: "gpt-5-mini" } };
+    } catch (e) {
+      issue = failure(e);
+      if (issue === "timeout") throw new ReviewFailure("primary_timeout");
+    }
+  if (!alternate) throw new ReviewFailure("primary_" + issue + "_no_alternate");
+  try {
+    const response = await fetch("https://api.anthropic.com/v1/messages", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-api-key": alternate,
+        "anthropic-version": "2023-06-01",
+      },
+      body: JSON.stringify({
+        model: "claude-haiku-4-5-20251001",
+        max_tokens: 1700,
+        system: instructions,
+        tools: [
+          {
+            name: "hair_coaching",
+            description: "Return the review fields. No external action.",
+            input_schema: schema,
+          },
+        ],
+        tool_choice: {
+          type: "tool",
+          name: "hair_coaching",
+          disable_parallel_tool_use: true,
+        },
+        messages: [
+          { role: "user", content: JSON.stringify({ transcript: text }) },
+        ],
+      }),
+      signal: AbortSignal.timeout(38000),
+    });
+    if (!response.ok) await serviceError(response);
+    const payload = (await response.json()) as {
+      content?: {
+        type: string;
+        name?: string;
+        input?: Record<string, unknown>;
+      }[];
+      usage?: { input_tokens: number; output_tokens: number };
+    };
+    const record = payload.content?.find(
+      (c) => c.type === "tool_use" && c.name === "hair_coaching",
+    )?.input;
+    if (!record) throw new ReviewFailure("no_result");
+    return {
+      result: {
+        ...validate(record, text),
+        provider: "haiku-4-5",
+        primary: issue,
+      },
+      input_tokens: payload.usage?.input_tokens,
+      output_tokens: payload.usage?.output_tokens,
+    };
+  } catch (e) {
+    throw new ReviewFailure("primary_" + issue + "_alternate_" + failure(e));
+  }
+}
+export function reason(e: unknown, stage: string) {
+  return e instanceof ReviewFailure ? e.message : stage;
+}
+async function openAiReview(text: string, key: string) {
   if (
     text.length > 90000 ||
     text.replaceAll("[private]", "").trim().length < 65
@@ -187,7 +275,7 @@ export async function assess(text: string, key: string) {
     }),
     signal: AbortSignal.timeout(45000),
   });
-  if (!response.ok) throw Error("Model unavailable");
+  if (!response.ok) await serviceError(response);
   const payload = (await response.json()) as {
     status: string;
     output?: { content?: { type: string; text?: string }[] }[];

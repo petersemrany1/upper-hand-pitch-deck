@@ -3,7 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { repNames, type Rep } from "./evidence";
 import { redact } from "./redact.server";
-import { assess } from "./assess.server";
+import { assess, reason } from "./assess.server";
 import type { ReviewState } from "./diagnosis";
 const reviews = () =>
   (supabaseAdmin as unknown as SupabaseClient).from(
@@ -71,6 +71,7 @@ async function finish(
 }
 async function run(job: Claim, rep?: Rep): Promise<ReviewState> {
   const { detail, fetchCall, repId } = await import("./review.server");
+  let stage = "rep";
   try {
     if (!rep) {
       const { data, error } = await supabaseAdmin
@@ -85,9 +86,11 @@ async function run(job: Claim, rep?: Rep): Promise<ReviewState> {
     }
     if (!rep || (await repId("hair", rep)) !== job.rep_id)
       return finish(job, { state: "skipped" });
+    stage = "eligibility";
     const d = await detail({ biz: "hair", rep, callId: job.call_id });
     if (d.call.lead !== job.lead_id || d.call.secs <= 120)
       return finish(job, { state: "skipped" });
+    stage = "source";
     const [call, person] = await Promise.all([
       fetchCall("hair", rep, job.call_id),
       supabaseAdmin
@@ -97,7 +100,9 @@ async function run(job: Claim, rep?: Rep): Promise<ReviewState> {
         .single(),
     ]);
     if (call.lead !== job.lead_id || person.error) throw Error();
+    stage = "fingerprint";
     const source_hash = fingerprint(call.transcript);
+    stage = "redaction";
     const text = redact(call.transcript, [
       person.data.first_name ?? "",
       person.data.last_name ?? "",
@@ -108,12 +113,16 @@ async function run(job: Claim, rep?: Rep): Promise<ReviewState> {
       text.replaceAll("[private]", "").trim().length < 65
     )
       return finish(job, { state: "skipped", source_hash });
-    const key = process.env.OPENAI_API_KEY;
-    if (!key) throw Error();
-    const review = await assess(text, key);
+    stage = "analysis";
+    const review = await assess(
+      text,
+      process.env.OPENAI_API_KEY,
+      process.env.ANTHROPIC_API_KEY,
+    );
     return finish(job, { state: "ready", source_hash, ...review });
   } catch (e) {
     return finish(job, {
+      result: { failure: reason(e, stage) },
       state:
         e instanceof Error &&
         ["Not an eligible sales call", "Excluded service call"].includes(
