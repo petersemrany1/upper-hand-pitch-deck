@@ -40,6 +40,13 @@ export const stages = [
   "Unclear",
 ] as const;
 export type Practice = {
+  exchange?: {
+    caller: string;
+    reply: string;
+    from: number;
+    to: number;
+    echoed: boolean;
+  };
   wording?: boolean;
   bucket: Bucket;
   stage: (typeof stages)[number];
@@ -92,19 +99,6 @@ type DailyCall = {
 };
 const count = (n: number, s: string, plural = s + "s") =>
   n + " " + (n === 1 ? s : plural);
-export const groupAdvice: Record<Bucket, string> = {
-  price: "Give the range first. Ask what result would make it worthwhile.",
-  comparing: "Ask what they still need to compare before choosing.",
-  outcome: "Find out what result would make the consult worth their time.",
-  value: "Explain what’s free, what’s paid and when it’s refunded.",
-  timing: "Agree who calls, when and where to resume.",
-  funding:
-    "Respect the wait. Check eligibility before discussing alternatives.",
-  fit: "Confirm what the clinic can offer. Respect a mismatch.",
-  declined: "Respect their decision. Stop here.",
-  pending: "Check who owns the next step and the agreed time.",
-  unknown: "Verify the exchange before judging the call.",
-};
 const reviewOnly = (c: DailyCall) =>
   !!c.label &&
   ![
@@ -275,41 +269,26 @@ export function coachingDays<T extends DailyCall>(calls: T[]) {
             (remaining - nQuestions - pauses.length) +
             " short."
           : "";
-    const ranked = opportunities
-      .map((c) => {
-        const p = c.script!.read!.practice!;
-        const repeats = opportunities.filter(
-          (x) => groupOf(x) === p.bucket,
-        ).length;
-        return { c, p, repeats };
-      })
+    // Select a whole exchange, never a checklist score paired with a
+    // question from a different part of the script. Count one review per lead.
+    const reviewedMoments = opportunities
+      .map((c) => ({ c, p: c.script!.read!.practice! }))
+      .filter(({ p }) => !p.wording && p.stage !== "Unclear");
+    const ranked = reviewedMoments
+      .map(({ c, p }) => ({
+        c,
+        p,
+        repeats: reviewedMoments.filter((x) => x.p.stage === p.stage).length,
+      }))
       .sort(
         (a, b) =>
+          Number(!!b.p.exchange?.echoed) - Number(!!a.p.exchange?.echoed) ||
+          Number(!!b.p.exchange) - Number(!!a.p.exchange) ||
           b.repeats - a.repeats ||
-          Number(!!b.c.script?.model) - Number(!!a.c.script?.model) ||
           a.c.at - b.c.at,
       );
-    // Choose a single example that actually missed the step we're coaching.
-    // Wording matches alone do not support a claim that someone skipped it.
-    const verified = ranked.filter(({ p }) => !p.wording);
-    const gaps = (["reflect", "why", "impact", "future"] as const)
-      .map((key) => {
-        const assessed = verified.filter(({ c }) => mark(c, key) >= 0);
-        const missed = assessed.filter(({ c }) => mark(c, key) === 0);
-        return {
-          key,
-          missed,
-          total: assessed.length,
-          done: assessed.length - missed.length,
-        };
-      })
-      .filter((x) => x.missed.length)
-      .sort((a, b) => b.missed.length - a.missed.length);
-    const focus = gaps[0];
-    const primary = focus?.missed[0] ?? verified[0] ?? ranked[0];
-    const peer =
-      primary?.c.script?.model ??
-      ranked.find((x) => x.c.script?.model)?.c.script?.model;
+    const primary = ranked[0];
+    const peer = primary?.c.script?.model;
     const priority = pauses.find(
       ({ c }) =>
         !reviewOnly(c) &&
@@ -317,94 +296,58 @@ export function coachingDays<T extends DailyCall>(calls: T[]) {
         !c.followThrough?.talk &&
         c.label !== "Callback booked",
     );
+    const pause = priority ?? pauses[0];
+    const unverified = opportunities.find(
+      (c) => c.script?.read?.practice?.wording,
+    );
     const example =
-      primary?.c ?? priority?.c ?? pauses[0]?.c ?? recovered[0]?.c ?? paid[0];
-    const topic = focus
-      ? {
-          reflect: "Ask one more question before moving on",
-          why: "Ask what prompted the enquiry",
-          impact: "Ask how it affects their day",
-          future: "Make the outcome personal",
-        }[focus.key]
-      : primary
-        ? primary.p.wording
-          ? "Check the exchange"
-          : buckets[primary.p.bucket]
-        : pauses.length
-          ? "Agree on the next step"
-          : recovered.length
-            ? "Learn from the callback"
-            : paid.length === people.length
-              ? "Target reached"
-              : "Check the outcome";
-    const insight = focus
-      ? rep +
-        " " +
-        {
-          reflect: "repeated and confirmed the caller’s goal",
-          why: "asked why the caller enquired now",
-          impact: "explored the impact on daily life",
-          future: "described the result in the caller’s own terms",
-        }[focus.key] +
-        " in " +
-        focus.done +
-        " of " +
-        focus.total +
-        " " +
-        (focus.total === 1 ? "conversation" : "conversations") +
-        "."
-      : primary
-        ? primary.p.wording
-          ? "This is a wording match. Check the call before coaching."
-          : primary.p.observation
-        : pauses.length
-          ? (priority ?? pauses[0]).plan.move
-          : recovered.length
-            ? rep + " turned a return call into a paid booking."
+      primary?.c ?? pause?.c ?? recovered[0]?.c ?? unverified ?? paid[0];
+    const practice = primary?.p;
+    const exchange = practice?.exchange;
+    const decision = primary?.c.script?.read?.decision;
+    // With the caller's exact words on screen, skip a redundant opening
+    // sentence only when the remaining sentence stands on its own.
+    const observation = practice?.observation ?? "";
+    const short = exchange
+      ? observation.replace(
+          /^(?:He|She|They|The caller) (?:said|asked|mentioned|wanted) [^.!?]+[.!?] (?=You )/,
+          "",
+        )
+      : observation;
+    const topic = practice
+      ? practice.stage
+      : pause
+        ? pause.plan.title
+        : recovered.length
+          ? "Learn from the callback"
+          : paid.length === people.length
+            ? "Target reached"
+            : "Check the outcome";
+    const insight = practice
+      ? short
+      : pause
+        ? pause.plan.move
+        : recovered.length
+          ? rep + " turned a return call into a paid booking."
+          : unverified
+            ? "This is a wording match. Check the call before coaching."
             : paid.length === people.length
               ? "Every enquiry counted here booked and paid."
               : total > reviewed
                 ? "Reviews are still pending. Check the available calls."
-                : "Review the caller’s decision before suggesting a follow-up.";
-    const question = primary?.p.question ?? (priority ?? pauses[0])?.plan.say;
-    const feedback = focus
-      ? {
-          reflect:
-            "You confirmed the caller’s goal in " +
-            focus.done +
-            " of " +
-            focus.total +
-            ". Repeat their words and ask if you’ve got it right.",
-          why:
-            "You asked why now on " +
-            focus.done +
-            " of " +
-            focus.total +
-            ". Ask what changed before describing the procedure.",
-          impact:
-            "You explored daily impact on " +
-            focus.done +
-            " of " +
-            focus.total +
-            ". Ask when they notice it most.",
-          future:
-            "You personalised the audiobook moment on " +
-            focus.done +
-            " of " +
-            focus.total +
-            ". Use their words to describe the change.",
-        }[focus.key]
-      : primary
-        ? groupAdvice[primary.p.bucket]
-        : priority
-          ? priority.plan.move
-          : pauses.length
-            ? "Check the agreed next step before any follow-up."
-            : paid.length === people.length
-              ? "Keep that standard. Repeat the question that helped someone decide."
-              : total > reviewed
-                ? "Some calls are still under review."
-                : "Check fit and respect the caller’s decision.";
+                : "No clear coaching opportunity in the reviewed calls.";
+    const question = practice?.question ?? pause?.plan.say;
+    const feedback = primary
+      ? "On the " +
+        clock.format(primary.c.at) +
+        " call, " +
+        short.charAt(0).toLowerCase() +
+        short.slice(1)
+      : pause
+        ? pause.plan.move
+        : recovered.length
+          ? ""
+          : insight;
     const win = recovered.length
       ? "You converted " +
         recovered.length +
@@ -414,7 +357,18 @@ export function coachingDays<T extends DailyCall>(calls: T[]) {
       : "";
     const message = [
       stats,
-      [win, feedback, question ? "Try “" + question + "”" : ""]
+      [
+        win,
+        feedback,
+        question
+          ? "Try “" +
+            question +
+            "”" +
+            (practice?.stage === "Discovery"
+              ? " Use their answer to explain what the specialist can check."
+              : "")
+          : "",
+      ]
         .filter(Boolean)
         .map((x) => "• " + x)
         .join("\n"),
@@ -439,6 +393,8 @@ export function coachingDays<T extends DailyCall>(calls: T[]) {
       otherGroups,
       remaining,
       topic,
+      exchange,
+      decision,
       insight,
       question,
       example,

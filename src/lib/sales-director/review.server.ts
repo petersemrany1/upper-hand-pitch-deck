@@ -546,7 +546,11 @@ export async function report(filter: Filter, asOf = new Date()) {
   const scripts =
     biz === "hair"
       ? await (await import("./scripts.server"))
-          .summaries(id, snippets)
+          .summaries(
+            id,
+            snippets,
+            new Map(rows.map(({ l }) => [l.id, l.name ?? ""])),
+          )
           .catch(() => null)
       : null;
   // Only read delivered outgoing messages for the interrupted Hair enquiries.
@@ -775,7 +779,7 @@ export async function detail(sel: Selection, internal = false) {
     !internal && biz === "hair"
       ? await (
           await import("./scripts.server")
-        ).scriptFor(callId, id, lead, transcript)
+        ).scriptFor(callId, id, lead, transcript, l.name ?? "")
       : null;
   return {
     call,

@@ -436,3 +436,70 @@ test("the owner can change the six-sale scenario, open a specific pause and see 
     host.remove();
   }
 });
+
+test("overview puts the actual exchange next to the alternative and labels the outcome separately", async () => {
+  const { DailyCoach } = await import("../../components/DirectorScript");
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const practice = {
+    early: 1,
+    marks: {},
+    bucket: "price",
+    stage: "Discovery",
+    observation: "You moved to timing before asking what had changed.",
+    question: "What do you miss about your old look?",
+    exchange: {
+      caller: "I want my old look.",
+      reply: "Are you available today?",
+      from: 97,
+      to: 106,
+      echoed: true,
+    },
+  };
+  const c = {
+    ...entries[0],
+    script: {
+      ...entries[0].script,
+      read: {
+        ...entries[0].script!.read,
+        decision: "The caller said it was too expensive.",
+        practice,
+      },
+    },
+  } as unknown as import("./summary").Entry;
+  let opened = "";
+  try {
+    await act(async () =>
+      root.render(
+        <DailyCoach
+          calls={[c]}
+          open={(id) => {
+            opened = id;
+          }}
+          player={() => null}
+        />,
+      ),
+    );
+    const card = host.querySelector(".sd-focus")!;
+    expect(card.querySelector("h2")?.textContent).toBe(practice.observation);
+    expect(card.querySelector(".sd-turns")?.textContent).toContain("1:37");
+    expect(card.querySelector(".sd-turns")?.textContent).toContain(
+      practice.exchange.reply,
+    );
+    expect(card.querySelector(".sd-focus blockquote")?.textContent).toContain(
+      practice.question,
+    );
+    expect(card.querySelector(".sd-stated")?.textContent).toContain(
+      "too expensive",
+    );
+    expect(card.querySelector(".sd-message")).toBeNull();
+    await act(async () =>
+      card.querySelector<HTMLButtonElement>(".sd-main-action")!.click(),
+    );
+    expect(opened).toBe(c.id);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});

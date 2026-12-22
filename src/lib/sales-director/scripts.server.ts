@@ -1,5 +1,5 @@
 import { interruption } from "./recovery";
-import { withProcess } from "./process.server";
+import { coachingRead } from "./moment.server";
 import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { supabaseAdmin as db } from "@/integrations/supabase/client.server";
@@ -13,6 +13,7 @@ const hash = (text: string) => createHash("sha256").update(text).digest("hex");
 export async function summaries(
   rep: string,
   snippets: Map<string, { text: string }>,
+  names: Map<string, string>,
 ) {
   const out = new Map<string, ScriptBrief & { lead: string }>();
   const ids = [...snippets.keys()];
@@ -29,7 +30,12 @@ export async function summaries(
       )
         continue;
       const read =
-        r.state === "ready" ? withProcess(r.result, r.turns ?? []) : null;
+        r.state === "ready"
+          ? coachingRead(r.result, r.turns ?? [], [
+              names.get(r.lead_id) ?? "",
+              ...Object.values(repNames),
+            ])
+          : null;
       out.set(r.call_id, {
         lead: r.lead_id,
         state: r.state,
@@ -45,6 +51,7 @@ export async function scriptFor(
   rep: string,
   lead: string,
   text: string,
+  name: string,
 ): Promise<Script> {
   const { data: r, error } = await table()
     .select("source_hash,mode,state,result,turns")
@@ -61,7 +68,13 @@ export async function scriptFor(
     };
   return {
     state: r.state,
-    read: r.state === "ready" ? withProcess(r.result, r.turns ?? []) : null,
+    read:
+      r.state === "ready"
+        ? coachingRead(r.result, r.turns ?? [], [
+            name,
+            ...Object.values(repNames),
+          ])
+        : null,
     lines: r.turns?.length ? r.turns : safeLines(text),
     dual: r.mode === "dual",
   };

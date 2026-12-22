@@ -3,7 +3,8 @@ import { coachingDays, type Practice, type Bucket } from "./daily";
 import { paidQuestions, matchQuestion } from "./example.server";
 import { combine } from "./script-coach.server";
 import { safeLines } from "./channel.server";
-import type { Readout } from "./script";
+import type { Readout, Line } from "./script";
+import { coachingRead } from "./moment.server";
 const price =
   "And what's got you sort of looking into it now, like apart from the payment plan thing?";
 const read: Readout = {
@@ -437,19 +438,167 @@ test("a paid return from a meeting stays visible once and reduces the scenario g
   ).toBe(2);
 });
 
-test("the single coaching example missed the measured step and excludes unverified wording", () => {
+test("the coach replays an evidenced exchange even when the most common script miss was on another call", () => {
   const a = call(1, "price"),
-    b = call(2, "price"),
-    c = call(3, "comparing"),
-    d = call(4, "price");
+    b = call(2, "comparing"),
+    c = call(3, "price");
   a.script.read.practice.marks.reflect = 2;
-  for (const x of [a, b, c, d]) x.script.read.practice.marks.future = 3;
-  d.script.read.practice.wording = true;
-  const [day] = coachingDays([a, b, c, d]);
-  expect(day.insight).toContain("1 of 3");
-  expect(day.example?.id).toBe("2");
+  b.script.read.practice.stage = "Audiobook";
+  c.script.read.practice.wording = true;
+  const p = a.script.read.practice;
+  p.question = "When you say your old look, what do you want back?";
+  p.early = 1;
+  p.observation =
+    "He mentioned his old look. You moved to timing before asking what had changed.";
+  const lines: Line[] = [
+    {
+      who: "caller",
+      source: "channel",
+      at: 50,
+      text: "I was thinking about what it would be like to get back to my old look.",
+    },
+    { who: "rep", source: "channel", at: 54, text: "Yeah, okay, fair enough." },
+    { who: "rep", source: "channel", at: 55, text: "Are you available today?" },
+  ];
+  const review = coachingRead(a.script.read, lines);
+  a.script.read.practice = review.practice!;
+  const [day] = coachingDays([a, b, c]);
+  expect(day.example?.id).toBe("1");
+  expect(day.insight).toBe(
+    "You moved to timing before asking what had changed.",
+  );
+  expect(day.exchange).toEqual({
+    caller: "…get back to my old look.",
+    reply: lines[2].text,
+    from: 50,
+    to: 55,
+    echoed: true,
+  });
+  expect(day.question).toBe(p.question);
+  expect(day.decision).toBe(read.decision);
+  expect(day.message).toContain(
+    "you moved to timing before asking what had changed.",
+  );
+  expect(day.message).toContain(p.question);
+  expect(day.message).not.toContain(lines[2].text);
   expect(day.message.split("• ").length).toBeLessThanOrEqual(4);
-  const [older] = coachingDays([d]);
+  expect(day.message).not.toContain("confirmed the caller’s goal");
+  const [older] = coachingDays([c]);
   expect(older.insight).toContain("wording match");
+  expect(older.question).toBeUndefined();
   expect(older.insight).not.toContain("0 of");
+});
+test("never quote a mixed speaker, an unsafe line, or a question from a later exchange", () => {
+  const item = call(1, "price").script.read;
+  item.practice.early = 1;
+  const first: Line = {
+    who: "caller",
+    source: "channel",
+    at: 1,
+    text: "I want my old look.",
+  };
+  const next: Line = {
+    who: "rep",
+    source: "channel",
+    at: 5,
+    text: "Are you available today?",
+  };
+  const get = (lines: Line[], names: string[] = []) =>
+    coachingRead(item, lines, names).practice?.exchange;
+  expect(get([first, next])?.caller).toBe(first.text);
+  expect(get([first, { ...next, source: "inferred" }])).toBeUndefined();
+  expect(get([{ ...first, source: "inferred" }, next])).toBeUndefined();
+  expect(get([first, next], ["Look"])).toBeUndefined();
+  expect(
+    get([first, { ...next, text: "Can I take your card details?" }]),
+  ).toBeUndefined();
+  expect(get([first, { ...next, text: "[private]" }, next])).toBeUndefined();
+  expect(
+    get([first, { ...next, text: "That is not quite right." }, next]),
+  ).toBeUndefined();
+  expect(get([first, { ...next, at: 72 }])).toBeUndefined();
+  expect(get([first, { ...next, at: null }])).toBeUndefined();
+  expect(get([{ ...first, text: "My name is Alice." }, next])).toBeUndefined();
+});
+test("a polite yes to the rep's suggestion does not become a caller motive or a clinic choice", () => {
+  const item = call(1, "comparing").script.read;
+  Object.assign(item.practice, {
+    early: 2,
+    stage: "Audiobook",
+    question: "You mentioned photos. Which clinic feels right?",
+  });
+  const lines: Line[] = [
+    { who: "rep", source: "inferred", at: null, text: "How would that feel?" },
+    {
+      who: "caller",
+      source: "inferred",
+      at: null,
+      text: "Yeah, it'd be good.",
+    },
+    {
+      who: "rep",
+      source: "inferred",
+      at: null,
+      text: "Do you want to book a consult?",
+    },
+  ];
+  const reviewed = coachingRead(item, lines);
+  expect(reviewed.practice?.question).toContain("do differently");
+  expect(reviewed.practice?.exchange).toBeUndefined();
+  expect(reviewed.decision).toBe(item.decision);
+  expect(item.practice.question).toContain("clinic");
+});
+test("a question about visible coverage is addressed at discovery before a later cost objection", () => {
+  const item = call(1, "price").script.read;
+  Object.assign(item.practice, {
+    early: 1,
+    observation: "They asked about thinning.",
+    question: "What would make it worth the cost?",
+  });
+  const line: Line = {
+    who: "caller",
+    source: "channel",
+    at: 45,
+    text: "How much thinner?",
+  };
+  const reviewed = coachingRead(item, [line]);
+  expect(reviewed.practice?.question).toContain("coverage");
+  expect(reviewed.practice?.question).not.toContain("cost");
+  expect(reviewed.say).toBe(item.say);
+});
+
+test("explain the consult when the caller wants to choose first and fears wasting time", () => {
+  const item = call(3, "comparing").script.read;
+  item.decision =
+    "The caller wanted to choose a clinic before committing to a consult.";
+  item.practice.early = 1;
+  const lines: Line[] = [
+    {
+      who: "rep",
+      source: "inferred",
+      at: null,
+      text: "Would you like to come in?",
+    },
+    {
+      who: "caller",
+      source: "inferred",
+      at: null,
+      text: "I don't want to waste your time.",
+    },
+    {
+      who: "caller",
+      source: "inferred",
+      at: null,
+      text: "I'll call when I've decided.",
+    },
+  ];
+  const reviewed = coachingRead(item, lines);
+  expect(reviewed.next).toContain("compare clinics");
+  expect(reviewed.say).toContain("before you choose");
+  expect(reviewed.decision).toBe(item.decision);
+  expect(reviewed.practice?.early).toBe(1);
+  expect(coachingRead({ ...item, focus: "Respect a no" }, lines).say).toBe(
+    item.say,
+  );
+  expect(coachingRead(item, lines.slice(2)).say).toBe(item.say);
 });

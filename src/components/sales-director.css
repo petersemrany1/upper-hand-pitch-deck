@@ -1428,11 +1428,6 @@
 .sd-summary .sd-drill {
   margin-bottom: 8px;
 }
-.sd-drill > p {
-  font-size: 13px;
-  margin-top: 0;
-  margin-bottom: 9px;
-}
 .sd-summary-side {
   display: grid;
   gap: 12px;
@@ -1458,6 +1453,35 @@
 .sd-focus p {
   color: #546172;
   margin: 8px 0;
+}
+.sd-turns {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 5px 14px;
+  font-size: 14px;
+  line-height: 1.45;
+  margin-top: 14px;
+  color: var(--ink);
+}
+.sd-turns b {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-weight: 600;
+}
+.sd-turns small {
+  font-size: 12px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  color: #5a6677;
+}
+.sd-focus .sd-stated {
+  font-size: 13px;
+  line-height: 1.4;
+}
+.sd-stated b {
+  margin-right: 4px;
 }
 .sd-focus blockquote {
   border-left: 3px solid #389782;

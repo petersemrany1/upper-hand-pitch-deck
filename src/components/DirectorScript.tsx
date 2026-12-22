@@ -3,7 +3,6 @@ import { Copy, Check, Play, ChevronDown, ChevronRight } from "lucide-react";
 import { passage, type Script } from "@/lib/sales-director/script";
 import {
   coachingDays,
-  groupAdvice,
   pausePlan,
   clock,
   steps,
@@ -292,7 +291,6 @@ export function DailyCoach({
               </>
             ) : (
               <>
-                <p>{groupAdvice[g.id]}</p>
                 {g.people.map((person) => (
                   <div className="sd-person" key={person.lead}>
                     <b>{person.name}</b> · {person.label}
@@ -333,13 +331,34 @@ export function DailyCoach({
           </div>
           <div className="sd-summary-side">
             <div className="sd-panel sd-focus">
-              <div className="sd-kicker">Coach {day.rep}</div>
-              <h2>{day.topic}</h2>
-              <p>{day.insight}</p>
+              <div className="sd-kicker">
+                Coach {day.rep}
+                {day.decision && " · " + day.topic}
+              </div>
+              <h2>{day.decision ? day.insight : day.topic}</h2>
+              {day.exchange && (
+                <div className="sd-turns" aria-label="From the transcript">
+                  <b>
+                    Caller <small>{stamp(day.exchange.from)}</small>
+                  </b>
+                  <span>“{day.exchange.caller}”</span>
+                  <b>
+                    {day.rep} <small>{stamp(day.exchange.to)}</small>
+                  </b>
+                  <span>“{day.exchange.reply}”</span>
+                </div>
+              )}
+              {!day.decision && <p>{day.insight}</p>}
               {day.question && (
                 <blockquote>
-                  <span>Try this</span> “{day.question}”
+                  <span>{day.exchange ? "Try instead" : "Try this"}</span> “
+                  {day.question}”
                 </blockquote>
+              )}
+              {day.decision && (
+                <p className="sd-stated">
+                  <b>Outcome</b> {day.decision}
+                </p>
               )}
               <div className="sd-actions">
                 {day.example && (
@@ -601,8 +620,7 @@ export function CallScript({
           </p>
         ) : p ? (
           <p>
-            <b>{p.stage}</b>
-            {p.observation}
+            <b>{p.stage}</b> {p.observation}
           </p>
         ) : read ? (
           <p>
