@@ -186,10 +186,14 @@ function TargetPlan({
   );
 }
 export function DailyCoach({
+  details = false,
+  showCalls,
   calls,
   open,
   player,
 }: {
+  details?: boolean;
+  showCalls?: () => void;
   calls: Entry[];
   open: (id: string) => void;
   player: (example: Example) => React.ReactNode;
@@ -198,6 +202,7 @@ export function DailyCoach({
   const [which, pick] = useState("");
   const [selected, set] = useState("");
   const [copied, copy] = useState("");
+  const [draft, showDraft] = useState(false);
   const day = days.find((d) => d.label === which) ?? days[0];
   if (!day) return null;
   const { message, peer, scores, nQuestions, pauses, remaining } = day;
@@ -207,6 +212,44 @@ export function DailyCoach({
       <span>{c.script?.read?.decision ?? "Open call"}</span>
     </button>
   );
+  const sorted = [...day.groups].sort(
+    (a, b) => b.people.length - a.people.length,
+  );
+  const unsold = day.people.length - day.paid.length - day.other;
+  const switcher = days.length > 1 && (
+    <select
+      aria-label="Coaching day and rep"
+      value={day.label}
+      onChange={(e) => {
+        pick(e.target.value);
+        set("");
+        showDraft(false);
+      }}
+    >
+      {days.map((d) => (
+        <option key={d.label}>{d.label}</option>
+      ))}
+    </select>
+  );
+  const recovered = day.recovered.map(({ c, win }) => (
+    <button
+      key={c.id}
+      className="sd-pause sd-recovered"
+      onClick={() => open(c.id)}
+    >
+      <span className="sd-pause-top">
+        <strong>{win.title}</strong>
+        <span>{clock.format(c.at)}</span>
+        <ChevronRight size={15} />
+      </span>
+      <small>
+        {win.returned
+          ? "Called back " + sampleDate.format(win.returned.at) + " · "
+          : ""}
+        Paid {sampleDate.format(win.paidAt)}
+      </small>
+    </button>
+  ));
   const reason = (g: (typeof day.groups)[number]) => {
     const active = selected === day.label + g.id;
     return (
@@ -217,35 +260,171 @@ export function DailyCoach({
           onClick={() => set(active ? "" : day.label + g.id)}
         >
           <b>{g.people.length}</b>
-          <span>
-            <strong>{g.label}</strong>
-            <small>{groupAdvice[g.id]}</small>
-          </span>
+          <span>{g.label}</span>
           <ChevronDown size={15} />
         </button>
         {active && (
           <div className="sd-drill">
-            {g.people.map((person) => (
-              <div className="sd-person" key={person.lead}>
-                <b>{person.name}</b> · {person.label}
-                {day.group.filter((c) => c.lead === person.lead).map(inspect)}
-                {person.script?.read?.practice && (
-                  <div className="sd-say">
-                    Practise “{person.script.read.practice.question}”
-                  </div>
+            {g.id === "timing" ? (
+              <>
+                {pauses.map(({ c, plan }) => (
+                  <button
+                    type="button"
+                    className="sd-pause"
+                    key={c.id}
+                    onClick={() => open(c.id)}
+                  >
+                    <span className="sd-pause-top">
+                      <strong>{plan.title}</strong>
+                      <span>{clock.format(c.at)}</span>
+                      <ChevronRight size={15} />
+                    </span>
+                    <span>{plan.move}</span>
+                    <small>{plan.status}</small>
+                  </button>
+                ))}
+                {recovered.length > 0 && (
+                  <>
+                    <small>Already paid · Excluded above</small>
+                    {recovered}
+                  </>
                 )}
-              </div>
-            ))}
-            {g.id === "funding" && <FundingNote />}
+              </>
+            ) : (
+              <>
+                <p>{groupAdvice[g.id]}</p>
+                {g.people.map((person) => (
+                  <div className="sd-person" key={person.lead}>
+                    <b>{person.name}</b> · {person.label}
+                    {day.group
+                      .filter((c) => c.lead === person.lead)
+                      .map(inspect)}
+                  </div>
+                ))}
+                {g.id === "funding" && <FundingNote />}
+              </>
+            )}
           </div>
         )}
       </div>
     );
   };
-  const interruptedCount = pauses.length + day.recovered.length;
-  const otherCount = day.otherGroups.reduce((n, g) => n + g.people.length, 0);
+  if (!details)
+    return (
+      <section className="sd-daily sd-summary" aria-label="Daily coaching">
+        {switcher && <div className="sd-choose">Daily review {switcher}</div>}
+        <div className="sd-summary-grid" key={day.label}>
+          <div className="sd-panel sd-plan">
+            <div className="sd-block-title">
+              <h2>
+                {unsold ? unsold + " without a sale" : "No unpaid enquiries"}
+              </h2>
+              {showCalls && (
+                <button onClick={showCalls}>
+                  View calls <ChevronRight size={14} />
+                </button>
+              )}
+            </div>
+            {sorted.map(reason)}
+            {!pauses.length && recovered}
+            {!sorted.length && !recovered.length && (
+              <p>All {day.people.length} booked and paid.</p>
+            )}
+          </div>
+          <div className="sd-summary-side">
+            <div className="sd-panel sd-focus">
+              <div className="sd-kicker">Coach {day.rep}</div>
+              <h2>{day.topic}</h2>
+              <p>{day.insight}</p>
+              {day.question && (
+                <blockquote>
+                  <span>Try this</span> “{day.question}”
+                </blockquote>
+              )}
+              <div className="sd-actions">
+                {day.example && (
+                  <button
+                    className="sd-main-action"
+                    onClick={() => open(day.example!.id)}
+                  >
+                    <Play size={14} />
+                    Review {clock.format(day.example.at)}
+                  </button>
+                )}
+                <button
+                  className="sd-note-action"
+                  aria-expanded={draft}
+                  onClick={() => showDraft(!draft)}
+                >
+                  Coaching note <ChevronDown size={14} />
+                </button>
+              </div>
+              {draft && (
+                <div className="sd-message">
+                  {message.split("\n\n").map((part, i) =>
+                    part.startsWith("• ") ? (
+                      <ul key={i}>
+                        {part.split("\n").map((line, j) => (
+                          <li key={j}>{line.replace(/^• /, "")}</li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p key={i}>{part}</p>
+                    ),
+                  )}
+                  <button
+                    onClick={async () => {
+                      try {
+                        await navigator.clipboard.writeText(message);
+                        copy(message);
+                      } catch {
+                        copy("error");
+                      }
+                    }}
+                  >
+                    {copied === message ? (
+                      <>
+                        <Check size={14} />
+                        Copied
+                      </>
+                    ) : (
+                      <>
+                        <Copy size={14} />
+                        Copy note
+                      </>
+                    )}
+                  </button>
+                  {copied === "error" && (
+                    <small>Select the text to copy it.</small>
+                  )}
+                </div>
+              )}
+            </div>
+            {day.priority && (
+              <button
+                className="sd-panel sd-next"
+                onClick={() => open(day.priority!.c.id)}
+              >
+                <span>
+                  <strong>
+                    {day.priority.plan.rank === 0
+                      ? "Check the deposit follow-up"
+                      : day.priority.plan.title}
+                  </strong>
+                  <small>{day.priority.plan.status}</small>
+                </span>
+                <ChevronRight size={17} />
+              </button>
+            )}
+          </div>
+        </div>
+      </section>
+    );
   return (
-    <section className="sd-panel sd-daily" aria-label="Daily coaching draft">
+    <section
+      className="sd-panel sd-daily sd-depth"
+      aria-label="Coaching details"
+    >
       <div className="sd-daily-heading">
         <h2>
           {remaining
@@ -255,22 +434,7 @@ export function DailyCoach({
               " to reach 50%"
             : "50% target reached"}
         </h2>
-        {days.length > 1 ? (
-          <select
-            aria-label="Coaching day and rep"
-            value={day.label}
-            onChange={(e) => {
-              pick(e.target.value);
-              set("");
-            }}
-          >
-            {days.map((d) => (
-              <option key={d.label}>{d.label}</option>
-            ))}
-          </select>
-        ) : (
-          <span>{day.label}</span>
-        )}
+        {switcher || <span>{day.label}</span>}
         <span className="sd-formula">
           {day.people.length} × 50% {day.people.length % 2 ? "→" : "="}{" "}
           {day.goal} needed · {day.paid.length} paid
@@ -287,149 +451,17 @@ export function DailyCoach({
           interrupted={pauses.length}
         />
       )}
-      {(day.groups.length > 0 || interruptedCount > 0) && (
-        <div
-          className={
-            "sd-plan" +
-            (interruptedCount && (nQuestions || otherCount)
-              ? " sd-plan-pair"
-              : "")
-          }
-        >
-          {!!(nQuestions || otherCount) && (
-            <div>
-              {nQuestions > 0 && (
-                <>
-                  <h3>{nQuestions} with questions</h3>
-                  {(day.practiceOnly > 0 || day.scheduled > 0) && (
-                    <small>
-                      {[
-                        day.practiceOnly
-                          ? day.practiceOnly + " review only"
-                          : "",
-                        day.scheduled
-                          ? day.scheduled + " scheduled for later"
-                          : "",
-                      ]
-                        .filter(Boolean)
-                        .join(" · ")}
-                    </small>
-                  )}
-                  {day.questions.map(reason)}
-                </>
-              )}
-              {otherCount > 0 && (
-                <>
-                  <h3>
-                    {otherCount} other{" "}
-                    {otherCount === 1 ? "outcome" : "outcomes"}
-                  </h3>
-                  {day.otherGroups.map(reason)}
-                </>
-              )}
-            </div>
-          )}
-          {interruptedCount > 0 && (
-            <div>
-              <h3>{interruptedCount} interrupted or busy</h3>
-              {day.recovered.length ? (
-                <small>
-                  {day.recovered.length} booked and paid later · {pauses.length}{" "}
-                  still unpaid
-                </small>
-              ) : day.advanced > 0 ? (
-                <small>
-                  {day.advanced} of {pauses.length} reached scheduling or the
-                  deposit step.
-                </small>
-              ) : null}
-              {day.recovered.map(({ c, win }) => (
-                <button
-                  key={c.id}
-                  className="sd-pause sd-recovered"
-                  onClick={() => open(c.id)}
-                >
-                  <span className="sd-pause-top">
-                    <strong>{win.title}</strong>
-                    <span>{clock.format(c.at)}</span>
-                    <ChevronRight size={15} />
-                  </span>
-                  <small>
-                    {win.returned
-                      ? "Called back " +
-                        sampleDate.format(win.returned.at) +
-                        " · "
-                      : ""}
-                    Booked and paid {sampleDate.format(win.paidAt)}
-                  </small>
-                </button>
-              ))}
-              {pauses.map(({ c, plan }) => (
-                <button
-                  type="button"
-                  className="sd-pause"
-                  key={c.id}
-                  onClick={() => open(c.id)}
-                >
-                  <span className="sd-pause-top">
-                    <strong>{plan.title}</strong>
-                    <span>{clock.format(c.at)}</span>
-                    <ChevronRight size={15} />
-                  </span>
-                  <span>{plan.move}</span>
-                  <small>{plan.status}</small>
-                </button>
-              ))}
-            </div>
-          )}
+      {recovered.length > 0 && (
+        <div className="sd-plan">
+          <h3>Recovered after an interruption</h3>
+          {recovered}
         </div>
       )}
-      <details className="sd-draft" key={day.label + "draft"}>
-        <summary>
-          Tomorrow’s coaching for {day.rep} <span>View draft</span>
-        </summary>
-        <div className="sd-message">
-          {message.split("\n\n").map((part, i) =>
-            part.startsWith("• ") ? (
-              <ul key={i}>
-                {part.split("\n").map((line, j) => (
-                  <li key={j}>{line.replace(/^• /, "")}</li>
-                ))}
-              </ul>
-            ) : (
-              <p key={i}>{part}</p>
-            ),
-          )}
-          <button
-            onClick={async () => {
-              try {
-                await navigator.clipboard.writeText(message);
-                copy(message);
-              } catch {
-                copy("error");
-              }
-            }}
-          >
-            {copied === message ? (
-              <>
-                <Check size={14} />
-                Copied
-              </>
-            ) : (
-              <>
-                <Copy size={14} />
-                Copy draft
-              </>
-            )}
-          </button>
-        </div>
-      </details>
       <div className="sd-proof">
         <small>
           {day.reviewed}/{day.total} unsold calls reviewed · {day.scored.length}
           /{day.people.length - day.paid.length - day.other} unsold enquiries
           checked against the script
-          {copied === "error" ? " · Select the text to copy it." : ""}
         </small>
         {day.scored.length > 0 && (
           <details key={day.label} className="sd-audit">

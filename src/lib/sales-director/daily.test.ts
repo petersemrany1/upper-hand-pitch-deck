@@ -88,7 +88,9 @@ test("each enquiry has one disposition, repeats keep their original opener and 5
   expect(d.opportunities.length).toBe(5);
   expect(d.scores[0].done.length).toBe(12);
   expect(d.scores[4].total).toBe(5);
-  expect(d.message).toContain(price);
+  expect(d.peer?.words).toBe(price);
+  expect(d.message).not.toContain(price);
+  expect(d.message.split(/\s+/).length).toBeLessThan(70);
   expect(d.message).not.toContain("Old message");
   expect(coachingDays(calls.slice(0, 3))[0].goal).toBe(2);
 });
@@ -245,7 +247,7 @@ test("the daily gap cannot be closed with impossible or duplicate sales", () => 
     call(6, "fit"),
   ]);
   expect([d.pauses.length, d.nQuestions, d.remaining]).toEqual([1, 1, 3]);
-  expect(d.message).toContain("still be 1 short");
+  expect(d.illustration).toContain("still be 1 short");
   expect(d.message).toContain("• ");
 });
 test("match the interruption to the step, preserve scheduling cues and keep the action safe", () => {
@@ -433,4 +435,21 @@ test("a paid return from a meeting stays visible once and reduces the scenario g
   expect(
     scenario(d.remaining, d.nQuestions, d.pauses.length, 3).fromInterruptions,
   ).toBe(2);
+});
+
+test("the single coaching example missed the measured step and excludes unverified wording", () => {
+  const a = call(1, "price"),
+    b = call(2, "price"),
+    c = call(3, "comparing"),
+    d = call(4, "price");
+  a.script.read.practice.marks.reflect = 2;
+  for (const x of [a, b, c, d]) x.script.read.practice.marks.future = 3;
+  d.script.read.practice.wording = true;
+  const [day] = coachingDays([a, b, c, d]);
+  expect(day.insight).toContain("1 of 3");
+  expect(day.example?.id).toBe("2");
+  expect(day.message.split("• ").length).toBeLessThanOrEqual(4);
+  const [older] = coachingDays([d]);
+  expect(older.insight).toContain("wording match");
+  expect(older.insight).not.toContain("0 of");
 });

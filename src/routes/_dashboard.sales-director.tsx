@@ -122,7 +122,7 @@ function Director() {
   };
   return (
     <div className="director">
-      <div className="sd-shell">
+      <div className={"sd-shell" + (biz === "hair" ? " sd-hair" : "")}>
         <header className="sd-heading">
           <div>
             <h1>AI Sales Director</h1>
@@ -142,6 +142,20 @@ function Director() {
                 </button>
               ))}
             </div>
+            {biz === "hair" && (
+              <select
+                className="sd-owner-rep"
+                aria-label="Sales rep"
+                value={scope}
+                onChange={(e) => setScope(e.target.value as Scope)}
+              >
+                {(["Team", "Bec", "Nina", "Peter"] as const).map((rep) => (
+                  <option key={rep} value={rep}>
+                    {rep === "Team" ? "All reps" : rep}
+                  </option>
+                ))}
+              </select>
+            )}
             <select
               aria-label="Sydney date range"
               value={period}
@@ -296,6 +310,14 @@ function Board({
   onSave: () => void;
 }) {
   const s = summarise(reports, scope);
+  const hair = filter.biz === "hair";
+  const [page, showPage] = useState<"Overview" | "Calls" | "Details">(
+    "Overview",
+  );
+  const overview = hair && page === "Overview";
+  const details = !hair || page === "Details";
+  const callList = !hair || page === "Calls";
+  const goal = Math.ceil(s.conversations / 2);
   const [view, select] = useState<View>("No sale"),
     [category, choose] = useState(""),
     [active, open] = useState<string>(),
@@ -320,6 +342,10 @@ function Board({
     choose(reason);
     more(30);
   }
+  function showList(tab: View, reason = "") {
+    change(tab, reason);
+    showPage("Calls");
+  }
   function review(id: string, listenNow = false) {
     play(listenNow);
     if (!list.some((c) => c.id === id)) change("All calls");
@@ -329,32 +355,62 @@ function Board({
   const low = s.rate.value !== null && s.rate.value < 0.5;
   return (
     <>
-      <section className="sd-panel" aria-label="Sales performance">
-        <div className="sd-stats">
-          <button onClick={() => change("All calls")}>
+      {hair && (
+        <nav className="sd-nav" aria-label="Sales director view">
+          {(["Overview", "Calls", "Details"] as const).map((tab) => (
+            <button
+              key={tab}
+              aria-pressed={page === tab}
+              onClick={() => {
+                if (tab === "Calls") showList("All calls");
+                else showPage(tab);
+              }}
+            >
+              {tab}
+              {tab === "Calls" && <span>{s.calls.length}</span>}
+            </button>
+          ))}
+          {!!s.overdue.length && !callList && (
+            <button
+              className="sd-urgent"
+              onClick={() => showList("No sale", "Callback overdue")}
+            >
+              <AlarmClock size={14} />
+              {s.overdue.length} overdue
+            </button>
+          )}
+        </nav>
+      )}
+      {overview && (
+        <section className="sd-panel sd-results" aria-label="Sales performance">
+          <button onClick={() => showList("All calls")}>
             <span>Conversations</span>
             <strong>{s.conversations}</strong>
             <small>
-              {s.calls.length} {s.calls.length === 1 ? "call" : "calls"}{" "}
-              {filter.biz === "hair" ? "over 2 min" : "of 2 min or more"}
+              {s.calls.length} {s.calls.length === 1 ? "call" : "calls"} over 2
+              min
             </small>
           </button>
-          <button onClick={() => change("Paid")}>
+          <button onClick={() => showList("Paid")}>
             <span>Paid bookings</span>
-            <strong>{s.paid}</strong>
+            <strong>
+              {s.paid}
+              {goal > 0 && <i> / {goal} goal</i>}
+            </strong>
             <small>
-              {s.booked} booked · {s.attended} attended
+              {goal
+                ? s.paid >= goal
+                  ? "Target reached"
+                  : goal - s.paid + " short"
+                : "No conversations"}
+              {s.later
+                ? " · " + s.later + " paid later"
+                : s.other
+                  ? " · " + s.other + " paid elsewhere"
+                  : ""}
             </small>
           </button>
-          <button onClick={() => change("No sale")}>
-            <span>Without a sale</span>
-            <strong>{s.without}</strong>
-            <small>
-              {s.views["No sale"].length}{" "}
-              {s.views["No sale"].length === 1 ? "call" : "calls"} to review
-            </small>
-          </button>
-          <div>
+          <button onClick={() => showPage("Details")}>
             <span>Conversion</span>
             <strong
               className={
@@ -363,59 +419,106 @@ function Board({
             >
               {pct(s.rate.value)}
             </strong>
-            <small>
-              {s.rate.n} / {s.rate.d} · 50% target
-            </small>
-          </div>
-          <div>
-            <span>Est. pickup</span>
-            <strong>{pct(s.pickup.value)}</strong>
-            <small>
-              {s.pickup.n} / {s.pickup.d} outbound dials
-            </small>
-          </div>
-        </div>
-        <div className="sd-reps" role="group" aria-label="Paid bookings by rep">
-          {(["Team", ...reports.map((r) => r.rep)] as const).map((rep) => {
-            const rate =
-              rep === "Team"
-                ? summarise(reports, "Team").rate
-                : reports.find((r) => r.rep === rep)!.stats.all;
-            return (
-              <button
-                key={rep}
-                aria-pressed={scope === rep}
-                onClick={() => setScope(rep)}
+            <small>50% target</small>
+          </button>
+        </section>
+      )}
+      {overview && !s.calls.length && (
+        <div className="sd-empty">No sales conversations over two minutes.</div>
+      )}
+      {details && (
+        <section className="sd-panel" aria-label="Sales performance">
+          <div className="sd-stats">
+            <button onClick={() => showList("All calls")}>
+              <span>Conversations</span>
+              <strong>{s.conversations}</strong>
+              <small>
+                {s.calls.length} {s.calls.length === 1 ? "call" : "calls"}{" "}
+                {filter.biz === "hair" ? "over 2 min" : "of 2 min or more"}
+              </small>
+            </button>
+            <button onClick={() => showList("Paid")}>
+              <span>Paid bookings</span>
+              <strong>{s.paid}</strong>
+              <small>
+                {s.booked} booked · {s.attended} attended
+              </small>
+            </button>
+            <button onClick={() => showList("No sale")}>
+              <span>Without a sale</span>
+              <strong>{s.without}</strong>
+              <small>
+                {s.views["No sale"].length}{" "}
+                {s.views["No sale"].length === 1 ? "call" : "calls"} to review
+              </small>
+            </button>
+            <div>
+              <span>Conversion</span>
+              <strong
+                className={
+                  low ? "sd-low" : s.rate.value !== null ? "sd-good" : ""
+                }
               >
-                {rep}{" "}
-                <span>
-                  {rate.n}/{rate.d}
-                </span>
-              </button>
-            );
-          })}
-          <div className="sd-qual">
-            {s.qualified.d ? (
-              <>
-                Qualified conversion <b>{fractions(s.qualified)}</b>
-              </>
-            ) : null}
+                {pct(s.rate.value)}
+              </strong>
+              <small>
+                {s.rate.n} / {s.rate.d} · 50% target
+              </small>
+            </div>
+            <div>
+              <span>Est. pickup</span>
+              <strong>{pct(s.pickup.value)}</strong>
+              <small>
+                {s.pickup.n} / {s.pickup.d} outbound dials
+              </small>
+            </div>
           </div>
-        </div>
-        {(s.later > 0 || s.other > 0) && (
-          <p className="sd-adjustment">
-            {s.paid - s.later} paid by the end of the period + {s.later} paid
-            afterwards = {s.paid} paid to date.
-            {s.other > 0
-              ? " " +
-                s.other +
-                " more paid with another or unidentified booker."
-              : ""}
-          </p>
-        )}
-      </section>
+          <div
+            className="sd-reps"
+            role="group"
+            aria-label="Paid bookings by rep"
+          >
+            {(["Team", ...reports.map((r) => r.rep)] as const).map((rep) => {
+              const rate =
+                rep === "Team"
+                  ? summarise(reports, "Team").rate
+                  : reports.find((r) => r.rep === rep)!.stats.all;
+              return (
+                <button
+                  key={rep}
+                  aria-pressed={scope === rep}
+                  onClick={() => setScope(rep)}
+                >
+                  {rep}{" "}
+                  <span>
+                    {rate.n}/{rate.d}
+                  </span>
+                </button>
+              );
+            })}
+            <div className="sd-qual">
+              {s.qualified.d ? (
+                <>
+                  Qualified conversion <b>{fractions(s.qualified)}</b>
+                </>
+              ) : null}
+            </div>
+          </div>
+          {(s.later > 0 || s.other > 0) && (
+            <p className="sd-adjustment">
+              {s.paid - s.later} paid by the end of the period + {s.later} paid
+              afterwards = {s.paid} paid to date.
+              {s.other > 0
+                ? " " +
+                  s.other +
+                  " more paid with another or unidentified booker."
+                : ""}
+            </p>
+          )}
+        </section>
+      )}
 
-      {s.without > 0 && (
+      {callList && s.without > 0 && (
         <div className="sd-priorities">
           {s.overdue.length > 0 && (
             <button
@@ -443,8 +546,10 @@ function Board({
           )}
         </div>
       )}
-      {filter.biz === "hair" && (
+      {hair && !callList && (
         <DailyCoach
+          details={page === "Details"}
+          showCalls={() => showList("No sale")}
           calls={s.calls}
           open={review}
           player={(x) => (
@@ -463,186 +568,194 @@ function Board({
           )}
         />
       )}
-      {selected.map(
-        (r) =>
-          r.focus &&
-          r.progress && (
-            <div key={r.rep} className="sd-coaching">
-              <b>
-                {r.rep} · {r.focus.skill}
-              </b>{" "}
-              {r.focus.note}
-              <button onClick={() => change("After coaching")}>
-                {r.progress.repeated ? "Missed twice · " : ""}Applied on{" "}
-                {fractions(r.progress)} assessed calls · {r.progress.excluded}{" "}
-                excluded <ChevronRight size={14} />
-              </button>
-            </div>
-          ),
-      )}
-
-      <section className="sd-panel sd-queue" aria-label="Call review">
-        <div className="sd-queue-top">
-          <h2>Call review</h2>
-          <div className="sd-tabs">
-            {(Object.keys(s.views) as View[]).map((v) =>
-              v === "After coaching" && !s.views[v].length ? null : (
-                <button
-                  key={v}
-                  aria-pressed={view === v}
-                  onClick={() => change(v)}
-                >
-                  {v} <span>{s.views[v].length}</span>
+      {details &&
+        selected.map(
+          (r) =>
+            r.focus &&
+            r.progress && (
+              <div key={r.rep} className="sd-coaching">
+                <b>
+                  {r.rep} · {r.focus.skill}
+                </b>{" "}
+                {r.focus.note}
+                <button onClick={() => showList("After coaching")}>
+                  {r.progress.repeated ? "Missed twice · " : ""}Applied on{" "}
+                  {fractions(r.progress)} assessed calls · {r.progress.excluded}{" "}
+                  excluded <ChevronRight size={14} />
                 </button>
-              ),
-            )}
-          </div>
-          <div className="sd-filter">
-            {view === "No sale" && (
-              <select
-                value={category}
-                aria-label="Filter by reason or outcome"
-                onChange={(e) => change("No sale", e.target.value)}
-              >
-                <option value="">All reasons</option>
-                {callbackFilters
-                  .filter((x) => s.views["No sale"].some((c) => c.label === x))
-                  .map((x) => (
-                    <option key={x}>{x}</option>
-                  ))}
-                {s.topics.map((t) => (
-                  <option key={t.label} value={t.label}>
-                    {t.label} ({t.count})
-                  </option>
-                ))}
-              </select>
-            )}
-            <select
-              aria-label="Sort calls"
-              value={order}
-              onChange={(e) => sort(e.target.value)}
-            >
-              <option>Priority</option>
-              <option>Newest</option>
-              <option>Longest</option>
-            </select>
-          </div>
-        </div>
-        {category && (
-          <div className="sd-active">
-            {category} · {list.length} {list.length === 1 ? "call" : "calls"}{" "}
-            <button onClick={() => change("No sale")}>
-              Clear filter <X size={12} />
-            </button>
-          </div>
+              </div>
+            ),
         )}
-        {list.length > 0 ? (
-          <>
-            <div className="sd-row sd-legend" aria-hidden="true">
-              <span>Enquiry / Rep</span>
-              <span>Call</span>
-              <span>
-                {filter.biz === "hair" && view === "No sale"
-                  ? "Why it stopped"
-                  : "What came up"}
-              </span>
-              <span>Current outcome</span>
-              <span>Recording</span>
+
+      {callList && (
+        <section className="sd-panel sd-queue" aria-label="Call review">
+          <div className="sd-queue-top">
+            <h2>Call review</h2>
+            <div className="sd-tabs">
+              {(Object.keys(s.views) as View[]).map((v) =>
+                v === "After coaching" && !s.views[v].length ? null : (
+                  <button
+                    key={v}
+                    aria-pressed={view === v}
+                    onClick={() => change(v)}
+                  >
+                    {v} <span>{s.views[v].length}</span>
+                  </button>
+                ),
+              )}
             </div>
-            {list.slice(0, limit).map((c) => (
-              <CallRow
-                key={c.id}
-                c={c}
-                repeat={s.repeats.get(c.lead)!}
-                review={review}
-                hair={filter.biz === "hair"}
-                multi={filter.days > 1}
-              />
-            ))}
-            {list.length > limit && (
-              <button className="sd-more" onClick={() => more((n) => n + 30)}>
-                Show more calls · {limit} of {list.length}
-              </button>
-            )}
-          </>
-        ) : (
-          <div className="sd-empty">
-            {!s.calls.length
-              ? "No sales conversations of two minutes or more in this period."
-              : view === "No sale" && !category
-                ? "Every enquiry has a paid booking."
-                : "No calls match this filter."}
-            {s.calls.length > 0 && (
-              <button onClick={() => change("All calls")}>
-                View all calls
-              </button>
-            )}
+            <div className="sd-filter">
+              {view === "No sale" && (
+                <select
+                  value={category}
+                  aria-label="Filter by reason or outcome"
+                  onChange={(e) => change("No sale", e.target.value)}
+                >
+                  <option value="">All reasons</option>
+                  {callbackFilters
+                    .filter((x) =>
+                      s.views["No sale"].some((c) => c.label === x),
+                    )
+                    .map((x) => (
+                      <option key={x}>{x}</option>
+                    ))}
+                  {s.topics.map((t) => (
+                    <option key={t.label} value={t.label}>
+                      {t.label} ({t.count})
+                    </option>
+                  ))}
+                </select>
+              )}
+              <select
+                aria-label="Sort calls"
+                value={order}
+                onChange={(e) => sort(e.target.value)}
+              >
+                <option>Priority</option>
+                <option>Newest</option>
+                <option>Longest</option>
+              </select>
+            </div>
           </div>
-        )}
-      </section>
-      <details className="sd-panel sd-method">
-        <summary>How the numbers work · Calling times and ad sources</summary>
-        <p>
-          Each enquiry counts once per business in the team total. The list
-          shows connected sales calls{" "}
-          {filter.biz === "hair"
-            ? "over two minutes up to a paid booking"
-            : "of at least two minutes up to the first booking or deposit"}
-          , including repeats. Known voicemail and failed calls are excluded.
-        </p>
-        <p>
-          Conversion = enquiries with both a booking and a deposit to date ÷
-          enquiries with a conversation. Team results include shared enquiries
-          once. Each rep gets credit only for first bookings in their name.
-          Qualification requires owner confirmation. A dash means no
-          denominator.
-        </p>
-        <p>
-          Pickup is an estimate based on outbound calls marked connected or
-          lasting at least 15 seconds, excluding known failures and voicemail. A
-          machine can still answer. AI reviews use redacted Hair transcripts
-          over two minutes. Speaker labels marked * are inferred. A coach’s read
-          is an interpretation. Check the recording for exact words. Each daily
-          draft counts each enquiry once per skill. The 50% goal rounds up.
-          Scenarios describe what it would have taken that day. They include
-          closed enquiries for coaching only. Current contact preferences and
-          agreed times take priority. Follow-up counts include short calls by
-          any rep. Only recognised delivered text templates linked to the
-          enquiry are flagged.
-        </p>
-        {selected.map((r) => (
-          <details key={r.rep}>
-            <summary>
-              {r.rep} · {r.stats.unreached} enquiries without a pickup ·{" "}
-              {r.stats.failed} failed dials
-            </summary>
-            <p>
-              {r.stats.booked} booked · {r.stats.paid} paid · {r.stats.attended}{" "}
-              attended · {r.stats.unattributed} unidentified bookers ·
-              Qualification unknown for {r.stats.unknown}
-            </p>
-            <ProcessCheck filter={{ ...filter, rep: r.rep }} />
-            <div className="my-3 grid grid-cols-2 gap-2 md:grid-cols-3">
-              {r.stats.hours.map((h) => (
-                <div key={h.from}>
-                  {h.from}–{h.to} h · {fractions(h.rate)}
+          {category && (
+            <div className="sd-active">
+              {category} · {list.length} {list.length === 1 ? "call" : "calls"}{" "}
+              <button onClick={() => change("No sale")}>
+                Clear filter <X size={12} />
+              </button>
+            </div>
+          )}
+          {list.length > 0 ? (
+            <>
+              <div className="sd-row sd-legend" aria-hidden="true">
+                <span>Enquiry / Rep</span>
+                <span>Call</span>
+                <span>
+                  {filter.biz === "hair" && view === "No sale"
+                    ? "Why it stopped"
+                    : "What came up"}
+                </span>
+                <span>Current outcome</span>
+                <span>Recording</span>
+              </div>
+              {list.slice(0, limit).map((c) => (
+                <CallRow
+                  key={c.id}
+                  c={c}
+                  repeat={s.repeats.get(c.lead)!}
+                  review={review}
+                  hair={filter.biz === "hair"}
+                  multi={filter.days > 1}
+                />
+              ))}
+              {list.length > limit && (
+                <button className="sd-more" onClick={() => more((n) => n + 30)}>
+                  Show more calls · {limit} of {list.length}
+                </button>
+              )}
+            </>
+          ) : (
+            <div className="sd-empty">
+              {!s.calls.length
+                ? "No sales conversations of two minutes or more in this period."
+                : view === "No sale" && !category
+                  ? "Every enquiry has a paid booking."
+                  : "No calls match this filter."}
+              {s.calls.length > 0 && (
+                <button onClick={() => change("All calls")}>
+                  View all calls
+                </button>
+              )}
+            </div>
+          )}
+        </section>
+      )}
+      {details && (
+        <details className="sd-panel sd-method">
+          <summary>How the numbers work · Calling times and ad sources</summary>
+          <p>
+            Each enquiry counts once per business in the team total. The list
+            shows connected sales calls{" "}
+            {filter.biz === "hair"
+              ? "over two minutes up to a paid booking"
+              : "of at least two minutes up to the first booking or deposit"}
+            , including repeats. Known voicemail and failed calls are excluded.
+          </p>
+          <p>
+            Conversion = enquiries with both a booking and a deposit to date ÷
+            enquiries with a conversation. Team results include shared enquiries
+            once. Each rep gets credit only for first bookings in their name.
+            Qualification requires owner confirmation. A dash means no
+            denominator.
+          </p>
+          <p>
+            Pickup is an estimate based on outbound calls marked connected or
+            lasting at least 15 seconds, excluding known failures and voicemail.
+            A machine can still answer. AI reviews use redacted Hair transcripts
+            over two minutes. Speaker labels marked * are inferred. A coach’s
+            read is an interpretation. Check the recording for exact words. Each
+            daily draft counts each enquiry once per skill. The 50% goal rounds
+            up. Scenarios describe what it would have taken that day. They
+            include closed enquiries for coaching only. Current contact
+            preferences and agreed times take priority. Follow-up counts include
+            short calls by any rep. Only recognised delivered text templates
+            linked to the enquiry are flagged.
+          </p>
+          {selected.map((r) => (
+            <details key={r.rep}>
+              <summary>
+                {r.rep} · {r.stats.unreached} enquiries without a pickup ·{" "}
+                {r.stats.failed} failed dials
+              </summary>
+              <p>
+                {r.stats.booked} booked · {r.stats.paid} paid ·{" "}
+                {r.stats.attended} attended · {r.stats.unattributed}{" "}
+                unidentified bookers · Qualification unknown for{" "}
+                {r.stats.unknown}
+              </p>
+              <ProcessCheck filter={{ ...filter, rep: r.rep }} />
+              <div className="my-3 grid grid-cols-2 gap-2 md:grid-cols-3">
+                {r.stats.hours.map((h) => (
+                  <div key={h.from}>
+                    {h.from}–{h.to} h · {fractions(h.rate)}
+                  </div>
+                ))}
+              </div>
+              {r.ads.map((a) => (
+                <div
+                  className="flex flex-wrap justify-between gap-2 border-t py-1"
+                  key={a.source}
+                >
+                  <span className="break-all">{a.source}</span>
+                  <span>
+                    {a.unreached} / {a.leads} enquiries unreached
+                  </span>
                 </div>
               ))}
-            </div>
-            {r.ads.map((a) => (
-              <div
-                className="flex flex-wrap justify-between gap-2 border-t py-1"
-                key={a.source}
-              >
-                <span className="break-all">{a.source}</span>
-                <span>
-                  {a.unreached} / {a.leads} enquiries unreached
-                </span>
-              </div>
-            ))}
-          </details>
-        ))}
-      </details>
+            </details>
+          ))}
+        </details>
+      )}
 
       <Sheet
         open={!!item}
@@ -741,12 +854,6 @@ function CallRow({
                   ? "Reason unconfirmed"
                   : (c.assessment?.result?.observed ?? "Review in progress"))}
             </strong>
-            {c.script?.read?.practice && (
-              <small>
-                {c.script.read.practice.stage} ·{" "}
-                {c.script.read.practice.observation}
-              </small>
-            )}
           </>
         ) : c.assessment?.result ? (
           <>

@@ -162,11 +162,20 @@ test("private owner flow starts on yesterday, includes closed calls, filters, an
     id = OWNER;
     await render();
     expect(requests).toEqual(["hair/true/paid"]);
+    expect(rows()).toHaveLength(0);
+    expect(host.querySelectorAll(".sd-results button")).toHaveLength(3);
+    expect(host.querySelector(".sd-equation")).toBeNull();
+    expect(host.querySelector(".sd-message")).toBeNull();
+    await click(".sd-note-action");
+    expect(host.textContent).toContain(
+      "Bec, 3 calls with 3 people. 1/3 booked and paid.",
+    );
+    await click(".sd-nav button:nth-child(3)");
+    expect(host.querySelector(".sd-method")).not.toBeNull();
+    await click(".sd-nav button:first-child");
+    await click(".sd-block-title button");
     expect(rows()).toHaveLength(2);
     expect(rows()[0]).toContain("The caller wanted to think about it");
-    expect(host.textContent).toContain(
-      "Bec, 3 calls with 3 people. 1/3 booked and paid with you.",
-    );
     expect(host.textContent).not.toContain("I need to think about it.");
     expect(rows()[1]).toContain("Closed");
     await click(".sd-urgent");
@@ -358,17 +367,52 @@ test("the owner can change the six-sale scenario, open a specific pause and see 
     },
   })) as unknown as import("./summary").Entry[];
   try {
-    await act(async () =>
-      root.render(
-        <DailyCoach
-          calls={calls}
-          open={(id) => (selected = id)}
-          player={() => null}
-        />,
-      ),
+    const show = (details: boolean) =>
+      act(async () =>
+        root.render(
+          <DailyCoach
+            calls={calls}
+            open={(id) => {
+              selected = id;
+            }}
+            player={() => null}
+            details={details}
+          />,
+        ),
+      );
+    await show(false);
+    expect(host.querySelector(".sd-target")).toBeNull();
+    expect(host.querySelector(".sd-pause")).toBeNull();
+    expect(host.querySelector(".sd-drill")).toBeNull();
+    expect(host.querySelector(".sd-message")).toBeNull();
+    expect(host.querySelector(".sd-focus h2")).not.toBeNull();
+    expect(host.querySelector(".sd-plan")?.textContent).toContain(
+      "12 without a sale",
     );
-    expect(host.textContent).toContain("6 more paid bookings");
+    await act(async () =>
+      host
+        .querySelector<HTMLButtonElement>(
+          '[aria-label="4 Interrupted or busy"]',
+        )!
+        .click(),
+    );
     expect(host.querySelectorAll(".sd-pause")).toHaveLength(4);
+    await act(async () =>
+      host.querySelector<HTMLButtonElement>(".sd-pause")!.click(),
+    );
+    expect(selected).toBe("7");
+    await act(async () =>
+      host.querySelector<HTMLButtonElement>('[aria-label="2 Price"]')!.click(),
+    );
+    expect(host.querySelectorAll(".sd-drill .sd-person")).toHaveLength(2);
+    expect(host.querySelectorAll(".sd-pause")).toHaveLength(0);
+    await act(async () =>
+      host.querySelector<HTMLButtonElement>(".sd-note-action")!.click(),
+    );
+    expect(host.querySelectorAll(".sd-message li")).toHaveLength(2);
+    await show(true);
+    expect(host.textContent).toContain("6 more paid bookings");
+    expect(host.querySelector(".sd-plan .sd-reason")).toBeNull();
     expect(host.querySelector(".sd-equation strong")?.textContent).toBe(
       "3 of 4",
     );
@@ -387,15 +431,6 @@ test("the owner can change the six-sale scenario, open a specific pause and see 
     expect(host.querySelector(".sd-equation")?.textContent).toContain(
       "2 still short",
     );
-    await act(async () =>
-      host.querySelector<HTMLButtonElement>(".sd-pause")!.click(),
-    );
-    expect(selected).toBe("7");
-    await act(async () =>
-      host.querySelector<HTMLButtonElement>('[aria-label="2 Price"]')!.click(),
-    );
-    expect(host.querySelectorAll(".sd-drill .sd-person")).toHaveLength(2);
-    expect(host.querySelectorAll(".sd-message li").length).toBeGreaterThan(2);
   } finally {
     await act(async () => root.unmount());
     host.remove();
