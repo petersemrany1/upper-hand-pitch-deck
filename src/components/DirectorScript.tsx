@@ -169,6 +169,10 @@ export function DailyCoach({
             <p>
               One count per unsold enquiry. Reconnected calls are combined. Only
               assessable steps count. Select a step to check the calls.
+              {day.wording > 0 &&
+                " " +
+                  day.wording +
+                  " older or incomplete reviews use wording matches. Check the exchange before judging a missed step."}
             </p>
             {scores.map((s) => (
               <details key={s.name}>
@@ -176,13 +180,20 @@ export function DailyCoach({
                   {s.name}{" "}
                   <b>
                     {s.total
-                      ? s.done.length + " / " + s.total + " heard"
+                      ? s.done.length +
+                        " / " +
+                        s.total +
+                        (day.wording ? " matched" : " heard")
                       : "Not assessed"}
                   </b>
                 </summary>
                 {s.missed.length > 0 && (
                   <>
-                    <small>Not heard in the available transcript</small>
+                    <small>
+                      {day.wording
+                        ? "No wording match"
+                        : "Not heard in the available transcript"}
+                    </small>
                     {s.missed.map(inspect)}
                   </>
                 )}
@@ -245,6 +256,11 @@ export function CallScript({
   return (
     <div className="sd-script">
       <div className="sd-conclusion">
+        {p?.wording && (
+          <small className="sd-source">
+            Wording check · Verify the exchange
+          </small>
+        )}
         <h2>
           {read?.decision ??
             (pending ? "Review in progress" : "Reason unconfirmed")}
@@ -299,7 +315,9 @@ export function CallScript({
                   {p.marks[k] > 0
                     ? "See words ›"
                     : p.marks[k] === 0
-                      ? "Not heard"
+                      ? p.wording
+                        ? "No match"
+                        : "Not heard"
                       : "Not assessed"}
                 </b>
               </button>

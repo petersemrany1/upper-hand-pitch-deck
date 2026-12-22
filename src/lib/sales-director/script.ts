@@ -41,7 +41,7 @@ export type Script = ScriptBrief & { lines: Line[]; dual: boolean };
 export function passage(lines: Line[], anchor: number) {
   const i = Math.max(0, Math.min(anchor, lines.length - 1));
   let from = Math.max(0, i - 2),
-    to = Math.min(lines.length, i + 4);
+    to = Math.min(lines.length, i + 6);
   while (
     from > 0 &&
     i - from < 5 &&

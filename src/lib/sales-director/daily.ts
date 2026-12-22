@@ -39,6 +39,7 @@ export const stages = [
   "Unclear",
 ] as const;
 export type Practice = {
+  wording?: boolean;
   bucket: Bucket;
   stage: (typeof stages)[number];
   // One-based evidence pointers. 0 = not heard, -1 = not assessable.
@@ -147,6 +148,9 @@ export function coachingDays<T extends DailyCall>(calls: T[]) {
         return scores.reverse().find((n) => n >= 0) ?? -1;
       return Math.max(...scores);
     }
+    const wording = scored.filter(
+      (c) => c.script?.read?.practice?.wording,
+    ).length;
     const scores = checks.map(([name, items]) => {
       const eligible = scored.filter((c) =>
         items.every((k) => mark(c, k) >= 0),
@@ -244,27 +248,29 @@ export function coachingDays<T extends DailyCall>(calls: T[]) {
     const asked = assessed.filter((c) => mark(c, "why") > 0).length;
     const reflections = opportunities.filter((c) => mark(c, "reflect") >= 0);
     const reflected = reflections.filter((c) => mark(c, "reflect") > 0).length;
-    const strength = [
-      assessed.length
-        ? "You asked why now on " + asked + "/" + assessed.length + "."
-        : "",
-      reflections.length
-        ? "You reflected their goal and checked it on " +
-          reflected +
-          "/" +
-          reflections.length +
-          "."
-        : "",
-      future.length
-        ? "You personalised the audiobook moment on " +
-          linked +
-          "/" +
-          future.length +
-          " where it applied."
-        : "",
-    ]
-      .filter(Boolean)
-      .join(" ");
+    const strength = wording
+      ? ""
+      : [
+          assessed.length
+            ? "You asked why now on " + asked + "/" + assessed.length + "."
+            : "",
+          reflections.length
+            ? "You reflected their goal and checked it on " +
+              reflected +
+              "/" +
+              reflections.length +
+              "."
+            : "",
+          future.length
+            ? "You personalised the audiobook moment on " +
+              linked +
+              "/" +
+              future.length +
+              " where it applied."
+            : "",
+        ]
+          .filter(Boolean)
+          .join(" ");
     const open = scores[0];
     const openingGap = opening
       .map((k) => ({
@@ -273,7 +279,7 @@ export function coachingDays<T extends DailyCall>(calls: T[]) {
       }))
       .sort((a, b) => b.n - a.n)[0];
     const opener =
-      open.total && openingGap.n >= 2
+      !wording && open.total && openingGap.n >= 2
         ? "In " +
           openingGap.n +
           "/" +
@@ -301,7 +307,10 @@ export function coachingDays<T extends DailyCall>(calls: T[]) {
         ? "Tomorrow, take their answer one question deeper. Then play it back and ask if you got it right."
         : "Tomorrow, give their answer one more question before you move on.";
     const positive =
-      asked > 0 && asked === assessed.length && reflected < reflections.length
+      !wording &&
+      asked > 0 &&
+      asked === assessed.length &&
+      reflected < reflections.length
         ? "You’re getting them talking. "
         : "";
     const message = [
@@ -335,6 +344,7 @@ export function coachingDays<T extends DailyCall>(calls: T[]) {
       peer,
       message,
       scored,
+      wording,
     };
   });
 }

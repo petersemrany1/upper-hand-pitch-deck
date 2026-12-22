@@ -1,3 +1,4 @@
+import { withProcess } from "./process.server";
 import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { supabaseAdmin as db } from "@/integrations/supabase/client.server";
@@ -14,11 +15,11 @@ export async function summaries(
 ) {
   const out = new Map<string, ScriptBrief & { lead: string }>();
   const ids = [...snippets.keys()];
-  for (let i = 0; i < ids.length; i += 70) {
+  for (let i = 0; i < ids.length; i += 30) {
     const { data, error } = await table()
-      .select("call_id,lead_id,source_hash,state,result")
+      .select("call_id,lead_id,source_hash,state,result,turns")
       .eq("rep_id", rep)
-      .in("call_id", ids.slice(i, i + 70));
+      .in("call_id", ids.slice(i, i + 30));
     if (error) throw Error();
     for (const r of data ?? []) {
       if (
@@ -29,7 +30,7 @@ export async function summaries(
       out.set(r.call_id, {
         lead: r.lead_id,
         state: r.state,
-        read: r.state === "ready" ? r.result : null,
+        read: r.state === "ready" ? withProcess(r.result, r.turns ?? []) : null,
       });
     }
   }
@@ -56,7 +57,7 @@ export async function scriptFor(
     };
   return {
     state: r.state,
-    read: r.state === "ready" ? r.result : null,
+    read: r.state === "ready" ? withProcess(r.result, r.turns ?? []) : null,
     lines: r.turns?.length ? r.turns : safeLines(text),
     dual: r.mode === "dual",
   };
@@ -84,7 +85,9 @@ export async function consumeScript(ticket: string, upgrade = false) {
   )
     return;
   const save = async (values: Record<string, unknown>) => {
-    if (upgrade && !values.result) return;
+    if (upgrade && !values.result && !values.failure) return;
+    if (upgrade && values.failure)
+      values = { failure: "practice_" + values.failure };
     const { error } = await table()
       .update(values)
       .eq("call_id", job.call_id)
@@ -153,11 +156,12 @@ export async function consumeScript(ticket: string, upgrade = false) {
       upgrade ? job.result : undefined,
     );
     if (upgrade) {
-      if (!a.read.practice) return;
+      if (!a.read.practice) return await save({ failure: "unverified" });
       const previous = { ...job.result };
       delete previous.daily;
       return await save({
         result: { ...previous, practice: a.read.practice },
+        failure: null,
         input_tokens: (job.input_tokens ?? 0) + a.input_tokens,
         output_tokens: (job.output_tokens ?? 0) + a.output_tokens,
         updated_at: new Date().toISOString(),

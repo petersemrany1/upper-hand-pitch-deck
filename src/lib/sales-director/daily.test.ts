@@ -150,3 +150,58 @@ test("review verifies early words separately, discards unsupported marks and kee
       .practice,
   ).toBeUndefined();
 });
+import { withProcess } from "./process.server";
+test("older reviews keep their decision and show the verified earlier cue without making up a missing step", () => {
+  const lines = safeLines(
+    "Hi from Hair Transplant Group. I saw your Facebook enquiry. How can I help? What's got you looking into it now? I miss how I used to look. Which areas? That is outside my budget.",
+  );
+  lines[4] = { ...lines[4], source: "channel", who: "caller" };
+  const r = {
+    ...read,
+    anchor: 6,
+    decision: "The caller said it was outside their budget.",
+  };
+  const result = withProcess(r, lines);
+  expect(result.anchor).toBe(6);
+  expect(result.practice).toMatchObject({
+    early: 5,
+    wording: true,
+    bucket: "price",
+    marks: { why: 4, future: -1 },
+  });
+  expect(withProcess(result, lines)).toBe(result);
+  expect(withProcess(r, [])).toBe(r);
+  expect(
+    withProcess(
+      { ...r, decision: "The caller was driving and had to go." },
+      lines,
+    ).practice?.bucket,
+  ).toBe("timing");
+});
+test("earlier coach accepts a unique intact clause, rejects made-up script lines", () => {
+  const text = [
+    "Can I ask what made you look into it today?",
+    "I only want to see whether it is worthwhile.",
+    "I am still comparing.",
+  ];
+  const raw = {
+    ...read,
+    ...call(1, "comparing").script.read.practice,
+    anchor: 3,
+    early: 1,
+    earlyEvidence: "want to see whether it is worthwhile",
+    invite: 1,
+    impact: 2,
+    future: 18,
+  };
+  expect(
+    combine(safeLines(text.join(" ")), raw, text).read.practice?.early,
+  ).toBe(2);
+  expect(
+    combine(
+      safeLines(text.join(" ")),
+      { ...raw, earlyEvidence: "I was comparing with another company" },
+      text,
+    ).read.practice,
+  ).toBeUndefined();
+});
