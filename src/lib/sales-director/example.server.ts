@@ -27,11 +27,11 @@ export function paidQuestions(text: string, names: string[]) {
         ? "priceWhy"
         : why
           ? "whyNow"
-          : /(?:how|what).{0,60}(?:photos|social settings|day to day|appearance|wear a hat|styling|feel about)/i.test(
+          : /(?:what|which|how).{0,40}(?:question|want|expect|learn|find out|clarify|know|help|hold you back).{0,45}(?:consult|appointment|deposit|specialist)|(?:consult|appointment|deposit).{0,24}(?:make sense|holding you back|work for you|questions)/i.test(
                 line,
               )
-            ? "impact"
-            : /(?:what|which).{0,46}(?:looking for|compare|important to you|hold(?:ing)? you back|hoping to|result)/i.test(
+            ? "consult"
+            : /(?:what|which).{0,40}(?:do you|are you|would you|you.re|is most|are the|are important|matters).{0,35}(?:looking for|compare|important to you|hold(?:ing)? you back|hoping to|achieve|like to see|want to see|result\b)/i.test(
                   line,
                 )
               ? "choice"
@@ -49,11 +49,11 @@ export function matchQuestion(
   if (!p) return;
   const skills =
     p.bucket === "price"
-      ? ["priceWhy", "whyNow"]
+      ? ["priceWhy"]
       : p.bucket === "comparing" || p.bucket === "outcome"
-        ? ["choice", "impact"]
+        ? ["choice"]
         : p.bucket === "value"
-          ? ["choice"]
+          ? ["consult"]
           : [];
   for (const skill of skills) {
     const match = examples.find(

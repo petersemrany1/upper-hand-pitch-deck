@@ -40,8 +40,9 @@ function FundingNote() {
         specialist, and a quote or invoice. Borrowed amounts have extra rules.
       </p>
       <p>
-        If they want information, refer them to their doctor and the ATO. Never
-        promise access.
+        The ATO charges no application processing fee. A registered tax agent
+        may charge separately for help. Verify any quoted fee and who charges
+        it. Refer eligibility questions to the ATO and the caller’s doctor.
       </p>
       <a
         href={
@@ -240,6 +241,20 @@ export function CallScript({
   const [full, expand] = useState(false);
   const { read, lines } = script;
   const p = read?.practice;
+  const superLine = lines.findIndex((l) =>
+    /\bsuper(?:annuation)?\b/i.test(l.text),
+  );
+  const feeLine =
+    superLine < 0
+      ? -1
+      : lines.findIndex(
+          (l, i) =>
+            i >= superLine &&
+            i <= superLine + 15 &&
+            /fee to apply|application fee|fee for (?:the )?application|charge.{0,22}apply/i.test(
+              l.text,
+            ),
+        );
   const [at, change] = useState<number>();
   const earlier = p && p.early - 1;
   const anchor = at ?? earlier ?? read?.anchor ?? 0;
@@ -282,6 +297,21 @@ export function CallScript({
           </p>
         )}
       </div>
+      {feeLine >= 0 && (
+        <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm">
+          <strong>Check the super fee</strong>
+          <p>
+            The ATO processes applications free. Check who quoted the fee and
+            what it covers before coaching the rep.
+          </p>
+          <button
+            className="font-semibold underline"
+            onClick={() => point(feeLine)}
+          >
+            See the fee exchange
+          </button>
+        </div>
+      )}
       {p && read && (
         <>
           <div className="sd-pivot">
@@ -333,19 +363,22 @@ export function CallScript({
         <div>
           <div className="sd-dialogue-head">
             <h3>
-              {full
-                ? "Full transcript"
-                : p
-                  ? decision
-                    ? "The decision"
-                    : anchor === earlier
-                      ? "What happened"
-                      : steps[
-                          keys.find((k) => p.marks[k] === anchor + 1) ?? "intro"
-                        ]
-                  : read
-                    ? "The exchange"
-                    : "Transcript"}
+              {anchor === feeLine && !full
+                ? "Super fee"
+                : full
+                  ? "Full transcript"
+                  : p
+                    ? decision
+                      ? "The decision"
+                      : anchor === earlier
+                        ? "What happened"
+                        : steps[
+                            keys.find((k) => p.marks[k] === anchor + 1) ??
+                              "intro"
+                          ]
+                    : read
+                      ? "The exchange"
+                      : "Transcript"}
             </h3>
             {!full && timed && recorded && (
               <button onClick={() => seek(Math.max(0, timed.at! - 3))}>
@@ -407,7 +440,7 @@ export function CallScript({
       ) : (
         <p>No transcript available for this call.</p>
       )}
-      {read && (
+      {read && (!p || anchor === earlier || decision) && (
         <div className="sd-practise">
           <h3>{p && !decision ? "What to practise" : "Next call"}</h3>
           {(!p || decision) && (
@@ -419,7 +452,8 @@ export function CallScript({
           <blockquote>“{p && !decision ? p.question : read.say}”</blockquote>
         </div>
       )}
-      {(p?.bucket === "funding" ||
+      {(superLine >= 0 ||
+        p?.bucket === "funding" ||
         p?.bucket === "price" ||
         read?.focus === "Payment options") && <FundingNote />}
     </div>

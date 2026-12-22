@@ -205,3 +205,14 @@ test("earlier coach accepts a unique intact clause, rejects made-up script lines
     ).read.practice,
   ).toBeUndefined();
 });
+
+test("generic result claims are never recommended as consult or price examples", () => {
+  const words =
+    "Yeah, so the, I mean, the back and sides are what your results come down to, right?";
+  expect(paidQuestions(words, [])).toEqual([]);
+  expect(
+    matchQuestion(call(1, "value").script.read.practice, "Bec", "a", [
+      { ...example, skill: "choice" },
+    ]),
+  ).toBeUndefined();
+});
