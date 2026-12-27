@@ -3560,6 +3560,13 @@ export type Database = {
             referencedRelation: "legal_firm_appointments"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "legal_appointment_attendance_appointment_id_fkey"
+            columns: ["appointment_id"]
+            isOneToOne: true
+            referencedRelation: "legal_partner_visits"
+            referencedColumns: ["id"]
+          },
         ]
       }
       legal_appointment_attendance_events: {
@@ -3597,6 +3604,13 @@ export type Database = {
             columns: ["appointment_id"]
             isOneToOne: false
             referencedRelation: "legal_firm_appointments"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "legal_appointment_attendance_events_appointment_id_fkey"
+            columns: ["appointment_id"]
+            isOneToOne: false
+            referencedRelation: "legal_partner_visits"
             referencedColumns: ["id"]
           },
         ]
@@ -3656,6 +3670,13 @@ export type Database = {
             referencedRelation: "legal_firm_appointments"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "legal_appointment_reminder_jobs_appointment_id_fkey"
+            columns: ["appointment_id"]
+            isOneToOne: false
+            referencedRelation: "legal_partner_visits"
+            referencedColumns: ["id"]
+          },
         ]
       }
       legal_appointment_reminders: {
@@ -3693,6 +3714,13 @@ export type Database = {
             columns: ["appointment_id"]
             isOneToOne: false
             referencedRelation: "legal_firm_appointments"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "legal_appointment_reminders_appointment_id_fkey"
+            columns: ["appointment_id"]
+            isOneToOne: false
+            referencedRelation: "legal_partner_visits"
             referencedColumns: ["id"]
           },
         ]
@@ -4038,6 +4066,13 @@ export type Database = {
             columns: ["firm_id"]
             isOneToOne: false
             referencedRelation: "legal_firms"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "legal_client_leads_firm_id_fkey"
+            columns: ["firm_id"]
+            isOneToOne: false
+            referencedRelation: "legal_partner_firms"
             referencedColumns: ["id"]
           },
           {
@@ -4687,10 +4722,24 @@ export type Database = {
             referencedColumns: ["id"]
           },
           {
+            foreignKeyName: "legal_firm_appointment_notes_appointment_id_fkey"
+            columns: ["appointment_id"]
+            isOneToOne: false
+            referencedRelation: "legal_partner_visits"
+            referencedColumns: ["id"]
+          },
+          {
             foreignKeyName: "legal_firm_appointment_notes_firm_id_fkey"
             columns: ["firm_id"]
             isOneToOne: false
             referencedRelation: "legal_firms"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "legal_firm_appointment_notes_firm_id_fkey"
+            columns: ["firm_id"]
+            isOneToOne: false
+            referencedRelation: "legal_partner_firms"
             referencedColumns: ["id"]
           },
         ]
@@ -4858,6 +4907,13 @@ export type Database = {
             referencedColumns: ["id"]
           },
           {
+            foreignKeyName: "legal_firm_appointments_firm_id_fkey"
+            columns: ["firm_id"]
+            isOneToOne: false
+            referencedRelation: "legal_partner_firms"
+            referencedColumns: ["id"]
+          },
+          {
             foreignKeyName: "legal_firm_appointments_lawyer_id_fkey"
             columns: ["lawyer_id"]
             isOneToOne: false
@@ -4879,10 +4935,24 @@ export type Database = {
             referencedColumns: ["id"]
           },
           {
+            foreignKeyName: "legal_firm_appointments_offer_pack_id_fkey"
+            columns: ["offer_pack_id"]
+            isOneToOne: false
+            referencedRelation: "legal_partner_credits"
+            referencedColumns: ["id"]
+          },
+          {
             foreignKeyName: "legal_firm_appointments_rebooked_from_fkey"
             columns: ["rebooked_from"]
             isOneToOne: false
             referencedRelation: "legal_firm_appointments"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "legal_firm_appointments_rebooked_from_fkey"
+            columns: ["rebooked_from"]
+            isOneToOne: false
+            referencedRelation: "legal_partner_visits"
             referencedColumns: ["id"]
           },
         ]
@@ -4925,6 +4995,13 @@ export type Database = {
             columns: ["firm_id"]
             isOneToOne: false
             referencedRelation: "legal_firms"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "legal_firm_availability_firm_id_fkey"
+            columns: ["firm_id"]
+            isOneToOne: false
+            referencedRelation: "legal_partner_firms"
             referencedColumns: ["id"]
           },
         ]
@@ -4991,6 +5068,13 @@ export type Database = {
             columns: ["firm_id"]
             isOneToOne: false
             referencedRelation: "legal_firms"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "legal_firm_blocked_slots_firm_id_fkey"
+            columns: ["firm_id"]
+            isOneToOne: false
+            referencedRelation: "legal_partner_firms"
             referencedColumns: ["id"]
           },
         ]
@@ -5098,6 +5182,13 @@ export type Database = {
             columns: ["firm_id"]
             isOneToOne: false
             referencedRelation: "legal_firms"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "legal_firm_calendar_history_firm_id_fkey"
+            columns: ["firm_id"]
+            isOneToOne: false
+            referencedRelation: "legal_partner_firms"
             referencedColumns: ["id"]
           },
         ]
@@ -5359,6 +5450,13 @@ export type Database = {
             referencedRelation: "legal_firms"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "legal_firm_contracts_firm_id_fkey"
+            columns: ["firm_id"]
+            isOneToOne: false
+            referencedRelation: "legal_partner_firms"
+            referencedColumns: ["id"]
+          },
         ]
       }
       legal_firm_final_videos: {
@@ -5606,6 +5704,13 @@ export type Database = {
             referencedRelation: "legal_firms"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "legal_firm_lawyers_firm_id_fkey"
+            columns: ["firm_id"]
+            isOneToOne: false
+            referencedRelation: "legal_partner_firms"
+            referencedColumns: ["id"]
+          },
         ]
       }
       legal_firm_locations: {
@@ -5658,6 +5763,13 @@ export type Database = {
             columns: ["firm_id"]
             isOneToOne: false
             referencedRelation: "legal_firms"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "legal_firm_locations_firm_id_fkey"
+            columns: ["firm_id"]
+            isOneToOne: false
+            referencedRelation: "legal_partner_firms"
             referencedColumns: ["id"]
           },
         ]
@@ -6220,10 +6332,24 @@ export type Database = {
             referencedColumns: ["id"]
           },
           {
+            foreignKeyName: "legal_firm_pack_orders_firm_id_fkey"
+            columns: ["firm_id"]
+            isOneToOne: false
+            referencedRelation: "legal_partner_firms"
+            referencedColumns: ["id"]
+          },
+          {
             foreignKeyName: "legal_firm_pack_orders_pack_id_fkey"
             columns: ["pack_id"]
             isOneToOne: true
             referencedRelation: "legal_firm_packs"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "legal_firm_pack_orders_pack_id_fkey"
+            columns: ["pack_id"]
+            isOneToOne: true
+            referencedRelation: "legal_partner_credits"
             referencedColumns: ["id"]
           },
         ]
@@ -6281,6 +6407,13 @@ export type Database = {
             referencedColumns: ["id"]
           },
           {
+            foreignKeyName: "legal_firm_packs_firm_id_fkey"
+            columns: ["firm_id"]
+            isOneToOne: false
+            referencedRelation: "legal_partner_firms"
+            referencedColumns: ["id"]
+          },
+          {
             foreignKeyName: "legal_firm_packs_offer_id_fkey"
             columns: ["offer_id"]
             isOneToOne: true
@@ -6335,6 +6468,13 @@ export type Database = {
             referencedRelation: "legal_firms"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "legal_firm_pipeline_portals_firm_id_fkey"
+            columns: ["firm_id"]
+            isOneToOne: false
+            referencedRelation: "legal_partner_firms"
+            referencedColumns: ["id"]
+          },
         ]
       }
       legal_firm_portal_users: {
@@ -6363,6 +6503,13 @@ export type Database = {
             columns: ["firm_id"]
             isOneToOne: false
             referencedRelation: "legal_firms"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "legal_firm_portal_users_firm_id_fkey"
+            columns: ["firm_id"]
+            isOneToOne: false
+            referencedRelation: "legal_partner_firms"
             referencedColumns: ["id"]
           },
         ]
@@ -6502,6 +6649,13 @@ export type Database = {
             referencedRelation: "legal_firms"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "legal_firm_profile_sections_firm_id_fkey"
+            columns: ["firm_id"]
+            isOneToOne: false
+            referencedRelation: "legal_partner_firms"
+            referencedColumns: ["id"]
+          },
         ]
       }
       legal_firm_public_holidays: {
@@ -6564,6 +6718,13 @@ export type Database = {
             columns: ["firm_id"]
             isOneToOne: true
             referencedRelation: "legal_firms"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "legal_firm_reminder_settings_firm_id_fkey"
+            columns: ["firm_id"]
+            isOneToOne: true
+            referencedRelation: "legal_partner_firms"
             referencedColumns: ["id"]
           },
         ]
@@ -6689,6 +6850,13 @@ export type Database = {
             columns: ["firm_id"]
             isOneToOne: false
             referencedRelation: "legal_firms"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "legal_firm_trading_hours_firm_id_fkey"
+            columns: ["firm_id"]
+            isOneToOne: false
+            referencedRelation: "legal_partner_firms"
             referencedColumns: ["id"]
           },
         ]
@@ -7255,6 +7423,40 @@ export type Database = {
           sort_order?: number
         }
         Relationships: []
+      }
+      legal_partner_mail_routes: {
+        Row: {
+          firm_id: string
+          routes: NonNullable<Json>
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          firm_id: string
+          routes: NonNullable<Json>
+          updated_at?: string
+        }
+        Update: {
+          firm_id?: string
+          routes?: NonNullable<Json>
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "legal_partner_mail_routes_firm_id_fkey"
+            columns: ["firm_id"]
+            isOneToOne: true
+            referencedRelation: "legal_firms"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "legal_partner_mail_routes_firm_id_fkey"
+            columns: ["firm_id"]
+            isOneToOne: true
+            referencedRelation: "legal_partner_firms"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       legal_phone_numbers: {
         Row: {
@@ -8377,6 +8579,13 @@ export type Database = {
             columns: ["appointment_id"]
             isOneToOne: false
             referencedRelation: "legal_firm_appointments"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "legal_support_dispatches_appointment_id_fkey"
+            columns: ["appointment_id"]
+            isOneToOne: false
+            referencedRelation: "legal_partner_visits"
             referencedColumns: ["id"]
           },
         ]
@@ -10035,6 +10244,60 @@ export type Database = {
         }
         Relationships: []
       }
+      sales_director_hair_reviews: {
+        Row: {
+          attempts: number
+          call_id: string
+          input_tokens: number | null
+          lead_id: string
+          output_tokens: number | null
+          rep_id: string
+          result: Json | null
+          source_hash: string | null
+          state: string
+          ticket: string | null
+          updated_at: string
+          version: number
+        }
+        ComputedFields: never
+        Insert: {
+          attempts?: number
+          call_id: string
+          input_tokens?: number | null
+          lead_id: string
+          output_tokens?: number | null
+          rep_id: string
+          result?: Json | null
+          source_hash?: string | null
+          state?: string
+          ticket?: string | null
+          updated_at?: string
+          version?: number
+        }
+        Update: {
+          attempts?: number
+          call_id?: string
+          input_tokens?: number | null
+          lead_id?: string
+          output_tokens?: number | null
+          rep_id?: string
+          result?: Json | null
+          source_hash?: string | null
+          state?: string
+          ticket?: string | null
+          updated_at?: string
+          version?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "sales_director_hair_reviews_call_id_fkey"
+            columns: ["call_id"]
+            isOneToOne: true
+            referencedRelation: "call_records"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       sales_director_reviews: {
         Row: {
           action: string
@@ -10071,6 +10334,69 @@ export type Database = {
           skill?: string
         }
         Relationships: []
+      }
+      sales_director_scripts: {
+        Row: {
+          attempts: number
+          call_id: string
+          failure: string | null
+          input_tokens: number | null
+          lead_id: string
+          mode: string | null
+          output_tokens: number | null
+          rep_id: string
+          result: Json | null
+          seconds: number | null
+          source_hash: string | null
+          state: string
+          ticket: string | null
+          turns: Json | null
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          attempts?: number
+          call_id: string
+          failure?: string | null
+          input_tokens?: number | null
+          lead_id: string
+          mode?: string | null
+          output_tokens?: number | null
+          rep_id: string
+          result?: Json | null
+          seconds?: number | null
+          source_hash?: string | null
+          state?: string
+          ticket?: string | null
+          turns?: Json | null
+          updated_at?: string
+        }
+        Update: {
+          attempts?: number
+          call_id?: string
+          failure?: string | null
+          input_tokens?: number | null
+          lead_id?: string
+          mode?: string | null
+          output_tokens?: number | null
+          rep_id?: string
+          result?: Json | null
+          seconds?: number | null
+          source_hash?: string | null
+          state?: string
+          ticket?: string | null
+          turns?: Json | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "sales_director_scripts_call_id_fkey"
+            columns: ["call_id"]
+            isOneToOne: true
+            referencedRelation: "call_records"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       sales_reps: {
         Row: {
@@ -10931,6 +11257,246 @@ export type Database = {
           },
         ]
       }
+      legal_partner_blocks: {
+        Row: {
+          created_at: string | null
+          date: string | null
+          end_time: string | null
+          excluded_dates: string[] | null
+          firm_id: string | null
+          id: string | null
+          is_recurring: boolean | null
+          recur_day_of_month: number | null
+          recur_day_of_week: number | null
+          recur_days_of_week: number[] | null
+          recur_nth_week: number | null
+          recur_pattern: string | null
+          recur_until: string | null
+          start_time: string | null
+          updated_at: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string | null
+          date?: string | null
+          end_time?: string | null
+          excluded_dates?: string[] | null
+          firm_id?: string | null
+          id?: string | null
+          is_recurring?: boolean | null
+          recur_day_of_month?: number | null
+          recur_day_of_week?: number | null
+          recur_days_of_week?: number[] | null
+          recur_nth_week?: number | null
+          recur_pattern?: string | null
+          recur_until?: string | null
+          start_time?: string | null
+          updated_at?: string | null
+        }
+        Update: {
+          created_at?: string | null
+          date?: string | null
+          end_time?: string | null
+          excluded_dates?: string[] | null
+          firm_id?: string | null
+          id?: string | null
+          is_recurring?: boolean | null
+          recur_day_of_month?: number | null
+          recur_day_of_week?: number | null
+          recur_days_of_week?: number[] | null
+          recur_nth_week?: number | null
+          recur_pattern?: string | null
+          recur_until?: string | null
+          start_time?: string | null
+          updated_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "legal_firm_blocked_slots_firm_id_fkey"
+            columns: ["firm_id"]
+            isOneToOne: false
+            referencedRelation: "legal_firms"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "legal_firm_blocked_slots_firm_id_fkey"
+            columns: ["firm_id"]
+            isOneToOne: false
+            referencedRelation: "legal_partner_firms"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      legal_partner_credits: {
+        Row: {
+          firm_id: string | null
+          id: string | null
+          on_hold: boolean | null
+          pack_size: number | null
+          purchased_at: string | null
+          status: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          firm_id?: string | null
+          id?: string | null
+          on_hold?: boolean | null
+          pack_size?: number | null
+          purchased_at?: string | null
+          status?: string | null
+        }
+        Update: {
+          firm_id?: string | null
+          id?: string | null
+          on_hold?: boolean | null
+          pack_size?: number | null
+          purchased_at?: string | null
+          status?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "legal_firm_packs_firm_id_fkey"
+            columns: ["firm_id"]
+            isOneToOne: false
+            referencedRelation: "legal_firms"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "legal_firm_packs_firm_id_fkey"
+            columns: ["firm_id"]
+            isOneToOne: false
+            referencedRelation: "legal_partner_firms"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      legal_partner_firms: {
+        Row: {
+          alerts: Json | null
+          firm_name: string | null
+          id: string | null
+          starts_on: string | null
+          state: string | null
+          threshold: number | null
+        }
+        ComputedFields: never
+        Insert: {
+          alerts?: never
+          firm_name?: string | null
+          id?: string | null
+          starts_on?: never
+          state?: string | null
+          threshold?: never
+        }
+        Update: {
+          alerts?: never
+          firm_name?: string | null
+          id?: string | null
+          starts_on?: never
+          state?: string | null
+          threshold?: never
+        }
+        Relationships: []
+      }
+      legal_partner_visits: {
+        Row: {
+          appointment_date: string | null
+          appointment_time: string | null
+          client_email: string | null
+          client_name: string | null
+          client_phone: string | null
+          conflict_status: string | null
+          consult_mode: string | null
+          consult_summary: string | null
+          consultation_duration_minutes: number | null
+          ex_partner_name: string | null
+          firm_id: string | null
+          id: string | null
+          lead_id: string | null
+          location_address: string | null
+          location_id: string | null
+          location_name: string | null
+          location_nearby_landmarks: string | null
+          location_parking_info: string | null
+          outcome: string | null
+          status: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          appointment_date?: string | null
+          appointment_time?: string | null
+          client_email?: string | null
+          client_name?: string | null
+          client_phone?: string | null
+          conflict_status?: string | null
+          consult_mode?: string | null
+          consult_summary?: string | null
+          consultation_duration_minutes?: number | null
+          ex_partner_name?: string | null
+          firm_id?: string | null
+          id?: string | null
+          lead_id?: string | null
+          location_address?: string | null
+          location_id?: string | null
+          location_name?: string | null
+          location_nearby_landmarks?: string | null
+          location_parking_info?: string | null
+          outcome?: string | null
+          status?: string | null
+        }
+        Update: {
+          appointment_date?: string | null
+          appointment_time?: string | null
+          client_email?: string | null
+          client_name?: string | null
+          client_phone?: string | null
+          conflict_status?: string | null
+          consult_mode?: string | null
+          consult_summary?: string | null
+          consultation_duration_minutes?: number | null
+          ex_partner_name?: string | null
+          firm_id?: string | null
+          id?: string | null
+          lead_id?: string | null
+          location_address?: string | null
+          location_id?: string | null
+          location_name?: string | null
+          location_nearby_landmarks?: string | null
+          location_parking_info?: string | null
+          outcome?: string | null
+          status?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "legal_appointment_office_belongs_to_firm"
+            columns: ["firm_id", "location_id"]
+            isOneToOne: false
+            referencedRelation: "legal_firm_locations"
+            referencedColumns: ["firm_id", "id"]
+          },
+          {
+            foreignKeyName: "legal_firm_appointments_firm_id_fkey"
+            columns: ["firm_id"]
+            isOneToOne: false
+            referencedRelation: "legal_firms"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "legal_firm_appointments_firm_id_fkey"
+            columns: ["firm_id"]
+            isOneToOne: false
+            referencedRelation: "legal_partner_firms"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "legal_firm_appointments_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "legal_client_leads"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       norwood_preview_comparison: {
         Row: {
           ai_confidence: string | null
@@ -11581,6 +12147,9 @@ export type Database = {
         Args: { p_category: string; p_id: string; p_reason: string }
         Returns: undefined
       }
+      flp_ack_test_alert: { Args: { p_lease: string }; Returns: undefined }
+      flp_claim_test_alert: { Args: Record<PropertyKey, never>; Returns: Json }
+      flp_test_device: { Args: { p_token: string }; Returns: undefined }
       get_booking_reschedule: { Args: { p_id: string }; Returns: Json }
       get_clinic_calendar_history: {
         Args: {
@@ -11678,6 +12247,7 @@ export type Database = {
         }
         Returns: boolean
       }
+      legal_begin_portal_view: { Args: { p_firm: string }; Returns: boolean }
       legal_caller_id_for: {
         Args: { p_count?: boolean; p_exclude?: string; p_phone: string }
         Returns: string
@@ -11853,6 +12423,10 @@ export type Database = {
       }
       legal_is_firm_user_for: { Args: { _firm_id: string }; Returns: boolean }
       legal_is_phone_suppressed: { Args: { p: string }; Returns: boolean }
+      legal_is_portal_owner: {
+        Args: Record<PropertyKey, never>
+        Returns: boolean
+      }
       legal_is_sales_only_user: {
         Args: Record<PropertyKey, never>
         Returns: boolean
@@ -11908,6 +12482,15 @@ export type Database = {
       legal_normalize_phone: { Args: { p: string }; Returns: string }
       legal_order_firm_pack: {
         Args: { p_firm: string; p_quantity: number; p_request: string }
+        Returns: Json
+      }
+      legal_owner_workspace: {
+        Args: {
+          p_firm: string
+          p_handle: string
+          p_operation: string
+          p_visit: string
+        }
         Returns: Json
       }
       legal_portal_leaderboard_source: {
@@ -12441,6 +13024,21 @@ export type Database = {
         }
       }
       peter_rep_id: { Args: Record<PropertyKey, never>; Returns: string }
+      prominent_calendar: {
+        Args: {
+          p_action?: string
+          p_date?: string
+          p_end?: number
+          p_id?: string
+          p_month?: string
+          p_start?: number
+          p_version?: string
+        }
+        Returns: Json
+      }
+      prominent_firm_desk: { Args: { p_request: Json }; Returns: Json }
+      prominent_owner_portals: { Args: { p_request: Json }; Returns: Json }
+      prominent_trial_sync: { Args: { p_next?: Json }; Returns: Json }
       queue_crm_call_push: {
         Args: { p_business: string; p_sid: string; p_users: string[] }
         Returns: undefined
