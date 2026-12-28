@@ -25,7 +25,7 @@ export function Score({ t, big = false, label }: { t: Tally; big?: boolean; labe
       <span className="at-score-label">{label}</span>
       <b className={s === null ? "" : s >= GOAL ? "good" : "bad"}>{percent(s)}</b>
       <div className="at-bar" role="img" aria-label={`${percent(s)} showed, goal ${GOAL}%`}><i className={s !== null && s >= GOAL ? "good" : ""} style={{ width: `${s ?? 0}%` }} /><em style={{ left: `${GOAL}%` }} /></div>
-      <small>{t.showed} showed out of {t.showed + t.noshow + t.cancelled} with a result</small>
+      <small>{t.showed} of {t.showed + t.noshow + t.cancelled} people</small>
     </div>
   );
 }
@@ -50,33 +50,39 @@ export function ResultsTab({ business, today }: { business: Biz | "both"; today:
   return (
     <div className="at-results">
       <div className="at-month">
-        <button type="button" className="at-btn" aria-label="Previous month" onClick={() => { setMonth(shift(month, -1)); setPicked(null); }}><ChevronLeft size={15} /></button>
+        <button type="button" aria-label="Previous month" onClick={() => { setMonth(shift(month, -1)); setPicked(null); }}><ChevronLeft size={15} /></button>
         <h2>{monthWords(month)}</h2>
-        <button type="button" className="at-btn" aria-label="Next month" disabled={month >= current} onClick={() => { setMonth(shift(month, 1)); setPicked(null); }}><ChevronRight size={15} /></button>
+        <button type="button" aria-label="Next month" disabled={month >= current} onClick={() => { setMonth(shift(month, 1)); setPicked(null); }}><ChevronRight size={15} /></button>
       </div>
-      {q.isError ? <div className="at-box" role="alert">{errorText(q.error)} <button type="button" className="at-link" onClick={() => void q.refetch()}>Try again</button></div>
-        : !q.data ? <div className="at-box at-muted" role="status">Counting visits, texts and calls…</div> : <>
-          <section className="at-box at-scores">
-            <Score big t={t} label={`Showed up. Goal ${GOAL}%`} />
+      {q.isError ? <div className="at-notice" role="alert">{errorText(q.error)} <button type="button" className="at-link" onClick={() => void q.refetch()}>Try again</button></div>
+        : !q.data ? <div className="at-notice at-muted" role="status">Counting visits, texts and calls…</div> : <>
+          <section className="at-hero">
+            <Score big t={t} label="Showed up" />
+            <p className="at-room">{month === current ? roomWords(t) : t.unmarked ? `${people(t.unmarked)} still not marked, so this can change.` : "Every visit this month has a result."}</p>
             {business === "both" && <div className="at-split"><Score t={tally(rows.filter((v) => v.business === "hair"))} label="Hair" /><Score t={tally(rows.filter((v) => v.business === "legal"))} label="Legal" /></div>}
-            <p className="at-room">{month === current ? roomWords(t) : t.unmarked ? `${people(t.unmarked)} still not marked, so this score can change.` : "Every visit this month has a result."}</p>
-            <p className="at-muted">Cancelled counts against the score. A moved visit counts on its new date. Not marked yet doesn&apos;t count until it&apos;s marked.</p>
           </section>
-          <div className="at-tiles">{tiles.map(([label, n, test]) => <button type="button" key={label} aria-pressed={picked?.title === label} onClick={() => show(label, test)}><b>{n}</b><span>{label}</span></button>)}</div>
-          <section className="at-box">
+          <section>
             <h3>Are the texts working?</h3>
             <p className="at-verdict">{textVerdict(rows)}</p>
-            {t.noshow > 0 && <p>Of {people(t.noshow)} who didn&apos;t show, {yesGone} had said yes by text and {silent} never answered a text or a call.</p>}
+            {t.noshow > 0 && <p className="at-muted">Of {people(t.noshow)} who didn&apos;t show, {yesGone} had said yes by text and {silent} never answered a text or a call.</p>}
+          </section>
+          <section>
+            <h3>Everyone booked this month</h3>
+            <div className="at-tiles">{tiles.map(([label, n, test]) => <button type="button" key={label} aria-pressed={picked?.title === label} onClick={() => show(label, test)}><b>{n}</b><span>{label}</span></button>)}</div>
+            {picked && <><h3 className="at-picked">{picked.title}</h3><PeopleList rows={rows.filter(picked.test)} today={today} /></>}
+          </section>
+          <details className="at-extra"><summary>See more numbers</summary>
+            <h3>Show rate by what they told us</h3>
             <div className="at-table"><table>
               <thead><tr><th>What they told us</th><th>People</th><th>Showed</th><th>Didn&apos;t show</th><th>Cancelled</th><th>Show rate</th></tr></thead>
               <tbody>{said.map(({ s, t: x }) => <tr key={s}><td>{SAID_LABEL[s]}</td><td>{x.booked}</td><td>{x.showed}</td><td>{x.noshow ? <button type="button" className="at-link" onClick={() => show(`${SAID_LABEL[s]}, didn't show`, missed(s))}>{x.noshow}</button> : 0}</td><td>{x.cancelled}</td><td><b>{percent(score(x))}</b></td></tr>)}</tbody>
             </table></div>
-          </section>
-          {picked && <section className="at-box"><h3>{picked.title}</h3><PeopleList rows={rows.filter(picked.test)} today={today} /></section>}
-          <section className="at-box at-two">
-            <div><h3>Calls and saves this month</h3><p>{q.data.calls.made} calls made, {q.data.calls.answered} answered.</p><p>{people(q.data.saved.rebooked)} who missed a visit booked again. {q.data.saved.showed} of them showed.</p><p className="at-muted">Hair and Legal together.</p></div>
-            <div><h3>Last six months</h3><table><tbody>{q.data.trend.map((m) => <tr key={m.month}><td>{monthWords(m.month, true)}</td><td><b className={m.score === null ? "" : m.score >= GOAL ? "good" : "bad"}>{percent(m.score)}</b></td><td>{m.tally.showed} of {m.tally.showed + m.tally.noshow + m.tally.cancelled}</td></tr>)}</tbody></table><p className="at-muted">Hair and Legal together.</p></div>
-          </section>
+            <h3>Calls this month, Hair and Legal</h3>
+            <p>{q.data.calls.made} made, {q.data.calls.answered} answered. {people(q.data.saved.rebooked)} who missed a visit booked again, and {q.data.saved.showed} of them showed.</p>
+            <h3>Last six months, Hair and Legal</h3>
+            <table><tbody>{q.data.trend.map((m) => <tr key={m.month}><td>{monthWords(m.month, true)}</td><td><b className={m.score === null ? "" : m.score >= GOAL ? "good" : "bad"}>{percent(m.score)}</b></td><td>{m.tally.showed} of {m.tally.showed + m.tally.noshow + m.tally.cancelled}</td></tr>)}</tbody></table>
+            <p className="at-muted">Cancelled counts against the score. A moved visit counts on its new date. Not marked yet doesn&apos;t count until it&apos;s marked.</p>
+          </details>
         </>}
     </div>
   );

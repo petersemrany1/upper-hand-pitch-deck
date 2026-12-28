@@ -17,3 +17,4 @@ export const stamp = (at: string) => new Date(at).toLocaleString("en-AU", { time
 export function BizChip({ business }: { business: Biz }) {
   return <span className={`at-chip at-${business}`}>{business === "hair" ? "Hair" : "Legal"}</span>;
 }
+export const last9 = (p: string | null | undefined) => (p ?? "").replace(/\D/g, "").slice(-9);

@@ -1,0 +1,179 @@
+import { useEffect, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import { CalendarClock, Check, Clock, Mic, MicOff, Phone, PhoneMissed, PhoneOff, X } from "lucide-react";
+import { toast } from "sonner";
+import { BookingRescheduleDialog } from "@/components/BookingRescheduleDialog";
+import type { useTwilioDevice } from "@/hooks/useTwilioDevice";
+import type { CallResult } from "@/lib/attendance/actions.server";
+import type { Desk, DeskRow } from "@/lib/attendance/desk.server";
+import { beginCall, finishMove, getClient, saveCallResult, saveHairRebook, textBooking } from "@/lib/attendance/desk.functions";
+import { answers, brief, callbackChoices, firstName, script, type AnswerId } from "@/lib/attendance/flow";
+import { missedTexts, quickTexts } from "@/lib/attendance/messages";
+import { localInstant } from "@/legal/lib/appointment-reminders";
+import { APP_TIMEZONE } from "@/lib/timezone";
+import { BizChip, errorText, last9, phoneWords } from "./bits";
+import { CancelDialog, LegalTimeDialog } from "./Dialogs";
+import { More } from "./More";
+
+export type Device = ReturnType<typeof useTwilioDevice>;
+export const onCall = (d: Pick<Device, "status">) => d.status === "connecting" || d.status === "in-call";
+type Step = { at: "before" } | { at: "call" } | { at: "later" } | { at: "text" } | { at: "done"; title: string; note: string };
+const ICON: Record<AnswerId, typeof Check> = { confirmed: Check, again: Check, move: CalendarClock, cancel: X, declined: X, callback: Clock, no_answer: PhoneMissed };
+
+/** One person, one step at a time: who and why, what to say, what they said, done. */
+export function Person({ row, desk, device, onNext, onSkip, onChanged }: { row: DeskRow; desk: Desk; device: Device; onNext(): void; onSkip(): void; onChanged(): void }) {
+  const load = useServerFn(getClient), begin = useServerFn(beginCall), save = useServerFn(saveCallResult), send = useServerFn(textBooking), moved = useServerFn(finishMove), rebook = useServerFn(saveHairRebook);
+  const ref = { business: row.business, id: row.appointmentId };
+  const client = useQuery({ queryKey: ["attendance", "client", row.business, row.appointmentId], queryFn: () => load({ data: ref }), refetchInterval: 30_000 });
+  const [step, setStep] = useState<Step>({ at: "before" });
+  const [busy, setBusy] = useState(false);
+  const [more, setMore] = useState(false);
+  const [dialog, setDialog] = useState<"move" | "cancel" | null>(null);
+  const [own, setOwn] = useState("");
+  const heading = useRef<HTMLHeadingElement>(null);
+  const c = client.data, f = firstName(row.name), noshow = row.state === "noshow";
+  const side = row.business === "hair" ? "clinic" : "firm";
+  const live = onCall(device) && last9(device.activePhone) === last9(row.phone);
+  const elsewhere = onCall(device) && !live;
+  const noLine = !desk.me.line && !desk.me.admin;
+  const b = brief(row, desk.today);
+  // Picking up their call-back starts the same steps as ringing them.
+  useEffect(() => { if (live) setStep((s) => (s.at === "before" ? { at: "call" } : s)); }, [live]);
+  useEffect(() => { heading.current?.focus({ preventScroll: true }); }, [step.at]);
+
+  const run = async (work: () => Promise<void>) => {
+    if (busy) return;
+    setBusy(true);
+    try { await work(); } catch (e) { toast.error(errorText(e)); } finally { setBusy(false); }
+  };
+  const call = () => run(async () => {
+    const { phone, leadId } = await begin({ data: ref });
+    await device.call(phone, leadId ? { leadId } : {});
+    onChanged();
+  });
+  const finish = (title: string, note: string) => { setDialog(null); setMore(false); setStep({ at: "done", title, note }); onChanged(); };
+  const result = (value: CallResult, title: string, note: string, extra: { byText?: boolean; callbackAt?: string } = {}) => run(async () => {
+    await save({ data: { ...ref, result: value, ...extra } });
+    finish(title, note);
+  });
+  const answer = (id: AnswerId) => {
+    if (id === "confirmed") return void result("confirmed", `${f} is coming`, "All saved.");
+    if (id === "declined") return void result("declined", "Saved", `We won't ring ${f} again.`);
+    if (id === "again") return finish(`Tell ${row.rep ?? "the sales team"}`, `Ask them to ring ${f} and book a new visit.`);
+    if (id === "move" || id === "cancel") return setDialog(id);
+    if (id === "callback") return setStep({ at: "later" });
+    void run(async () => { if (live) device.hangup(); await save({ data: { ...ref, result: "no_answer" } }); setStep({ at: "text" }); onChanged(); });
+  };
+  const text = (words: string, then: () => void) => run(async () => {
+    const sent = await send({ data: { ...ref, body: words } });
+    if (!sent.ok) { toast.error(sent.message); return; }
+    toast.success(sent.message);
+    onChanged();
+    then();
+  });
+  const later = (at: string, label: string) => void result("callback", "Call back saved", `${f} will come up again: ${label.charAt(0).toLowerCase()}${label.slice(1)}.`, { callbackAt: at });
+  const about = { business: row.business, name: row.name, place: row.place, date: row.date, time: row.time };
+  const follow = (noshow ? missedTexts(about) : quickTexts(about))[0]!.text;
+  const cantCall = noLine ? "Your phone number isn't set up yet. Ask Peter to add it." : elsewhere ? "Finish the call you're on first." : null;
+  const ready = device.status === "ready";
+  const callButton = (label: string, quiet = false) => <>
+    <button type="button" className={`at-big ${quiet ? "soft" : "go"}`} disabled={busy || !row.phone || !!cantCall || !ready} onClick={() => void call()}><Phone size={20} /> {label}</button>
+    {(cantCall || (!ready && !live)) && <p className="at-status">{cantCall ?? (device.status === "ringing-incoming" ? "Someone is ringing you. Answer at the top." : <>Getting your phone ready. <button type="button" className="at-link" onClick={() => device.retry()}>Try again</button></>)}</p>}
+  </>;
+
+  return (
+    <article className="at-person">
+      {live && <LiveBar device={device} name={f} />}
+      <div className="at-step" key={step.at}>
+      {step.at === "before" && <>
+        <BizChip business={row.business} />
+        <h2 ref={heading} tabIndex={-1}>{b.title}</h2>
+        <p className="at-why">{b.why}</p>
+        {b.quote && <blockquote className="at-bubble">{b.quote}</blockquote>}
+        {b.kind === "yes" ? <>
+          <button type="button" className="at-big go" disabled={busy} onClick={() => void result("confirmed", `${f} is coming`, "All saved.", { byText: true })}><Check size={20} /> Yes, they&apos;re coming</button>
+          {callButton("Not sure, call them", true)}
+        </> : b.kind === "unmarked" ? <>
+          <button type="button" className="at-big go" disabled={!c?.place.phone || !!cantCall || !ready || onCall(device)} onClick={() => void run(() => device.call(c!.place.phone!, {}))}><Phone size={20} /> Call the {side}</button>
+          <p className="at-status">{c ? `${c.place.name}, ${c.place.phone ? phoneWords(c.place.phone) : "no phone number saved"}` : "Finding their number…"}</p>
+          {onCall(device) && <button type="button" className="at-big stop" onClick={() => device.hangup()}><PhoneOff size={20} /> Hang up</button>}
+        </> : callButton(b.kind === "idle" ? `Call ${f} anyway` : `Call ${f}`, b.kind === "idle")}
+      </>}
+
+      {step.at === "call" && <>
+        <h2 ref={heading} tabIndex={-1}>{live ? "Say this" : "What happened?"}</h2>
+        {live && <div className="at-say">{script(row, desk.me.name).map((line) => <p key={line}>{line}</p>)}</div>}
+        <div className="at-answers" role="group" aria-label="What did they say?">
+          <h3>{live ? "Then tap what they say" : `Tap what ${f} said`}</h3>
+          {answers(row).map(({ id, label }) => { const Icon = ICON[id]; return <button type="button" key={id} className={id} disabled={busy || ((id === "move" || id === "cancel") && !c)} onClick={() => answer(id)}><Icon size={19} />{label}</button>; })}
+        </div>
+        {!live && callButton("Call again", true)}
+      </>}
+
+      {step.at === "later" && <>
+        <h2 ref={heading} tabIndex={-1}>When should we call {f}?</h2>
+        <div className="at-answers">
+          {callbackChoices(Date.now(), row.state === "upcoming" ? row.at : null).map((o) => <button type="button" key={o.label} disabled={busy} onClick={() => later(o.at, o.label)}><Clock size={19} />{o.label}</button>)}
+        </div>
+        <div className="at-own"><label>Another time (Sydney)<input type="datetime-local" value={own} onChange={(e) => setOwn(e.target.value)} /></label>
+          {own && <button type="button" className="at-big go" disabled={busy} onClick={() => { const [d, t] = own.split("T"); if (d && t) later(localInstant(d, t, APP_TIMEZONE).toISOString(), "At the time you picked"); }}>Save</button>}</div>
+        <button type="button" className="at-quiet" onClick={() => setStep({ at: "call" })}>Back</button>
+      </>}
+
+      {step.at === "text" && <>
+        <h2 ref={heading} tabIndex={-1}>{c?.noTexts ? "No answer. That's OK" : `Send ${f} this text`}</h2>
+        {c?.noTexts ? <><p className="at-why">They asked for no texts, so we&apos;ll just ring again.</p><button type="button" className="at-big go" onClick={onNext}>Next person</button></> : <>
+          <blockquote className="at-bubble out">{follow}</blockquote>
+          <button type="button" className="at-big go" disabled={busy || noLine} onClick={() => void text(follow, onNext)}>{busy ? "Sending…" : "Send and go to next person"}</button>
+          <button type="button" className="at-quiet" disabled={busy} onClick={onNext}>Don&apos;t send</button>
+        </>}
+      </>}
+
+      {step.at === "done" && <>
+        <span className="at-tick"><Check size={30} /></span>
+        <h2 ref={heading} tabIndex={-1}>{step.title}</h2>
+        <p className="at-why">{step.note}{live ? " Say goodbye, then hang up." : ""}</p>
+        <button type="button" className="at-big go" onClick={() => { if (live) device.hangup(); onNext(); }}>{live ? "Hang up and go to next person" : "Next person"}</button>
+      </>}
+
+      {(step.at === "before" || step.at === "call") && <footer className="at-foot">
+        {step.at === "before" && <button type="button" className="at-quiet" onClick={onSkip}>{b.kind === "call" || b.kind === "yes" ? "Skip for now" : "Next person"}</button>}
+        <button type="button" className="at-quiet" onClick={() => setMore(true)}>More about {f}</button>
+      </footer>}
+      </div>
+
+      {more && <More row={row} today={desk.today} client={c} error={client.isError ? client.error : null} busy={busy} canText={!noLine} onRetry={() => void client.refetch()} onClose={() => setMore(false)}
+        onText={(words, sent) => void text(words, sent)} onMove={() => { setMore(false); setDialog("move"); }} onCancel={() => { setMore(false); setDialog("cancel"); }}
+        onWrongNumber={() => void result("wrong_number", "Wrong number saved", `Ask ${row.rep ?? "the sales team"} for ${f}'s right number.`)} />}
+      {dialog === "move" && c && (row.business === "hair"
+        ? <BookingRescheduleDialog appointmentId={row.appointmentId} onClose={() => setDialog(null)} rebook={noshow ? (input) => rebook({ data: input }) : undefined}
+            onSaved={() => {
+              const done = () => finish("New time booked", `${f} gets a text and the clinic gets an email.`);
+              if (noshow) return done();
+              void moved({ data: ref }).catch((e) => toast.warning(`Moved, but not marked as coming: ${errorText(e)}`)).finally(done);
+            }} />
+        : <LegalTimeDialog row={row} today={desk.today} rebook={noshow} onClose={() => setDialog(null)} onSaved={() => finish("New time booked", `${f} gets a text and the firm gets an email.`)} />)}
+      {dialog === "cancel" && <CancelDialog row={row} today={desk.today} onClose={() => setDialog(null)} onSaved={() => finish("Visit cancelled", `${f} gets a text and the ${side} gets an email.`)} />}
+    </article>
+  );
+}
+
+function LiveBar({ device, name }: { device: Device; name: string }) {
+  const [, tick] = useState(0);
+  const [muted, setMuted] = useState(false);
+  const [keys, setKeys] = useState(false);
+  useEffect(() => { const t = window.setInterval(() => tick((n) => n + 1), 1000); return () => window.clearInterval(t); }, []);
+  const s = device.activeCallStartedAt ? Math.max(0, Math.floor((Date.now() - device.activeCallStartedAt) / 1000)) : 0;
+  return (
+    <div className="at-live">
+      <span className="at-pulse" aria-hidden="true" />
+      <b role="status">{device.status === "connecting" ? `Ringing ${name}…` : `Talking to ${name}`}</b>
+      {device.status === "in-call" && <time>{Math.floor(s / 60)}:{String(s % 60).padStart(2, "0")}</time>}
+      <button type="button" onClick={() => { device.mute(!muted); setMuted(!muted); }}>{muted ? <MicOff size={16} /> : <Mic size={16} />}{muted ? "Unmute" : "Mute"}</button>
+      <button type="button" aria-expanded={keys} onClick={() => setKeys(!keys)}>Keypad</button>
+      <button type="button" className="hang" onClick={() => device.hangup()}><PhoneOff size={16} />Hang up</button>
+      {keys && <div className="at-keys">{"123456789*0#".split("").map((k) => <button type="button" key={k} onClick={() => device.sendDtmf(k)}>{k}</button>)}</div>}
+    </div>
+  );
+}
