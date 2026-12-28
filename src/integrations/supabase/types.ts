@@ -12149,6 +12149,14 @@ export type Database = {
       }
       flp_ack_test_alert: { Args: { p_lease: string }; Returns: undefined }
       flp_claim_test_alert: { Args: Record<PropertyKey, never>; Returns: Json }
+      flp_pilot_device: {
+        Args: { p_channel: string; p_token: string }
+        Returns: undefined
+      }
+      flp_pilot_pickup: {
+        Args: { p_step: string; p_ticket: string }
+        Returns: Json
+      }
       flp_test_device: { Args: { p_token: string }; Returns: undefined }
       get_booking_reschedule: { Args: { p_id: string }; Returns: Json }
       get_clinic_calendar_history: {
@@ -12476,6 +12484,10 @@ export type Database = {
         }[]
       }
       legal_match_firm_application: {
+        Args: { p_phone: string }
+        Returns: string
+      }
+      legal_newest_firm_application: {
         Args: { p_phone: string }
         Returns: string
       }
