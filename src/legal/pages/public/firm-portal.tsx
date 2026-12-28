@@ -59,11 +59,15 @@ function FirmPortalPage() {
   const { role, user } = Route.useRouteContext();
   const search = Route.useSearch();
   if (!roleMayOpen(role, "/firm-portal")) return <p className="p-6">Firm portal access is required.</p>;
-  return role.isStaff && !role.isAdmin ? (
+  const page = role.isStaff && !role.isAdmin ? (
     <StaffFirmPortal role={role} />
   ) : (
     <ManagedFirmPortalPage key={JSON.stringify([user?.id, search.firmId, search.viewFirm])} />
   );
+  // A work account may be linked to a firm instead of a dashboard staff role.
+  // Only the server's app owner grant can replace its normal page.
+  if (role.isAdmin) return page;
+  return <OwnerFirmWorkspace key={user?.id} checkOnly>{() => page}</OwnerFirmWorkspace>;
 }
 
 function ManagedFirmPortalPage() {
