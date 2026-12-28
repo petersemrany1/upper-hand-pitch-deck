@@ -442,6 +442,13 @@
       "when": 1798427000000,
       "tag": "0062_newest_firm_card",
       "breakpoints": true
+    },
+    {
+      "idx": 63,
+      "version": "7",
+      "when": 1798430905096,
+      "tag": "0063_attendance_manager",
+      "breakpoints": true
     }
   ]
 }

@@ -732,6 +732,67 @@ export type Database = {
           },
         ]
       }
+      attendance_events: {
+        Row: {
+          actor_id: string | null
+          actor_name: string | null
+          appointment_date: string | null
+          appointment_id: string
+          appointment_time: string | null
+          business: string
+          call_sid: string | null
+          callback_at: string | null
+          created_at: string
+          detail: string | null
+          id: string
+          kind: string
+          lead_id: string | null
+          person_name: string | null
+          phone: string | null
+          place_id: string | null
+          said: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          actor_id?: string | null
+          actor_name?: string | null
+          appointment_date?: string | null
+          appointment_id: string
+          appointment_time?: string | null
+          business: string
+          call_sid?: string | null
+          callback_at?: string | null
+          created_at?: string
+          detail?: string | null
+          id?: string
+          kind: string
+          lead_id?: string | null
+          person_name?: string | null
+          phone?: string | null
+          place_id?: string | null
+          said?: string | null
+        }
+        Update: {
+          actor_id?: string | null
+          actor_name?: string | null
+          appointment_date?: string | null
+          appointment_id?: string
+          appointment_time?: string | null
+          business?: string
+          call_sid?: string | null
+          callback_at?: string | null
+          created_at?: string
+          detail?: string | null
+          id?: string
+          kind?: string
+          lead_id?: string | null
+          person_name?: string | null
+          phone?: string | null
+          place_id?: string | null
+          said?: string | null
+        }
+        Relationships: []
+      }
       calendar_history_start: {
         Row: {
           singleton: boolean
@@ -764,6 +825,7 @@ export type Database = {
           duration_seconds: number | null
           from_number: string | null
           id: string
+          is_attendance: boolean
           lead_id: string | null
           needs_review: boolean
           outcome: string | null
@@ -796,6 +858,7 @@ export type Database = {
           duration_seconds?: number | null
           from_number?: string | null
           id?: string
+          is_attendance?: boolean
           lead_id?: string | null
           needs_review?: boolean
           outcome?: string | null
@@ -827,6 +890,7 @@ export type Database = {
           duration_seconds?: number | null
           from_number?: string | null
           id?: string
+          is_attendance?: boolean
           lead_id?: string | null
           needs_review?: boolean
           outcome?: string | null
@@ -4784,6 +4848,7 @@ export type Database = {
           notes: string | null
           offer_pack_id: string | null
           outcome: string | null
+          rebooked_by_attendance: boolean
           rebooked_from: string | null
           refund_processed_at: string | null
           refund_status: string | null
@@ -4831,6 +4896,7 @@ export type Database = {
           notes?: string | null
           offer_pack_id?: string | null
           outcome?: string | null
+          rebooked_by_attendance?: boolean
           rebooked_from?: string | null
           refund_processed_at?: string | null
           refund_status?: string | null
@@ -4877,6 +4943,7 @@ export type Database = {
           notes?: string | null
           offer_pack_id?: string | null
           outcome?: string | null
+          rebooked_by_attendance?: boolean
           rebooked_from?: string | null
           refund_processed_at?: string | null
           refund_status?: string | null
@@ -11729,6 +11796,43 @@ export type Database = {
         }
         Returns: Json
       }
+      attendance_cancel_hair: {
+        Args: { p_date: string; p_id: string; p_time: string }
+        Returns: undefined
+      }
+      attendance_hair_said: { Args: { p_id: string }; Returns: string }
+      attendance_rebook_hair: {
+        Args: {
+          p_actor: string
+          p_date: string
+          p_email_body: string
+          p_email_subject: string
+          p_expected_email: string
+          p_id: string
+          p_phone: string
+          p_reason: string
+          p_request: string
+          p_sms: string
+          p_time: string
+          p_version: string
+        }
+        Returns: string
+      }
+      attendance_rebook_legal: {
+        Args: {
+          p_actor: string
+          p_actor_name: string
+          p_date: string
+          p_previous: string
+          p_reminders: Json
+          p_time: string
+        }
+        Returns: string
+      }
+      attendance_record_hair_call: {
+        Args: { p_id: string; p_result: string }
+        Returns: undefined
+      }
       booking_busy_times: {
         Args: { p_clinic: string }
         Returns: {
@@ -12181,6 +12285,7 @@ export type Database = {
       }
       has_sales_role: { Args: { _roles: string[] }; Returns: boolean }
       is_admin_user: { Args: Record<PropertyKey, never>; Returns: boolean }
+      is_attendance_line: { Args: { p_number: string }; Returns: boolean }
       is_clinic_setter_user: {
         Args: Record<PropertyKey, never>
         Returns: boolean
