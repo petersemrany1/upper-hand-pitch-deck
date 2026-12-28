@@ -1,11 +1,11 @@
 import { expect, test } from "bun:test";
 import type { DeskRow } from "./desk.server";
-import { answers, brief, callbackChoices, script } from "./flow";
-import { nextUp } from "@/components/attendance/CallsTab";
+import { answers, brief, callbackChoices, callTime, script } from "./flow";
+import { groupRows, nextUp } from "@/components/attendance/CallsTab";
 
 const row = (o: Partial<DeskRow> = {}) => ({
   key: "hair:1", business: "hair", appointmentId: "1", leadId: "l", name: "Sam Lee", phone: "0411111111", place: "Clinic", rep: "Nina", date: "2027-03-03", time: "10:00:00", zone: "Australia/Sydney",
-  at: Date.parse("2027-03-02T23:00:00Z"), state: "upcoming", said: "nothing", lastReply: null, list: "call", tries: 0, wrongNumber: false, textedYes: false,
+  at: Date.parse("2027-03-02T23:00:00Z"), state: "upcoming", said: "nothing", lastReply: null, list: "call", tries: 0, wrongNumber: false, textedYes: false, callbackAt: null,
   call: { reason: "due", callNow: true, triesToday: 0, note: "Hasn't said yes" }, ...o,
 }) as DeskRow;
 const because = (reason: string, callNow = true) => ({ reason, callNow, triesToday: 0, note: "" }) as DeskRow["call"];
@@ -36,10 +36,24 @@ test("call back times stay in work hours and before the visit", () => {
   expect(callbackChoices(friday430, null)).toEqual([{ label: "Monday at 9:30am", at: "2027-03-07T22:30:00.000Z" }, { label: "Monday at 3:00pm", at: "2027-03-08T04:00:00.000Z" }]);
   expect(callbackChoices(tuesday11, Date.parse("2027-03-02T23:00:00Z")).map((c) => c.label)).toEqual(["In one hour", "This afternoon at 3:00pm", "Tomorrow at 9:30am"]);
 });
+test("the list is about people coming up; missed visits wait at the bottom", () => {
+  const soon = Date.parse("2027-03-02T04:00:00Z");
+  const rows = [
+    row({ key: "due" }), row({ key: "tried", call: because("done_today", false) }), row({ key: "yes", list: "coming", said: "yes_text" }),
+    row({ key: "later", callbackAt: soon + 1, call: because("callback", false) }), row({ key: "now", callbackAt: soon, call: because("callback") }),
+    row({ key: "missed", state: "noshow", list: "noshow" }), row({ key: "missed-rang", state: "noshow", list: "noshow", call: because("rang_back") }),
+    row({ key: "unmarked", state: "unmarked", list: "unmarked" }),
+  ];
+  expect(groupRows(rows).map((g) => [g.title, g.rows.map((r) => r.key)])).toEqual([
+    ["Save these first", ["due", "tried", "missed-rang"]], ["Scheduled calls", ["now", "later"]], ["Coming up", ["yes"]], ["Missed their visit", ["missed"]],
+  ]);
+  expect(nextUp(rows, {}, 100).map((r) => r.key)).toEqual(["now", "due", "missed-rang"]);
+  expect(callTime(soon, soon - 3600_000)).toBe("Today 3:00pm");
+  expect(brief(row({ callbackAt: soon, call: because("callback", false) }), soon - 3600_000).why).toBe("Sam asked for a call today 3:00pm.");
+});
 test("done people don't come straight back", () => {
-  const rows = [row({ key: "a" }), row({ key: "b" }), row({ key: "c", state: "noshow", list: "noshow" })];
-  expect(nextUp(rows, {}, 100).map((r) => r.key)).toEqual(["a", "b", "c"]);
-  expect(nextUp(rows, { a: 150 }, 100).map((r) => r.key)).toEqual(["b", "c"]);
+  const rows = [row({ key: "a" }), row({ key: "b" })];
+  expect(nextUp(rows, { a: 150 }, 100).map((r) => r.key)).toEqual(["b"]);
   // They rang back later: a fresh list brings them up again.
   expect(nextUp(rows, { a: 150 }, 200).map((r) => r.key)).toContain("a");
 });

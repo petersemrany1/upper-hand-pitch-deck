@@ -39,13 +39,14 @@ test("a wrong number stops the calls until the number changes", () => {
   expect(row({ events })).toMatchObject({ wrongNumber: true, call: { callNow: false } });
   expect(row({ events, phone: "0422222222" })).toMatchObject({ wrongNumber: false, call: { callNow: true } });
 });
-test("no-shows are rung for two weeks, not if refunded, rebooked or declined", () => {
+test("no-shows stay in their folder four weeks, not if refunded, rebooked or declined", () => {
   const missed = { state: "noshow" as const, date: "2027-03-01", at: Date.parse("2027-02-28T23:00:00Z") };
   expect(row(missed)).toMatchObject({ list: "noshow", call: { callNow: true } });
   expect(row({ ...missed, refunded: true })).toBeNull();
   expect(row({ ...missed, superseded: true })).toBeNull();
   expect(row({ ...missed, events: [{ kind: "declined", ...at("2027-03-01T05:00:00Z") }] })).toBeNull();
-  expect(row({ ...missed, at: now - 15 * 86400_000 })).toBeNull();
+  expect(row({ ...missed, at: now - 21 * 86400_000 })).toMatchObject({ list: "noshow" });
+  expect(row({ ...missed, at: now - 29 * 86400_000 })).toBeNull();
 });
 test("a no-show marked before the day says so", () => {
   expect(row({ state: "noshow" })!.call).toMatchObject({ callNow: true, note: "Marked a no-show before the day. Ring and check" });
@@ -57,9 +58,16 @@ test("a cancelled person only shows if they get in touch afterwards", () => {
   expect(row({ ...gone, repliedAt: now - 7200_000 })).toBeNull();
   expect(row({ ...gone, repliedAt: now - 1000 })).toMatchObject({ list: "wrote_back" });
 });
-test("every person lands in exactly one group", () => {
+test("every person lands in one folder, and unmarked visits are left out", () => {
   const rows = [row(), row({ said: "yes_text" }), row({ state: "unmarked" }), row({ state: "noshow", at: now - 86400_000 }), row({ events: [{ kind: "wrong_number", phone: "0411111111", ...at("2027-03-01T22:00:00Z") }] })] as DeskRow[];
-  expect(groupRows(rows).map((g) => g.rows.length)).toEqual([1, 1, 1, 1, 1]);
+  expect(groupRows(rows).map((g) => g.rows.length)).toEqual([2, 0, 1, 1]);
+});
+test("a promised call carries its time until it is made", () => {
+  const promised = { kind: "callback", callback_at: new Date(now + 3600_000).toISOString(), created_at: new Date(now - 3600_000).toISOString() };
+  const r = row({ events: [promised] as Loaded["events"] })!;
+  expect(r).toMatchObject({ callbackAt: now + 3600_000, call: { reason: "callback", callNow: false } });
+  expect(groupRows([r])[1]!.rows).toHaveLength(1);
+  expect(row({ events: [promised, { kind: "called", created_at: new Date(now - 60_000).toISOString() }] as Loaded["events"] })!.callbackAt).toBeNull();
 });
 
 test("texts read naturally and Legal never names the kind of law", () => {

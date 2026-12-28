@@ -35,7 +35,9 @@
 .at-row[aria-current="true"] { background: #fff; box-shadow: 0 1px 3px rgb(20 24 32 / 12%); }
 .at-row b { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
 .at-row small { flex-basis: 100%; display: flex; justify-content: space-between; gap: 8px; font-size: 14px; color: var(--soft); }
-.at-row em { font-style: normal; font-weight: 600; color: var(--go); }
+.at-row em { font-style: normal; white-space: nowrap; }
+.at-row em.good { font-weight: 600; color: var(--go); }
+.at-row em.warn { font-weight: 600; color: #a14a00; }
 .at-row .at-chip { margin: 0 !important; font-size: 12px; padding: 0 8px; }
 .at-person { background: #fff; border-radius: 20px; box-shadow: 0 1px 2px rgb(20 24 32 / 6%), 0 14px 36px -22px rgb(20 24 32 / 20%); overflow: hidden; }
 .at-step { display: flex; flex-direction: column; align-items: stretch; padding: clamp(22px, 4vw, 36px); animation: at-in 0.18s ease-out; }

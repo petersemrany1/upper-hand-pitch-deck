@@ -7,9 +7,16 @@ import { addDay, dayIn, daysBetween } from "./model";
 
 export const firstName = (name: string) => name.trim().split(/\s+/)[0] || "them";
 
+/** "Today 3:00pm" in the desk's own Sydney time. */
+export function callTime(at: number, now: number): string {
+  const day = dayIn(APP_TIMEZONE, at), days = daysBetween(dayIn(APP_TIMEZONE, now), day);
+  const time = new Date(at).toLocaleTimeString("en-GB", { timeZone: APP_TIMEZONE, hour: "2-digit", minute: "2-digit" });
+  return `${days === 0 ? "Today" : days === 1 ? "Tomorrow" : dayWords(day).split(" ")[0]!} ${timeWords(time)}`;
+}
+
 export type Brief = { kind: "call" | "yes" | "idle" | "unmarked"; title: string; why: string; quote: string | null };
 /** What to do with this person right now, and why. */
-export function brief(r: DeskRow): Brief {
+export function brief(r: DeskRow, now = Date.now()): Brief {
   const f = firstName(r.name), side = r.business === "hair" ? "clinic" : "firm", quote = r.call.reason === "replied" ? r.lastReply : null;
   const call = (why: string): Brief => ({ kind: "call", title: `Call ${r.name}`, why, quote });
   const idle = (title: string, why: string): Brief => ({ kind: "idle", title, why, quote: null });
@@ -17,10 +24,10 @@ export function brief(r: DeskRow): Brief {
   if (r.wrongNumber) return idle("Wrong number", `Ask ${r.rep ?? "the sales team"} for ${f}'s right number.`);
   if (r.list === "coming") return r.said === "yes_text" || r.said === "yes_phone"
     ? idle(`${f} is coming`, "Nothing to do.")
-    : idle("Too early to call", "They'll come up two days before their visit.");
+    : idle("No reply yet", "They'll move to the top two days before their visit.");
   if (!r.call.callNow) return idle("Nothing to do right now", {
-    callback: `${f} asked for a call later. They'll come up at that time.`,
-    waiting: `You just tried ${f}. They'll come up again this afternoon.`,
+    callback: `${f} asked for a call ${r.callbackAt ? callTime(r.callbackAt, now).toLowerCase() : "later"}.`,
+    waiting: `You just tried ${f}. Try again this afternoon.`,
   }[r.call.reason as string] ?? `You've tried ${f} enough for today.`);
   if (r.textedYes) return { kind: "yes", title: `Did ${f} say yes?`, why: "They sent you this text.", quote: r.lastReply };
   if (r.call.reason === "rang_back") return call(`${f} rang you and you missed it.`);

@@ -226,6 +226,8 @@ export type DeskRow = Visit & {
   tries: number;
   wrongNumber: boolean;
   textedYes: boolean;
+  /** When they asked to be called, if that call is still to be made. */
+  callbackAt: number | null;
 };
 export type Desk = {
   me: { name: string; admin: boolean; line: string | null };
@@ -234,8 +236,10 @@ export type Desk = {
   month: { both: Tally; hair: Tally; legal: Tally };
 };
 const NOTHING: CallStatus = { reason: "waiting", callNow: false, triesToday: 0, note: "" };
-/** No-shows stay on the win-back list this long. */
-export const WIN_BACK_DAYS = 14;
+/** No-shows stay in their folder four weeks, so they can be left a while before a call. */
+export const WIN_BACK_DAYS = 28;
+/** Someone who cancelled and then got in touch comes back up for this long. */
+const WROTE_BACK_DAYS = 14;
 
 export function toDeskRow(v: Loaded, now: number): DeskRow | null {
   const { placeId: _p, bookedAt: _b, events, repliedAt, missedAt, refunded, superseded, cancelledAt, ...visit } = v;
@@ -253,7 +257,8 @@ export function toDeskRow(v: Loaded, now: number): DeskRow | null {
   };
   const wrong = latest("wrong_number");
   const wrongNumber = !!wrong && phoneKey(wrong.phone) === phoneKey(v.phone);
-  const row = { ...visit, tries: tries.length, wrongNumber, textedYes: v.said !== "yes_text" && v.said !== "yes_phone" && !!extra.repliedAt && looksYes(v.lastReply) };
+  const lastTry = tries.reduce((t, c) => Math.max(t, c.at), 0);
+  const row = { ...visit, callbackAt: extra.callbackAt && extra.callbackAt > lastTry ? extra.callbackAt : null, tries: tries.length, wrongNumber, textedYes: v.said !== "yes_text" && v.said !== "yes_phone" && !!extra.repliedAt && looksYes(v.lastReply) };
   const stop = (call: CallStatus): CallStatus => (wrongNumber ? { ...call, callNow: false, note: "Wrong number. Ask the sales rep for the right one" } : call);
   if (v.state === "upcoming") {
     const call = callStatus(v, tries, extra, now);
@@ -270,7 +275,7 @@ export function toDeskRow(v: Loaded, now: number): DeskRow | null {
     const early = v.at !== null && v.at > now && call.reason === "due" && call.callNow;
     return { ...row, list: "noshow", call: early ? { ...call, note: "Marked a no-show before the day. Ring and check" } : call };
   }
-  if (v.state === "cancelled" && cancelledAt && now - cancelledAt < WIN_BACK_DAYS * 86400_000) {
+  if (v.state === "cancelled" && cancelledAt && now - cancelledAt < WROTE_BACK_DAYS * 86400_000) {
     const back = Math.max(repliedAt ?? 0, missedAt ?? 0);
     if (back > Math.max(cancelledAt, handled)) return { ...row, list: "wrote_back", call: { reason: "replied", callNow: true, triesToday: 0, note: "Got in touch after cancelling" } };
   }
