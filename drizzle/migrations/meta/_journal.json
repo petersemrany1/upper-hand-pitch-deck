@@ -435,6 +435,13 @@
       "when": 1797541068826,
       "tag": "0061_private_sales_director",
       "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1798427000000,
+      "tag": "0062_newest_firm_card",
+      "breakpoints": true
     }
   ]
 }

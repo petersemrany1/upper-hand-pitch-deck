@@ -7,7 +7,7 @@ import {
   calendlyOwner,
   hasCalendlyBooking,
 } from "./firm-booking-follow-up.server";
-import { firmTextBlocked, matchFirmPhone } from "./firm-conversations.server";
+import { firmTextBlocked, matchFirmPhone, matchOnlyFirmPhone } from "./firm-conversations.server";
 import { createHash } from "node:crypto";
 import { getFinal, startFinal, videoSettings } from "./firm-final-video.server";
 import { sendFirmText } from "./firm-conversations.server";
@@ -369,7 +369,7 @@ async function prepareDraft(j: Job) {
   if (!name || name.length > 60 || /[{}\p{C}]/u.test(name))
     return change("held", "Check the applicant’s first name");
   if (
-    (await matchFirmPhone(c.phone)) !== appId ||
+    (await matchOnlyFirmPhone(c.phone)) !== appId ||
     (await firmTextBlocked(c.phone))
   )
     return change("stopped", "Duplicate mobile or opted out");
@@ -793,7 +793,7 @@ async function notifyDueSetter(appId: string) {
   if (
     !["new", "no_answer"].includes(a.stage) ||
     toAuE164(a.phone) !== c.phone ||
-    (await matchFirmPhone(c.phone)) !== appId ||
+    (await matchOnlyFirmPhone(c.phone)) !== appId ||
     (await firmTextBlocked(c.phone))
   )
     return cancel();

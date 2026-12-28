@@ -140,13 +140,19 @@ export async function verifyFirmSender(
   verified = { key, until: Date.now() + 60_000 };
   return from;
 }
-export async function matchFirmPhone(phone: string) {
+async function findFirmCard(rpc: string, phone: string) {
   const normal = toAuE164(phone);
   if (!normal) return null;
-  const { data, error } = await db.rpc("match_firm_application", { p_phone: normal });
+  const { data, error } = await db.rpc(rpc, { p_phone: normal });
   if (error) throw new Error(error.message);
   return data as string | null;
 }
+/** The card that texts and replies belong to. A firm that applied more than once
+ *  has several cards with one mobile: the newest one wins (Peter, 2026-12-28). */
+export const matchFirmPhone = (phone: string) => findFirmCard("legal_newest_firm_application", phone);
+/** The card for this mobile only when no other card shares it. Automatic WhatsApp
+ *  videos and call alerts still hold back on repeat applications. */
+export const matchOnlyFirmPhone = (phone: string) => findFirmCard("match_firm_application", phone);
 export async function firmTextBlocked(phone: string) {
   // Include previous applications and booking-sequence replies, not just this profile.
   const { data, error } = await db
@@ -205,20 +211,12 @@ export async function sendFirmText(input: {
     if (!phone?.startsWith("+614"))
       throw new Error("Add a valid Australian mobile number to send a text.");
     if ((await matchFirmPhone(phone)) !== input.applicationId) {
-      const { data: others } = await db
-        .from("firm_applications")
-        .select("firm_name,first_name")
-        .like("phone", `%${phone.slice(-9)}`)
-        .neq("id", input.applicationId)
-        .limit(3);
-      const names = (others ?? [])
-        .map((o: { firm_name: string | null; first_name: string | null }) =>
-          o.firm_name || o.first_name || "another card",
-        )
-        .join(", ");
-      throw new Error(
-        `Another card has this same mobile${names ? ` (${names})` : ""}. Remove the number from the card you don't need, then send again.`,
-      );
+      const newest = await matchFirmPhone(phone);
+      const { data: card } = newest
+        ? await db.from("firm_applications").select("firm_name,first_name").eq("id", newest).maybeSingle()
+        : { data: null };
+      const name = card?.firm_name || card?.first_name;
+      throw new Error(`This firm has a newer card${name ? ` (${name})` : ""} with the same mobile. Open that card to text them.`);
     }
     if (await firmTextBlocked(phone)) throw new Error("This number has opted out of texts.");
     if (whatsapp) {
