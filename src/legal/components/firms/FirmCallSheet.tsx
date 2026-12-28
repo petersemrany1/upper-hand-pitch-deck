@@ -13,7 +13,6 @@ const tabs = [
   "Discovery",
   "Our offer",
   "Next step",
-  "Price",
   "Closer process",
 ] as const;
 
@@ -134,12 +133,15 @@ export function FirmCallSheet({
           </Script>
           <p className="crm-coach-note">Pause and let them answer.</p>
           <Script>
-            Good, thanks. The reason I’m calling is that you made a Facebook enquiry about family
-            law clients, and the purpose of this call is to learn more about your firm, see if
-            you’re a good fit, and answer your questions. But just to be transparent, we do
-            currently have a waitlist and we’re quite selective with who we partner with. We just
-            want to make sure it’s all going to make sense. So maybe tell me a bit about what the
-            situation is at the moment, and we can go from there.
+            Good, thanks. The reason I’m calling you is that you made a Facebook enquiry about
+            family law clients.
+          </Script>
+          <Script>
+            The purpose of this call is just to learn more about your firm, see if you’re a good
+            fit, and answer your questions. But just to be transparent, we do currently have a
+            waitlist and we’re quite selective with who we partner with. We just want to make sure
+            it’s all going to make sense. So maybe tell me a bit about what the situation is at the
+            moment, and we can go from there.
           </Script>
         </Section>
         <Section number={3} title="Discovery" active={tab === 2} idBase={tabsId}>
@@ -148,7 +150,9 @@ export function FirmCallSheet({
             them.
           </p>
           <ol className="crm-readalong-questions">
+            <Question>What are you currently doing now for marketing?</Question>
             <Question>How many are you seeing per month?</Question>
+            <Question>Who actually does the consultations?</Question>
             <Question>How many would you like to see per month?</Question>
             <Question>
               Out of 10 that you see who can actually afford you, how many do you think you would
@@ -245,29 +249,7 @@ export function FirmCallSheet({
             and then we can talk about what the options are when we meet.
           </Script>
         </Section>
-        <Section number={6} title="Price" active={tab === 5} idBase={tabsId}>
-          <Script>
-            Based on what you’ve said about your pricing, process and conversion, I really think
-            you’d be a good fit.
-          </Script>
-          <Script>
-            As you would have seen on the ad, it’s $1,850 plus GST per show, and the packs are
-            prepaid. Based on you wanting [X] more matters a month, I’d recommend starting with [10,
-            20 or 50] shows. Most firms start with either [X] or [X].
-          </Script>
-          <div className="crm-offer-checks">
-            <p>
-              <strong>Before you finish</strong>
-            </p>
-            <ul className="crm-next-step-checklist">
-              <li>
-                <span aria-hidden="true">☐</span>
-                <strong>They know the price and know it’s prepaid.</strong>
-              </li>
-            </ul>
-          </div>
-        </Section>
-        <Section number={7} title="Closer process" active={tab === 6} idBase={tabsId}>
+        <Section number={6} title="Closer process" active={tab === 5} idBase={tabsId}>
           <p className="crm-coach-note">
             <strong>GOAL:</strong> state the offer plainly, answer their questions, leave it with
             them. No selling. The offer is the offer.
@@ -394,37 +376,6 @@ export function FirmCallSheet({
             )}
           </details>
         )}
-        <nav className="crm-readalong-navigation" aria-label="Continue call guide">
-          {tab > 0 && (
-            <button
-              type="button"
-              aria-label={`Previous section: ${tabs[tab - 1]}`}
-              onClick={() => {
-                selectTab(tab - 1);
-                tabListRef.current
-                  ?.querySelectorAll<HTMLButtonElement>('[role="tab"]')
-                  [tab - 1]?.focus();
-              }}
-            >
-              <span aria-hidden="true">←</span> {tabs[tab - 1]}
-            </button>
-          )}
-          {tab < tabs.length - 1 && (
-            <button
-              type="button"
-              className="crm-readalong-next"
-              aria-label={`Next section: ${tabs[tab + 1]}`}
-              onClick={() => {
-                selectTab(tab + 1);
-                tabListRef.current
-                  ?.querySelectorAll<HTMLButtonElement>('[role="tab"]')
-                  [tab + 1]?.focus();
-              }}
-            >
-              Next: {tabs[tab + 1]} <span aria-hidden="true">→</span>
-            </button>
-          )}
-        </nav>
       </div>
       <aside className="crm-readalong-notes" aria-label="Call notepad">
         <FirmAutosavedNotes form={notes} />

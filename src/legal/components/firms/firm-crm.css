@@ -1382,39 +1382,7 @@
   color: #526179;
   line-height: 1.6;
 }
-.crm-readalong-navigation {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-top: 24px;
-  padding-top: 20px;
-  border-top: 1px solid var(--crm-line);
-}
-.crm-readalong-navigation button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  min-height: 42px;
-  padding: 9px 12px;
-  border-radius: 8px;
-  color: #526179;
-  font-size: 13px;
-  font-weight: 600;
-}
-.crm-readalong-navigation button:hover {
-  background: #f0f2f8;
-}
-.crm-readalong-navigation .crm-readalong-next {
-  margin-left: auto;
-  color: #fff;
-  background: #5548cb;
-}
-.crm-readalong-navigation .crm-readalong-next:hover {
-  background: #4438b3;
-}
-.crm-call-tabs button:focus-visible,
-.crm-readalong-navigation button:focus-visible {
+.crm-call-tabs button:focus-visible {
   outline: 2px solid #818cf8;
   outline-offset: 2px;
 }
