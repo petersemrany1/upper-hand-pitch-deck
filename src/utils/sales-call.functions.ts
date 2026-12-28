@@ -1151,6 +1151,8 @@ async function calculateLeaderboard(data: LeaderboardInput) {
         // Outbound dials only — inbound calls are not rep "calls made" and were
         // inflating calls/convos vs the dashboard.
         .eq("direction", "outbound")
+        // Calls from the attendance line are reminders, not sales calls.
+        .eq("is_attendance" as never, false as never)
         .or("clinic_id.is.null,lead_id.not.is.null")
         .order("called_at", { ascending: true }).order("id")
         .range(a, b) as unknown as PromiseLike<{ data: LeaderboardCall[] | null; error: unknown }>, PAGE);
@@ -1257,6 +1259,8 @@ async function calculateLeaderboard(data: LeaderboardInput) {
     // Reps with no email get kept under their id only.
     const seenEmail = new Set<string>();
     const dedupedReps = (reps ?? []).filter((r) => {
+      // The attendance person confirms bookings; they are not in the sales race.
+      if (r.role !== "admin" && r.allowed_tabs?.length === 1 && r.allowed_tabs[0] === "attendance_manager") return false;
       const e = (r.email ?? "").trim().toLowerCase();
       if (!e) return true;
       if (seenEmail.has(e)) return false;

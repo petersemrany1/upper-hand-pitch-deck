@@ -78,6 +78,7 @@ function dials(biz: Biz, since: string, until: string) {
           .from("call_records")
           .select("lead_id,called_at,status,direction")
           .eq("direction", "outbound")
+          .eq("is_attendance" as never, false as never)
           .not("lead_id", "is", null)
           .gte("called_at", since)
           .lte("called_at", until)
