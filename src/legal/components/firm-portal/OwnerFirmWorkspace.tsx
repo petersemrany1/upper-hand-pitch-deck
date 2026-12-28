@@ -25,8 +25,14 @@ async function request(q: Request) {
 type Loaded = { html: string; directory: Directory };
 
 type OwnerTools = { testId: string; open: (id: string) => void };
-export function OwnerFirmWorkspace({ children }: { children: (tools?: OwnerTools) => ReactNode }) {
-  const [selection, choose] = useState({ revision: 0, id: "" });
+type WorkspaceProps = {
+  children: (tools?: OwnerTools) => ReactNode;
+  // A bookmark is only a suggestion. The embedded app checks it against the
+  // signed-in owner's current directory before opening a calendar.
+  direct?: { firmId: string; navigation: ReactNode };
+};
+export function OwnerFirmWorkspace({ children, direct }: WorkspaceProps) {
+  const [selection, choose] = useState({ revision: 0, id: direct?.firmId ?? "" });
   const [screen, setScreen] = useState<Loaded | "loading" | "admin" | "failed">("loading");
   const [management, manage] = useState(false);
   const [retry, attempt] = useState(0);
@@ -46,8 +52,8 @@ export function OwnerFirmWorkspace({ children }: { children: (tools?: OwnerTools
       if (!current) return;
       const d = data as Directory | null;
       // Unchanged staff tools for accounts that have no owner grant.
-      if (status === 403 || (!error && d?.role !== "owner")) { setScreen("admin"); return; }
-      if (error || !d || d.firms?.length !== 1 ||
+      if (status === 403 || (!error && d?.role && d.role !== "owner")) { setScreen("admin"); return; }
+      if (error || d?.role !== "owner" || d.firms?.length !== 1 ||
           !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(d.firms[0].id)) throw Error();
       // Let Vite build an isolated browser entry from our own JSX. A separate
       // document keeps portal styles and dialogs out of the outer dashboard.
@@ -76,7 +82,7 @@ export function OwnerFirmWorkspace({ children }: { children: (tools?: OwnerTools
     Couldn’t open the firm list. <button className="underline" onClick={() => {
       setScreen("loading"); attempt(x => x + 1);
     }}>Retry</button>
-    <button className="ml-4 underline" onClick={() => setScreen("admin")}>Firm management</button>
+    {direct?.navigation}
   </div>;
   async function launch(loaded: Loaded) {
     const child = frame.current?.contentWindow as Screen | null;
@@ -105,10 +111,10 @@ export function OwnerFirmWorkspace({ children }: { children: (tools?: OwnerTools
     await child.openFirmWorkspace(send, loaded.directory, selection.id);
   }
   return <>
-    <div className="mx-auto flex max-w-7xl justify-end px-4 py-2">
+    {direct ? direct.navigation : <div className="mx-auto flex max-w-7xl justify-end px-4 py-2">
       <button className="rounded-lg border bg-card px-4 py-3 text-sm font-semibold"
         onClick={() => manage(!management)}>{management ? "Return to firm portal" : "Firm management"}</button>
-    </div>
+    </div>}
     <div hidden={management}>
       <iframe key={selection.revision} title="Family Law Portal" ref={frame} srcDoc={screen.html}
         className="block w-full border-0" style={{height:"max(560px, calc(100dvh - 9rem))"}}
