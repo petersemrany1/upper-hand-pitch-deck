@@ -5335,6 +5335,38 @@ function watchReadNotices(key2, read, apply, target = window) {
   };
 }
 
+// src/legal/lib/pilot-inbox.ts
+var activePilotInbox;
+var pilotInboxSession = 0;
+function disconnectPilotInbox() {
+  activePilotInbox = void 0;
+  pilotInboxSession++;
+}
+function updatePilotInbox(firm2, receipts, record2) {
+  if (!Array.isArray(receipts) || receipts.length > 512 || !receipts.every((v) => typeof v === "string" && /^[a-f0-9]{64}$/.test(v))) {
+    disconnectPilotInbox();
+    return;
+  }
+  const revision = receipts.join(",");
+  if (activePilotInbox?.firm === firm2 && activePilotInbox.revision === revision) return;
+  activePilotInbox = { firm: firm2, revision, opened: new Set(receipts), record: record2, session: pilotInboxSession };
+}
+function pilotInbox(firm2) {
+  return activePilotInbox?.firm === firm2 ? activePilotInbox : void 0;
+}
+async function noticeFingerprint(firm2, id) {
+  const key2 = firm2 + "/" + id.replace(/^(moved|created):/, "booking:");
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(key2));
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+async function recordOpened(inbox, id) {
+  const fingerprint = await noticeFingerprint(inbox.firm, id);
+  const latest = pilotInbox(inbox.firm);
+  if (!latest || latest.session !== inbox.session || latest.opened.has(fingerprint)) return;
+  await latest.record(fingerprint);
+  if (activePilotInbox === latest) latest.opened.add(fingerprint);
+}
+
 // src/legal/components/ui/PartnerDialogLayer.tsx
 import {
   forwardRef as forwardRef4,
@@ -8417,6 +8449,12 @@ function PhoneScreen({
       }
     ] : []
   ];
+  const inbox = !practice && !preview && !paused && !ownerBar && firmId === PILOT_FIRM && accountId === "firm-member" ? pilotInbox(firmId) : void 0;
+  function shareReceipt(id) {
+    if (inbox) void recordOpened(inbox, id).catch(() => {
+      toast.error("Read on this device. Couldn’t sync this alert. Open it again to retry.");
+    });
+  }
   const native = window.webkit?.messageHandlers?.partner;
   function acknowledge(id) {
     if (practice || preview || paused || ownerBar) return;
@@ -8425,6 +8463,7 @@ function PhoneScreen({
     const merged = Array.from(/* @__PURE__ */ new Set([...saved, ...seen, id])).slice(-512);
     markSeen(merged);
     storeLocal(scope + ".seen", merged);
+    shareReceipt(id);
     void native?.postMessage({ op: "openNotice", data: JSON.stringify({ firm: firmId, ids: [id] }) }).catch(() => {
     });
   }
@@ -8465,6 +8504,23 @@ function PhoneScreen({
   }, [scope, preview, practice, paused, ownerBar]);
   const signature = JSON.stringify(feed.map((n) => n.id));
   useEffect4(() => {
+    if (!inbox || !inbox.opened.size) return;
+    let active = true;
+    const ids = JSON.parse(signature);
+    void Promise.all(ids.map((id) => noticeFingerprint(firmId, id))).then((hashes) => {
+      if (!active || pilotInbox(firmId) !== inbox) return;
+      const matches = ids.filter((_, i) => inbox.opened.has(hashes[i]));
+      if (!matches.length) return;
+      const current = readStored(scope + ".seen", []);
+      storeLocal(scope + ".seen", Array.from(/* @__PURE__ */ new Set([...Array.isArray(current) ? current : [], ...matches])).slice(-512));
+      markSeen((prev) => Array.from(/* @__PURE__ */ new Set([...prev, ...matches])).slice(-512));
+    }).catch(() => {
+    });
+    return () => {
+      active = false;
+    };
+  }, [signature, scope, firmId, inbox]);
+  useEffect4(() => {
     if (!native || practice || preview || ownerBar || paused) return;
     let active = true;
     const ids = JSON.parse(signature);
@@ -8474,6 +8530,7 @@ function PhoneScreen({
         if (!active || typeof value !== "string" || !value) return;
         const matches = value.split(",").map((i) => batch[Number(i)]).filter(Boolean);
         if (!matches.length) return;
+        for (const id of matches) shareReceipt(id);
         const current = readStored(scope + ".seen", []);
         storeLocal(scope + ".seen", Array.from(/* @__PURE__ */ new Set([...matches, ...Array.isArray(current) ? current : []])).slice(-512));
         markSeen((prev) => Array.from(/* @__PURE__ */ new Set([...matches, ...prev])).slice(-512));
@@ -13391,6 +13448,7 @@ function firmDesk(bridge2, onEnd) {
     if (r?.ended) {
       ++epoch;
       handle = void 0;
+      disconnectPilotInbox();
       onEnd();
       return fail();
     }
@@ -13406,6 +13464,7 @@ function firmDesk(bridge2, onEnd) {
   }
   async function open(id) {
     if (id !== PILOT_FIRM || role !== "owner") return fail();
+    disconnectPilotInbox();
     const preview = await call("view");
     if (preview.firm !== PILOT_FIRM || !preview.handle) return fail();
     handle = preview.handle;
@@ -13415,6 +13474,7 @@ function firmDesk(bridge2, onEnd) {
   }
   async function close() {
     ++epoch;
+    disconnectPilotInbox();
     try {
       if (handle) await call("close");
     } finally {
@@ -13425,6 +13485,14 @@ function firmDesk(bridge2, onEnd) {
     if (!role || role === "owner" && !handle || d.firmId && d.firmId !== PILOT_FIRM || !["snapshot", "history", "slots", "setup", "restart-setup", "schedule", "alert", "show", "noshow", "move", "conflict", "review", "pack-request", "pack-inbox", "pack-review", "review-inbox", "review-decision", "add"].includes(op) || role !== "owner" && ["restart-setup", "pack-inbox", "pack-review", "review-inbox", "review-decision", "add"].includes(op)) return fail();
     const raw = await call("read", {}, true);
     if (raw.schedule?.firm_id !== PILOT_FIRM || !raw.schedule.version) return fail();
+    if (op === "snapshot" && role === "owner") {
+      const session = epoch;
+      updatePilotInbox(PILOT_FIRM, raw.openedNotices, async (fingerprint) => {
+        if (session !== epoch || !handle || role !== "owner") return fail();
+        const receipt = await call("notice-open", { fingerprint });
+        if (receipt.opened !== true) return fail();
+      });
+    }
     const existing = raw.existingOffices ?? [];
     if (!Array.isArray(existing) || existing.some((row) => row.firm_id !== PILOT_FIRM || !row.is_active)) return fail();
     const state = {
