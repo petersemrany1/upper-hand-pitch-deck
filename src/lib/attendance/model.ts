@@ -11,7 +11,12 @@ export const TRY_GAP_MS = 2 * 3600_000;
 
 export type State = "upcoming" | "unmarked" | "showed" | "noshow" | "cancelled" | "excluded";
 export type Said = "yes_text" | "yes_phone" | "answered_no_yes" | "text_only" | "nothing";
+/** Where a yes came from, so nobody has to take it on trust. */
+export type Yes = { how: "text" | "ruby" | "marked"; who: string | null; at: number | null };
 export type Visit = {
+  yes?: Yes | null;
+  /** They chose this time when moving, but haven't since said they're coming. */
+  picked?: boolean;
   key: string;
   business: Biz;
   appointmentId: string;
@@ -129,13 +134,15 @@ export function score(t: Tally): number | null {
   const known = t.showed + t.noshow + t.cancelled;
   return known ? (t.showed / known) * 100 : null;
 }
-/** How many of the visits still open can be lost with the month still ending on goal. */
-export function room(t: Tally): { open: number; canLose: number; reachable: boolean } {
-  const open = t.unmarked + t.upcoming;
-  const total = t.showed + t.noshow + t.cancelled + open;
-  const allowed = Math.floor(total * (1 - GOAL / 100) + 1e-9);
-  const canLose = allowed - t.noshow - t.cancelled;
-  return { open, canLose: Math.max(0, Math.min(open, canLose)), reachable: canLose >= 0 };
+/** The Monday of that date's week. */
+export function weekOf(date: string): string {
+  return addDay(date, -((new Date(`${date}T12:00:00Z`).getUTCDay() + 6) % 7));
+}
+/** The same count, once per group. */
+export function split<T extends Pick<Visit, "state">>(rows: readonly T[], of: (r: T) => string): { name: string; t: Tally }[] {
+  const by = new Map<string, T[]>();
+  for (const r of rows) by.set(of(r), [...(by.get(of(r)) ?? []), r]);
+  return [...by].map(([name, list]) => ({ name, t: tally(list) }));
 }
 
 export const SAID_LABEL: Record<Said, string> = {
@@ -147,16 +154,13 @@ export const SAID_LABEL: Record<Said, string> = {
 };
 export const SAID_ORDER: Said[] = ["yes_text", "yes_phone", "answered_no_yes", "text_only", "nothing"];
 
-/** One plain sentence on whether the YES text can be trusted by itself. */
-export function textVerdict(rows: readonly Visit[]): string {
-  const known = rows.filter((r) => r.state === "showed" || r.state === "noshow" || r.state === "cancelled");
-  const yes = known.filter((r) => r.said === "yes_text");
-  if (!yes.length) return "Nobody with a result has said yes by text yet, so it's too early to judge the texts.";
-  if (yes.length < 10) return `Only ${yes.length} ${yes.length === 1 ? "person" : "people"} with a result said yes by text. Wait for at least 10 before judging the texts.`;
-  const rate = Math.floor((yes.filter((r) => r.state === "showed").length / yes.length) * 100);
-  return rate >= GOAL
-    ? `The texts are working: ${rate}% of people who texted yes turned up. They don't need a call.`
-    : `A text yes isn't enough: only ${rate}% of people who texted yes turned up. Call them too.`;
+/** Choosing a new time is only a yes when the visit is already close enough to be on the call list. */
+export function pickCounts(date: string, pickedOn: string): boolean {
+  return listOpens(date) <= pickedOn;
+}
+/** A thumbs up is probably a yes, but a person should read it and decide. */
+export function maybeYes(body: string | null | undefined): boolean {
+  return looksYes(body) || /^((👍|👌|✅)\p{EMod}?\s*)+$|^(liked|loved) [“"]|^reacted 👍/iu.test((body ?? "").trim());
 }
 export function looksYes(body: string | null | undefined): boolean {
   return /^(yes|y|yep|yeah|confirmed?|yes[ ,!.]*(thanks|thank you|please|confirmed?|i.?ll be there|see you.*))[ !.👍]*$/iu.test((body ?? "").trim());

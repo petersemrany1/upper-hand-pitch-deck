@@ -20,3 +20,4 @@ export function BizChip({ business }: { business: Biz }) {
   return <span className={`at-chip at-${business}`}>{business === "hair" ? "Hair" : "Legal"}</span>;
 }
 export const last9 = (p: string | null | undefined) => (p ?? "").replace(/\D/g, "").slice(-9);
+export const percent = (n: number | null) => (n === null ? "—" : `${Math.floor(n * 10) / 10}%`);

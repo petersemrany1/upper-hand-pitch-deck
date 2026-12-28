@@ -307,7 +307,7 @@ export async function loadClient(business: Biz, id: string): Promise<Client> {
   if (!b) throw new Error(GONE);
   const hair = business === "hair", phone = auMobile(b.phone), none = Promise.resolve({ data: [], error: null });
   const top = (q: any, by = "created_at") => q.order(by, { ascending: false }).limit(150); // eslint-disable-line @typescript-eslint/no-explicit-any
-  const [place, lead, rep, texts, legalTexts, calls, legalCalls, ruby, events, noTexts] = await Promise.all([
+  const [place, lead, rep, texts, legalTexts, calls, legalCalls, ruby, events, noTexts, marks] = await Promise.all([
     db().from(hair ? "partner_clinics" : "legal_firms").select("*").eq("id", b.placeId).maybeSingle(),
     b.leadId ? db().from(hair ? "meta_leads" : "legal_client_leads").select("*").eq("id", b.leadId).maybeSingle() : { data: null },
     b.row.booking_rep_id ? db().from(hair ? "sales_reps" : "legal_sales_reps").select("name").eq("id", b.row.booking_rep_id).maybeSingle() : { data: null },
@@ -318,8 +318,9 @@ export async function loadClient(business: Biz, id: string): Promise<Client> {
     hair ? top(db().from("appointment_ai_calls").select("id,created_at,status,answered,outcome,outcome_note,summary,transcript,recording_url,duration_ms").eq("appointment_id", id)) : none,
     top(db().from("attendance_events").select("*").eq("business", business).eq("appointment_id", id)),
     phone ? optedOut(phone) : false,
+    hair ? top(db().from("appointment_confirmation_events").select("id,actor_name,created_at").eq("appointment_id", id).eq("kind", "confirmed")) : none,
   ]);
-  for (const r of [place, texts, legalTexts, calls, legalCalls, ruby, events]) if (r.error) throw new Error("Could not load everything for this person. Please try again.");
+  for (const r of [place, texts, legalTexts, calls, legalCalls, ruby, events, marks]) if (r.error) throw new Error("Could not load everything for this person. Please try again.");
   const p = place.data ?? {}, l = lead.data ?? {};
   const items: Item[] = [];
   for (const t of [...texts.data, ...legalTexts.data]) {
@@ -330,7 +331,8 @@ export async function loadClient(business: Biz, id: string): Promise<Client> {
     const out = c.direction !== "inbound", seconds = c.duration_seconds ?? c.duration ?? null;
     items.push({ id: c.id, at: c.called_at ?? c.created_at, type: "call", out, title: out ? "We called" : "They called", body: c.transcript || c.summary || null, recording: c.recording_url || c.recording_sid ? source : null, seconds });
   }
-  for (const c of ruby.data) items.push({ id: c.id, at: c.created_at, type: "ruby", out: true, title: c.answered ? "Ruby (AI) spoke to them" : "Ruby (AI) called, no answer", body: [c.outcome_note || c.summary, c.transcript].filter(Boolean).join("\n\n") || null, recording: c.recording_url, seconds: c.duration_ms ? Math.round(c.duration_ms / 1000) : null });
+  for (const c of ruby.data) items.push({ id: c.id, at: c.created_at, type: "ruby", out: true, title: c.outcome === "confirmed" ? "Ruby (AI) called, they said yes" : c.outcome === "rescheduled" ? "Ruby (AI) called, they moved" : c.answered ? "Ruby (AI) spoke to them" : "Ruby (AI) called, no answer", body: [c.outcome_note || c.summary, c.transcript].filter(Boolean).join("\n\n") || null, recording: c.recording_url, seconds: c.duration_ms ? Math.round(c.duration_ms / 1000) : null });
+  for (const m of marks.data) items.push({ id: m.id, at: m.created_at, type: "note", out: true, title: "Marked as a yes", body: m.actor_name ? `By ${m.actor_name}` : null, recording: null, seconds: null });
   for (const e of events.data) {
     if (e.kind === "called" || e.kind === "text" || e.kind === "removed") continue;
     const detail = e.kind === "moved" || e.kind === "rebooked" ? `From ${e.appointment_date} ${e.appointment_time} to ${e.detail}` : e.kind === "outcome" ? ({ show: "Showed up", proceeded: "Showed up and went ahead", signed: "Showed up and signed", noshow: "Didn't show", cleared: "Result cleared" } as Record<string, string>)[e.detail] ?? e.detail : e.detail === "text" ? "They said it by text" : e.detail;

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { DeskRow } from "./desk.server";
-import { answers, brief, callbackChoices, callTime, script } from "./flow";
+import { answers, brief, callbackChoices, callTime, script, yesWords } from "./flow";
 import { groupRows, nextUp } from "@/components/attendance/CallsTab";
 
 const row = (o: Partial<DeskRow> = {}) => ({
@@ -56,4 +56,11 @@ test("done people don't come straight back", () => {
   expect(nextUp(rows, { a: 150 }, 100).map((r) => r.key)).toEqual(["b"]);
   // They rang back later: a fresh list brings them up again.
   expect(nextUp(rows, { a: 150 }, 200).map((r) => r.key)).toContain("a");
+});
+test("a yes always says where it came from, and a new time isn't one", () => {
+  const now = Date.parse("2027-03-09T02:00:00Z"), at = Date.parse("2027-03-06T04:00:00Z");
+  expect(yesWords(row({ yes: { how: "text", who: null, at: now } }), now)).toBe("Sam texted yes, today.");
+  expect(yesWords(row({ yes: { how: "ruby", who: null, at } }), now)).toBe("Sam told Ruby yes on the phone, Saturday 6 March.");
+  expect(yesWords(row({ yes: { how: "marked", who: "Bec", at } }), now)).toBe("Marked as a yes by Bec, Saturday 6 March.");
+  expect(brief(row({ picked: true, said: "answered_no_yes" })).why).toContain("picked this time when they moved, but hasn't said yes yet");
 });

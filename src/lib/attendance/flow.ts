@@ -14,6 +14,16 @@ export function callTime(at: number, now: number): string {
   return `${days === 0 ? "Today" : days === 1 ? "Tomorrow" : dayWords(day).split(" ")[0]!} ${timeWords(time)}`;
 }
 
+/** How we know they're coming, in one line. */
+export function yesWords(r: Pick<DeskRow, "name" | "yes">, now: number): string {
+  const f = firstName(r.name), y = r.yes;
+  if (!y) return "";
+  const on = y.at ? `, ${dayIn(APP_TIMEZONE, y.at) === dayIn(APP_TIMEZONE, now) ? "today" : dayWords(dayIn(APP_TIMEZONE, y.at))}` : "";
+  if (y.how === "text") return `${f} texted yes${on}.`;
+  if (y.how === "ruby") return `${f} told Ruby yes on the phone${on}.`;
+  return `Marked as a yes${y.who ? ` by ${y.who}` : " by the team"}${on}.`;
+}
+
 export type Brief = { kind: "call" | "yes" | "idle" | "unmarked"; title: string; why: string; quote: string | null };
 /** What to do with this person right now, and why. */
 export function brief(r: DeskRow, now = Date.now()): Brief {
@@ -23,7 +33,8 @@ export function brief(r: DeskRow, now = Date.now()): Brief {
   if (r.list === "unmarked") return { kind: "unmarked", title: `Did ${f} show up?`, why: `Only the ${side} can mark it, so ring and ask them to.`, quote: null };
   if (r.wrongNumber) return idle("Wrong number", `Ask ${r.rep ?? "the sales team"} for ${f}'s right number.`);
   if (r.list === "coming") return r.said === "yes_text" || r.said === "yes_phone"
-    ? idle(`${f} is coming`, "Nothing to do.")
+    ? idle(`${f} is coming`, yesWords(r, now) || "Nothing to do.")
+    : r.picked ? idle("No yes yet", `${f} picked this time when they moved. They'll move to Urgent two days before their visit.`)
     : idle("No reply yet", "They'll move to Urgent two days before their visit.");
   if (!r.call.callNow) return idle("Nothing to do right now", {
     callback: `${f} asked for a call ${r.callbackAt ? callTime(r.callbackAt, now).toLowerCase() : "later"}.`,
@@ -38,6 +49,7 @@ export function brief(r: DeskRow, now = Date.now()): Brief {
     : call(`${f} missed their visit. See if they want a new time.`);
   if (r.call.reason === "replied") return call(`${f} sent you a text.`);
   if (r.call.reason === "today") return call("Last chance. It's today and they haven't said yes.");
+  if (r.picked) return call(`${f} picked this time when they moved, but hasn't said yes yet. Check they're coming.`);
   return call("They haven't said yes yet. Check they're coming.");
 }
 

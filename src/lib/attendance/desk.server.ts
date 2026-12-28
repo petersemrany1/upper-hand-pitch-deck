@@ -11,7 +11,7 @@ import { conversation } from "@/lib/ad-doctor/visit-history";
 import { APP_TIMEZONE, sydneyTodayISO } from "@/lib/timezone";
 import { bookingActor } from "@/utils/booking-access.server";
 import {
-  addDay, byUrgency, callStatus, chaseStatus, looksYes, score, tally, visitInstant, visitState,
+  addDay, byUrgency, callStatus, chaseStatus, dayIn, looksYes, maybeYes, pickCounts, score, tally, visitInstant, visitState,
   type Biz, type CallStatus, type Said, type Tally, type Try, type Visit,
 } from "./model";
 
@@ -94,13 +94,15 @@ export async function loadVisits(from: string, through: string, options: { evide
   const hairLeads = [...hairRows, ...dayEvents.filter((e) => e.business === "hair"), ...oldCancelled].map((r) => r.lead_id);
   const legalLeads = legalRows.map((r) => r.lead_id);
 
-  const [hairOther, legalOther, reminders, attendance, bookingEvents] = await Promise.all([
+  const [hairOther, legalOther, reminders, attendance, bookingEvents, marks] = await Promise.all([
     // Another booking for the same person means a cancelled one was really a move.
     batches(hairLeads, (ids) => db().from("clinic_appointments").select("id,lead_id,created_at,outcome").in("lead_id", ids).is("disqualified_at", null).order("id")),
     batches(legalLeads, (ids) => db().from("legal_firm_appointments").select("id,lead_id,created_at,outcome,status").in("lead_id", ids).neq("status", "cancelled").is("disqualified_at", null).order("id")),
-    evidence ? batches(hairIds, (ids) => db().from("appointment_reminders").select("id,appointment_id,schedule_changed_at,confirmation_state,confirmation_method,confirmation_last_reply,confirmation_last_reply_at").in("appointment_id", ids).order("id")) : [],
-    evidence ? batches(legalIds, (ids) => db().from("legal_appointment_attendance").select("appointment_id,booking_changed_at,status,call_outcome,latest_reply,latest_reply_at").in("appointment_id", ids).order("appointment_id")) : [],
+    evidence ? batches(hairIds, (ids) => db().from("appointment_reminders").select("id,appointment_id,schedule_changed_at,confirmation_state,confirmation_method,confirmation_call_result,confirmation_confirmed_at,confirmation_last_reply,confirmation_last_reply_at").in("appointment_id", ids).order("id")) : [],
+    evidence ? batches(legalIds, (ids) => db().from("legal_appointment_attendance").select("appointment_id,booking_changed_at,status,call_outcome,called_at,latest_reply,latest_reply_at").in("appointment_id", ids).order("appointment_id")) : [],
     evidence ? batches([...hairIds, ...legalIds, ...dayEvents.map((e) => e.appointment_id)], (ids) => db().from("attendance_events").select(EVENT_COLUMNS).in("appointment_id", ids).order("id")) : [],
+    // Who pressed "confirmed" on Booked Appointments.
+    evidence ? batches(hairIds, (ids) => db().from("appointment_confirmation_events").select("id,appointment_id,actor_name,created_at").eq("kind", "confirmed").in("appointment_id", ids).order("id")) : [],
   ]);
 
   const base = (business: Biz, r: Row): Loaded => {
@@ -183,6 +185,7 @@ export async function loadVisits(from: string, through: string, options: { evide
   const talksBy = group([...talks, ...legalTalks], (r) => r.lead_id ?? "");
   const eventsBy = group(bookingEvents, (r) => `${r.business}:${r.appointment_id}`);
   const reminderBy = new Map(reminders.map((r) => [r.appointment_id, r]));
+  const marksBy = group(marks, (r) => r.appointment_id);
   const attendanceBy = new Map(attendance.map((r) => [r.appointment_id, r]));
 
   for (const v of out) {
@@ -207,15 +210,29 @@ export async function loadVisits(from: string, through: string, options: { evide
     if (!live) continue;
     const said = v.events.filter((e) => ms(e.created_at) >= start);
     const confirmed = said.filter((e) => e.kind === "confirmed").at(-1);
-    const yes = v.business === "hair" ? r?.confirmation_state === "confirmed" : r?.status === "confirmed";
-    const byText = v.business === "hair" ? r?.confirmation_method === "sms" : r?.call_outcome !== "confirmed";
+    const hair = v.business === "hair", marked = hair ? r?.confirmation_state === "confirmed" : r?.status === "confirmed";
+    // Ruby's moves are saved as confirmed. That is them choosing a time, not saying they're coming.
+    const picked = hair && marked && !confirmed && r?.confirmation_call_result === "ai_rescheduled"
+      && !pickCounts(v.date, dayIn(APP_TIMEZONE, ms(r.confirmation_confirmed_at) || start));
+    const laterYes = picked ? replies.filter((t) => t.at <= end && looksYes(t.body)).at(-1) : undefined;
+    const yes = marked && (!picked || !!laterYes);
+    const byText = !!laterYes || (hair ? r?.confirmation_method === "sms" : r?.call_outcome !== "confirmed");
+    v.picked = picked && !laterYes;
     const before = replies.some((t) => t.at <= end);
-    const spoke = said.some((e) => (e.kind === "callback" || e.kind === "declined") && ms(e.created_at) <= end)
+    const spoke = v.picked || said.some((e) => (e.kind === "callback" || e.kind === "declined") && ms(e.created_at) <= end)
       || (rubyBy.get(v.appointmentId) ?? []).some((c) => c.answered && ms(c.created_at) >= start)
       || (talksBy.get(v.leadId ?? "") ?? []).some((c) => ms(c.called_at) > start && ms(c.called_at) < end
         && conversation({ text: c.transcript ?? "", seconds: c.duration_seconds ?? c.duration ?? 0, status: c.status ?? null, outcome: c.outcome ?? null, disposition: null }));
     v.said = yes ? (confirmed ? (confirmed.detail === "text" ? "yes_text" : "yes_phone") : byText ? "yes_text" : "yes_phone")
       : spoke ? "answered_no_yes" : before ? "text_only" : "nothing";
+    if (yes) {
+      const mark = (marksBy.get(v.appointmentId) ?? []).filter((m) => ms(m.created_at) >= start).sort((a, b) => ms(a.created_at) - ms(b.created_at)).at(-1);
+      const when = hair ? r?.confirmation_confirmed_at : byText ? r?.latest_reply_at : r?.called_at;
+      v.yes = confirmed ? { how: confirmed.detail === "text" ? "text" : "marked", who: confirmed.actor_name ?? null, at: ms(confirmed.created_at) }
+        : byText ? { how: "text", who: null, at: laterYes?.at ?? (ms(when) || null) }
+        : String(r?.confirmation_call_result ?? "").startsWith("ai_") ? { how: "ruby", who: null, at: ms(when) || null }
+        : { how: "marked", who: mark?.actor_name ?? null, at: ms(when) || null };
+    }
   }
   return out;
 }
@@ -258,12 +275,12 @@ export function toDeskRow(v: Loaded, now: number): DeskRow | null {
   const wrong = latest("wrong_number");
   const wrongNumber = !!wrong && phoneKey(wrong.phone) === phoneKey(v.phone);
   const lastTry = tries.reduce((t, c) => Math.max(t, c.at), 0);
-  const row = { ...visit, callbackAt: extra.callbackAt && extra.callbackAt > lastTry ? extra.callbackAt : null, tries: tries.length, wrongNumber, textedYes: v.said !== "yes_text" && v.said !== "yes_phone" && !!extra.repliedAt && looksYes(v.lastReply) };
+  const row = { ...visit, callbackAt: extra.callbackAt && extra.callbackAt > lastTry ? extra.callbackAt : null, tries: tries.length, wrongNumber, textedYes: v.said !== "yes_text" && v.said !== "yes_phone" && !!extra.repliedAt && maybeYes(v.lastReply) };
   const stop = (call: CallStatus): CallStatus => (wrongNumber ? { ...call, callNow: false, note: "Wrong number. Ask the sales rep for the right one" } : call);
   if (v.state === "upcoming") {
     const call = callStatus(v, tries, extra, now);
     // Someone who said yes but wrote or rang since still needs a look.
-    if (!call && (extra.rangBackAt || (extra.repliedAt && !looksYes(v.lastReply))))
+    if (!call && (extra.rangBackAt || (extra.repliedAt && !maybeYes(v.lastReply))))
       return { ...row, list: "call", call: { reason: extra.rangBackAt ? "rang_back" : "replied", callNow: true, triesToday: 0, note: extra.rangBackAt ? "Rang you back" : "Said yes, then wrote again" } };
     return call ? { ...row, list: "call", call: stop(call) } : { ...row, list: "coming", call: NOTHING };
   }
@@ -300,9 +317,10 @@ export async function loadDesk(actor: Actor, now = Date.now()): Promise<Desk> {
 export type Results = {
   month: string;
   rows: Visit[];
-  saved: { rebooked: number; showed: number };
-  calls: { made: number; answered: number };
-  trend: { month: string; score: number | null; tally: Tally }[];
+  saved: Record<Biz, { rebooked: number; showed: number }>;
+  calls: Record<Biz, { made: number; answered: number }>;
+  /** The five months before, just enough to work out rates. */
+  history: Pick<Visit, "date" | "business" | "state">[];
 };
 export async function loadResults(month: string, now = Date.now()): Promise<Results> {
   const shift = (by: number) => { const [y, m] = month.split("-").map(Number); return new Date(Date.UTC(y!, m! - 1 + by, 1)).toISOString().slice(0, 7); };
@@ -320,12 +338,12 @@ export async function loadResults(month: string, now = Date.now()): Promise<Resu
     batches(rebooked.filter((e) => e.business === "legal").map((e) => e.appointment_id), (ids) => db().from("legal_firm_appointments").select("id,outcome").in("rebooked_from", ids).order("id")),
   ]);
   const rows: Visit[] = visits.filter((v) => v.state !== "excluded").map(({ placeId: _p, bookedAt: _b, events: _e, repliedAt: _r, missedAt: _m, refunded: _f, superseded: _s, cancelledAt: _c, ...v }) => v);
-  const trend = [-5, -4, -3, -2, -1].map((by) => { const m = shift(by), t = tally(earlier.filter((v) => v.date.startsWith(m))); return { month: m, score: score(t), tally: t }; });
-  const now_ = tally(rows);
+  const saves = (b: Biz, back: Row[]) => ({ rebooked: new Set(rebooked.filter((e) => e.business === b).map((e) => e.appointment_id)).size, showed: back.filter((r) => ["show", "proceeded", "signed"].includes(r.outcome)).length });
+  const calls = (b: Biz) => ({ made: mine.filter((e) => e.business === b && e.kind === "called").length, answered: mine.filter((e) => e.business === b && ["confirmed", "callback", "declined"].includes(e.kind)).length });
   return {
     month, rows,
-    saved: { rebooked: new Set(rebooked.map((e) => e.appointment_id)).size, showed: [...hairBack, ...legalBack].filter((r) => ["show", "proceeded", "signed"].includes(r.outcome)).length },
-    calls: { made: mine.filter((e) => e.kind === "called").length, answered: mine.filter((e) => ["confirmed", "callback", "declined"].includes(e.kind)).length },
-    trend: [...trend, { month, score: score(now_), tally: now_ }],
+    history: earlier.filter((v) => v.state !== "excluded").map(({ date, business, state }) => ({ date, business, state })),
+    saved: { hair: saves("hair", hairBack), legal: saves("legal", legalBack) },
+    calls: { hair: calls("hair"), legal: calls("legal") },
   };
 }

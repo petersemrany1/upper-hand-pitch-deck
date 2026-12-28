@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { byUrgency, callStatus, listOpens, looksYes, room, score, tally, textVerdict, visitInstant, visitState, type Visit } from "./model";
+import { byUrgency, callStatus, listOpens, looksYes, maybeYes, pickCounts, score, split, tally, visitInstant, visitState, weekOf, type Visit } from "./model";
 
 const zone = "Australia/Sydney";
 const at = (day: string, time: string) => visitInstant(day, time, zone)!;
@@ -57,17 +57,21 @@ test("cancelled counts against, not marked yet and excluded don't count", () => 
   expect(score(t)).toBe(60);
   expect(score(tally([{ state: "unmarked" }]))).toBeNull();
 });
-test("room to lose keeps the month at 90%", () => {
-  expect(room({ booked: 40, showed: 18, noshow: 1, cancelled: 1, unmarked: 0, upcoming: 20 })).toEqual({ open: 20, canLose: 2, reachable: true });
-  expect(room({ booked: 10, showed: 5, noshow: 3, cancelled: 0, unmarked: 0, upcoming: 2 }).reachable).toBe(false);
-});
-test("the text verdict waits for enough people", () => {
-  const many = (n: number, state: Visit["state"]) => Array.from({ length: n }, () => visit({ state, said: "yes_text" }));
-  expect(textVerdict(many(4, "showed"))).toContain("Wait");
-  expect(textVerdict([...many(19, "showed"), ...many(1, "noshow")])).toContain("working");
-  expect(textVerdict([...many(7, "showed"), ...many(5, "noshow")])).toContain("isn't enough");
+test("rates are worked out per group, and weeks start on Monday", () => {
+  expect(["2027-03-01", "2027-03-07", "2027-03-08"].map(weekOf)).toEqual(["2027-03-01", "2027-03-01", "2027-03-08"]);
+  const rows = [["a", "showed"], ["a", "noshow"], ["b", "showed"], ["b", "upcoming"]].map(([place, state]) => ({ place: place!, state: state as "showed" }));
+  expect(split(rows, (r) => r.place).map((g) => [g.name, score(g.t)])).toEqual([["a", 50], ["b", 100]]);
 });
 test("only a clear yes is a yes", () => {
   expect(["Yes", "yes thanks", "Y", "Confirmed!"].every(looksYes)).toBe(true);
   expect(["yes but can we move it", "yes?? who is this", "no", "yesterday"].some(looksYes)).toBe(false);
+});
+test("picking a new time is only a yes close to the visit", () => {
+  // Wednesday's visit joins the call list on Monday.
+  expect(pickCounts("2027-03-10", "2027-03-06")).toBe(false);
+  expect(pickCounts("2027-03-10", "2027-03-08")).toBe(true);
+});
+test("a thumbs up is a maybe, never a yes by itself", () => {
+  for (const t of ["👍", "👍🏽", "Liked “Hi, please reply YES”", "Reacted 👍 to “Hi”"]) { expect(maybeYes(t)).toBe(true); expect(looksYes(t)).toBe(false); }
+  expect(maybeYes("can I move it")).toBe(false);
 });
