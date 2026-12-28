@@ -28,6 +28,7 @@
 .at-back { display: none; align-items: center; gap: 6px; min-height: 44px; margin-bottom: 6px; color: var(--soft); font-weight: 600; }
 .at-group { display: flex; align-items: center; gap: 7px; width: 100%; min-height: 44px; margin-top: 10px; padding: 0 12px; font-weight: 700; text-align: left; }
 .at-group span { color: var(--soft); font-weight: 500; }
+.at-group em { font-style: normal; font-size: 14px; font-weight: 600; color: #a14a00; }
 .at-group svg { margin-left: auto; color: #a5a9b2; transition: transform 0.15s; }
 .at-group[aria-expanded="false"] svg { transform: rotate(-90deg); }
 .at-row { display: flex; align-items: center; flex-wrap: wrap; gap: 0 8px; width: 100%; padding: 11px 12px; border-radius: 12px; text-align: left; }

@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { toDeskRow, type DeskRow, type Loaded } from "@/lib/attendance/desk.server";
 import { cancelMessages, dayWords, missedTexts, quickTexts, timeWords } from "@/lib/attendance/messages";
 import { isAttendanceOnly, resolveAllowedTabs, tabForPath } from "@/lib/tab-access";
+import { whenWords } from "./bits";
 import { groupRows } from "./CallsTab";
 import { roomWords } from "./ResultsTab";
 
@@ -77,6 +78,14 @@ test("texts read naturally and Legal never names the kind of law", () => {
   const all = [...quickTexts(about), ...missedTexts(about)].map((t) => t.text).concat(cancelMessages(about).text);
   for (const t of all) { expect(t).not.toMatch(/family|divorce|hair|undefined/i); expect(t.length).toBeLessThan(320); }
   expect(cancelMessages({ ...about, business: "hair", place: "Clinic" }).text).toBe("Hi Kim, your hair transplant consultation on Wednesday 3 March at 2:30pm with Clinic has been cancelled. If you'd like to book a new time, just reply to this text.");
+});
+test("the city is only named when its clock differs from Sydney's", () => {
+  const words = (zone: string, date = "2027-03-03") => whenWords({ date, time: "14:30:00", zone }, "2027-03-02");
+  expect(words("Australia/Melbourne")).toBe("Tomorrow 2:30pm");
+  expect(words("Australia/Perth")).toBe("Tomorrow 2:30pm Perth time");
+  // Queensland only differs while Sydney is on daylight saving.
+  expect(words("Australia/Brisbane")).toBe("Tomorrow 2:30pm Brisbane time");
+  expect(words("Australia/Brisbane", "2027-06-02")).not.toContain("Brisbane");
 });
 test("goal wording", () => {
   const t = { booked: 0, showed: 0, noshow: 0, cancelled: 0, unmarked: 0, upcoming: 0 };

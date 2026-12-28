@@ -9,17 +9,16 @@ import { callTime } from "@/lib/attendance/flow";
 import { onCall, Person, type Device } from "./Person";
 
 type Group = { id: "save" | "booked" | "coming" | "missed"; title: string; rows: DeskRow[] };
+const gotInTouch = (r: DeskRow) => r.call.callNow && (r.call.reason === "rang_back" || r.call.reason === "replied");
 /** Built around one question: how do we get the people coming up to show up? */
 export function groupRows(rows: DeskRow[]): Group[] {
   const booked = rows.filter((r) => r.callbackAt !== null && r.call.reason === "callback").sort((a, b) => a.callbackAt! - b.callbackAt!);
   const rest = rows.filter((r) => !booked.includes(r));
-  // Someone who got in touch is always worth a call, even after a missed visit.
-  const back = (r: DeskRow) => r.call.callNow && (r.call.reason === "rang_back" || r.call.reason === "replied");
   return [
-    { id: "save", title: "Save these first", rows: rest.filter((r) => r.list === "call" || r.list === "wrote_back" || (r.list === "noshow" && back(r))) },
+    { id: "save", title: "Save these first", rows: rest.filter((r) => r.list === "call" || r.list === "wrote_back") },
     { id: "booked", title: "Scheduled calls", rows: booked },
     { id: "coming", title: "Coming up", rows: rest.filter((r) => r.list === "coming") },
-    { id: "missed", title: "Missed their visit", rows: rest.filter((r) => r.list === "noshow" && !back(r)).sort((a, b) => (b.at ?? 0) - (a.at ?? 0)) },
+    { id: "missed", title: "Missed their visit", rows: rest.filter((r) => r.list === "noshow").sort((a, b) => Number(gotInTouch(b)) - Number(gotInTouch(a)) || (b.at ?? 0) - (a.at ?? 0)) },
   ];
 }
 /** Who is next: calls booked for now, then the people to save, minus anyone just done. Missed visits are never pushed. */
@@ -93,7 +92,7 @@ export function Work({ desk, loadedAt, hidden, onShow, device }: Props & { devic
             const show = !!words || (toggled[g.id] ?? g.id !== "missed");
             return (
               <section key={g.id}>
-                <button type="button" className="at-group" aria-expanded={show} onClick={() => setToggled((t) => ({ ...t, [g.id]: !show }))}>{g.title} <span>{g.rows.length}</span><ChevronDown size={16} /></button>
+                <button type="button" className="at-group" aria-expanded={show} onClick={() => setToggled((t) => ({ ...t, [g.id]: !show }))}>{g.title} <span>{g.rows.length}</span>{g.id === "missed" && !show && g.rows.some(gotInTouch) && <em>{g.rows.filter(gotInTouch).length} got in touch</em>}<ChevronDown size={16} /></button>
                 {show && g.rows.map((r) => {
                   const m = g.id === "booked" ? { text: r.call.callNow ? "Call now" : "", tone: "warn" } : mark(r);
                   return <button type="button" key={r.key} className="at-row" aria-current={r.key === row?.key} onClick={() => open(r.key)}>
