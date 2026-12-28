@@ -12,7 +12,7 @@ import "@/components/attendance/attendance.css";
 
 export const Route = createFileRoute("/_dashboard/attendance-manager")({ component: AttendanceManager });
 
-const TABS = [["calls", "Calls"], ["everyone", "Everyone"], ["results", "Results"]] as const;
+const TABS = [["calls", "Calls"], ["results", "Results"]] as const;
 function AttendanceManager() {
   const load = useServerFn(getDesk);
   const [tab, setTab] = useState<(typeof TABS)[number][0]>("calls");
@@ -29,7 +29,7 @@ function AttendanceManager() {
       </header>
       {desk.isError && <div className="at-notice" role="alert">{desk.data ? "The list couldn't refresh, so it may be out of date. " : `${errorText(desk.error)} `}<button type="button" className="at-link" onClick={() => void desk.refetch()}>Try again</button></div>}
       {!desk.data ? !desk.isError && <div className="at-notice at-muted" role="status">Getting your list ready…</div> : <>
-        <CallsTab desk={desk.data} loadedAt={desk.dataUpdatedAt} view={tab} onView={setTab} />
+        <CallsTab desk={desk.data} loadedAt={desk.dataUpdatedAt} hidden={tab !== "calls"} onShow={() => setTab("calls")} />
         {tab === "results" && <>
           <div className="at-tabs small" role="group" aria-label="Business">{(["both", "hair", "legal"] as const).map((b) => <button type="button" key={b} aria-pressed={business === b} onClick={() => setBusiness(b)}>{b === "both" ? "Both" : b === "hair" ? "Hair" : "Legal"}</button>)}</div>
           <ResultsTab business={business} today={desk.data.today} />

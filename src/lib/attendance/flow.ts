@@ -1,4 +1,4 @@
-// The words and choices for each step of a call. One person, one step, one obvious thing to do.
+// The words and choices for each person. The date and place sit above these, so they are never repeated here.
 import { localInstant } from "@/legal/lib/appointment-reminders";
 import { APP_TIMEZONE } from "@/lib/timezone";
 import type { DeskRow } from "./desk.server";
@@ -7,38 +7,31 @@ import { addDay, dayIn, daysBetween } from "./model";
 
 export const firstName = (name: string) => name.trim().split(/\s+/)[0] || "them";
 
-/** "tomorrow at 2:30pm", with the city when it isn't Sydney time. */
-export function whenSentence(v: { date: string; time: string; zone: string }, today: string): string {
-  const days = daysBetween(today, v.date);
-  const day = days === 0 ? "today" : days === 1 ? "tomorrow" : days === -1 ? "yesterday" : `on ${dayWords(v.date)}`;
-  return `${day} at ${timeWords(v.time)}${v.zone === APP_TIMEZONE ? "" : ` ${v.zone.split("/").at(-1)!.replace("_", " ")} time`}`;
-}
-
 export type Brief = { kind: "call" | "yes" | "idle" | "unmarked"; title: string; why: string; quote: string | null };
 /** What to do with this person right now, and why. */
-export function brief(r: DeskRow, today: string): Brief {
-  const f = firstName(r.name), when = whenSentence(r, today), quote = r.call.reason === "replied" ? r.lastReply : null;
+export function brief(r: DeskRow): Brief {
+  const f = firstName(r.name), side = r.business === "hair" ? "clinic" : "firm", quote = r.call.reason === "replied" ? r.lastReply : null;
   const call = (why: string): Brief => ({ kind: "call", title: `Call ${r.name}`, why, quote });
   const idle = (title: string, why: string): Brief => ({ kind: "idle", title, why, quote: null });
-  if (r.list === "unmarked") return { kind: "unmarked", title: `Did ${f} show up?`, why: `Their visit was ${when}. Only ${r.business === "hair" ? "the clinic" : "the firm"} can mark it, so ring and ask them to.`, quote: null };
+  if (r.list === "unmarked") return { kind: "unmarked", title: `Did ${f} show up?`, why: `Only the ${side} can mark it, so ring and ask them to.`, quote: null };
   if (r.wrongNumber) return idle("Wrong number", `Ask ${r.rep ?? "the sales team"} for ${f}'s right number.`);
   if (r.list === "coming") return r.said === "yes_text" || r.said === "yes_phone"
-    ? idle(`${f} is coming`, `They said yes for ${when.replace(/^on /, "")}. Nothing to do.`)
-    : idle("Too early to call", `${f}'s visit is ${when}. They'll come up two days before.`);
+    ? idle(`${f} is coming`, "Nothing to do.")
+    : idle("Too early to call", "They'll come up two days before their visit.");
   if (!r.call.callNow) return idle("Nothing to do right now", {
     callback: `${f} asked for a call later. They'll come up at that time.`,
     waiting: `You just tried ${f}. They'll come up again this afternoon.`,
   }[r.call.reason as string] ?? `You've tried ${f} enough for today.`);
-  if (r.textedYes) return { kind: "yes", title: `Did ${f} say yes?`, why: `Their visit is ${when}. They sent you this text.`, quote: r.lastReply };
+  if (r.textedYes) return { kind: "yes", title: `Did ${f} say yes?`, why: "They sent you this text.", quote: r.lastReply };
   if (r.call.reason === "rang_back") return call(`${f} rang you and you missed it.`);
   if (r.call.reason === "callback") return call(`${f} asked you to call now.`);
   if (r.list === "wrote_back") return call(`${f} cancelled, then got in touch again.`);
   if (r.list === "noshow") return r.at !== null && r.call.note.includes("before the day")
-    ? call(`${r.business === "hair" ? "The clinic" : "The firm"} says ${f} isn't coming ${when}. See if they want a new time.`)
-    : call(`${f} missed their visit ${when}. See if they want a new time.`);
-  if (r.call.reason === "replied") return call(`${f} sent you a text. Their visit is ${when}.`);
-  if (r.call.reason === "today") return call(`Last chance. Their visit is ${when} and they haven't said yes.`);
-  return call(`Their visit is ${when} and they haven't said yes.`);
+    ? call(`The ${side} says ${f} isn't coming. See if they want a new time.`)
+    : call(`${f} missed their visit. See if they want a new time.`);
+  if (r.call.reason === "replied") return call(`${f} sent you a text.`);
+  if (r.call.reason === "today") return call("Last chance. It's today and they haven't said yes.");
+  return call("They haven't said yes yet. Check they're coming.");
 }
 
 /** Word for word, so nobody needs training. Never says what kind of law. */
