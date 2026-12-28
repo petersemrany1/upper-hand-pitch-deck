@@ -311,7 +311,7 @@ export async function loadClient(business: Biz, id: string): Promise<Client> {
     db().from(hair ? "partner_clinics" : "legal_firms").select("*").eq("id", b.placeId).maybeSingle(),
     b.leadId ? db().from(hair ? "meta_leads" : "legal_client_leads").select("*").eq("id", b.leadId).maybeSingle() : { data: null },
     b.row.booking_rep_id ? db().from(hair ? "sales_reps" : "legal_sales_reps").select("name").eq("id", b.row.booking_rep_id).maybeSingle() : { data: null },
-    phone ? top(db().from("sms_messages").select("id,direction,body,created_at,status").or(`from_number.eq.${phone},to_number.eq.${phone}`)) : none,
+    phone ? top(db().from("sms_messages").select("id,direction,body,created_at,status,media_urls").or(`from_number.eq.${phone},to_number.eq.${phone}`)) : none,
     !hair && b.leadId ? top(db().from("legal_sms_messages").select("id,direction,body,created_at,status:delivery_status").eq("lead_id", b.leadId)) : none,
     phone ? top(db().from("call_records").select("id,direction,called_at,status,duration_seconds,duration,recording_url,recording_sid,transcript:call_analysis->>transcript,summary:call_analysis->>patient_summary").eq("phone", phone), "called_at") : none,
     !hair && b.leadId ? top(db().from("legal_call_records").select("id,direction,created_at,status:call_status,duration_seconds,recording_url,recording_sid,transcript").eq("lead_id", b.leadId)) : none,
@@ -324,7 +324,7 @@ export async function loadClient(business: Biz, id: string): Promise<Client> {
   const items: Item[] = [];
   for (const t of [...texts.data, ...legalTexts.data]) {
     const out = t.direction !== "inbound";
-    items.push({ id: t.id, at: t.created_at, type: "text", out, title: out ? (/fail|undeliver/i.test(t.status ?? "") ? "Text from us, not delivered" : "Text from us") : "Text from them", body: t.body, recording: null, seconds: null });
+    items.push({ id: t.id, at: t.created_at, type: "text", out, title: out ? (/fail|undeliver/i.test(t.status ?? "") ? "Text from us, not delivered" : "Text from us") : "Text from them", body: t.body?.trim() ? t.body : t.media_urls?.length ? "Photo or file, no words" : "No words", recording: null, seconds: null });
   }
   for (const [source, c] of [...calls.data.map((c: Row) => ["hair", c]), ...legalCalls.data.map((c: Row) => ["legal", c])] as [string, Row][]) {
     const out = c.direction !== "inbound", seconds = c.duration_seconds ?? c.duration ?? null;

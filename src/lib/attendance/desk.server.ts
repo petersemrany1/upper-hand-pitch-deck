@@ -265,7 +265,10 @@ export function toDeskRow(v: Loaded, now: number): DeskRow | null {
   if (v.state === "unmarked") return { ...row, list: "unmarked", call: NOTHING };
   if (v.state === "noshow") {
     if (refunded || superseded || latest("declined") || !v.at || now - v.at > WIN_BACK_DAYS * 86400_000) return null;
-    return { ...row, list: "noshow", call: stop(chaseStatus(v.zone, tries, extra, now)) };
+    const call = stop(chaseStatus(v.zone, tries, extra, now));
+    // A clinic can mark someone a no-show before the day, when it already knows.
+    const early = v.at !== null && v.at > now && call.reason === "due" && call.callNow;
+    return { ...row, list: "noshow", call: early ? { ...call, note: "Marked a no-show before the day. Ring and check" } : call };
   }
   if (v.state === "cancelled" && cancelledAt && now - cancelledAt < WIN_BACK_DAYS * 86400_000) {
     const back = Math.max(repliedAt ?? 0, missedAt ?? 0);

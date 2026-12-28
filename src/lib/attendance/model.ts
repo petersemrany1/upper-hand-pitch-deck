@@ -151,6 +151,7 @@ export const SAID_ORDER: Said[] = ["yes_text", "yes_phone", "answered_no_yes", "
 export function textVerdict(rows: readonly Visit[]): string {
   const known = rows.filter((r) => r.state === "showed" || r.state === "noshow" || r.state === "cancelled");
   const yes = known.filter((r) => r.said === "yes_text");
+  if (!yes.length) return "Nobody with a result has said yes by text yet, so it's too early to judge the texts.";
   if (yes.length < 10) return `Only ${yes.length} ${yes.length === 1 ? "person" : "people"} with a result said yes by text. Wait for at least 10 before judging the texts.`;
   const rate = Math.floor((yes.filter((r) => r.state === "showed").length / yes.length) * 100);
   return rate >= GOAL

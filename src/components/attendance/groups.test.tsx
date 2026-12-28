@@ -47,6 +47,10 @@ test("no-shows are rung for two weeks, not if refunded, rebooked or declined", (
   expect(row({ ...missed, events: [{ kind: "declined", ...at("2027-03-01T05:00:00Z") }] })).toBeNull();
   expect(row({ ...missed, at: now - 15 * 86400_000 })).toBeNull();
 });
+test("a no-show marked before the day says so", () => {
+  expect(row({ state: "noshow" })!.call).toMatchObject({ callNow: true, note: "Marked a no-show before the day. Ring and check" });
+  expect(row({ state: "noshow", at: now - 86400_000 })!.call.note).not.toContain("before the day");
+});
 test("a cancelled person only shows if they get in touch afterwards", () => {
   const gone = { state: "cancelled" as const, cancelledAt: now - 3600_000 };
   expect(row(gone)).toBeNull();
