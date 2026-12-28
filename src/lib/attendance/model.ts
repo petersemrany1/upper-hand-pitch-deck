@@ -160,7 +160,9 @@ export function pickCounts(date: string, pickedOn: string): boolean {
 }
 /** A thumbs up is probably a yes, but a person should read it and decide. */
 export function maybeYes(body: string | null | undefined): boolean {
-  return looksYes(body) || /^((👍|👌|✅)\p{EMod}?\s*)+$|^(liked|loved) [“"]|^reacted 👍/iu.test((body ?? "").trim());
+  // Phones send a reaction as "👍 to 'our text'", sometimes with invisible spaces around it.
+  const text = (body ?? "").replace(/[\u200B-\u200D\u2060\uFEFF]/g, "").trim();
+  return looksYes(text) || /^(👍|👌|✅)\p{EMod}?\s*($|(👍|👌|✅|\p{EMod}|\s)+$|to\s*['‘“"])|^(liked|loved)\s*[“"]|^reacted 👍/iu.test(text);
 }
 export function looksYes(body: string | null | undefined): boolean {
   return /^(yes|y|yep|yeah|confirmed?|yes[ ,!.]*(thanks|thank you|please|confirmed?|i.?ll be there|see you.*))[ !.👍]*$/iu.test((body ?? "").trim());

@@ -72,6 +72,6 @@ test("picking a new time is only a yes close to the visit", () => {
   expect(pickCounts("2027-03-10", "2027-03-08")).toBe(true);
 });
 test("a thumbs up is a maybe, never a yes by itself", () => {
-  for (const t of ["👍", "👍🏽", "Liked “Hi, please reply YES”", "Reacted 👍 to “Hi”"]) { expect(maybeYes(t)).toBe(true); expect(looksYes(t)).toBe(false); }
-  expect(maybeYes("can I move it")).toBe(false);
+  for (const t of ["👍", "👍🏽", "Liked “Hi, please reply YES”", "Reacted 👍 to “Hi”", " \u200b👍\u200b to ' Hi Marko, your consultation is on Thursday'", "👍👍"]) { expect(maybeYes(t)).toBe(true); expect(looksYes(t)).toBe(false); }
+  expect(["can I move it", "👍 to move it", "👎 to 'Hi'"].some(maybeYes)).toBe(false);
 });
