@@ -20,7 +20,8 @@ export type TabKey =
   | "chase_queue"
   | "recordings"
   | "sales_test_leads"
-  | "todo";
+  | "todo"
+  | "attendance_manager";
 
 export const ALL_TAB_KEYS: TabKey[] = [
   "meta_ads",
@@ -43,6 +44,7 @@ export const ALL_TAB_KEYS: TabKey[] = [
   "sales_test_leads",
   "invoices",
   "todo",
+  "attendance_manager",
 ];
 
 export const TAB_LABELS: Record<TabKey, string> = {
@@ -66,11 +68,12 @@ export const TAB_LABELS: Record<TabKey, string> = {
   recordings: "Recordings & Transcripts",
   sales_test_leads: "Clinic Meta Leads",
   todo: "To Do",
+  attendance_manager: "Attendance Manager",
 };
 
 export const TAB_GROUPS: { title: string; tabs: TabKey[] }[] = [
   { title: "General", tabs: ["dashboard", "training", "partner_clinics"] },
-  { title: "Sales", tabs: ["sales_portal", "leaderboard", "appointments", "leads", "analytics", "numbers", "numbers_game", "phone", "todo", "chase_queue", "recordings", "invoices"] },
+  { title: "Sales", tabs: ["sales_portal", "leaderboard", "appointments", "leads", "analytics", "numbers", "numbers_game", "phone", "todo", "chase_queue", "recordings", "invoices", "attendance_manager"] },
   { title: "Clinic Acquisition", tabs: ["pitch_deck", "clinics", "sent_links", "sales_test_leads"] },
 ];
 
@@ -95,6 +98,7 @@ export const TAB_TO_URL: Record<TabKey, string> = {
   recordings: "/my-recordings",
   sales_test_leads: "/sales-test-leads",
   todo: "/todo",
+  attendance_manager: "/attendance-manager",
 };
 
 export type RoleKey = "admin" | "rep" | "caller";
@@ -116,6 +120,11 @@ export function resolveAllowedTabs(role: RoleKey, override: string[] | null | un
   // To Do replaced the Chase Queue: anyone who had the Chase Queue keeps the same access.
   if (set.has("chase_queue")) set.add("todo");
   return ALL_TAB_KEYS.filter((t) => set.has(t) && !(role === "rep" && t === "partner_clinics"));
+}
+
+/** Someone hired only to confirm bookings: the Attendance Manager is their whole portal. */
+export function isAttendanceOnly(role: string | null, tabs: readonly TabKey[]): boolean {
+  return role !== "admin" && tabs.length === 1 && tabs[0] === "attendance_manager";
 }
 
 export function isTabAllowed(tabs: TabKey[], tab: TabKey): boolean {
@@ -142,6 +151,7 @@ export function changeHairTab(role: RoleKey, before: string[] | null, tab: TabKe
 // Map current pathname → TabKey it belongs to. Returns null for pages that
 // aren't tab-gated (settings, clients, logs, clinic-portal, etc.).
 export function tabForPath(pathname: string): TabKey | null {
+  if (pathname.startsWith("/attendance-manager")) return "attendance_manager";
   if (pathname === "/my-recordings") return "recordings";
   if (pathname === "/sales-test-leads") return "sales_test_leads";
   if (pathname === "/numbers-game") return "numbers_game";

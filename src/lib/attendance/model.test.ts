@@ -1,0 +1,73 @@
+import { expect, test } from "bun:test";
+import { byUrgency, callStatus, listOpens, looksYes, room, score, tally, textVerdict, visitInstant, visitState, type Visit } from "./model";
+
+const zone = "Australia/Sydney";
+const at = (day: string, time: string) => visitInstant(day, time, zone)!;
+const none = { callbackAt: null, rangBackAt: null, repliedAt: null };
+const visit = (over: Partial<Visit> = {}): Visit => ({ key: "k", business: "hair", appointmentId: "a", leadId: null, name: "A", phone: null, place: "P", rep: null, date: "2027-01-14", time: "10:00", zone, at: at("2027-01-14", "10:00"), state: "upcoming", said: "nothing", lastReply: null, ...over });
+
+test("both saved time formats become the same instant", () => {
+  expect(visitInstant("2027-01-14", "2:30pm", zone)).toBe(visitInstant("2027-01-14", "14:30:00", zone));
+  expect(visitInstant("2027-01-14", "soon", zone)).toBeNull();
+});
+test("the list opens two working days before, so Monday is worked from Thursday", () => {
+  expect(listOpens("2027-01-14")).toBe("2027-01-12"); // Thu <- Tue
+  expect(listOpens("2027-01-18")).toBe("2027-01-14"); // Mon <- Thu
+  expect(listOpens("2027-01-16")).toBe("2027-01-14"); // Sat <- Thu
+});
+test("two tries a day with a gap, then rest until tomorrow", () => {
+  const v = visit();
+  expect(callStatus(v, [], none, at("2027-01-11", "9:30"))).toBeNull();
+  expect(callStatus(v, [], none, at("2027-01-12", "9:30"))?.callNow).toBe(true);
+  const first = { at: at("2027-01-12", "9:30"), answered: false };
+  expect(callStatus(v, [first], none, at("2027-01-12", "10:00"))?.reason).toBe("waiting");
+  expect(callStatus(v, [first], none, at("2027-01-12", "14:00"))?.callNow).toBe(true);
+  const second = { at: at("2027-01-12", "14:00"), answered: false };
+  expect(callStatus(v, [first, second], none, at("2027-01-12", "16:30"))?.reason).toBe("done_today");
+  expect(callStatus(v, [first, second], none, at("2027-01-13", "9:00"))?.callNow).toBe(true);
+});
+test("one last call on the morning, and a yes takes them off the list", () => {
+  const now = at("2027-01-14", "9:00");
+  expect(callStatus(visit(), [], none, now)?.reason).toBe("today");
+  expect(callStatus(visit(), [{ at: now - 60_000, answered: false }], none, now)?.callNow).toBe(false);
+  expect(callStatus(visit({ said: "yes_text" }), [], none, now)).toBeNull();
+  expect(callStatus(visit({ said: "yes_phone" }), [], none, now)).toBeNull();
+});
+test("ringing back or asking for a time beats the timetable", () => {
+  const now = at("2027-01-12", "12:00");
+  const tried = [{ at: at("2027-01-12", "11:30"), answered: false }];
+  expect(callStatus(visit(), tried, { ...none, rangBackAt: now - 1000 }, now)).toMatchObject({ reason: "rang_back", callNow: true });
+  expect(callStatus(visit(), tried, { ...none, callbackAt: now + 3600_000 }, now)).toMatchObject({ reason: "callback", callNow: false });
+  const back = { call: callStatus(visit(), tried, { ...none, rangBackAt: now - 1 }, now)!, at: 9 };
+  const due = { call: callStatus(visit(), [], none, now)!, at: 1 };
+  expect([due, back].sort(byUrgency)[0]).toBe(back);
+});
+test("states: signed and proceeded are shows, old legal no_show counts, disqualified is left out", () => {
+  const s = (o: string | null, status: string | null = null, dq: string | null = null) => visitState({ outcome: o, status, disqualified_at: dq }, 10, "2027-01-01", "2027-01-02", 20);
+  expect([s("show"), s("proceeded"), s("signed")]).toEqual(["showed", "showed", "showed"]);
+  expect(s(null, "no_show")).toBe("noshow");
+  expect(s(null)).toBe("unmarked");
+  expect(s("show", null, "2027-01-01")).toBe("excluded");
+  expect(s(null, "cancelled")).toBe("cancelled");
+});
+test("cancelled counts against, not marked yet and excluded don't count", () => {
+  const rows = (["showed", "showed", "showed", "noshow", "cancelled", "unmarked", "upcoming", "excluded"] as const).map((state) => ({ state }));
+  const t = tally(rows);
+  expect(t.booked).toBe(7);
+  expect(score(t)).toBe(60);
+  expect(score(tally([{ state: "unmarked" }]))).toBeNull();
+});
+test("room to lose keeps the month at 90%", () => {
+  expect(room({ booked: 40, showed: 18, noshow: 1, cancelled: 1, unmarked: 0, upcoming: 20 })).toEqual({ open: 20, canLose: 2, reachable: true });
+  expect(room({ booked: 10, showed: 5, noshow: 3, cancelled: 0, unmarked: 0, upcoming: 2 }).reachable).toBe(false);
+});
+test("the text verdict waits for enough people", () => {
+  const many = (n: number, state: Visit["state"]) => Array.from({ length: n }, () => visit({ state, said: "yes_text" }));
+  expect(textVerdict(many(4, "showed"))).toContain("Wait");
+  expect(textVerdict([...many(19, "showed"), ...many(1, "noshow")])).toContain("working");
+  expect(textVerdict([...many(7, "showed"), ...many(5, "noshow")])).toContain("isn't enough");
+});
+test("only a clear yes is a yes", () => {
+  expect(["Yes", "yes thanks", "Y", "Confirmed!"].every(looksYes)).toBe(true);
+  expect(["yes but can we move it", "yes?? who is this", "no", "yesterday"].some(looksYes)).toBe(false);
+});

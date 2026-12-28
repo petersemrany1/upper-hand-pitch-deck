@@ -38,7 +38,7 @@ export async function loadReportingData(
     ),
     readAll(
       "firm_appointments",
-      "id,lead_id,firm_id,client_name,client_phone,created_at,appointment_date,appointment_time,status,outcome,disqualified_at,booking_rep_id,offer_pack_id",
+      "id,lead_id,firm_id,client_name,client_phone,created_at,appointment_date,appointment_time,status,outcome,disqualified_at,booking_rep_id,offer_pack_id,rebooked_by_attendance",
     ),
     readAll(
       "call_records",

@@ -366,6 +366,8 @@ export function FloatingCallWidget() {
     return "";
   }, [status, held]);
 
+  // The Attendance Manager shows the live call on the client's own card.
+  if (pathname.startsWith("/attendance-manager")) return null;
   if (!isActive && !showOutcome) return null;
 
   if (showOutcome) {

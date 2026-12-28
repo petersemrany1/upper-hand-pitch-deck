@@ -285,20 +285,3 @@ export const reviewMissedVisits = createServerFn({ method: "POST" })
     const { askManager } = await import("./attendance.server");
     return askManager(data.business, data.days, data.ids, data.through);
   });
-
-export const getAttendance = createServerFn({ method: "POST" })
-  .middleware([privateVisits])
-  .validator(
-    z.object({
-      business: z.enum(["hair", "legal"]),
-      period: z.enum(["today", "yesterday", "week", "month", "last-month", "30", "60", "90", "custom"]),
-      range: z.object({ from: z.string(), through: z.string() }).optional(),
-    }),
-  )
-  .handler(async ({ data, context }) => {
-    const { checkArea } = await import("./advisor.server");
-    await checkArea(context.supabase, data.business);
-    const { attendanceReport } =
-      await import("../attendance-manager/report.server");
-    return attendanceReport(data.business, data.period, new Date(), data.range);
-  });

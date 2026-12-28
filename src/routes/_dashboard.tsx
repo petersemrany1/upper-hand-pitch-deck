@@ -15,7 +15,7 @@ import { NotificationsProvider } from "@/hooks/useNotifications";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAuth } from "@/hooks/useAuth";
 import { supabase } from "@/integrations/supabase/client";
-import { TAB_TO_URL, tabForPath } from "@/lib/tab-access";
+import { TAB_TO_URL, isAttendanceOnly, tabForPath } from "@/lib/tab-access";
 import { sectionForPath } from "@/lib/business";
 import { BusinessSection } from "@/components/business/BusinessSection";
 
@@ -40,9 +40,10 @@ function DashboardLayout() {
 
   const legalRole = useLegalRole();
   const tab = tabForPath(location.pathname);
-  const hairAllowed = userType !== "unknown" && (role === "admin" || !tab || allowedTabs.includes(tab));
+  const attendanceOnly = isAttendanceOnly(role, allowedTabs);
+  const hairAllowed = userType !== "unknown" && (!attendanceOnly || tab === "attendance_manager") && (role === "admin" || !tab || allowedTabs.includes(tab));
   const legalPath = businessSection?.legalPath ?? (crm ? "/firms" : location.pathname.startsWith("/legal/") ? location.pathname.slice(6) : null);
-  const legalAllowed = Boolean(legalRole && ((legalPath && roleMayOpen(legalRole, legalPath)) || location.pathname === "/settings"));
+  const legalAllowed = Boolean(!attendanceOnly && legalRole && ((legalPath && roleMayOpen(legalRole, legalPath)) || location.pathname === "/settings"));
   const blocked = !hairAllowed && !legalAllowed;
 
   // Redirect unauthenticated users once the session check has resolved.
@@ -172,7 +173,7 @@ function DashboardLayout() {
                 aria-label="Open navigation"
               />
             )}
-            {!isClinicSetter && !pageOwnsNotificationBell && !isTrainingRoute && (
+            {!isClinicSetter && !attendanceOnly && !pageOwnsNotificationBell && !isTrainingRoute && (
               <div className="dashboard-corner-control fixed top-3 right-3 z-50">
                 <NotificationBell />
               </div>
@@ -188,11 +189,11 @@ function DashboardLayout() {
             </main>
           </div>
         </DashboardShell>
-        {!isTrainingRoute && <SmsNotifier />}
+        {!isTrainingRoute && !attendanceOnly && <SmsNotifier />}
         
-        <Suspense fallback={null}>
+        {!attendanceOnly && <Suspense fallback={null}>
           <MiniMessenger />
-        </Suspense>
+        </Suspense>}
       </DashboardFrame>
     </NotificationsProvider>
   );

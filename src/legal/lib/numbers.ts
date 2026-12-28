@@ -373,6 +373,8 @@ export function makeNumbersReport(
   let unresolvedBookingOwners = 0;
   let knownOwnerMissingBonus = false;
   for (const a of data.appointments.filter((a) => within(a.created_at))) {
+    // A no-show won back by the attendance person earns no second booking bonus.
+    if ((a as { rebooked_by_attendance?: boolean }).rebooked_by_attendance) continue;
     const owner = bookingOwner(a, data.calls);
     if (owner && excluded.has(owner)) continue;
     const l = leads.get(a.lead_id ?? "");

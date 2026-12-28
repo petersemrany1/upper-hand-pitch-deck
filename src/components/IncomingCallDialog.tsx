@@ -45,7 +45,8 @@ function statusColor(s: string | null): { bg: string; fg: string } {
   }
 }
 
-export function IncomingCallDialog() {
+/** `sales` off: the attendance person's calls must never put a client back in the sales queue. */
+export function IncomingCallDialog({ sales = true }: { sales?: boolean }) {
   const { status: deviceStatus, incomingFrom, answer, reject } = useTwilioDevice();
   const isActive = deviceStatus === "ringing-incoming";
   const callerNumber = incomingFrom;
@@ -160,7 +161,7 @@ export function IncomingCallDialog() {
         // booked without deposit), do NOT change their status or add them
         // back into the callback queue — they're past the dialler stage
         // and Peter only needs the SMS sent to them.
-        if (matched?.id) {
+        if (sales && matched?.id) {
           const raw = (matched.status ?? "").toLowerCase();
           const isBooked = raw.includes("booked") || raw.includes("deposit_paid");
           if (!isBooked) {

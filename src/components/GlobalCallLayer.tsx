@@ -17,13 +17,14 @@ const FloatingCallWidget = lazy(() =>
 // Boots the Twilio Device singleton once the user is signed in so inbound
 // calls land regardless of which page Peter is currently looking at.
 export function GlobalCallLayer() {
-  const { session, ready, role, userType } = useAuth();
+  const { session, ready, role, userType, allowedTabs } = useAuth();
   // Reps and callers dial out too, so the softphone must boot for them as
   // well — otherwise their first "Call Now" races device registration and
-  // fails. Inbound call banners stay admin-only.
+  // fails. Inbound call banners are for admins and the attendance person,
+  // whose own number rings them back.
   const canDial = role === "admin" || role === "rep" || role === "caller";
   const enabled = ready && !!session && userType !== "clinic" && canDial;
-  const showInbound = ready && !!session && role === "admin";
+  const showInbound = ready && !!session && (role === "admin" || (role === "rep" && allowedTabs.includes("attendance_manager")));
   useTwilioDevice(enabled);
 
   // Browsers block AudioContext playback until a user gesture. Prime both
@@ -50,7 +51,7 @@ export function GlobalCallLayer() {
   if (!enabled) return null;
   return (
     <Suspense fallback={null}>
-      {showInbound ? <IncomingCallDialog /> : null}
+      {showInbound ? <IncomingCallDialog sales={role === "admin"} /> : null}
       <FloatingCallWidget />
     </Suspense>
   );

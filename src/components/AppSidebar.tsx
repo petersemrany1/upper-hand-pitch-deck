@@ -22,7 +22,7 @@ import { PORTAL_BRAND } from "@/lib/legal-host";
 import { useNotifications } from "@/hooks/useNotifications";
 import { supabase } from "@/integrations/supabase/client";
 
-import type { TabKey } from "@/lib/tab-access";
+import { isAttendanceOnly, type TabKey } from "@/lib/tab-access";
 
 type NavItem = { title: string; url: string; icon: React.ComponentType<{ className?: string; style?: React.CSSProperties }>; tab: TabKey };
 type NavFolder = { title: string; items: NavItem[]; repIcon: NavItem["icon"]; repUrl: string };
@@ -38,6 +38,7 @@ const ALL_FOLDERS: NavFolder[] = [
       { title: "Messages", url: "/inbox", icon: Phone, tab: "phone" },
       { title: "Appointments", url: "/booked-appointments", icon: Calendar, tab: "appointments" },
       { title: "To Do", url: "/todo", icon: ListTodo, tab: "todo" },
+      { title: "Attendance Manager", url: "/attendance-manager", icon: CalendarCheck, tab: "attendance_manager" },
       { title: "Numbers", url: "/numbers", icon: DollarSign, tab: "numbers" },
     ],
   },
@@ -150,8 +151,6 @@ export function AppSidebar() {
   if (canReview(user?.id, role)) {
     folders.find(folder => folder.title === "Sales Team")?.items.unshift({
       title: "AI Sales Director", url: "/sales-director", icon: Headphones, tab: "recordings",
-    }, {
-      title: "Attendance Manager", url: "/attendance-manager", icon: CalendarCheck, tab: "recordings",
     });
   }
 
@@ -303,7 +302,7 @@ export function AppSidebar() {
 
         {/* Settings (icon only) + Sign out + avatar at bottom */}
         <div className="mt-auto px-3 pb-4 flex flex-col items-center gap-2" style={{ borderTop: "0.5px solid #f5f5f5", paddingTop: 10 }}>
-          {role !== "caller" && (() => {
+          {role !== "caller" && !isAttendanceOnly(role, allowedTabs) && (() => {
             const active = isActive(settingsItem.url);
             return (
               <Link

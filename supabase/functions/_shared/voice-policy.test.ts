@@ -31,3 +31,14 @@ describe('voice safety responses',()=> {
     expect(xml).toContain('recordingStatusCallback="https://example.test/status"');
   });
 });
+
+test("the attendance line's voicemail names neither business", () => {
+  const callback = "https://example.test/status", action = "https://example.test/voice-inbound";
+  const neutral = voicemailTwiml(callback, action, true);
+  expect(neutral).toContain("the appointments team");
+  expect(neutral).not.toContain("Hair");
+  expect(voicemailTwiml(callback, action)).toContain("You've reached Hair Transplant Group. Our team");
+  const rep = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+  expect(inboundTwiml([rep], callback, action, "CA1", true)).toContain("line=appointments");
+  expect(inboundTwiml([rep], callback, action, "CA1")).not.toContain("line=appointments");
+});

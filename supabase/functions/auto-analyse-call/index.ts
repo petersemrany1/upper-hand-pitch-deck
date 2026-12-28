@@ -254,7 +254,7 @@ serve(async (req) => {
 
     const { data: row, error: rowErr } = await supabase
       .from("call_records")
-      .select("id, recording_url, clinic_id, lead_id, duration")
+      .select("id, recording_url, clinic_id, lead_id, duration, is_attendance")
       .eq("id", callRecordId)
       .maybeSingle();
 
@@ -577,8 +577,9 @@ HARD RULES:
         .update({ call_analysis: analysis, analysis_stage: "complete" })
         .eq("id", callRecordId);
 
-      // Save summary to meta_leads.call_notes so it flows into the handover email
-      if (row.lead_id) {
+      // Save summary to meta_leads.call_notes so it flows into the handover email.
+      // Attendance calls ("are you still coming?") must not replace the sales notes.
+      if (row.lead_id && !row.is_attendance) {
         const { error: leadErr } = await supabase
           .from("meta_leads")
           .update({
