@@ -8143,6 +8143,12 @@ function unmarkedWeek(a, now = /* @__PURE__ */ new Date()) {
   const days2 = -daysUntilSydney(a.appointment_date, now);
   return (days2 - 7) * 86400 + clock2 >= start3 + (a.consultation_duration_minutes || 60) * 60;
 }
+function pilotBookingNotice(lastMove) {
+  if (lastMove === null) return { kind: "created", at: 0 };
+  if (typeof lastMove === "number" && Number.isSafeInteger(lastMove) && lastMove > 0)
+    return { kind: "moved", at: lastMove };
+  return void 0;
+}
 function appointmentStamp(a) {
   return [
     a.appointment_date,
@@ -8421,8 +8427,10 @@ function PhoneScreen({
   const low = left <= (setup2?.threshold ?? 3);
   const notices = items.flatMap((a) => {
     if (a.outcome) return [];
-    const change = changes?.[a.id];
-    const kind = outcomeDue(a, now) ? "due" : change?.stamp === appointmentStamp(a) ? change.kind : void 0;
+    const cached = changes?.[a.id];
+    const saved = firmId === PILOT_FIRM && !practice && !preview && !ownerBar ? pilotBookingNotice(a.pilot_last_move) : void 0;
+    const change = saved ?? (cached?.stamp === appointmentStamp(a) ? cached : void 0);
+    const kind = outcomeDue(a, now) ? "due" : change?.kind;
     if (!kind || !prefs[kind]) return [];
     return [
       {
