@@ -92,7 +92,7 @@ export function Work({ desk, loadedAt, hidden, onShow, device }: Props & { devic
             const show = !!words || (toggled[g.id] ?? g.id !== "missed");
             return (
               <section key={g.id}>
-                <button type="button" className="at-group" aria-expanded={show} onClick={() => setToggled((t) => ({ ...t, [g.id]: !show }))}>{g.title} <span>{g.rows.length}</span>{g.id === "missed" && !show && g.rows.some(gotInTouch) && <em>{g.rows.filter(gotInTouch).length} got in touch</em>}<ChevronDown size={16} /></button>
+                <button type="button" className="at-group" aria-expanded={show} onClick={() => setToggled((t) => ({ ...t, [g.id]: !show }))}>{g.title} <span>{g.rows.length}</span>{g.id === "missed" && !show && g.rows.some(gotInTouch) && <em>{g.rows.filter(gotInTouch).length} replied</em>}<ChevronDown size={16} /></button>
                 {show && g.rows.map((r) => {
                   const m = g.id === "booked" ? { text: r.call.callNow ? "Call now" : "", tone: "warn" } : mark(r);
                   return <button type="button" key={r.key} className="at-row" aria-current={r.key === row?.key} onClick={() => open(r.key)}>
