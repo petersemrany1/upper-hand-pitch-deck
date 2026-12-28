@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { CalendarClock, Check, Clock, MessageSquare, Mic, MicOff, Phone, PhoneMissed, PhoneOff, X } from "lucide-react";
+import { CalendarClock, Check, Clock, Mic, MicOff, Phone, PhoneMissed, PhoneOff, X } from "lucide-react";
 import { toast } from "sonner";
 import { BookingRescheduleDialog } from "@/components/BookingRescheduleDialog";
 import type { useTwilioDevice } from "@/hooks/useTwilioDevice";
@@ -14,23 +14,20 @@ import { localInstant } from "@/legal/lib/appointment-reminders";
 import { APP_TIMEZONE } from "@/lib/timezone";
 import { BizChip, errorText, last9, phoneWords, whenWords } from "./bits";
 import { CancelDialog, LegalTimeDialog } from "./Dialogs";
-import { More } from "./More";
+import { Chat } from "./Chat";
 
 export type Device = ReturnType<typeof useTwilioDevice>;
 export const onCall = (d: Pick<Device, "status">) => d.status === "connecting" || d.status === "in-call";
 type Step = { at: "main" } | { at: "later" } | { at: "text" } | { at: "done"; title: string; note: string };
 const ICON: Record<AnswerId, typeof Check> = { confirmed: Check, again: Check, move: CalendarClock, cancel: X, declined: X, callback: Clock, no_answer: PhoneMissed };
 
-/** Who they are, a button to call or text, and one tap for what they said. */
+/** Who they are, a call button and one tap for what they said, beside every text and call so far. */
 export function Person({ row, desk, device, onNext, onChanged }: { row: DeskRow; desk: Desk; device: Device; onNext(): void; onChanged(): void }) {
   const load = useServerFn(getClient), begin = useServerFn(beginCall), save = useServerFn(saveCallResult), send = useServerFn(textBooking), moved = useServerFn(finishMove), rebook = useServerFn(saveHairRebook);
   const ref = { business: row.business, id: row.appointmentId };
   const client = useQuery({ queryKey: ["attendance", "client", row.business, row.appointmentId], queryFn: () => load({ data: ref }), refetchInterval: 30_000 });
   const [step, setStep] = useState<Step>({ at: "main" });
   const [busy, setBusy] = useState(false);
-  const [more, setMore] = useState(false);
-  const [writing, setWriting] = useState(false);
-  const [body, setBody] = useState("");
   const [rang, setRang] = useState(false);
   const [dialog, setDialog] = useState<"move" | "cancel" | null>(null);
   const [own, setOwn] = useState("");
@@ -55,7 +52,7 @@ export function Person({ row, desk, device, onNext, onChanged }: { row: DeskRow;
     onChanged();
   });
   const finish = (title: string, note: string) => {
-    setDialog(null); setMore(false);
+    setDialog(null);
     // Mid-call they still need to say goodbye. Otherwise straight on to the next person.
     if (live) { setStep({ at: "done", title, note }); onChanged(); return; }
     toast.success(title, { description: note });
@@ -89,6 +86,7 @@ export function Person({ row, desk, device, onNext, onChanged }: { row: DeskRow;
   const unmarked = b.kind === "unmarked";
 
   return (
+    <div className="at-two">
     <article className="at-person">
       {live && <LiveBar device={device} name={f} />}
       <div className="at-step" key={step.at}>
@@ -100,27 +98,18 @@ export function Person({ row, desk, device, onNext, onChanged }: { row: DeskRow;
         {live ? <div className="at-say"><h3>Say this</h3>{script(row, desk.me.name).map((line) => <p key={line}>{line}</p>)}</div> : <>
           <p className="at-why">{b.kind !== "call" && <b>{b.title}{/[?!.]$/.test(b.title) ? "" : "."} </b>}{b.why}</p>
           {b.quote && <blockquote className="at-bubble">{b.quote}</blockquote>}
-          <div className="at-do">
-            {unmarked
-              ? <button type="button" className="at-big go" disabled={!c?.place.phone || !!cantCall || !ready || onCall(device)} onClick={() => void run(() => device.call(c!.place.phone!, {}))}><Phone size={19} /> Call the {side}</button>
-              : <button type="button" className="at-big go" disabled={busy || !row.phone || !!cantCall || !ready} onClick={() => void call()}><Phone size={19} /> Call {f}</button>}
-            <button type="button" className="at-big soft" aria-expanded={writing} onClick={() => setWriting(!writing)}><MessageSquare size={19} /> Text {f}</button>
-          </div>
+          {unmarked
+            ? <button type="button" className="at-big go" disabled={!c?.place.phone || !!cantCall || !ready || onCall(device)} onClick={() => void run(() => device.call(c!.place.phone!, {}))}><Phone size={19} /> Call the {side}</button>
+            : <button type="button" className="at-big go" disabled={busy || !row.phone || !!cantCall || !ready} onClick={() => void call()}><Phone size={19} /> Call {f}</button>}
           {unmarked && onCall(device) ? <button type="button" className="at-big stop" onClick={() => device.hangup()}><PhoneOff size={19} /> Hang up</button> : status && <p className="at-status">{status}</p>}
           {unmarked && <p className="at-status">{c ? `${c.place.name}, ${c.place.phone ? phoneWords(c.place.phone) : "no phone number saved"}` : "Finding their number…"}</p>}
         </>}
-        {writing && !live && <div className="at-write">
-          {c?.noTexts ? <p className="at-muted">They asked for no texts, so only call.</p> : <>
-            <div className="at-quick">{texts.map((t) => <button type="button" key={t.label} onClick={() => setBody(t.text)}>{t.label}</button>)}</div>
-            <textarea rows={4} maxLength={800} value={body} onChange={(e) => setBody(e.target.value)} placeholder="Pick one above or write your own" aria-label="Text message" />
-            <button type="button" className="at-btn primary" disabled={busy || noLine || !body.trim()} onClick={() => void text(body.trim(), () => { setBody(""); setWriting(false); })}>{busy ? "Sending…" : "Send text"}</button>
-          </>}
-        </div>}
         {!unmarked && <div className="at-answers" role="group" aria-label="What did they say?">
           <h3>What did they say?</h3>
           {answers(row).map(({ id, label }) => { const Icon = ICON[id]; return <button type="button" key={id} className={id} disabled={busy || ((id === "move" || id === "cancel") && !c)} onClick={() => answer(id)}><Icon size={18} />{label}</button>; })}
         </div>}
-        <button type="button" className="at-quiet" onClick={() => setMore(true)}>Notes and history</button>
+        {c && c.notes.length > 0 && <details className="at-notes"><summary>Notes</summary>{c.notes.map((n) => <div key={n.label}><h3>{n.label}</h3><p>{n.text}</p></div>)}{c.place.address && <div><h3>Address</h3><p>{c.place.address}</p></div>}{row.rep && <div><h3>Booked by</h3><p>{row.rep}</p></div>}</details>}
+        {!row.wrongNumber && !unmarked && <button type="button" className="at-quiet" disabled={busy} onClick={() => void result("wrong_number", "Wrong number saved", `Ask ${row.rep ?? "the sales team"} for ${f}'s right number.`)}>Wrong number?</button>}
       </>}
 
       {step.at === "later" && <>
@@ -151,8 +140,6 @@ export function Person({ row, desk, device, onNext, onChanged }: { row: DeskRow;
 
       </div>
 
-      {more && <More row={row} today={desk.today} client={c} error={client.isError ? client.error : null} busy={busy} onRetry={() => void client.refetch()} onClose={() => setMore(false)}
-        onWrongNumber={() => void result("wrong_number", "Wrong number saved", `Ask ${row.rep ?? "the sales team"} for ${f}'s right number.`)} />}
       {dialog === "move" && c && (row.business === "hair"
         ? <BookingRescheduleDialog appointmentId={row.appointmentId} onClose={() => setDialog(null)} rebook={noshow ? (input) => rebook({ data: input }) : undefined}
             onSaved={() => {
@@ -163,6 +150,8 @@ export function Person({ row, desk, device, onNext, onChanged }: { row: DeskRow;
         : <LegalTimeDialog row={row} today={desk.today} rebook={noshow} onClose={() => setDialog(null)} onSaved={() => finish("New time booked", `${f} gets a text and the firm gets an email.`)} />)}
       {dialog === "cancel" && <CancelDialog row={row} today={desk.today} onClose={() => setDialog(null)} onSaved={() => finish("Visit cancelled", `${f} gets a text and the ${side} gets an email.`)} />}
     </article>
+    <Chat row={row} today={desk.today} client={c} error={client.isError ? client.error : null} busy={busy} canText={!noLine} quick={texts} onRetry={() => void client.refetch()} onText={(words, sent) => void text(words, sent)} />
+    </div>
   );
 }
 

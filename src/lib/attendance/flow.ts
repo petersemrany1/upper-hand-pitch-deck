@@ -24,7 +24,7 @@ export function brief(r: DeskRow, now = Date.now()): Brief {
   if (r.wrongNumber) return idle("Wrong number", `Ask ${r.rep ?? "the sales team"} for ${f}'s right number.`);
   if (r.list === "coming") return r.said === "yes_text" || r.said === "yes_phone"
     ? idle(`${f} is coming`, "Nothing to do.")
-    : idle("No reply yet", "They'll move to the top two days before their visit.");
+    : idle("No reply yet", "They'll move to Urgent two days before their visit.");
   if (!r.call.callNow) return idle("Nothing to do right now", {
     callback: `${f} asked for a call ${r.callbackAt ? callTime(r.callbackAt, now).toLowerCase() : "later"}.`,
     waiting: `You just tried ${f}. Try again this afternoon.`,

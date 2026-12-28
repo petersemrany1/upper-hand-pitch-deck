@@ -15,7 +15,7 @@ export function groupRows(rows: DeskRow[]): Group[] {
   const booked = rows.filter((r) => r.callbackAt !== null && r.call.reason === "callback").sort((a, b) => a.callbackAt! - b.callbackAt!);
   const rest = rows.filter((r) => !booked.includes(r));
   return [
-    { id: "save", title: "Save these first", rows: rest.filter((r) => r.list === "call" || r.list === "wrote_back") },
+    { id: "save", title: "Urgent", rows: rest.filter((r) => r.list === "call" || r.list === "wrote_back") },
     { id: "booked", title: "Scheduled calls", rows: booked },
     { id: "coming", title: "Coming up", rows: rest.filter((r) => r.list === "coming") },
     { id: "missed", title: "Missed their visit", rows: rest.filter((r) => r.list === "noshow").sort((a, b) => Number(gotInTouch(b)) - Number(gotInTouch(a)) || (b.at ?? 0) - (a.at ?? 0)) },

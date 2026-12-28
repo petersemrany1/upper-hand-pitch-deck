@@ -4,6 +4,7 @@ import { cancelMessages, dayWords, missedTexts, quickTexts, timeWords } from "@/
 import { isAttendanceOnly, resolveAllowedTabs, tabForPath } from "@/lib/tab-access";
 import { whenWords } from "./bits";
 import { groupRows } from "./CallsTab";
+import { byDay } from "./Chat";
 import { roomWords } from "./ResultsTab";
 
 const now = Date.parse("2027-03-02T00:00:00Z"); // Tue 11am Sydney
@@ -86,6 +87,11 @@ test("the city is only named when its clock differs from Sydney's", () => {
   // Queensland only differs while Sydney is on daylight saving.
   expect(words("Australia/Brisbane")).toBe("Tomorrow 2:30pm Brisbane time");
   expect(words("Australia/Brisbane", "2027-06-02")).not.toContain("Brisbane");
+});
+test("the chat runs oldest to newest, split by day", () => {
+  const item = (id: string, at: string) => ({ id, at, type: "text" as const, out: false, title: "", body: id, recording: null, seconds: null });
+  const days = byDay([item("new", "2027-03-02T01:00:00Z"), item("old", "2027-02-20T01:00:00Z"), item("mid", "2027-03-01T01:00:00Z"), item("mid2", "2027-03-01T02:00:00Z")], "2027-03-02");
+  expect(days.map((d) => [d.day, d.items.map((i) => i.id)])).toEqual([["Saturday 20 February", ["old"]], ["Yesterday", ["mid", "mid2"]], ["Today", ["new"]]]);
 });
 test("goal wording", () => {
   const t = { booked: 0, showed: 0, noshow: 0, cancelled: 0, unmarked: 0, upcoming: 0 };

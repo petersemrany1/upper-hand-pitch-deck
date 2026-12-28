@@ -45,7 +45,7 @@ test("the list is about people coming up; missed visits wait at the bottom", () 
     row({ key: "unmarked", state: "unmarked", list: "unmarked" }),
   ];
   expect(groupRows(rows).map((g) => [g.title, g.rows.map((r) => r.key)])).toEqual([
-    ["Save these first", ["due", "tried"]], ["Scheduled calls", ["now", "later"]], ["Coming up", ["yes"]], ["Missed their visit", ["missed-rang", "missed"]],
+    ["Urgent", ["due", "tried"]], ["Scheduled calls", ["now", "later"]], ["Coming up", ["yes"]], ["Missed their visit", ["missed-rang", "missed"]],
   ]);
   expect(nextUp(rows, {}, 100).map((r) => r.key)).toEqual(["now", "due"]);
   expect(callTime(soon, soon - 3600_000)).toBe("Today 3:00pm");
