@@ -1,4 +1,5 @@
 // Ported from the Legal app (family-law-floater/src/components/firm-portal/FirmAdminList.tsx). Re-run the port script to refresh.
+import { OwnerFirmWorkspace } from "./OwnerFirmWorkspace";
 import { HandoverRecipients } from "./HandoverRecipients";
 import { FirmReminderSettings } from "@/legal/components/appointments/reminder-settings";
 import { FirmOffices, useFirmOffices } from "./FirmOffices";
@@ -756,12 +757,18 @@ function FirmPortalUsers({ firmId }: { firmId: string }) {
 }
 
 export function FirmAdminList({ onOpenPortal }: { onOpenPortal: (firmId: string) => void }) {
+  return <OwnerFirmWorkspace>{tools =>
+    <FirmManagement onOpenPortal={tools?.open ?? onOpenPortal} testId={tools?.testId} />
+  }</OwnerFirmWorkspace>;
+}
+
+function FirmManagement({ onOpenPortal, testId }: { onOpenPortal: (firmId: string) => void; testId?: string }) {
   const queryClient = useQueryClient();
   const [openId, setOpenId] = useState<string | null>(null);
   const [newFirmName, setNewFirmName] = useState("");
   const [showCreate, setShowCreate] = useState(false);
   const [search, setSearch] = useState("");
-  const [status, setStatus] = useState("active");
+  const [status, setStatus] = useState(testId ? "all" : "active");
   const [page, setPage] = useState(0);
 
   const firms = useQuery({ queryKey: ["firms"], queryFn: fetchFirms });
@@ -800,11 +807,12 @@ export function FirmAdminList({ onOpenPortal }: { onOpenPortal: (firmId: string)
     .filter(
       (firm) =>
         (status === "all" || firm.is_active === (status === "active")) &&
-        `${firm.firm_name} ${firm.city ?? ""} ${firm.state ?? ""} ${firm.email ?? ""}`
+        `${firm.firm_name} ${firm.id === testId ? "Fictional clients" : ""} ${firm.city ?? ""} ${firm.state ?? ""} ${firm.email ?? ""}`
           .toLowerCase()
           .includes(search.trim().toLowerCase()),
     )
-    .sort((a, b) => a.firm_name.localeCompare(b.firm_name));
+    .sort((a, b) => Number(b.id === testId) - Number(a.id === testId) ||
+      a.firm_name.localeCompare(b.firm_name));
   const pageCount = Math.max(1, Math.ceil(filtered.length / 12));
   const currentPage = Math.min(page, pageCount - 1);
   const visible = filtered.slice(currentPage * 12, (currentPage + 1) * 12);
@@ -881,6 +889,18 @@ export function FirmAdminList({ onOpenPortal }: { onOpenPortal: (firmId: string)
           </p>
           <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
             {visible.map((firm) => {
+              // The owner's test credits and clients live in the shared test calendar.
+              if (testId && firm.id === testId) return (
+                <article key={firm.id} className="flex min-w-0 flex-col rounded-xl border bg-card p-5 shadow-sm">
+                  <div className="mb-4 flex items-center justify-between">
+                    <Building2 className="h-5 w-5 text-primary" />
+                    <Badge variant="secondary">{firm.is_active ? "Active" : "Inactive"}</Badge>
+                  </div>
+                  <h2 className="text-base font-semibold">Peter Test</h2>
+                  <p className="mb-4 text-sm text-muted-foreground">Fictional clients · Shared with your iPhone</p>
+                  <Button className="mt-auto" onClick={() => onOpenPortal(firm.id)}>Open Peter Test</Button>
+                </article>
+              );
               const capacity = (packs.data ?? [])
                 .filter((p) => p.firm_id === firm.id && p.status === "active")
                 .reduce((sum, p) => sum + p.pack_size, 0);
