@@ -6,6 +6,7 @@ import { ArrowLeft, LayoutDashboard, Loader2, LogOut } from "lucide-react";
 import { StaffFirmPortal } from "@/legal/components/firm-portal/StaffFirmPortal";
 import { BoldBrand } from "@/legal/components/firm-portal/BoldBrand";
 import { FirmAdminList } from "@/legal/components/firm-portal/FirmAdminList";
+import { OwnerFirmWorkspace } from "@/legal/components/firm-portal/OwnerFirmWorkspace";
 import { FirmPortalView } from "@/legal/components/firm-portal/FirmPortalView";
 import { supabase } from "@/legal/integrations/supabase/client";
 import { landingPathFor, roleMayOpen, resolveRole } from "@/legal/lib/roles";
@@ -55,12 +56,13 @@ export const Route = legalRoute({
 type Resolved = { firmId: string; firmName: string; isAdmin: boolean; preview: boolean };
 
 function FirmPortalPage() {
-  const { role } = Route.useRouteContext();
+  const { role, user } = Route.useRouteContext();
+  const search = Route.useSearch();
   if (!roleMayOpen(role, "/firm-portal")) return <p className="p-6">Firm portal access is required.</p>;
   return role.isStaff && !role.isAdmin ? (
     <StaffFirmPortal role={role} />
   ) : (
-    <ManagedFirmPortalPage />
+    <ManagedFirmPortalPage key={JSON.stringify([user?.id, search.firmId, search.viewFirm])} />
   );
 }
 
@@ -133,7 +135,7 @@ function ManagedFirmPortalPage() {
   // its own menu and sign-out, so only the "All firms" button is kept.
   const embedded = typeof window !== "undefined" && window.location.pathname.startsWith("/partner-clinics");
 
-  return (
+  const portal = (
     <div className={`bold-portal firm-portal-ui ${embedded ? "" : "min-h-screen"} bg-background text-foreground`}>
       {state?.preview && <aside className="flex flex-wrap items-center justify-between gap-3 bg-slate-100 px-5 py-3 text-sm text-slate-900">
         <div><strong>Partner view · {state.firmName}</strong><p>Changes here are real.</p></div>
@@ -211,5 +213,23 @@ function ManagedFirmPortalPage() {
         />
       )}
     </div>
+  );
+
+  // Direct links used to skip the owner's workspace and read only ordinary
+  // clinic records. Keep the existing view for accounts without an owner grant.
+  if (!state || (!state.isAdmin && !state.preview)) return portal;
+  const navigation = (
+    <div className="mx-auto flex max-w-7xl items-center gap-4 px-4 py-2 text-sm font-semibold">
+      <button type="button" className="inline-flex items-center gap-2 rounded-lg border px-4 py-3"
+        onClick={() => void navigate({ to: "/firm-portal", search: {}, replace: true })}>
+        <ArrowLeft className="size-4" /> All firms
+      </button>
+      {state.preview && <a href="/settings?folder=partners" className="underline">Back to Settings</a>}
+    </div>
+  );
+  return (
+    <OwnerFirmWorkspace direct={{ firmId: state.firmId, navigation }}>
+      {() => portal}
+    </OwnerFirmWorkspace>
   );
 }
