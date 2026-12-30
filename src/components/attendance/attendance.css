@@ -266,3 +266,52 @@
 }
 @media (prefers-reduced-motion: reduce) { .at-step, .at-pulse { animation: none; } }
 @media (max-width: 480px) { .at-answers { grid-template-columns: 1fr; } }
+
+/* Three consecutive visit days, starting today in the desk's Sydney calendar. */
+.at-cal-top, .at-cal-nav, .at-cal-filters, .at-cal-filters label, .at-day h2, .at-day header p, .at-visit > span, .at-visit b, .at-flag, .at-next-day {
+  display: flex; align-items: center; gap: 8px;
+}
+.at-cal-top { margin: 22px 0 16px; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.at-cal-nav button { display: grid; place-items: center; min-height: 40px; min-width: 40px; padding: 0 10px; font-weight: 600; background: white; border: 1px solid var(--line); border-radius: 10px; }
+.at-cal-nav strong { min-width: 128px; text-align: center; }
+.at-cal-filters { gap: 16px; flex-wrap: wrap; }
+.at-cal-filters label { cursor: pointer; font-size: 14px; min-height: 40px; }
+.at-cal-filters input { width: 17px; height: 17px; accent-color: var(--go); }
+.at-calendar .at-days { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 16px; }
+.at-day { padding: 14px; background: #f1f3f5; border-radius: 18px; min-width: 0; }
+.at-day header { padding: 4px; }
+.at-day h2, .at-day header p, .at-visit > span { justify-content: space-between; flex-wrap: wrap; }
+.at-day h2 { font-size: 18px; font-weight: 700; letter-spacing: -0.025em; }
+.at-day h2 time, .at-day header p, .at-empty { color: var(--soft); font-size: 14px; font-weight: 500; letter-spacing: normal; }
+.at-day header p { margin-top: 4px; }
+.at-day header b { color: var(--bad); }
+.at-day .at-empty { margin: 18px 4px; }
+.at-day article { margin-top: 10px; border: 1px solid var(--line); background: #fff; border-radius: 13px; box-shadow: 0 1px 2px #16181d06; }
+.at-day article[data-tone="good"] { background: #e0f6e8; border-color: #a3dfbc; }
+.at-day article[data-tone="bad"] { border-color: #f1aca5; background: #fff6f5; }
+.at-day article[data-tone="warn"] { border-color: #edd5a3; background: #fffaf0; }
+.at-visit { text-align: left; width: 100%; border-radius: 12px; padding: 14px; overflow-wrap: anywhere; }
+.at-visit:hover, .at-cal-nav button:enabled:hover, .at-flag:hover { background: #10182008; }
+.at-visit time { font-weight: 600; font-size: 14px; }
+.at-visit strong { display: block; font-size: 17px; margin-top: 6px; }
+.at-visit small { display: block; font-size: 13px; color: #585f69; }
+.at-visit b { font-weight: 650; font-size: 14px; margin-top: 10px; gap: 4px; color: #565e6b; }
+.at-day [data-tone="bad"] b, .at-row em.bad { color: var(--bad); }
+.at-day [data-tone="warn"] b { color: #954600; }
+.at-day [data-tone="good"] b { color: var(--go-dark); }
+.at-day .at-flag { min-height: 44px; width: 100%; padding: 8px 14px; font-weight: 600; font-size: 13px; border-top: 1px solid #16241d12; border-radius: 0 0 12px 12px; }
+.at-day .at-flag svg { flex-shrink: 0; }
+.at-answers .at-flag { color: var(--go-dark); }
+.at-next-day { min-height: 44px; margin: 10px auto 0; }
+.at-row small { flex-wrap: wrap; }
+@media (max-width: 900px) {
+  .at-calendar .at-days { grid-template-columns: 1fr; }
+  .at-day { padding: 12px; }
+  .at-cal-filters { justify-content: space-between; width: 100%; gap: 8px; }
+  .at-cal-nav { justify-content: space-between; width: 100%; gap: 4px; }
+  .at-cal-nav strong { min-width: 0; font-size: 14px; }
+  .at-cal-nav button { padding: 0 7px; }
+  .at-cal-filters .at-tabs button { padding: 0 10px; }
+}
+@media (max-width: 400px) { .at-top .at-tabs button { padding: 0 10px; } }
+.at-urgent-count { display: inline-block; border-radius: 20px; padding: 1px 6px; color: white; background: var(--bad); font-size: 12px; margin-left: 5px; }

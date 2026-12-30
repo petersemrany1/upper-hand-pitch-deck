@@ -14,6 +14,7 @@ import { localInstant } from "@/legal/lib/appointment-reminders";
 import { APP_TIMEZONE } from "@/lib/timezone";
 import { BizChip, errorText, last9, phoneWords, whenWords } from "./bits";
 import { CancelDialog, LegalTimeDialog } from "./Dialogs";
+import { PhoneMark } from "./Calendar";
 import { Chat } from "./Chat";
 
 export type Device = ReturnType<typeof useTwilioDevice>;
@@ -58,12 +59,12 @@ export function Person({ row, desk, device, onNext, onChanged }: { row: DeskRow;
     toast.success(title, { description: note });
     onNext();
   };
-  const result = (value: CallResult, title: string, note: string, extra: { byText?: boolean; callbackAt?: string } = {}) => run(async () => {
+  const result = (value: CallResult, title: string, note: string, extra: { phoneGreen?: { date: string; time: string }; callbackAt?: string } = {}) => run(async () => {
     await save({ data: { ...ref, result: value, ...extra } });
     finish(title, note);
   });
   const answer = (id: AnswerId) => {
-    if (id === "confirmed") return void result("confirmed", `${f} is coming`, "All saved.", { byText: b.kind === "yes" && !rang });
+    if (id === "confirmed") return void result("confirmed", `${f} marked green`, "Confirmed by phone.", { phoneGreen: { date: row.date, time: row.time } });
     if (id === "declined") return void result("declined", "Saved", `We won't ring ${f} again.`);
     if (id === "again") return finish(`Tell ${row.rep ?? "the sales team"}`, `Ask them to ring ${f} and book a new visit.`);
     if (id === "move" || id === "cancel") return setDialog(id);
@@ -100,13 +101,15 @@ export function Person({ row, desk, device, onNext, onChanged }: { row: DeskRow;
           {b.quote && <blockquote className="at-bubble">{b.quote}</blockquote>}
           {unmarked
             ? <button type="button" className="at-big go" disabled={!c?.place.phone || !!cantCall || !ready || onCall(device)} onClick={() => void run(() => device.call(c!.place.phone!, {}))}><Phone size={19} /> Call the {side}</button>
-            : <button type="button" className="at-big go" disabled={busy || !row.phone || !!cantCall || !ready} onClick={() => void call()}><Phone size={19} /> Call {f}</button>}
+            : <button type="button" className="at-big go" disabled={busy || row.wrongNumber || !row.phone || !!cantCall || !ready} onClick={() => void call()}><Phone size={19} /> Call {f}</button>}
           {unmarked && onCall(device) ? <button type="button" className="at-big stop" onClick={() => device.hangup()}><PhoneOff size={19} /> Hang up</button> : status && <p className="at-status">{status}</p>}
           {unmarked && <p className="at-status">{c ? `${c.place.name}, ${c.place.phone ? phoneWords(c.place.phone) : "no phone number saved"}` : "Finding their number…"}</p>}
         </>}
         {!unmarked && <div className="at-answers" role="group" aria-label="What did they say?">
           <h3>What did they say?</h3>
-          {answers(row).map(({ id, label }) => { const Icon = ICON[id]; return <button type="button" key={id} className={id} disabled={busy || ((id === "move" || id === "cancel") && !c)} onClick={() => answer(id)}><Icon size={18} />{label}</button>; })}
+          {answers(row).map(({ id, label }) => {
+            if (id === "confirmed" && !live && !rang) return <PhoneMark key={id} row={row} />;
+            const Icon = ICON[id]; return <button type="button" key={id} className={id} disabled={busy || ((id === "move" || id === "cancel") && !c)} onClick={() => answer(id)}><Icon size={18} />{id === "confirmed" ? "Spoke by phone · Mark green" : label}</button>; })}
         </div>}
         {c && c.notes.length > 0 && <details className="at-notes"><summary>Notes</summary>{c.notes.map((n) => <div key={n.label}><h3>{n.label}</h3><p>{n.text}</p></div>)}{c.place.address && <div><h3>Address</h3><p>{c.place.address}</p></div>}{row.rep && <div><h3>Booked by</h3><p>{row.rep}</p></div>}</details>}
         {!row.wrongNumber && !unmarked && <button type="button" className="at-quiet" disabled={busy} onClick={() => void result("wrong_number", "Wrong number saved", `Ask ${row.rep ?? "the sales team"} for ${f}'s right number.`)}>Wrong number?</button>}

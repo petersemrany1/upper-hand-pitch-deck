@@ -10,6 +10,7 @@ import { ensureSmsConversation, getUserSmsSender } from "@/utils/sms-sender.serv
 import { sendSms } from "../../../supabase/functions/send-appointment-reminders/twilio";
 import { auMobile, db, phoneKey, type Actor, type Context } from "./desk.server";
 import { addDay, dayIn, listOpens, type Biz } from "./model";
+import { isReview, REVIEW_CLEAR, REVIEW_GREEN } from "./readiness";
 import { cancelMessages, rebookEmail } from "./messages";
 
 type Row = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -55,6 +56,14 @@ async function signRecord(actor: Actor, b: Ref, kind: "moved" | "cancelled") {
   if (data) await db().from("attendance_events").update({ actor_id: actor.id, actor_name: actor.name }).eq("id", data.id);
 }
 
+// A review outcome is an internal note in the private event log. This never
+// changes a booking, sends anything or counts as a new call or attendance result.
+export async function reviewPhone(actor: Actor, input: { business: Biz; id: string; date: string; time: string; green: boolean }) {
+  const b = await findBooking(input.business, input.id);
+  if (!b?.active || b.date !== input.date || b.time !== input.time || b.date < sydneyTodayISO()) throw new Error(GONE);
+  await record(actor, b, "outcome", { detail: input.green ? REVIEW_GREEN : REVIEW_CLEAR });
+}
+
 export async function startCall(actor: Actor, business: Biz, id: string): Promise<{ phone: string; leadId: string | null }> {
   const b = await findBookingOrRecord(business, id);
   if (!b) throw new Error(GONE);
@@ -78,11 +87,12 @@ async function markConfirmed(b: Ref, actor: Actor, result: "confirmed" | "no_ans
   if (saved.error) throw new Error(saved.error.message);
 }
 
-export async function saveResult(actor: Actor, input: { business: Biz; id: string; result: CallResult; byText?: boolean; callbackAt?: string | null; note?: string }) {
+export async function saveResult(actor: Actor, input: { business: Biz; id: string; result: CallResult; byText?: boolean; phoneGreen?: { date: string; time: string }; callbackAt?: string | null; note?: string }) {
   const b = await findBookingOrRecord(input.business, input.id);
   if (!b) throw new Error(GONE);
   const { result } = input;
   if (result === "confirmed" && !b.active) throw new Error(GONE);
+  if (input.phoneGreen && (input.phoneGreen.date !== b.date || input.phoneGreen.time !== b.time || !b.active)) throw new Error(GONE);
   let callbackAt: string | null = null;
   if (result === "callback") {
     const at = Date.parse(input.callbackAt ?? "");
@@ -97,7 +107,7 @@ export async function saveResult(actor: Actor, input: { business: Biz; id: strin
     if (error) throw new Error("Could not save that. Please try again.");
     if (!dial) await record(actor, b, "called");
   }
-  await record(actor, b, result, { callback_at: callbackAt, detail: input.byText ? "text" : input.note?.trim().slice(0, 1000) || null });
+  await record(actor, b, result, { callback_at: callbackAt, detail: input.byText ? "text" : result === "confirmed" && input.phoneGreen ? REVIEW_GREEN : input.note?.trim().slice(0, 1000) || null });
 }
 
 async function optedOut(phone: string): Promise<boolean> {
@@ -335,6 +345,10 @@ export async function loadClient(business: Biz, id: string): Promise<Client> {
   for (const m of marks.data) items.push({ id: m.id, at: m.created_at, type: "note", out: true, title: "Marked as a yes", body: m.actor_name ? `By ${m.actor_name}` : null, recording: null, seconds: null });
   for (const e of events.data) {
     if (e.kind === "called" || e.kind === "text" || e.kind === "removed") continue;
+    if (isReview(e.kind, e.detail)) {
+      items.push({ id: e.id, at: e.created_at, type: "note", out: true, title: e.detail === REVIEW_GREEN ? "Marked green after speaking by phone" : "Green mark removed", body: e.actor_name || null, recording: null, seconds: null });
+      continue;
+    }
     const detail = e.kind === "moved" || e.kind === "rebooked" ? `From ${e.appointment_date} ${e.appointment_time} to ${e.detail}` : e.kind === "outcome" ? ({ show: "Showed up", proceeded: "Showed up and went ahead", signed: "Showed up and signed", noshow: "Didn't show", cleared: "Result cleared" } as Record<string, string>)[e.detail] ?? e.detail : e.detail === "text" ? "They said it by text" : e.detail;
     items.push({ id: e.id, at: e.created_at, type: "note", out: true, title: EVENT_TITLE[e.kind] ?? e.kind, body: [detail, e.actor_name ? `By ${e.actor_name}` : null].filter(Boolean).join(" · ") || null, recording: null, seconds: null });
   }

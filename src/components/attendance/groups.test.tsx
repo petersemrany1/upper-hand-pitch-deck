@@ -3,7 +3,9 @@ import { toDeskRow, type DeskRow, type Loaded } from "@/lib/attendance/desk.serv
 import { cancelMessages, dayWords, missedTexts, quickTexts, timeWords } from "@/lib/attendance/messages";
 import { isAttendanceOnly, resolveAllowedTabs, tabForPath } from "@/lib/tab-access";
 import { whenWords } from "./bits";
-import { groupRows } from "./CallsTab";
+import { calendarDays, exactYes, readiness, REPLY_WINDOW, request, REVIEW_GREEN, REVIEW_CLEAR } from "@/lib/attendance/readiness";
+import { latestRequest } from "@/lib/attendance/requests.server";
+import { groupRows, nextUp } from "./CallsTab";
 import { byDay } from "./Chat";
 
 const now = Date.parse("2027-03-02T00:00:00Z"); // Tue 11am Sydney
@@ -15,16 +17,71 @@ const visit = (over: Partial<Loaded> = {}): Loaded => ({
 });
 const row = (over: Partial<Loaded> = {}) => toDeskRow(visit(over), now);
 
-test("someone who hasn't said yes is on the call list; a yes is not", () => {
-  expect(row()).toMatchObject({ list: "call", call: { callNow: true } });
-  expect(row({ said: "yes_text" })).toMatchObject({ list: "coming" });
+const delivered = request(now - REPLY_WINDOW, "delivered");
+test("urgent starts only two hours after a confirmed delivery and stops on any reply", () => {
+  for (const q of [undefined, request(now - REPLY_WINDOW, "queued"), request(now - REPLY_WINDOW, "accepted"),
+    request(now - REPLY_WINDOW, "failed"), request(now - REPLY_WINDOW, "undelivered"), request(now - REPLY_WINDOW, "sent"),
+    request(now - REPLY_WINDOW, "delivered", now - REPLY_WINDOW + 1)]) {
+    const r = row({ request: q })!;
+    expect(groupRows([r])[0]!.rows).toHaveLength(0);
+    expect(nextUp([r], {}, now)).toHaveLength(0);
+  }
+  const due = row({ request: delivered })!;
+  expect(due).toMatchObject({ list: "call", call: { callNow: true }, urgent: true });
+  expect(groupRows([due])[0]!.rows).toHaveLength(1);
+  for (const text of ["No", "Who is this?", "YES", "👍", "move please", "STOP", ""]) {
+    const r = row({ request: delivered, lastReply: text, repliedAt: now - 1 })!;
+    expect(groupRows([r])[0]!.rows).toHaveLength(0);
+  }
+  expect(row({ request: delivered, said: "yes_phone" })!.list).toBe("coming");
+  expect(row({ request: delivered, issue: "Wants to cancel" })!.list).toBe("coming");
 });
-test("a yes who then writes something else comes back for a look", () => {
+test("green needs a clear yes or a human phone mark, not a loose confirmation tag", () => {
+  for (const text of ["YES", "YeS", " yes ", "Yes!", "yes."]) {
+    expect(exactYes(text)).toBe(true);
+    expect(readiness(row({ lastReply: text, repliedAt: now - 1000 })!).tone).toBe("good");
+  }
+  for (const text of ["y", "yes?", "yes but can I move it?", "👍", "confirmed", "yep", "Yes thanks", null]) {
+    expect(readiness(row({ said: "yes_text", lastReply: text, repliedAt: now - 1000 })!).tone).not.toBe("good");
+  }
+  expect(readiness(row({ said: "yes_phone", yes: { how: "ruby", at: now - 10, who: null } })!).tone).not.toBe("good");
+  expect(readiness(row({ lastReply: "YES", repliedAt: now - 1, replyLinked: false })!).tone).not.toBe("good");
   expect(row({ said: "yes_text", lastReply: "Actually I'm sick", repliedAt: now - 1000 })).toMatchObject({ list: "call", call: { reason: "replied" } });
-  expect(row({ said: "yes_text", lastReply: "Yes thanks", repliedAt: now - 1000 })).toMatchObject({ list: "coming" });
 });
-test("a yes texted to the attendance number waits for one click", () => {
-  expect(row({ lastReply: "yes", repliedAt: now - 1000 })).toMatchObject({ textedYes: true, list: "call" });
+test("phone review is shared, reversible, and old evidence never follows a move or a new message", () => {
+  const green = { kind: "outcome", appointment_date: "2027-03-03", appointment_time: "10:00am", phone: "0411111111", detail: REVIEW_GREEN, actor_name: "Mia", ...at(new Date(now - 5000).toISOString()) };
+  const undo = { ...green, detail: REVIEW_CLEAR, ...at(new Date(now - 2000).toISOString()) };
+  const r = row({ request: delivered, events: [green] })!;
+  expect(r.confidence?.who).toBe("Mia");
+  expect(readiness(r).tone).toBe("good");
+  expect(r.said).toBe("nothing");
+  expect(row({ request: delivered, events: [green, undo] })!.urgent).toBe(true);
+  for (const change of [{ time: "13:00" }, { date: "2027-03-04" }, { start: now - 100 }, { phone: "0433333333" }, { repliedAt: now - 10, lastReply: "I can't go" }])
+    expect(row({ events: [green], ...change })!.confidence).toBeUndefined();
+});
+test("only a YES request for this booking, current version and number counts in either business", () => {
+  const stamp = new Date(delivered.at).toISOString();
+  const h = { id: "r", booking_date: "2027-03-03", booking_time: "10:00am", confirmation_revision: "v" };
+  const d = { kind: "request", reminder_id: "r", revision: "v", destination: "+61411111111", created_at: stamp, status: "delivered" };
+  const hair = (over = {}) => latestRequest(visit(), h, 0, now, [{ ...d, ...over }], [], [], []);
+  expect(hair()).toEqual(delivered);
+  for (const change of [{ kind: "3day" }, { kind: "24h" }, { kind: "ack" }, { revision: "old" }, { destination: "+61499999999" }]) expect(hair(change)).toBeUndefined();
+  const j = { kind: "followup", appointment_id: "1", booking_version: "v", to_phone: d.destination, sent_at: stamp, state: "sent", delivery_status: "delivered" };
+  const legal = (over = {}) => latestRequest(visit({ business: "legal" }), { booking_version: "v" }, 0, now, [], [{ ...j, ...over }], [], []);
+  expect(legal()).toEqual(delivered);
+  for (const change of [{ kind: "1d" }, { kind: "3d" }, { kind: "ack" }, { state: "pending" }, { state: "cancelled" }, { booking_version: "old" }]) expect(legal(change)).toBeUndefined();
+  const manual = { appointment_id: "1", sms_phone: d.destination, sms_body: "Please reply YES to confirm", sms_status: "delivered", created_at: stamp };
+  expect(latestRequest(visit(), h, 0, now, [], [], [manual], [])).toEqual(delivered);
+  expect(latestRequest(visit(), h, 0, now, [], [], [{ ...manual, sms_body: "Your appointment is booked" }], [])).toBeUndefined();
+});
+test("calendar covers today through day 14 and counts by business, actual time and readiness", () => {
+  const visits = [row({ request: delivered }), row({ at: now + 3000, name: "First", business: "legal", lastReply: "YES", repliedAt: now - 100 }), row({ state: "unmarked" })] as DeskRow[];
+  const days = calendarDays(visits, "2027-03-02", "all");
+  expect(days.at(-1)?.date).toBe("2027-03-16");
+  expect(days[1]).toMatchObject({ green: 1, calls: 1 });
+  expect(days[1]!.visits.map(v => v.name)).toEqual(["First", "Sam Lee"]);
+  expect(calendarDays(visits, "2027-03-02", "hair")[1]!.green).toBe(0);
+  expect(calendarDays(visits, "2027-03-02", "legal")[1]!.calls).toBe(0);
 });
 test("a ring-back goes first until it's dealt with", () => {
   expect(row({ missedAt: now - 60_000 })).toMatchObject({ call: { reason: "rang_back" } });
@@ -33,12 +90,12 @@ test("a ring-back goes first until it's dealt with", () => {
 });
 test("tries before a move don't count against the new time", () => {
   const events = [{ kind: "called", ...at("2027-03-01T22:00:00Z") }, { kind: "called", ...at("2027-03-01T23:00:00Z") }, { kind: "moved", ...at("2027-03-01T23:30:00Z") }];
-  expect(row({ events })).toMatchObject({ tries: 0, call: { callNow: true } });
+  expect(row({ events, request: delivered })).toMatchObject({ tries: 0, call: { callNow: false } });
 });
 test("a wrong number stops the calls until the number changes", () => {
   const events = [{ kind: "wrong_number", phone: "0411111111", ...at("2027-03-01T22:00:00Z") }];
   expect(row({ events })).toMatchObject({ wrongNumber: true, call: { callNow: false } });
-  expect(row({ events, phone: "0422222222" })).toMatchObject({ wrongNumber: false, call: { callNow: true } });
+  expect(row({ events, request: delivered, phone: "0422222222" })).toMatchObject({ wrongNumber: false, call: { callNow: true } });
 });
 test("no-shows stay in their folder four weeks, not if refunded, rebooked or declined", () => {
   const missed = { state: "noshow" as const, date: "2027-03-01", at: Date.parse("2027-02-28T23:00:00Z") };
@@ -60,8 +117,8 @@ test("a cancelled person only shows if they get in touch afterwards", () => {
   expect(row({ ...gone, repliedAt: now - 1000 })).toMatchObject({ list: "wrote_back" });
 });
 test("every person lands in one folder, and unmarked visits are left out", () => {
-  const rows = [row(), row({ said: "yes_text" }), row({ state: "unmarked" }), row({ state: "noshow", at: now - 86400_000 }), row({ events: [{ kind: "wrong_number", phone: "0411111111", ...at("2027-03-01T22:00:00Z") }] })] as DeskRow[];
-  expect(groupRows(rows).map((g) => g.rows.length)).toEqual([2, 0, 1, 1]);
+  const rows = [row({ request: delivered }), row({ said: "yes_text", lastReply: "YES", repliedAt: now - 1 }), row({ state: "unmarked" }), row({ state: "noshow", at: now - 86400_000 }), row({ events: [{ kind: "wrong_number", phone: "0411111111", ...at("2027-03-01T22:00:00Z") }] })] as DeskRow[];
+  expect(groupRows(rows).map((g) => g.rows.length)).toEqual([1, 0, 1, 1, 1]);
 });
 test("a promised call carries its time until it is made", () => {
   const promised = { kind: "callback", callback_at: new Date(now + 3600_000).toISOString(), created_at: new Date(now - 3600_000).toISOString() };

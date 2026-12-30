@@ -3,7 +3,7 @@ import { localInstant } from "@/legal/lib/appointment-reminders";
 
 export type Biz = "hair" | "legal";
 export const GOAL = 90;
-/** People who haven't said yes join the call list this many days before. */
+/** Earliest normal call window. Urgent also requires an unanswered, delivered YES request. */
 export const DAYS_AHEAD = 2;
 export const TRIES_PER_DAY = 2;
 /** Gap between two tries on the same day, so both don't land in one minute. */
@@ -73,7 +73,7 @@ export type CallReason = "callback" | "rang_back" | "replied" | "today" | "due" 
 export type CallStatus = { reason: CallReason; callNow: boolean; triesToday: number; note: string };
 
 /** Where an unconfirmed upcoming visit sits on the call list, or null when it isn't on it yet. */
-export function callStatus(v: Pick<Visit, "date" | "zone" | "at" | "state" | "said" | "lastReply">, tries: Try[], extra: { callbackAt: number | null; rangBackAt: number | null; repliedAt: number | null }, now: number): CallStatus | null {
+export function callStatus(v: Pick<Visit, "date" | "zone" | "at" | "state" | "said" | "lastReply">, tries: Try[], extra: { callbackAt: number | null; rangBackAt: number | null; repliedAt: number | null }, now: number, requestDue = false): CallStatus | null {
   if (v.state !== "upcoming" || v.said === "yes_text" || v.said === "yes_phone") return null;
   const today = dayIn(v.zone, now);
   const lastTry = tries.reduce((t, c) => Math.max(t, c.at), 0);
@@ -86,7 +86,7 @@ export function callStatus(v: Pick<Visit, "date" | "zone" | "at" | "state" | "sa
       ? { ...base, reason: "callback", callNow: true, note: "Asked to be called now" }
       : { ...base, reason: "callback", callNow: false, note: "Asked for a call later" };
   if (extra.repliedAt && extra.repliedAt > lastTry) return { ...base, reason: "replied", callNow: true, note: "Texted back, read it first" };
-  if (today < listOpens(v.date)) return null;
+  if (!requestDue && today < listOpens(v.date)) return null;
   // Morning of the visit: one last call.
   if (today === v.date)
     return triesToday >= 1

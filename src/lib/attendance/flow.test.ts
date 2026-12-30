@@ -17,7 +17,7 @@ test("each person comes with one task and a plain reason", () => {
   expect(brief(row({ call: because("rang_back") })).why).toBe("Sam rang you and you missed it.");
   expect(brief(row({ list: "noshow", state: "noshow", date: "2027-03-01" })).why).toBe("Sam missed their visit. See if they want a new time.");
   expect(brief(row({ list: "unmarked", state: "unmarked", date: "2027-03-01" }))).toMatchObject({ kind: "unmarked", title: "Did Sam show up?" });
-  expect(brief(row({ list: "coming", said: "yes_text" }))).toMatchObject({ kind: "idle", title: "Sam is coming" });
+  expect(brief(row({ list: "coming", said: "yes_text", clearReply: true }))).toMatchObject({ kind: "idle", title: "Texted YES" });
   expect(brief(row({ wrongNumber: true, call: because("due", false) })).why).toContain("Nina");
   expect(brief(row({ call: because("waiting", false) })).kind).toBe("idle");
 });
@@ -39,13 +39,13 @@ test("call back times stay in work hours and before the visit", () => {
 test("the list is about people coming up; missed visits wait at the bottom", () => {
   const soon = Date.parse("2027-03-02T04:00:00Z");
   const rows = [
-    row({ key: "due" }), row({ key: "tried", call: because("done_today", false) }), row({ key: "yes", list: "coming", said: "yes_text" }),
+    row({ key: "due", urgent: true }), row({ key: "tried", call: because("done_today", false) }), row({ key: "yes", list: "coming", said: "yes_text", clearReply: true }),
     row({ key: "later", callbackAt: soon + 1, call: because("callback", false) }), row({ key: "now", callbackAt: soon, call: because("callback") }),
     row({ key: "missed", state: "noshow", list: "noshow" }), row({ key: "missed-rang", state: "noshow", list: "noshow", call: because("rang_back") }),
     row({ key: "unmarked", state: "unmarked", list: "unmarked" }),
   ];
   expect(groupRows(rows).map((g) => [g.title, g.rows.map((r) => r.key)])).toEqual([
-    ["Urgent", ["due", "tried"]], ["Scheduled calls", ["now", "later"]], ["Coming up", ["yes"]], ["Missed their visit", ["missed-rang", "missed"]],
+    ["Urgent", ["due"]], ["Scheduled calls", ["now", "later"]], ["Needs review", ["tried"]], ["Coming up", ["yes"]], ["Missed their visit", ["missed-rang", "missed"]],
   ]);
   expect(nextUp(rows, {}, 100).map((r) => r.key)).toEqual(["now", "due"]);
   expect(callTime(soon, soon - 3600_000)).toBe("Today 3:00pm");

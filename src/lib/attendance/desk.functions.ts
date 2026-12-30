@@ -26,12 +26,19 @@ export const getClient = createServerFn({ method: "POST" }).middleware([requireS
   await enter(context);
   return (await import("./actions.server")).loadClient(data.business, data.id);
 });
+export const setPhoneConfidence = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
+  .inputValidator(booking.extend({ date: day, time: z.string().min(1).max(20), green: z.boolean() }))
+  .handler(async ({ data, context }) => {
+    const { actor } = await enter(context);
+    await (await import("./actions.server")).reviewPhone(actor, data);
+    return { ok: true };
+  });
 export const beginCall = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth]).inputValidator(booking).handler(async ({ data, context }) => {
   const { actor } = await enter(context);
   return (await import("./actions.server")).startCall(actor, data.business, data.id);
 });
 export const saveCallResult = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
-  .inputValidator(booking.extend({ result: z.enum(["confirmed", "no_answer", "voicemail", "callback", "wrong_number", "declined"]), byText: z.boolean().optional(), callbackAt: z.string().max(40).nullish(), note: z.string().max(1000).optional() }))
+  .inputValidator(booking.extend({ result: z.enum(["confirmed", "no_answer", "voicemail", "callback", "wrong_number", "declined"]), byText: z.boolean().optional(), phoneGreen: z.object({ date: day, time: z.string().min(1).max(20) }).optional(), callbackAt: z.string().max(40).nullish(), note: z.string().max(1000).optional() }))
   .handler(async ({ data, context }) => {
     const { actor } = await enter(context);
     await (await import("./actions.server")).saveResult(actor, data);

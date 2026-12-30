@@ -9,6 +9,8 @@ import { isExampleBooking as legalExample } from "@/legal/lib/booking-performanc
 import { isExampleBooking as hairExample } from "@/lib/booking-performance";
 import { conversation } from "@/lib/ad-doctor/visit-history";
 import { APP_TIMEZONE, sydneyTodayISO } from "@/lib/timezone";
+import { CALENDAR_AHEAD, exactYes, isReview, REVIEW_GREEN, unanswered, type Confidence, type Request } from "./readiness";
+import { latestRequest, sameSlot } from "./requests.server";
 import { bookingActor } from "@/utils/booking-access.server";
 import {
   addDay, byUrgency, callStatus, chaseStatus, dayIn, looksYes, maybeYes, pickCounts, score, tally, visitInstant, visitState,
@@ -50,6 +52,11 @@ export function auMobile(phone: string | null | undefined): string | null {
 
 /** One booking plus the raw facts behind it. */
 export type Loaded = Visit & {
+  request?: Request;
+  issue?: string;
+  badNumber?: boolean;
+  start?: number;
+  replyLinked?: boolean;
   placeId: string | null;
   bookedAt: number;
   events: Row[];
@@ -98,8 +105,8 @@ export async function loadVisits(from: string, through: string, options: { evide
     // Another booking for the same person means a cancelled one was really a move.
     batches(hairLeads, (ids) => db().from("clinic_appointments").select("id,lead_id,created_at,outcome").in("lead_id", ids).is("disqualified_at", null).order("id")),
     batches(legalLeads, (ids) => db().from("legal_firm_appointments").select("id,lead_id,created_at,outcome,status").in("lead_id", ids).neq("status", "cancelled").is("disqualified_at", null).order("id")),
-    evidence ? batches(hairIds, (ids) => db().from("appointment_reminders").select("id,appointment_id,schedule_changed_at,confirmation_state,confirmation_method,confirmation_call_result,confirmation_confirmed_at,confirmation_last_reply,confirmation_last_reply_at").in("appointment_id", ids).order("id")) : [],
-    evidence ? batches(legalIds, (ids) => db().from("legal_appointment_attendance").select("appointment_id,booking_changed_at,status,call_outcome,called_at,latest_reply,latest_reply_at").in("appointment_id", ids).order("appointment_id")) : [],
+    evidence ? batches(hairIds, (ids) => db().from("appointment_reminders").select("id,appointment_id,patient_phone,booking_date,booking_time,confirmation_revision,confirmation_requested_at,confirmation_followup_at,confirmation_reason,schedule_changed_at,confirmation_state,confirmation_method,confirmation_call_result,confirmation_confirmed_at,confirmation_last_reply,confirmation_last_reply_at").in("appointment_id", ids).order("id")) : [],
+    evidence ? batches(legalIds, (ids) => db().from("legal_appointment_attendance").select("appointment_id,booking_version,booking_changed_at,status,reason,call_outcome,called_at,confirmed_at,latest_reply,latest_reply_at").in("appointment_id", ids).order("appointment_id")) : [],
     evidence ? batches([...hairIds, ...legalIds, ...dayEvents.map((e) => e.appointment_id)], (ids) => db().from("attendance_events").select(EVENT_COLUMNS).in("appointment_id", ids).order("id")) : [],
     // Who pressed "confirmed" on Booked Appointments.
     evidence ? batches(hairIds, (ids) => db().from("appointment_confirmation_events").select("id,appointment_id,actor_name,created_at").eq("kind", "confirmed").in("appointment_id", ids).order("id")) : [],
@@ -167,13 +174,18 @@ export async function loadVisits(from: string, through: string, options: { evide
   const phones = [...new Set(out.map((v) => auMobile(v.phone)).filter((p): p is string => !!p))];
   const since = new Date(Math.min(now, ...out.map((v) => v.bookedAt).filter(Boolean))).toISOString();
   const full = options.evidence === "full";
-  const [texts, legalTexts, inbound, ruby, talks, legalTalks] = await Promise.all([
-    batches(phones, (ids) => db().from("sms_messages").select("id,from_number,body,created_at").eq("direction", "inbound").in("from_number", ids).gte("created_at", since).order("id")),
+  const upcoming = new Set(out.filter(v => v.state === "upcoming" && !full).map(v => v.appointmentId));
+  const [texts, legalTexts, inbound, ruby, talks, legalTalks, deliveries, jobs, manual, outbound] = await Promise.all([
+    batches(phones, (ids) => db().from("sms_messages").select("id,lead_id,from_number,body,created_at").eq("direction", "inbound").in("from_number", ids).gte("created_at", since).order("id")),
     batches(legalLeads, (ids) => db().from("legal_sms_messages").select("id,lead_id,body,created_at").eq("direction", "inbound").in("lead_id", ids).gte("created_at", since).order("id")),
     batches(phones, (ids) => db().from("call_records").select("id,phone,status,called_at").eq("is_attendance", true).eq("direction", "inbound").in("phone", ids).order("id")),
     batches(hairIds, (ids) => db().from("appointment_ai_calls").select("id,appointment_id,answered,created_at").in("appointment_id", ids).order("id")),
     full ? batches(hairLeads, (ids) => db().from("call_records").select("id,lead_id,status,outcome,duration_seconds,duration,called_at,transcript:call_analysis->>transcript").in("lead_id", ids).gte("called_at", since).order("id")) : [],
     full ? batches(legalLeads, (ids) => db().from("legal_call_records").select("id,lead_id,status:call_status,duration_seconds,called_at:created_at,transcript").in("lead_id", ids).gte("created_at", since).order("id")) : [],
+    batches(reminders.filter(r => upcoming.has(r.appointment_id)).map(r => r.id), ids => db().from("appointment_reminder_deliveries").select("id,reminder_id,revision,kind,destination,status,created_at,updated_at").in("reminder_id", ids).in("kind", ["request", "followup"]).order("id")),
+    batches(legalIds.filter(id => upcoming.has(id)), ids => db().from("legal_appointment_reminder_jobs").select("id,appointment_id,booking_version,kind,to_phone,state,delivery_status,sent_at,claimed_at").in("appointment_id", ids).in("kind", ["request", "followup"]).order("id")),
+    batches(hairIds.filter(id => upcoming.has(id)), ids => db().from("appointment_confirmation_events").select("id,appointment_id,sms_phone,sms_status,sms_body,created_at").in("appointment_id", ids).not("sms_body", "is", null).order("id")),
+    batches(bookingEvents.filter(e => e.kind === "text" && upcoming.has(e.appointment_id)).map(e => auMobile(e.phone)), ids => db().from("sms_messages").select("id,to_number,status,body,created_at").eq("direction", "outbound").in("to_number", ids).gte("created_at", since).order("id")),
   ]);
   const group = (rows: Row[], key: (r: Row) => string) => {
     const m = new Map<string, Row[]>();
@@ -188,22 +200,37 @@ export async function loadVisits(from: string, through: string, options: { evide
   const marksBy = group(marks, (r) => r.appointment_id);
   const attendanceBy = new Map(attendance.map((r) => [r.appointment_id, r]));
 
+  const upcomingByPhone = group(out.filter(v => v.state === "upcoming"), v => phoneKey(v.phone));
   for (const v of out) {
     const live = v.key === `${v.business}:${v.appointmentId}`;
-    const r = live ? (v.business === "hair" ? reminderBy : attendanceBy).get(v.appointmentId) : undefined;
+    const saved = live ? (v.business === "hair" ? reminderBy : attendanceBy).get(v.appointmentId) : undefined;
+    const r = saved && v.business === "hair" && !sameSlot(v, saved.booking_date, saved.booking_time) ? undefined : saved;
     v.events = (eventsBy.get(`${v.business}:${v.appointmentId}`) ?? []).sort((a, b) => ms(a.created_at) - ms(b.created_at));
     // A move or a rebook starts the "are you coming?" question again.
     const reset = v.events.filter((e) => e.kind === "moved" || e.kind === "rebooked").at(-1);
     const start = live ? Math.max(v.bookedAt, ms(r?.schedule_changed_at ?? r?.booking_changed_at), ms(reset?.created_at)) : v.bookedAt;
+    if (upcoming.has(v.appointmentId)) {
+      v.start = start;
+      v.request = latestRequest(v, r, start, now, deliveries, jobs, manual, outbound);
+      const reason = r?.confirmation_reason ?? r?.reason;
+      v.badNumber = reason === "ai_wrong_number";
+      v.issue = ({
+        ai_cancel_request: "Told Ruby they want to cancel.", ai_wrong_number: "Ruby reported a wrong number.",
+        ai_wants_person: "Asked Ruby to speak with the team.", ai_follow_up: "Ruby flagged this call for review.",
+        opt_out: "Opted out of texts.", delivery_failed: "A reminder failed. Check the message history.",
+      } as Record<string, string>)[reason];
+    }
     const end = v.at && v.state !== "upcoming" && v.state !== "cancelled" ? v.at : now;
     const replies = [...(textsBy.get(phoneKey(v.phone)) ?? []), ...(v.business === "legal" ? (legalTextsBy.get(v.leadId ?? "") ?? []) : [])]
-      .map((t) => ({ at: ms(t.created_at), body: (t.body ?? "") as string }))
+      .map((t) => ({ at: ms(t.created_at), body: (t.body ?? "") as string,
+        linked: (!t.lead_id || t.lead_id === v.leadId) && upcomingByPhone.get(phoneKey(v.phone))?.length === 1 }))
       .filter((t) => t.at > start && t.at <= (v.state === "noshow" ? now : end));
     if (r) {
       const at = ms(r.confirmation_last_reply_at ?? r.latest_reply_at);
-      if (at > start) replies.push({ at, body: r.confirmation_last_reply ?? r.latest_reply ?? "" });
+      if (at > start && at <= now) replies.push({ at, body: r.confirmation_last_reply ?? r.latest_reply ?? "", linked: true });
     }
     replies.sort((a, b) => a.at - b.at);
+    if (v.start) v.replyLinked = replies.at(-1)?.linked ?? false;
     v.repliedAt = replies.at(-1)?.at ?? null;
     v.lastReply = replies.at(-1)?.body ?? null;
     v.missedAt = (inboundBy.get(phoneKey(v.phone)) ?? []).filter((c) => ms(c.called_at) > start && c.status !== "in-progress" && c.status !== "ringing").reduce((t, c) => Math.max(t, ms(c.called_at)), 0) || null;
@@ -227,7 +254,7 @@ export async function loadVisits(from: string, through: string, options: { evide
       : spoke ? "answered_no_yes" : before ? "text_only" : "nothing";
     if (yes) {
       const mark = (marksBy.get(v.appointmentId) ?? []).filter((m) => ms(m.created_at) >= start).sort((a, b) => ms(a.created_at) - ms(b.created_at)).at(-1);
-      const when = hair ? r?.confirmation_confirmed_at : byText ? r?.latest_reply_at : r?.called_at;
+      const when = hair ? r?.confirmation_confirmed_at : byText ? r?.confirmed_at ?? r?.latest_reply_at : r?.called_at;
       v.yes = confirmed ? { how: confirmed.detail === "text" ? "text" : "marked", who: confirmed.actor_name ?? null, at: ms(confirmed.created_at) }
         : byText ? { how: "text", who: null, at: laterYes?.at ?? (ms(when) || null) }
         : String(r?.confirmation_call_result ?? "").startsWith("ai_") ? { how: "ruby", who: null, at: ms(when) || null }
@@ -238,6 +265,12 @@ export async function loadVisits(from: string, through: string, options: { evide
 }
 
 export type DeskRow = Visit & {
+  request?: Request;
+  issue?: string;
+  confidence?: Confidence;
+  clearReply?: boolean;
+  answeredRequest?: boolean;
+  urgent?: boolean;
   list: "call" | "noshow" | "wrote_back" | "unmarked" | "coming";
   call: CallStatus;
   tries: number;
@@ -259,30 +292,49 @@ export const WIN_BACK_DAYS = 28;
 const WROTE_BACK_DAYS = 14;
 
 export function toDeskRow(v: Loaded, now: number): DeskRow | null {
-  const { placeId: _p, bookedAt: _b, events, repliedAt, missedAt, refunded, superseded, cancelledAt, ...visit } = v;
+  const { placeId: _p, bookedAt: _b, start, replyLinked, badNumber, events, repliedAt, missedAt, refunded, superseded, cancelledAt, ...visit } = v;
   const latest = (...kinds: string[]) => events.filter((e) => kinds.includes(e.kind)).at(-1);
   // Anything the person did after a reply or a ring-back means it was dealt with.
   const handled = ms(latest("called", "confirmed", "no_answer", "voicemail", "callback", "wrong_number", "text", "declined")?.created_at);
-  const moved = ms(latest("moved", "rebooked")?.created_at);
+  const moved = Math.max(start ?? 0, ms(latest("moved", "rebooked")?.created_at));
   const visited = v.state === "noshow" ? (v.at ?? 0) : moved;
   const tries: Try[] = events.filter((e) => e.kind === "called" && ms(e.created_at) > visited).map((e) => ({ at: ms(e.created_at), answered: false }));
   const callback = latest("callback");
   const extra = {
     callbackAt: callback && ms(callback.created_at) >= visited && ms(callback.created_at) >= handled ? ms(callback.callback_at) || null : null,
-    rangBackAt: missedAt && missedAt > handled ? missedAt : null,
-    repliedAt: repliedAt && repliedAt > Math.max(handled, visited) ? repliedAt : null,
+    rangBackAt: missedAt && missedAt > Math.max(handled, visited, v.yes?.at ?? 0) ? missedAt : null,
+    repliedAt: repliedAt && repliedAt > Math.max(handled, visited, v.yes?.at ?? 0) ? repliedAt : null,
   };
   const wrong = latest("wrong_number");
-  const wrongNumber = !!wrong && phoneKey(wrong.phone) === phoneKey(v.phone);
+  const wrongNumber = !!badNumber || (!!wrong && phoneKey(wrong.phone) === phoneKey(v.phone));
   const lastTry = tries.reduce((t, c) => Math.max(t, c.at), 0);
   const row = { ...visit, callbackAt: extra.callbackAt && extra.callbackAt > lastTry ? extra.callbackAt : null, tries: tries.length, wrongNumber, textedYes: v.said !== "yes_text" && v.said !== "yes_phone" && !!extra.repliedAt && maybeYes(v.lastReply) };
   const stop = (call: CallStatus): CallStatus => (wrongNumber ? { ...call, callNow: false, note: "Wrong number. Ask the sales rep for the right one" } : call);
   if (v.state === "upcoming") {
-    const call = callStatus(v, tries, extra, now);
-    // Someone who said yes but wrote or rang since still needs a look.
-    if (!call && (extra.rangBackAt || (extra.repliedAt && !maybeYes(v.lastReply))))
-      return { ...row, list: "call", call: { reason: extra.rangBackAt ? "rang_back" : "replied", callNow: true, triesToday: 0, note: extra.rangBackAt ? "Rang you back" : "Said yes, then wrote again" } };
-    return call ? { ...row, list: "call", call: stop(call) } : { ...row, list: "coming", call: NOTHING };
+    const review = events.filter(e => (isReview(e.kind, e.detail) || (e.kind === "confirmed" && e.detail === REVIEW_GREEN)) && ms(e.created_at) >= moved &&
+      sameSlot(v, e.appointment_date, e.appointment_time) && phoneKey(e.phone) === phoneKey(v.phone)).at(-1);
+    const checked = ms(review?.created_at);
+    const confidence = review?.detail === REVIEW_GREEN && !wrongNumber &&
+      checked >= Math.max(repliedAt ?? 0, missedAt ?? 0, ms(callback?.created_at), ms(latest("no_answer", "voicemail")?.created_at))
+      ? { who: review.actor_name || "the team", at: checked } : undefined;
+    const answeredRequest = !!v.request && !!repliedAt && repliedAt >= v.request.sent;
+    const clearReply = !!repliedAt && replyLinked !== false && exactYes(v.lastReply) && repliedAt >= moved
+      && (!v.request || answeredRequest) && repliedAt >= ms(latest("no_answer", "voicemail")?.created_at);
+    const confirmed = clearReply || v.said === "yes_text" || v.said === "yes_phone";
+    const urgent = !confirmed && !confidence && !wrongNumber && !v.issue && !!v.request && v.request.sent >= moved && unanswered(v.request, repliedAt, now);
+    const current = { ...row, confidence, clearReply, answeredRequest, textedYes: row.textedYes && !clearReply };
+    // Explicit callbacks and inbound messages have their own folders. A prior
+    // reply remains evidence even after a team member has handled that reply.
+    const open = { ...extra, repliedAt: clearReply || urgent ? null : extra.repliedAt };
+    if (confidence) return { ...current, callbackAt: null, list: "coming", call: NOTHING };
+    if (open.rangBackAt || open.callbackAt || open.repliedAt) {
+      const follow = callStatus({ ...v, said: "nothing" }, tries, open, now);
+      if (follow && ["callback", "rang_back", "replied"].includes(follow.reason))
+        return { ...current, list: "call", call: stop(follow) };
+    }
+    const call = urgent ? callStatus(v, tries, open, now, true) : null;
+    if (call) return { ...current, list: "call", urgent: true, call };
+    return { ...current, list: "coming", call: NOTHING };
   }
   if (v.state === "unmarked") return { ...row, list: "unmarked", call: NOTHING };
   if (v.state === "noshow") {
@@ -303,9 +355,9 @@ const monthEnd = (month: string) => { const [y, m] = month.split("-").map(Number
 
 export async function loadDesk(actor: Actor, now = Date.now()): Promise<Desk> {
   const today = sydneyTodayISO(new Date(now)), month = today.slice(0, 7);
-  const first = [addDay(today, -30), `${month}-01`].sort()[0]!, last = [addDay(today, 14), monthEnd(month)].sort()[1]!;
+  const first = [addDay(today, -30), `${month}-01`].sort()[0]!, last = [addDay(today, CALENDAR_AHEAD), monthEnd(month)].sort()[1]!;
   const visits = await loadVisits(first, last, { evidence: "desk", now });
-  const soon = addDay(today, 14);
+  const soon = addDay(today, CALENDAR_AHEAD);
   const rows = visits.filter((v) => v.date <= soon).map((v) => toDeskRow(v, now)).filter((r): r is DeskRow => !!r).sort(byUrgency);
   const mine = visits.filter((v) => v.date.startsWith(month));
   return {

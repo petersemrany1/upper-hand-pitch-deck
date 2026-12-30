@@ -13,22 +13,23 @@ import "@/components/attendance/attendance.css";
 
 export const Route = createFileRoute("/_dashboard/attendance-manager")({ component: AttendanceManager });
 
-const TABS = [["calls", "Calls"], ["results", "Results"]] as const;
+const TABS = [["calendar", "Calendar"], ["calls", "Calls"], ["results", "Results"]] as const;
 function AttendanceManager() {
   const load = useServerFn(getDesk);
-  const [tab, setTab] = useState<(typeof TABS)[number][0]>("calls");
+  const [tab, setTab] = useState<(typeof TABS)[number][0]>("calendar");
   // A read, so a dropped connection just tries again; the list keeps itself fresh.
   const desk = useQuery({ queryKey: ["attendance", "desk"], queryFn: () => reliableRead(() => load(), 30_000), refetchInterval: 45_000 });
+  const urgent = desk.data?.rows.filter(r => r.urgent && r.call.callNow).length ?? 0;
   return (
     <div className="at">
       <header className="at-top">
         <h1 className="sr-only">Attendance Manager</h1>
-        <nav className="at-tabs" aria-label="Attendance Manager">{TABS.map(([id, label]) => <button type="button" key={id} aria-pressed={tab === id} onClick={() => setTab(id)}>{label}</button>)}</nav>
+        <nav className="at-tabs" aria-label="Attendance Manager">{TABS.map(([id, label]) => <button type="button" key={id} aria-pressed={tab === id} onClick={() => setTab(id)}>{label}{id === "calls" && urgent > 0 && <span className="at-urgent-count" aria-label={urgent + " urgent"}>{urgent}</span>}</button>)}</nav>
       </header>
       {desk.data && <GoalBanner now={score(desk.data.month.both)} />}
       {desk.isError && <div className="at-notice" role="alert">{desk.data ? "The list couldn't refresh, so it may be out of date. " : `${errorText(desk.error)} `}<button type="button" className="at-link" onClick={() => void desk.refetch()}>Try again</button></div>}
       {!desk.data ? !desk.isError && <div className="at-notice at-muted" role="status">Getting your list ready…</div> : <>
-        <CallsTab desk={desk.data} loadedAt={desk.dataUpdatedAt} hidden={tab !== "calls"} onShow={() => setTab("calls")} />
+        <CallsTab desk={desk.data} loadedAt={desk.dataUpdatedAt} hidden={tab === "results"} calendar={tab === "calendar"} onShow={() => setTab("calls")} />
         {tab === "results" && <ResultsTab today={desk.data.today} />}
       </>}
     </div>

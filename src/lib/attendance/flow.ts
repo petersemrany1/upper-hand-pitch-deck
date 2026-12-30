@@ -2,6 +2,7 @@
 import { localInstant } from "@/legal/lib/appointment-reminders";
 import { APP_TIMEZONE } from "@/lib/timezone";
 import type { DeskRow } from "./desk.server";
+import { readiness } from "./readiness";
 import { dayWords, timeWords } from "./messages";
 import { addDay, dayIn, daysBetween } from "./model";
 
@@ -32,10 +33,13 @@ export function brief(r: DeskRow, now = Date.now()): Brief {
   const idle = (title: string, why: string): Brief => ({ kind: "idle", title, why, quote: null });
   if (r.list === "unmarked") return { kind: "unmarked", title: `Did ${f} show up?`, why: `Only the ${side} can mark it, so ring and ask them to.`, quote: null };
   if (r.wrongNumber) return idle("Wrong number", `Ask ${r.rep ?? "the sales team"} for ${f}'s right number.`);
-  if (r.list === "coming") return r.said === "yes_text" || r.said === "yes_phone"
-    ? idle(`${f} is coming`, yesWords(r, now) || "Nothing to do.")
-    : r.picked ? idle("No yes yet", `${f} picked this time when they moved. They'll move to Urgent two days before their visit.`)
-    : idle("No reply yet", "They'll move to Urgent two days before their visit.");
+  if (r.list === "coming") {
+    const m = readiness(r);
+    if (r.clearReply) return idle("Texted YES", "No call needed.");
+    if (r.confidence) return idle("Confident after a call", m.note + ".");
+    if (r.said === "yes_phone") return idle("Phone yes", yesWords(r, now) + " Only mark green after speaking with them yourself.");
+    return idle(m.text, m.note);
+  }
   if (!r.call.callNow) return idle("Nothing to do right now", {
     callback: `${f} asked for a call ${r.callbackAt ? callTime(r.callbackAt, now).toLowerCase() : "later"}.`,
     waiting: `You just tried ${f}. Try again this afternoon.`,
@@ -48,6 +52,7 @@ export function brief(r: DeskRow, now = Date.now()): Brief {
     ? call(`The ${side} says ${f} isn't coming. See if they want a new time.`)
     : call(`${f} missed their visit. See if they want a new time.`);
   if (r.call.reason === "replied") return call(`${f} sent you a text.`);
+  if (r.urgent && r.request) return call("No reply to the YES text delivered " + callTime(r.request.at, now).toLowerCase() + " Sydney time. Check they can still make it.");
   if (r.call.reason === "today") return call("Last chance. It's today and they haven't said yes.");
   if (r.picked) return call(`${f} picked this time when they moved, but hasn't said yes yet. Check they're coming.`);
   return call("They haven't said yes yet. Check they're coming.");
