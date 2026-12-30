@@ -3,6 +3,30 @@ import { createClient } from '@supabase/supabase-js'
 import { createFileRoute } from '@tanstack/react-router'
 import { paymentBookingAlertState } from '@/utils/payment-booking-alert.server'
 
+// Only the isolated partner pilot has this marker. Other queues retain
+// their own sending domains. A failed Legal send must never fall back.
+async function sendPartnerNotice(queue: string, payload: Record<string, unknown>) {
+  const sender = 'Bold Marketing <bookings@bold-marketing.com.au>'
+  if (queue !== 'transactional_emails' || payload.purpose !== 'transactional' ||
+      payload.portal_sender !== 'flp-pilot-bold-v1' ||
+      payload.from !== sender || payload.sender_domain !== 'bold-marketing.com.au' ||
+      payload.to !== 'peter@gobold.com.au' ||
+      typeof payload.label !== 'string' || !['flp-day1', 'flp-day3', 'flp-day6', 'flp-check', 'flp-review'].includes(payload.label) ||
+      typeof payload.message_id !== 'string' || !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(payload.message_id) ||
+      payload.idempotency_key !== 'flp-' + payload.message_id ||
+      typeof payload.subject !== 'string' || !payload.subject.trim() || /[\r\n]/.test(payload.subject) ||
+      typeof payload.text !== 'string' || typeof payload.html !== 'string') {
+    throw new Error('Invalid partner notification')
+  }
+  const { sendFirmHandover } = await import('@/legal/lib/email.server')
+  const sent = await sendFirmHandover({
+    to: [payload.to], from: sender, subject: payload.subject, text: payload.text,
+    html: payload.html, idempotencyKey: 'flp-' + payload.message_id,
+  })
+  if (!sent.ok || !sent.receipt) throw new Error('Partner notification was not confirmed')
+  return { success: true }
+}
+
 const MAX_RETRIES = 5
 const DEFAULT_BATCH_SIZE = 10
 const DEFAULT_SEND_DELAY_MS = 200
@@ -315,7 +339,9 @@ export const Route = createFileRoute("/lovable/email/queue/process")({
             }
 
             try {
-              const receipt = await sendLovableEmail(
+              const receipt = payload.portal_sender === 'flp-pilot-bold-v1'
+                ? await sendPartnerNotice(queue, payload)
+                : await sendLovableEmail(
                 {
                   run_id: payload.run_id,
                   to: payload.to,
