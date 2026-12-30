@@ -8135,6 +8135,17 @@ function outcomeDue(a, now = /* @__PURE__ */ new Date()) {
   );
   return time !== null && time >= start3 + 60 * (a.consultation_duration_minutes || 60);
 }
+function bookingAlertTitle(a, kind, now) {
+  if (kind === "created") return "New booking";
+  const name = a.client_name?.trim();
+  const prefix = name ? name + " · " : "";
+  if (kind === "moved") return prefix + "Rescheduled";
+  const start3 = appointmentTimeSeconds(a.appointment_time);
+  const clock2 = appointmentTimeSeconds(now.toLocaleTimeString("en-GB", { timeZone: APP_TIMEZONE, hour12: false }));
+  if (!a.appointment_date || start3 === null || clock2 === null) return prefix + "Attendance due";
+  const days2 = -daysUntilSydney(a.appointment_date, now) - (clock2 < start3 ? 1 : 0);
+  return prefix + (days2 >= 6 ? "Final attendance reminder" : days2 >= 3 ? "Second attendance reminder" : days2 >= 1 ? "Attendance reminder" : "Attendance due");
+}
 function unmarkedWeek(a, now = /* @__PURE__ */ new Date()) {
   if (!outcomeDue(a, now) || !a.appointment_date) return false;
   const start3 = appointmentTimeSeconds(a.appointment_time);
@@ -8367,7 +8378,7 @@ function PhoneScreen({
   const [changes, notify] = useState8(
     () => readStored(scope, null)
   );
-  const fixture2 = (id) => firmId === PILOT_FIRM && !practice && !preview && !ownerBar ? /^e2202612-2700-4000-8000-00000000000([1-5])$/.exec(id)?.[1] : void 0;
+  const fixture2 = (id) => firmId === PILOT_FIRM && !practice && !preview && !ownerBar ? /^e2202612-2700-4000-8000-00000000000([1-6])$/.exec(id)?.[1] : void 0;
   const items = rows.filter((a) => activeVisit(a, firmId)).sort(
     (a, b) => (a.appointment_date ?? "").localeCompare(b.appointment_date ?? "") || (appointmentTimeSeconds(a.appointment_time) ?? -1) - (appointmentTimeSeconds(b.appointment_time) ?? -1)
   );
@@ -8436,7 +8447,7 @@ function PhoneScreen({
       {
         id: kind + ":" + a.id + ":" + appointmentStamp(a),
         booking: a.id,
-        title: (kind === "due" ? "Record attendance for " : kind === "moved" ? "Rescheduled · " : "New booking · ") + (a.client_name || "Consultation"),
+        title: bookingAlertTitle(a, kind, now),
         kind,
         at: kind === "due" ? 0 : change?.at ?? 0,
         detail: (a.appointment_date ? label(a.appointment_date) + " · " : "") + clock(a.appointment_time),
