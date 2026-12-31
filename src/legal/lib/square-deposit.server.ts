@@ -238,10 +238,14 @@ function noteLead(note?: string | null): string | null {
 
 /** Only a completed, unrefunded $75 AUD payment at our location unlocks booking. */
 export function isCompletedDeposit(payment: SquareDepositPayment): boolean {
+  return matchesDeposit(payment, DEPOSIT_CENTS);
+}
+
+function matchesDeposit(payment: SquareDepositPayment, expectedCents: number): boolean {
   return (
     !!payment.id &&
     payment.status === "COMPLETED" &&
-    payment.amount_money?.amount === DEPOSIT_CENTS &&
+    payment.amount_money?.amount === expectedCents &&
     payment.amount_money.currency === "AUD" &&
     payment.location_id === squareLocationId() &&
     !payment.refunded_money?.amount
@@ -324,14 +328,23 @@ export async function reconcileLeadDeposit(
 /** Refund a Square deposit payment in full. Returns the Square refund id. */
 export async function refundSquarePayment(args: {
   idempotencyKey?: string;
+  expectedLeadId: string | null;
   paymentId: string;
   amountCents?: number | null;
   reason?: string;
 }): Promise<{ refundId: string | null; status: string }> {
+  if (!args.expectedLeadId || !args.amountCents || args.amountCents < 1 || !Number.isSafeInteger(args.amountCents))
+    throw new Error("Missing original Square deposit details");
+  const result = await squareGet(`/payments/${encodeURIComponent(args.paymentId)}`);
+  const payment = (result["payment"] ?? {}) as SquareDepositPayment;
+  if (payment.id !== args.paymentId || !matchesDeposit(payment, args.amountCents) ||
+      (await leadIdForPayment(payment)) !== args.expectedLeadId) {
+    throw new Error("Verify the original Square deposit before refunding");
+  }
   const json = await squarePost("/refunds", {
     idempotency_key: args.idempotencyKey ?? `refund-${randomUUID()}`,
     payment_id: args.paymentId,
-    amount_money: { amount: args.amountCents ?? DEPOSIT_CENTS, currency: "AUD" },
+    amount_money: { amount: args.amountCents, currency: "AUD" },
     ...(args.reason ? { reason: args.reason.slice(0, 192) } : {}),
   });
   const refund = (json["refund"] ?? {}) as { id?: string; status?: string };

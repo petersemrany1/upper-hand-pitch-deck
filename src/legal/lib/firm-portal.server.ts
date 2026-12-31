@@ -287,24 +287,45 @@ async function refundHoldingFee(
   refundKey?: string,
 ): Promise<boolean> {
   const db = await admin();
-  if (appt.stripe_refund_id) return true;
+  if (!appt.outcome || !["show", "signed", "disqualified"].includes(appt.outcome)) return false;
+  if (appt.stripe_refund_id || appt.refund_status != null)
+    return appt.refund_status === "refunded";
 
-  const { data: lead } = appt.lead_id
+  // Claim once across the desktop action and the app callback. Recheck the
+  // booking, firm and outcome before making any provider request.
+  let claim = db.from("firm_appointments").update({ refund_status: "processing" })
+    .eq("id", appt.id).eq("status", appt.status).eq("outcome", appt.outcome)
+    .is("refund_status", null).is("stripe_refund_id", null);
+  claim = appt.firm_id ? claim.eq("firm_id", appt.firm_id) : claim.is("firm_id", null);
+  claim = appt.lead_id ? claim.eq("lead_id", appt.lead_id) : claim.is("lead_id", null);
+  const { data: held, error: holdError } = await claim.select("id").maybeSingle();
+  if (holdError || !held) return false;
+
+  const { data: lead, error: leadError } = appt.lead_id
     ? await db
         .from("client_leads")
         .select(
-          "id, first_name, last_name, phone, stripe_payment_intent_id, deposit_paid_at, deposit_amount",
+          "id, firm_id, first_name, last_name, phone, stripe_payment_intent_id, deposit_paid_at, deposit_amount",
         )
         .eq("id", appt.lead_id)
         .maybeSingle()
-    : { data: null };
+    : { data: null, error: null };
 
   const clientLabel =
     appt.client_name ?? ([lead?.first_name, lead?.last_name].filter(Boolean).join(" ") || "client");
   const intent = lead?.stripe_payment_intent_id ?? null;
 
+  if (leadError || (appt.lead_id && (!lead || lead.id !== appt.lead_id)) ||
+      (intent && (!appt.firm_id || lead?.firm_id !== appt.firm_id || !lead.deposit_paid_at ||
+        !lead.deposit_amount || lead.deposit_amount < 1 || !Number.isSafeInteger(lead.deposit_amount * 100) ||
+        (refundKey && lead.deposit_amount !== 75) || /^(ch_|cs_)/.test(intent)))) {
+    await logError("firm-portal/refund", "Check original payment and booking before any refund", { appointmentId: appt.id });
+    return false;
+  }
+
   if (!intent) {
-    await db.from("firm_appointments").update({ refund_status: "manual" }).eq("id", appt.id);
+    await db.from("firm_appointments").update({ refund_status: "manual" })
+      .eq("id", appt.id).eq("refund_status", "processing").is("stripe_refund_id", null);
     // Say WHY so the admin knows which drawer to open.
     const depositTaken = Boolean(lead?.deposit_paid_at);
     const why = depositTaken
@@ -328,6 +349,7 @@ async function refundHoldingFee(
     return false;
   }
 
+  let definitiveFailure = false;
   try {
     // Deposits are taken through Square (AU); the *_stripe_* column names are legacy.
     // Bookings paid before the Square switch still hold a Stripe PaymentIntent.
@@ -340,6 +362,7 @@ async function refundHoldingFee(
           await import("./stripe-refund.server")
         ).refundStripePayment({
           paymentIntentId: intent,
+          expectedLeadId: appt.lead_id,
           amountCents,
           reason: note,
         })
@@ -347,41 +370,47 @@ async function refundHoldingFee(
           await import("./square-deposit.server")
         ).refundSquarePayment({
           paymentId: intent,
-          idempotencyKey: refundKey,
+          idempotencyKey: refundKey ?? "refund-" + appt.id,
+          expectedLeadId: appt.lead_id,
           amountCents,
           reason: note,
         });
     const acceptedStatuses = isStripeLegacy ? ["pending", "succeeded"] : ["PENDING", "COMPLETED"];
     if (!refunded.refundId || !acceptedStatuses.includes(refunded.status)) {
-      throw new Error(`Refund was not initiated (${refunded.status})`);
+      definitiveFailure = ["FAILED", "REJECTED", "failed", "canceled"].includes(refunded.status);
+      throw new Error(`Refund was not confirmed (${refunded.status})`);
     }
+    const pending = refunded.status.toLowerCase() === "pending";
     // Only the request that first records this refund may notify the client.
     const { data: saved, error: saveError } = await db
       .from("firm_appointments")
       .update({
-        refund_status: "refunded",
+        refund_status: pending ? "pending" : "refunded",
         stripe_refund_id: refunded.refundId,
-        refund_processed_at: new Date().toISOString(),
+        refund_processed_at: pending ? null : new Date().toISOString(),
       })
       .eq("id", appt.id)
+      .eq("refund_status", "processing")
       .is("stripe_refund_id", null)
       .select("id")
       .maybeSingle();
-    if (saveError) throw new Error(saveError.message);
-    if (!saved) return true;
+    if (saveError || !saved) throw new Error("Provider responded but the refund record was not confirmed");
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
-    await db
+    // A timeout or a lost database acknowledgement can follow a successful
+    // refund. Keep processing on uncertain results and never retry the refund.
+    if (definitiveFailure) await db
       .from("firm_appointments")
       .update({ refund_status: "failed" })
       .eq("id", appt.id)
+      .eq("refund_status", "processing")
       .is("stripe_refund_id", null);
     await logError("firm-portal/refund", message, { appointmentId: appt.id, reason });
     await sendEmail({
       to: [INTERNAL_ALERT_TO],
-      subject: `Refund failed — ${clientLabel}`,
+      subject: `Check deposit refund — ${clientLabel}`,
       text: [
-        "An automatic refund failed and needs manual attention.",
+        "Check the original payment in the provider dashboard before taking action. Do not issue a second refund.",
         "",
         `Client: ${clientLabel}`,
         `Appointment: ${appt.appointment_date ?? "?"} ${appt.appointment_time ?? ""}`,
@@ -422,14 +451,22 @@ export async function processConsultOutcome(
   if (appt.outcome === "disqualified") throw new Error("This appointment is disqualified");
 
   const db = await admin();
-  const { error } = await db
+  const { data: saved, error } = await db
     .from("firm_appointments")
     .update({
       outcome: input.signed ? "signed" : "show",
       consult_summary: String(input.summary ?? "").slice(0, 4000) || null,
     })
-    .eq("id", appointmentId);
+    .eq("id", appointmentId)
+    .eq("status", "booked")
+    .is("outcome", null)
+    .is("disqualified_at", null)
+    .is("stripe_refund_id", null)
+    .is("refund_status", null)
+    .select("id")
+    .maybeSingle();
   if (error) throw new Error(error.message);
+  if (!saved) throw new Error("This booking changed. Refresh before recording attendance.");
 
   // Internal money handling — after the outcome is safely saved.
   await refundHoldingFee(
@@ -448,14 +485,22 @@ export async function markNoShow(
   assertAppointmentAccess(appt, caller);
   if (appt.outcome === "disqualified") throw new Error("This appointment is disqualified");
   const db = await admin();
-  const { error } = await db
+  const { data: saved, error } = await db
     .from("firm_appointments")
     .update({
       outcome: "noshow",
       consult_summary: String(input.summary ?? "").slice(0, 4000) || null,
     })
-    .eq("id", appointmentId);
+    .eq("id", appointmentId)
+    .eq("status", "booked")
+    .is("outcome", null)
+    .is("disqualified_at", null)
+    .is("stripe_refund_id", null)
+    .is("refund_status", null)
+    .select("id")
+    .maybeSingle();
   if (error) throw new Error(error.message);
+  if (!saved) throw new Error("This booking changed. Refresh before recording attendance.");
   // The consult is over — no unsent reminders should survive.
   await db
     .from("appointment_reminders")
@@ -685,8 +730,10 @@ export async function deliverMemberAction(ticket: string): Promise<void> {
       if (appointment.firm_id !== job.firm || appointment.lead_id !== job.lead ||
           appointment.status !== "booked" || appointment.disqualified_at) return;
       if (job.op === "member-show" && (appointment.outcome === "show" || appointment.outcome === "signed")) {
-        if (appointment.stripe_refund_id) { ok = true; return; }
-        if (["manual", "failed", "refunded"].includes(appointment.refund_status ?? "")) return;
+        if (appointment.stripe_refund_id || appointment.refund_status != null) {
+          ok = appointment.refund_status === "refunded";
+          return;
+        }
         ok = await refundHoldingFee(appointment, "consult_complete", "refund-" + appointment.id);
       } else if (job.op === "member-conflict" && !appointment.outcome && appointment.conflict_status === "flagged" && job.reason) {
         ok = await notifyConflict(appointment, job.reason, "firm-conflict-" + ticket);

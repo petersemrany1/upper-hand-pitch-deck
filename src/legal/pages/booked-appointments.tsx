@@ -179,6 +179,7 @@ function outcomeChip(a: Appt): {
 } {
   if (a.status === "cancelled") return { label: "Cancelled", tone: "grey" };
   switch (a.outcome) {
+    case "signed":
     case "show":
       return { label: "Attended", tone: "green" };
     case "noshow":
@@ -193,6 +194,10 @@ function refundChip(a: Appt): { label: string; tone: "grey" | "green" | "amber" 
   switch (a.refund_status) {
     case "refunded":
       return { label: "Refunded", tone: "green" };
+    case "pending":
+      return { label: "Refund pending", tone: "amber" };
+    case "processing":
+      return { label: "Check refund status", tone: "amber" };
     case "failed":
       return { label: "Refund failed", tone: "red" };
     case "manual":
@@ -205,7 +210,7 @@ function needsAttention(a: Appt, today: string): boolean {
   if (a.status === "cancelled" || isTest(a)) return false;
   const past = Boolean(a.appointment_date && a.appointment_date < today);
   if (past && !a.outcome) return true;
-  if (a.refund_status === "failed" || a.refund_status === "manual") return true;
+  if (["failed", "manual", "pending", "processing"].includes(a.refund_status ?? "")) return true;
   if (a.conflict_status === "conflict") return true;
   if (a.chase_status === "requested") return true;
   return false;
@@ -802,9 +807,8 @@ function BookedAppointmentsPage() {
                                 <>
                                   <DropdownMenuItem
                                     onSelect={() => {
-                                      const summary =
-                                        window.prompt("Attended — one-line summary (optional)") ??
-                                        "";
+                                      const summary = window.prompt("Attended — one-line summary (optional)");
+                                      if (summary === null) return;
                                       const signed = window.confirm(
                                         "Did the client sign with the firm? OK = yes, Cancel = no",
                                       );
@@ -928,13 +932,13 @@ function BookedAppointmentsPage() {
                                   <DropdownMenuSeparator />
                                 </>
                               ) : null}
-                              {a.refund_status === "failed" || a.refund_status === "manual" ? (
+                              {isBoldAdmin && ["failed", "manual", "pending", "processing"].includes(a.refund_status ?? "") ? (
                                 <DropdownMenuItem
                                   onSelect={() => {
-                                    const ref =
-                                      window.prompt(
-                                        "Refund done — reference (Stripe refund id, bank ref, or how it was returned)",
-                                      ) ?? "";
+                                    const ref = window.prompt(
+                                      "Confirm only after the refund is complete. Enter the provider refund ID or bank reference. This won’t send money.",
+                                    )?.trim();
+                                    if (!ref) return;
                                     run(() =>
                                       markRefundedFn({
                                         data: { appointmentId: a.id, reference: ref },
@@ -942,7 +946,7 @@ function BookedAppointmentsPage() {
                                     );
                                   }}
                                 >
-                                  Mark refunded
+                                  Confirm completed refund…
                                 </DropdownMenuItem>
                               ) : null}
                               {a.conflict_status === "conflict" ? (

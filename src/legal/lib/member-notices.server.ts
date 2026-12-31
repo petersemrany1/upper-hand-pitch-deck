@@ -86,7 +86,7 @@ export async function deliver(job: Job, channel: Channel, options: Options, auth
   }
   if (!auth || !/^(?:[0-9a-f]{2}){16,128}$/.test(job.destination)) throw Error('Invalid device')
   const result = await send('https://api.push.apple.com/3/device/'+job.destination,{
-    method:'POST',redirect:'error',signal:AbortSignal.timeout(8500),
+    method:'POST',redirect:'manual',signal:AbortSignal.timeout(8500),
     headers:{
       authorization:'bearer '+auth,'content-type':'application/json',
       'apns-topic':'com.theboldportal.prominent.pilot','apns-push-type':'alert',

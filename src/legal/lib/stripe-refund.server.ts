@@ -7,16 +7,32 @@ import { legalEnv } from "@/legal/runtime/env";
  */
 export async function refundStripePayment(args: {
   paymentIntentId: string;
+  expectedLeadId: string | null;
   amountCents?: number | null;
   reason?: string;
 }): Promise<{ refundId: string; status: string }> {
   const key = legalEnv["STRIPE_SECRET_KEY"];
   if (!key) throw new Error("Stripe is no longer configured — refund this deposit manually.");
 
+  // Only the exact paid intent for this lead may be refunded. When a legacy
+  // payment has no matching metadata, send it to staff for reconciliation.
+  if (!args.expectedLeadId || !/^pi_[A-Za-z0-9]+$/.test(args.paymentIntentId) ||
+      !args.amountCents || args.amountCents < 1 || !Number.isSafeInteger(args.amountCents))
+    throw new Error("Missing original Stripe deposit details");
+  const check = await fetch(`https://api.stripe.com/v1/payment_intents/${encodeURIComponent(args.paymentIntentId)}`, {
+    headers: { Authorization: `Bearer ${key}` },
+  });
+  if (!check.ok) throw new Error("Could not confirm the original Stripe payment");
+  const intent = await check.json() as {
+    id?: string; metadata?: { lead_id?: string }; status?: string; currency?: string; amount_received?: number;
+  };
+  if (intent.id !== args.paymentIntentId || intent.metadata?.lead_id !== args.expectedLeadId ||
+      intent.status !== "succeeded" || intent.currency !== "aud" || intent.amount_received !== args.amountCents)
+    throw new Error("Verify the original Stripe deposit before refunding");
+
   const body = new URLSearchParams();
   body.set("payment_intent", args.paymentIntentId);
-  if (args.amountCents && args.amountCents > 0)
-    body.set("amount", String(Math.round(args.amountCents)));
+  body.set("amount", String(args.amountCents));
   if (args.reason) body.set("metadata[reason]", args.reason.slice(0, 200));
 
   const res = await fetch("https://api.stripe.com/v1/refunds", {
