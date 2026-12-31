@@ -105,7 +105,10 @@ function Field({
   );
 }
 
-function FirmDrawer({ firm, onClose }: { firm: Firm; onClose: () => void }) {
+function FirmDrawer({ firm, onClose, testPortal }: {
+  firm: Firm; onClose: () => void;
+  testPortal?: (view: "Availability" | "Settings" | "Reports") => void;
+}) {
   const queryClient = useQueryClient();
   const [draft, setDraft] = useState<Firm>(firm);
   const [lawyerDraft, setLawyerDraft] = useState<LawyerDraft | null>(null);
@@ -133,7 +136,7 @@ function FirmDrawer({ firm, onClose }: { firm: Firm; onClose: () => void }) {
       const { error } = await supabase
         .from("firms")
         .update({
-          firm_name: draft.firm_name.trim(),
+          ...(testPortal ? {} : { firm_name: draft.firm_name.trim() }),
           phone: draft.phone,
           email: draft.email,
           normal_consult_price: Number(draft.normal_consult_price) || 0,
@@ -248,7 +251,7 @@ function FirmDrawer({ firm, onClose }: { firm: Firm; onClose: () => void }) {
         className="firm-portal-ui flex w-full flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl"
       >
         <SheetHeader className="border-b px-5 py-5 pr-12 text-left">
-          <SheetTitle className="break-words">{firm.firm_name}</SheetTitle>
+          <SheetTitle className="break-words">{testPortal ? "Peter Test" : firm.firm_name}</SheetTitle>
           <SheetDescription>Manage this firm’s details, team and portal access.</SheetDescription>
         </SheetHeader>
         <Tabs value={section} onValueChange={setSection} className="flex min-h-0 flex-1 flex-col">
@@ -278,12 +281,17 @@ function FirmDrawer({ firm, onClose }: { firm: Firm; onClose: () => void }) {
             <TabsContent value="details" forceMount className="data-[state=inactive]:hidden">
               <section className="space-y-3">
                 <h3 className="text-sm font-semibold">Firm details</h3>
-                <Field
-                  label="Firm name"
-                  value={draft.firm_name}
-                  onChange={(v) => setDraft({ ...draft, firm_name: v })}
-                />
-                <FirmOffices key={firm.id} firmId={firm.id} canEdit />
+                {testPortal ? <>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="test-firm-name">Firm name</Label>
+                    <Input id="test-firm-name" value="Peter Test" readOnly />
+                    <p className="text-xs text-muted-foreground">This name is linked to your test calendar.</p>
+                  </div>
+                  <Button variant="outline" onClick={() => testPortal("Settings")}>Manage offices in Firm setup</Button>
+                </> : <>
+                  <Field label="Firm name" value={draft.firm_name} onChange={(v) => setDraft({ ...draft, firm_name: v })} />
+                  <FirmOffices key={firm.id} firmId={firm.id} canEdit />
+                </>}
                 <div className="grid grid-cols-2 gap-3">
                   <Field
                     label="Phone"
@@ -455,8 +463,7 @@ function FirmDrawer({ firm, onClose }: { firm: Firm; onClose: () => void }) {
               </section>
             </TabsContent>
 
-            <TabsContent value="hours" forceMount className="data-[state=inactive]:hidden">
-              <section className="space-y-3">
+            <TabsContent value="hours" forceMount className="data-[state=inactive]:hidden">{testPortal ? <section className="space-y-3 py-3"><p className="text-sm text-muted-foreground">Weekly hours and blocked dates are shared with the test calendar on your phone.</p><Button variant="outline" onClick={() => testPortal("Availability")}>Edit availability</Button></section> : (<section className="space-y-3">
                 <h3 className="text-sm font-semibold">Weekly booking hours</h3>
                 <p className="text-[12px] text-muted-foreground">
                   Open, close, and optional fixed slot times. Leave fixed slots blank for hourly
@@ -557,21 +564,15 @@ function FirmDrawer({ firm, onClose }: { firm: Firm; onClose: () => void }) {
                     })}
                   </div>
                 )}
-              </section>
-            </TabsContent>
+              </section>)}</TabsContent>
 
-            <TabsContent value="handover">
-              <HandoverRecipients key={firm.id} firmId={firm.id} mainEmail={firm.email} />
-            </TabsContent>
+            <TabsContent value="handover">{testPortal ? <section className="space-y-3 py-3"><p className="text-sm text-muted-foreground">Test handovers stay in your calendar. No client emails are sent.</p></section> : (<HandoverRecipients key={firm.id} firmId={firm.id} mainEmail={firm.email} />)}</TabsContent>
 
-            <TabsContent value="reminders"><FirmReminderSettings firmId={firm.id} /></TabsContent>
+            <TabsContent value="reminders">{testPortal ? <section className="space-y-3 py-3"><p className="text-sm text-muted-foreground">Manage alerts for your test calendar.</p><Button variant="outline" onClick={() => testPortal("Settings")}>Edit notification preferences</Button></section> : (<FirmReminderSettings firmId={firm.id} />)}</TabsContent>
 
-            <TabsContent value="access">
-              <FirmPortalUsers firmId={firm.id} />
-            </TabsContent>
+            <TabsContent value="access">{testPortal ? <section className="space-y-3 py-3"><p className="text-sm text-muted-foreground">Only your linked owner accounts can use this test workspace. Invitations are off.</p></section> : (<FirmPortalUsers firmId={firm.id} />)}</TabsContent>
 
-            <TabsContent value="packs">
-              <section className="space-y-3">
+            <TabsContent value="packs">{testPortal ? <section className="space-y-3 py-3"><p className="text-sm text-muted-foreground">Peter Test uses fictional credits. Request a test pack from Reports.</p><Button variant="outline" onClick={() => testPortal("Reports")}>View test credits</Button></section> : (<section className="space-y-3">
                 <h3 className="text-sm font-semibold">Add pack capacity</h3>
                 <p className="text-sm text-muted-foreground">
                   Adds appointment capacity to this firm. This does not charge the firm or send an
@@ -611,8 +612,7 @@ function FirmDrawer({ firm, onClose }: { firm: Firm; onClose: () => void }) {
                     {addPack.isPending ? "Adding…" : "Add pack"}
                   </Button>
                 </div>
-              </section>
-            </TabsContent>
+              </section>)}</TabsContent>
           </div>
         </Tabs>
 
@@ -809,13 +809,14 @@ export function FirmManagement({ onOpenPortal, owner, directoryOnly = false }: {
     onError: (e: Error) => toast.error(e.message),
   });
 
-  const openFirm = (firms.data ?? []).find((f) => f.id === openId) ?? null;
+  const openFirm = !directoryOnly && (!owner || (!directory.isError && directory.data?.some(row => row.id === openId)))
+    ? firms.data?.find(f => f.id === openId) : undefined;
 
   // Match the app by immutable ID. Management information is optional and
   // must neither remove a firm nor add an unapproved row to this directory.
   const records = new Map((directoryOnly ? [] : firms.data ?? []).map(f => [f.id, f]));
   const allFirms = owner ? (directory.data ?? []).map(row => ({
-    id: row.id, firm_name: row.name.replace(/^Prominent · /,""), is_active: row.active,
+    id: row.id, firm_name: row.id === testId ? "Peter Test" : row.name.replace(/^Prominent · /,""), is_active: row.active,
     city: records.get(row.id)?.city, state: records.get(row.id)?.state, email: records.get(row.id)?.email,
   })) : (firms.data ?? []);
   const filtered = allFirms
@@ -905,20 +906,9 @@ export function FirmManagement({ onOpenPortal, owner, directoryOnly = false }: {
           <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
             {visible.map((row) => {
               const record = records.get(row.id);
-              // Test balances live in the same calendar as the app.
-              if (!record || row.id === testId) return (
-                <article key={row.id} className="flex min-w-0 flex-col rounded-xl border bg-card p-5 shadow-sm">
-                  <div className="mb-4 flex items-center justify-between">
-                    <Building2 className="h-5 w-5 text-primary" />
-                    <Badge variant="secondary">{row.is_active ? "Active" : "Inactive"}</Badge>
-                  </div>
-                  <h2 className="break-words text-base font-semibold">{row.id === testId ? "Peter Test" : row.firm_name}</h2>
-                  <p className="mb-4 text-sm text-muted-foreground">{row.id === testId ? "Fictional clients" : "Family law"}</p>
-                  <Button className="mt-auto" aria-label={`Open portal for ${row.id === testId ? "Peter Test" : row.firm_name}`}
-                    onClick={() => onOpenPortal(row.id)}>Open portal</Button>
-                </article>
-              );
-              const firm = { ...record, is_active: row.is_active, firm_name: row.firm_name };
+              const isTest = row.id === testId;
+              const canManage = !!record && !directoryOnly;
+              const firm = row;
               const capacity = (packs.data ?? [])
                 .filter((p) => p.firm_id === firm.id && p.status === "active")
                 .reduce((sum, p) => sum + p.pack_size, 0);
@@ -936,7 +926,8 @@ export function FirmManagement({ onOpenPortal, owner, directoryOnly = false }: {
                       {firm.is_active ? "Active" : "Inactive"}
                       <Switch
                         checked={firm.is_active}
-                        disabled={toggleActive.isPending}
+                        disabled={toggleActive.isPending || isTest || !canManage}
+                        title={isTest ? "Test firms stay inactive to keep bookings private." : undefined}
                         aria-label={`${firm.firm_name} active`}
                         onCheckedChange={(checked) =>
                           toggleActive.mutate({ id: firm.id, is_active: checked })
@@ -945,10 +936,11 @@ export function FirmManagement({ onOpenPortal, owner, directoryOnly = false }: {
                     </label>
                   </div>
                   <h2 className="break-words text-base font-semibold">{firm.firm_name}</h2>
-                  <FirmOfficeSummary firm={firm} />
+                  {isTest ? <p className="mt-1 text-sm text-muted-foreground">Fictional clients</p> :
+                    record ? <FirmOfficeSummary firm={record} /> : <p className="mt-1 text-sm text-muted-foreground">Family law</p>}
                   <div className="my-4">
                     <Badge variant="secondary">
-                      {packs.isError || packUsage.isError
+                      {isTest ? "Test credits" : !canManage ? "View credits in portal" : packs.isError || packUsage.isError
                         ? "Balance unavailable"
                         : packs.isPending || packUsage.isPending
                           ? "Loading balance…"
@@ -958,7 +950,8 @@ export function FirmManagement({ onOpenPortal, owner, directoryOnly = false }: {
                   <div className="mt-auto grid grid-cols-2 gap-2 border-t pt-4">
                     <Button
                       variant="outline"
-                      onClick={() => setOpenId(firm.id)}
+                      disabled={!canManage && (!owner || (!directoryOnly && firms.isPending))}
+                      onClick={() => canManage ? setOpenId(firm.id) : owner?.open(firm.id, "Settings")}
                       aria-label={`Manage ${firm.firm_name}`}
                     >
                       <Settings2 className="mr-1.5 h-4 w-4" />
@@ -1018,7 +1011,11 @@ export function FirmManagement({ onOpenPortal, owner, directoryOnly = false }: {
           )}
         </>
       )}
-      {openFirm && <FirmDrawer key={openFirm.id} firm={openFirm} onClose={() => setOpenId(null)} />}
+      {openFirm && <FirmDrawer key={openFirm.id} firm={openFirm} onClose={() => setOpenId(null)}
+        testPortal={owner && openFirm.id === testId ? (view) => {
+          setOpenId(null);
+          owner.open(openFirm.id, view);
+        } : undefined} />}
       <Dialog open={showCreate} onOpenChange={setShowCreate}>
         <DialogContent className="firm-portal-ui portal-dialog">
           <DialogHeader>

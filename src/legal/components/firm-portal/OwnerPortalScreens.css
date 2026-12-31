@@ -1418,13 +1418,13 @@ dialog.credit-request::backdrop {
   flex: 1;
   justify-content: flex-start;
 }
-.partner-phone .pp-head .pp-bold-mark {
+:is(.partner-phone, .desktop-panel) .pp-head .pp-bold-mark {
   margin-right: auto;
 }
-.partner-phone .pp-page .pp-log {
+:is(.partner-phone, .desktop-panel) .pp-page .pp-log {
   margin: 10px 0;
 }
-.partner-phone .pp-page .pp-log svg:last-child {
+:is(.partner-phone, .desktop-panel) .pp-page .pp-log svg:last-child {
   margin-left: auto;
 }
 .pg-coach {
@@ -1643,12 +1643,12 @@ dialog.credit-request::backdrop {
   white-space: nowrap;
   flex: none;
 }
-.partner-phone .pp-page .pp-owner {
+:is(.partner-phone, .desktop-panel) .pp-page .pp-owner {
   background: #e8efff;
   border-color: #ccdcff;
   margin-bottom: 15px;
 }
-.partner-phone .pp-page .pp-preview-info {
+:is(.partner-phone, .desktop-panel) .pp-page .pp-preview-info {
   margin-top: 10px;
   font-size: 14px;
   color: #485b79;
@@ -1664,13 +1664,13 @@ dialog.credit-request::backdrop {
   border-radius: 12px;
   color: #304968;
 }
-.partner-phone .pp-guide-open svg:last-child {
+:is(.partner-phone, .desktop-panel) .pp-guide-open svg:last-child {
   margin-left: auto;
 }
-.partner-phone .pp-list button[role=switch]:disabled {
+:is(.partner-phone, .desktop-panel) .pp-list button[role=switch]:disabled {
   cursor: default;
 }
-.partner-phone .pp-head img.pp-wordmark {
+:is(.partner-phone, .desktop-panel) .pp-head img.pp-wordmark {
   width: 106px;
   height: auto;
   margin-right: auto;
@@ -1947,8 +1947,8 @@ dialog.credit-request::backdrop {
   overflow-wrap: anywhere;
 }
 .partner-phone :is(.pp-page, .pp-nav) button,
-.partner-phone .pp-head > button,
-.partner-phone .pp-refresh {
+:is(.partner-phone, .desktop-panel) .pp-head > button,
+:is(.partner-phone, .desktop-panel) .pp-refresh {
   font: inherit;
   font-weight: 560;
   background: none;
@@ -1964,24 +1964,24 @@ dialog.credit-request::backdrop {
   text-align: left;
   padding: 0;
 }
-.partner-phone .pp-page {
+:is(.partner-phone, .desktop-panel) .pp-page {
   padding: 12px 17px;
 }
-.partner-phone .pp-page h1,
-.partner-phone .pp-page h2 {
+:is(.partner-phone, .desktop-panel) .pp-page h1,
+:is(.partner-phone, .desktop-panel) .pp-page h2 {
   font: inherit;
   letter-spacing: -0.035em;
   font-size: 1.18rem;
   font-weight: 680;
   margin: 13px 0;
 }
-.partner-phone .pp-page h1 {
+:is(.partner-phone, .desktop-panel) .pp-page h1 {
   font-size: 1.62rem;
 }
-.partner-phone .pp-head,
-.partner-phone .pp-row,
-.partner-phone .pp-filter,
-.partner-phone .pp-nav {
+:is(.partner-phone, .desktop-panel) .pp-head,
+:is(.partner-phone, .desktop-panel) .pp-row,
+:is(.partner-phone, .desktop-panel) .pp-filter,
+:is(.partner-phone, .desktop-panel) .pp-nav {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1994,11 +1994,11 @@ dialog.credit-request::backdrop {
   color: var(--ink);
   font-variant-numeric: tabular-nums;
 }
-.partner-phone .pp-head {
+:is(.partner-phone, .desktop-panel) .pp-head {
   background: white;
   padding: 6px 9px 0 16px;
 }
-.partner-phone .pp-account {
+:is(.partner-phone, .desktop-panel) .pp-account {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -2006,7 +2006,7 @@ dialog.credit-request::backdrop {
   background: white;
   border-bottom: 1px solid var(--line);
 }
-.partner-phone .pp-name {
+:is(.partner-phone, .desktop-panel) .pp-name {
   font-size: 15px;
   white-space: nowrap;
   overflow: hidden;
@@ -2014,7 +2014,7 @@ dialog.credit-request::backdrop {
   letter-spacing: -0.02em;
   flex: 1;
 }
-.partner-phone .pp-account span {
+:is(.partner-phone, .desktop-panel) .pp-account span {
   font-size: 12px;
   color: #465a76;
   padding: 3px 6px;
@@ -2022,7 +2022,7 @@ dialog.credit-request::backdrop {
   background: #edf2fa;
   font-weight: 550;
 }
-.partner-phone .pp-account button,
+:is(.partner-phone, .desktop-panel) .pp-account button,
 .partner-phone button.pp-back {
   display: flex;
   align-items: center;
@@ -2034,26 +2034,26 @@ dialog.credit-request::backdrop {
   cursor: pointer;
   white-space: nowrap;
 }
-.partner-phone .pp-account button {
+:is(.partner-phone, .desktop-panel) .pp-account button {
   margin-left: auto;
 }
 .partner-phone button.pp-back {
   margin: 4px 0 -17px 12px;
 }
-.partner-phone .pp-date-card,
-.partner-phone .pp-list,
-.partner-phone .pp-page .pp-link,
-.partner-phone .pp-empty {
+:is(.partner-phone, .desktop-panel) .pp-date-card,
+:is(.partner-phone, .desktop-panel) .pp-list,
+:is(.partner-phone, .desktop-panel) .pp-page .pp-link,
+:is(.partner-phone, .desktop-panel) .pp-empty {
   border: 1px solid var(--line);
   background: #fff;
   border-radius: 20px;
   box-shadow: 0 3px 8px #112a5604;
 }
-.partner-phone .pp-page {
+:is(.partner-phone, .desktop-panel) .pp-page {
   padding: 14px 16px 0;
 }
-.partner-phone .pp-page h1,
-.partner-phone .pp-availability-head h1,
+:is(.partner-phone, .desktop-panel) .pp-page h1,
+:is(.partner-phone, .desktop-panel) .pp-availability-head h1,
 .partner-phone .partner-report h1 {
   margin: 3px 0 14px;
   font: inherit;
@@ -2061,42 +2061,42 @@ dialog.credit-request::backdrop {
   letter-spacing: -0.04em;
   font-weight: 720;
 }
-.partner-phone .pp-page h2 {
+:is(.partner-phone, .desktop-panel) .pp-page h2 {
   font-size: 18px;
   line-height: 1.25;
 }
-.partner-phone .pp-row {
+:is(.partner-phone, .desktop-panel) .pp-row {
   padding: 4px 3px 0 14px;
 }
-.partner-phone .pp-row h2 {
+:is(.partner-phone, .desktop-panel) .pp-row h2 {
   font-size: clamp(16px, 4.8vw, 20px);
   flex: 1;
   margin: 0;
 }
-.partner-phone .pp-row .pp-today {
+:is(.partner-phone, .desktop-panel) .pp-row .pp-today {
   color: var(--blue);
   font-size: 14px;
   font-weight: 600;
   padding: 0 9px;
   border-radius: 12px;
 }
-.partner-phone .pp-today:active {
+:is(.partner-phone, .desktop-panel) .pp-today:active {
   background: #f0f4ff;
 }
-.partner-phone .pp-row svg {
+:is(.partner-phone, .desktop-panel) .pp-row svg {
   width: 20px;
 }
-.partner-phone .pp-day {
+:is(.partner-phone, .desktop-panel) .pp-day {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 6px;
   margin: 19px 0 12px;
 }
-.partner-phone .pp-day h2 {
+:is(.partner-phone, .desktop-panel) .pp-day h2 {
   margin: 0;
 }
-.partner-phone .pp-day p {
+:is(.partner-phone, .desktop-panel) .pp-day p {
   font-size: 14px;
   margin-top: 3px;
   color: var(--sub);
@@ -2117,43 +2117,43 @@ dialog.credit-request::backdrop {
   outline: 3px solid #1459de;
   outline-offset: 1px;
 }
-.partner-phone .pp-month {
+:is(.partner-phone, .desktop-panel) .pp-month {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
   padding: 7px 6px 9px;
 }
-.partner-phone .pp-month small {
+:is(.partner-phone, .desktop-panel) .pp-month small {
   text-align: center;
   color: #536787;
   font-size: 12px;
   font-weight: 550;
   padding-bottom: 4px;
 }
-.partner-phone .pp-month button {
+:is(.partner-phone, .desktop-panel) .pp-month button {
   font-size: 16px;
   font-weight: 570;
   position: relative;
   min-width: 0;
   border-radius: 13px;
 }
-.partner-phone .pp-month button[data-closed] {
+:is(.partner-phone, .desktop-panel) .pp-month button[data-closed] {
   color: #748098;
   font-weight: 450;
 }
-.partner-phone .pp-month button[aria-current] {
+:is(.partner-phone, .desktop-panel) .pp-month button[aria-current] {
   box-shadow: inset 0 0 0 1.5px #2861e8;
   color: #064aff;
   font-weight: bold;
 }
-.partner-phone .pp-month button[aria-pressed=true] {
+:is(.partner-phone, .desktop-panel) .pp-month button[aria-pressed=true] {
   background: #064aff;
   color: white;
 }
-.partner-phone .pp-head button {
+:is(.partner-phone, .desktop-panel) .pp-head button {
   position: relative;
 }
-.partner-phone .pp-head i,
-.partner-phone .pp-month i {
+:is(.partner-phone, .desktop-panel) .pp-head i,
+:is(.partner-phone, .desktop-panel) .pp-month i {
   display: block;
   background: #0650f2;
   border-radius: 50%;
@@ -2162,7 +2162,7 @@ dialog.credit-request::backdrop {
   position: absolute;
   bottom: 4px;
 }
-.partner-phone .pp-head i {
+:is(.partner-phone, .desktop-panel) .pp-head i {
   background: #cf2445;
   right: 1px;
   top: 2px;
@@ -2175,10 +2175,10 @@ dialog.credit-request::backdrop {
   color: white;
   border: 1.5px solid white;
 }
-.partner-phone .pp-month [aria-pressed=true] i {
+:is(.partner-phone, .desktop-panel) .pp-month [aria-pressed=true] i {
   background: white;
 }
-.partner-phone .pp-nav {
+:is(.partner-phone, .desktop-panel) .pp-nav {
   position: fixed;
   inset: auto 0 0;
   max-width: 590px;
@@ -2188,7 +2188,7 @@ dialog.credit-request::backdrop {
   box-shadow: 0 -1px #dde6f3;
   z-index: 25;
 }
-.partner-phone .pp-nav button {
+:is(.partner-phone, .desktop-panel) .pp-nav button {
   flex: 1;
   flex-direction: column;
   gap: 3px;
@@ -2196,27 +2196,27 @@ dialog.credit-request::backdrop {
   color: #506079;
   min-height: 51px;
 }
-.partner-phone .pp-nav [aria-current=page],
-.partner-phone .pp-link {
+:is(.partner-phone, .desktop-panel) .pp-nav [aria-current=page],
+:is(.partner-phone, .desktop-panel) .pp-link {
   color: #064aff;
 }
-.partner-phone .pp-list {
+:is(.partner-phone, .desktop-panel) .pp-list {
   padding-inline: 14px;
   margin-bottom: 11px;
 }
-.partner-phone .pp-list button {
+:is(.partner-phone, .desktop-panel) .pp-list button {
   width: 100%;
   display: flex;
   justify-content: space-between;
   padding: 13px 0;
   min-height: 56px;
 }
-.partner-phone .pp-list button + button {
+:is(.partner-phone, .desktop-panel) .pp-list button + button {
   border-top: 1px solid #e6ecf5;
 }
-.partner-phone .pp-list button small,
-.partner-phone .pp-muted,
-.partner-phone .pp-refresh {
+:is(.partner-phone, .desktop-panel) .pp-list button small,
+:is(.partner-phone, .desktop-panel) .pp-muted,
+:is(.partner-phone, .desktop-panel) .pp-refresh {
   display: block;
   color: var(--sub);
   font-size: 14px;
@@ -2224,39 +2224,39 @@ dialog.credit-request::backdrop {
   margin: 4px 0 0;
   font-weight: 450;
 }
-.partner-phone .pp-muted {
+:is(.partner-phone, .desktop-panel) .pp-muted {
   margin: 6px 0 14px;
 }
-.partner-phone .pp-list .pp-visit {
+:is(.partner-phone, .desktop-panel) .pp-list .pp-visit {
   gap: 10px;
 }
-.partner-phone .pp-visit svg {
+:is(.partner-phone, .desktop-panel) .pp-visit svg {
   color: #78869b;
 }
-.partner-phone .pp-visit .pp-details {
+:is(.partner-phone, .desktop-panel) .pp-visit .pp-details {
   flex: 1;
   border-left: 3px solid #2a62ec;
   padding-left: 11px;
 }
-.partner-phone .pp-visit b {
+:is(.partner-phone, .desktop-panel) .pp-visit b {
   font-size: 17px;
   letter-spacing: -0.02em;
 }
-.partner-phone .pp-visit .pp-visit-date {
+:is(.partner-phone, .desktop-panel) .pp-visit .pp-visit-date {
   font-size: 13px;
   font-weight: 570;
   color: var(--blue);
   margin: 0 0 3px;
 }
-.partner-phone .pp-visit-meta {
+:is(.partner-phone, .desktop-panel) .pp-visit-meta {
   text-align: right;
   max-width: 38%;
 }
-.partner-phone .pp-visit-meta small {
+:is(.partner-phone, .desktop-panel) .pp-visit-meta small {
   font-size: 13px;
   margin: 3px 0;
 }
-.partner-phone .pp-visit-meta strong {
+:is(.partner-phone, .desktop-panel) .pp-visit-meta strong {
   display: inline-block;
   line-height: 1.4;
   color: #1244bb;
@@ -2265,19 +2265,19 @@ dialog.credit-request::backdrop {
   font-size: 12px;
   border-radius: 9px;
 }
-.partner-phone .pp-visit-meta strong[data-status="Outcome due"] {
+:is(.partner-phone, .desktop-panel) .pp-visit-meta strong[data-status="Outcome due"] {
   background: #fff2d8;
   color: #914709;
 }
-.partner-phone .pp-visit-meta strong:is([data-status=Attended], [data-status=Signed]) {
+:is(.partner-phone, .desktop-panel) .pp-visit-meta strong:is([data-status=Attended], [data-status=Signed]) {
   background: #e0f7ef;
   color: #07634f;
 }
-.partner-phone .pp-visit-meta strong[data-status="No show"] {
+:is(.partner-phone, .desktop-panel) .pp-visit-meta strong[data-status="No show"] {
   background: #ffeceb;
   color: #a12927;
 }
-.partner-phone .pp-page button.pp-link {
+:is(.partner-phone, .desktop-panel) .pp-page button.pp-link {
   width: 100%;
   justify-content: flex-start;
   gap: 10px;
@@ -2288,10 +2288,10 @@ dialog.credit-request::backdrop {
   margin: 10px 0 0;
   border-radius: 16px;
 }
-.partner-phone .pp-link svg:last-child {
+:is(.partner-phone, .desktop-panel) .pp-link svg:last-child {
   margin-left: auto;
 }
-.partner-phone .pp-empty {
+:is(.partner-phone, .desktop-panel) .pp-empty {
   padding: 17px;
   display: flex;
   align-items: center;
@@ -2301,16 +2301,16 @@ dialog.credit-request::backdrop {
   color: var(--sub);
   font-size: 15px;
 }
-.partner-phone .pp-empty button {
+:is(.partner-phone, .desktop-panel) .pp-empty button {
   color: var(--blue);
   width: 100%;
   margin-bottom: -8px;
 }
-.partner-phone .pp-list button[role=switch] {
+:is(.partner-phone, .desktop-panel) .pp-list button[role=switch] {
   font-size: 15px;
   gap: 18px;
 }
-.partner-phone .pp-toggle {
+:is(.partner-phone, .desktop-panel) .pp-toggle {
   position: relative;
   background: #8290a6;
   border-radius: 18px;
@@ -2318,14 +2318,14 @@ dialog.credit-request::backdrop {
   height: 28px;
   flex: none;
 }
-.partner-phone .pp-toggle span {
+:is(.partner-phone, .desktop-panel) .pp-toggle span {
   position: absolute;
   clip-path: inset(50%);
   width: 1px;
   height: 1px;
   overflow: hidden;
 }
-.partner-phone .pp-toggle:after {
+:is(.partner-phone, .desktop-panel) .pp-toggle:after {
   content: "";
   position: absolute;
   inset: 3px auto auto 3px;
@@ -2335,55 +2335,55 @@ dialog.credit-request::backdrop {
   border-radius: 50%;
   box-shadow: 0 2px 4px #13274f33;
 }
-.partner-phone [aria-checked=true] .pp-toggle {
+:is(.partner-phone, .desktop-panel) [aria-checked=true] .pp-toggle {
   background: var(--blue);
 }
-.partner-phone [aria-checked=true] .pp-toggle:after {
+:is(.partner-phone, .desktop-panel) [aria-checked=true] .pp-toggle:after {
   left: 21px;
 }
-.partner-phone .pp-search {
+:is(.partner-phone, .desktop-panel) .pp-search {
   position: relative;
 }
-.partner-phone .pp-search > svg,
-.partner-phone .pp-search button {
+:is(.partner-phone, .desktop-panel) .pp-search > svg,
+:is(.partner-phone, .desktop-panel) .pp-search button {
   position: absolute;
   top: 50%;
   transform: translateY(-50%);
   color: #566885;
 }
-.partner-phone .pp-search > svg {
+:is(.partner-phone, .desktop-panel) .pp-search > svg {
   left: 13px;
 }
-.partner-phone .pp-search button {
+:is(.partner-phone, .desktop-panel) .pp-search button {
   right: 0;
 }
-.partner-phone .pp-search input::-webkit-search-cancel-button {
+:is(.partner-phone, .desktop-panel) .pp-search input::-webkit-search-cancel-button {
   display: none;
 }
-.partner-phone .pp-refresh {
+:is(.partner-phone, .desktop-panel) .pp-refresh {
   display: flex;
   font-size: 13px;
   margin: 10px auto;
 }
-.partner-phone .pp-filter {
+:is(.partner-phone, .desktop-panel) .pp-filter {
   background: #e7edf7;
   border-radius: 14px;
   padding: 3px;
   margin: 14px 0;
 }
-.partner-phone .pp-filter button {
+:is(.partner-phone, .desktop-panel) .pp-filter button {
   font-size: 13px;
   flex: 1;
 }
-.partner-phone .pp-filter button:first-child {
+:is(.partner-phone, .desktop-panel) .pp-filter button:first-child {
   flex: 1.4;
 }
-.partner-phone .pp-filter [aria-pressed=true] {
+:is(.partner-phone, .desktop-panel) .pp-filter [aria-pressed=true] {
   border-radius: 12px;
   color: #1244b2;
   background: #fff;
 }
-.partner-phone .pp-page input[type=search] {
+:is(.partner-phone, .desktop-panel) .pp-page input[type=search] {
   font-size: 16px;
   padding: 11px 42px;
   border: 1px solid #dce6ef;
@@ -2418,7 +2418,7 @@ dialog.credit-request::backdrop {
     line-height: 1.5;
   }
 }
-.partner-phone .pp-month button[data-time-off]::after {
+:is(.partner-phone, .desktop-panel) .pp-month button[data-time-off]::after {
   content: "";
   position: absolute;
   bottom: 4px;
@@ -2427,18 +2427,18 @@ dialog.credit-request::backdrop {
   border-radius: 3px;
   background: #ad5d03;
 }
-.partner-phone .pp-month button[data-time-off]:has(i)::after {
+:is(.partner-phone, .desktop-panel) .pp-month button[data-time-off]:has(i)::after {
   right: 4px;
   width: 7px;
 }
-.partner-phone .pp-month button[data-time-off][aria-pressed=true]::after {
+:is(.partner-phone, .desktop-panel) .pp-month button[data-time-off][aria-pressed=true]::after {
   background: #ffda86;
 }
-.partner-phone .pp-month button[data-time-off="Day off"]:not([aria-pressed=true]) {
+:is(.partner-phone, .desktop-panel) .pp-month button[data-time-off="Day off"]:not([aria-pressed=true]) {
   background: #fff5df;
   color: #804400;
 }
-.partner-phone .pp-page button.pp-time-off {
+:is(.partner-phone, .desktop-panel) .pp-page button.pp-time-off {
   width: 100%;
   padding: 12px 14px;
   border: 1px solid #efd1a4;
@@ -2448,13 +2448,13 @@ dialog.credit-request::backdrop {
   gap: 10px;
   text-align: left;
 }
-.partner-phone .pp-time-off {
+:is(.partner-phone, .desktop-panel) .pp-time-off {
   margin-bottom: 10px;
 }
-.partner-phone .pp-time-off span {
+:is(.partner-phone, .desktop-panel) .pp-time-off span {
   flex: 1;
 }
-.partner-phone .pp-time-off small {
+:is(.partner-phone, .desktop-panel) .pp-time-off small {
   display: block;
   font-size: 0.9rem;
   font-weight: 500;
@@ -2472,16 +2472,16 @@ dialog.credit-request::backdrop {
     width: 100%;
   }
 }
-.partner-phone .pp-availability-head {
+:is(.partner-phone, .desktop-panel) .pp-availability-head {
   padding: 14px 16px;
 }
-.partner-phone .pp-availability-head button {
+:is(.partner-phone, .desktop-panel) .pp-availability-head button {
   background: var(--blue);
   font-size: 15px;
   min-height: 46px;
   border-radius: 14px;
 }
-.partner-phone .pp-availability-head [role=status] {
+:is(.partner-phone, .desktop-panel) .pp-availability-head [role=status] {
   color: #086450;
   font-weight: 600;
 }
@@ -2569,39 +2569,39 @@ dialog.credit-request::backdrop {
   white-space: normal;
 }
 @media (max-width: 365px) {
-  .partner-phone .pp-page {
+  :is(.partner-phone, .desktop-panel) .pp-page {
     padding-inline: 10px;
   }
-  .partner-phone .pp-row {
+  :is(.partner-phone, .desktop-panel) .pp-row {
     padding-left: 9px;
   }
-  .partner-phone .pp-row .pp-today {
+  :is(.partner-phone, .desktop-panel) .pp-row .pp-today {
     font-size: 13px;
     padding: 0 3px;
   }
   .partner-phone button.pp-block {
     padding: 0 8px;
   }
-  .partner-phone .pp-day h2 {
+  :is(.partner-phone, .desktop-panel) .pp-day h2 {
     font-size: 16px;
   }
-  .partner-phone .pp-nav button {
+  :is(.partner-phone, .desktop-panel) .pp-nav button {
     font-size: 11px;
   }
-  .partner-phone .pp-list {
+  :is(.partner-phone, .desktop-panel) .pp-list {
     padding-inline: 10px;
   }
-  .partner-phone .pp-visit .pp-details {
+  :is(.partner-phone, .desktop-panel) .pp-visit .pp-details {
     padding-left: 8px;
   }
-  .partner-phone .pp-visit .pp-visit-meta {
+  :is(.partner-phone, .desktop-panel) .pp-visit .pp-visit-meta {
     max-width: 33%;
   }
-  .partner-phone .pp-filter button {
+  :is(.partner-phone, .desktop-panel) .pp-filter button {
     font-size: 12px;
   }
 }
-.partner-phone .pp-availability-head[data-planning=true] {
+:is(.partner-phone, .desktop-panel) .pp-availability-head[data-planning=true] {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -2609,11 +2609,11 @@ dialog.credit-request::backdrop {
   justify-content: space-between;
   padding: 8px 14px;
 }
-.partner-phone .pp-availability-head[data-planning=true] h1 {
+:is(.partner-phone, .desktop-panel) .pp-availability-head[data-planning=true] h1 {
   margin: 0;
   font-size: 21px;
 }
-.partner-phone .pp-availability-head[data-planning=true] button {
+:is(.partner-phone, .desktop-panel) .pp-availability-head[data-planning=true] button {
   width: auto;
   padding: 0 5px;
   font-size: 14px;
@@ -2786,10 +2786,10 @@ body:has(.partner-phone) .availability-dialog .availability-repeat summary {
   gap: 3px;
 }
 @media (max-width: 365px) {
-  .partner-phone .pp-availability-head[data-planning=true] h1 {
+  :is(.partner-phone, .desktop-panel) .pp-availability-head[data-planning=true] h1 {
     font-size: 18px;
   }
-  .partner-phone .pp-availability-head[data-planning=true] button {
+  :is(.partner-phone, .desktop-panel) .pp-availability-head[data-planning=true] button {
     font-size: 13px;
   }
   .partner-phone .availability-calendar .availability-toolbar-actions button {
@@ -2803,24 +2803,24 @@ body:has(.partner-phone) .availability-dialog .availability-repeat summary {
     padding: 15px;
   }
 }
-.partner-phone .pp-head .pp-bold-mark {
+:is(.partner-phone, .desktop-panel) .pp-head .pp-bold-mark {
   width: 40px;
   height: 40px;
   margin-right: auto;
 }
-.partner-phone .pp-page .pp-prominent {
+:is(.partner-phone, .desktop-panel) .pp-page .pp-prominent {
   display: block;
   margin: 28px auto 10px;
   width: 110px;
   height: auto;
 }
-.partner-phone .pp-notice-shade {
+:is(.partner-phone, .desktop-panel) .pp-notice-shade {
   position: fixed;
   inset: 0;
   z-index: 80;
   background: rgba(12, 31, 66, 0.21);
 }
-.partner-phone .pp-head .pp-notices {
+:is(.partner-phone, .desktop-panel) .pp-head .pp-notices {
   position: fixed;
   z-index: 81;
   top: calc(env(safe-area-inset-top, 0px) + 55px);
@@ -2839,25 +2839,25 @@ body:has(.partner-phone) .availability-dialog .availability-repeat summary {
 .partner-phone:has(.pp-viewing) .pp-notices {
   top: calc(env(safe-area-inset-top, 0px) + 102px);
 }
-.partner-phone .pp-notices h2 {
+:is(.partner-phone, .desktop-panel) .pp-notices h2 {
   font-size: 19px;
   margin: 0;
 }
-.partner-phone .pp-notices .pp-row button {
+:is(.partner-phone, .desktop-panel) .pp-notices .pp-row button {
   margin-right: -7px;
 }
-.partner-phone .pp-notices .pp-row {
+:is(.partner-phone, .desktop-panel) .pp-notices .pp-row {
   position: sticky;
   top: -10px;
   background: white;
   z-index: 1;
 }
-.partner-phone .pp-feed {
+:is(.partner-phone, .desktop-panel) .pp-feed {
   margin: 0;
   padding: 0;
   list-style: none;
 }
-.partner-phone .pp-feed li {
+:is(.partner-phone, .desktop-panel) .pp-feed li {
   display: flex;
   gap: 11px;
   align-items: flex-start;
@@ -2865,10 +2865,10 @@ body:has(.partner-phone) .availability-dialog .availability-repeat summary {
   border-top: 1px solid #e8edf6;
   text-align: left;
 }
-.partner-phone .pp-feed li:last-child {
+:is(.partner-phone, .desktop-panel) .pp-feed li:last-child {
   padding-bottom: 1px;
 }
-.partner-phone .pp-feed .pp-notice-link > span {
+:is(.partner-phone, .desktop-panel) .pp-feed .pp-notice-link > span {
   width: 36px;
   height: 36px;
   display: grid;
@@ -2878,17 +2878,17 @@ body:has(.partner-phone) .availability-dialog .availability-repeat summary {
   color: var(--blue);
   flex: none;
 }
-.partner-phone .pp-feed span[data-kind=low] {
+:is(.partner-phone, .desktop-panel) .pp-feed span[data-kind=low] {
   background: #fff4d6;
   color: #8d4906;
 }
-.partner-phone .pp-feed b {
+:is(.partner-phone, .desktop-panel) .pp-feed b {
   display: block;
   font-size: 15px;
   line-height: 1.35;
   font-weight: 620;
 }
-.partner-phone .pp-feed p {
+:is(.partner-phone, .desktop-panel) .pp-feed p {
   color: var(--sub);
   font-size: 14px;
   margin: 3px 0 0;
@@ -2940,17 +2940,17 @@ body:has(.partner-phone) .availability-dialog .availability-repeat summary {
   font-size: 15px;
   line-height: 1.4;
 }
-.partner-phone .pp-availability-head[data-planning=true] button {
+:is(.partner-phone, .desktop-panel) .pp-availability-head[data-planning=true] button {
   min-width: 64px;
 }
-.partner-phone .pp-availability-head[data-planning=false] h1 {
+:is(.partner-phone, .desktop-panel) .pp-availability-head[data-planning=false] h1 {
   margin: 0;
 }
-.partner-phone .pp-availability-head[data-planning=false] {
+:is(.partner-phone, .desktop-panel) .pp-availability-head[data-planning=false] {
   padding: 14px 16px 12px;
 }
-.partner-phone .pp-settings-heading,
-.partner-phone .pp-notices .pp-row {
+:is(.partner-phone, .desktop-panel) .pp-settings-heading,
+:is(.partner-phone, .desktop-panel) .pp-notices .pp-row {
   padding-inline: 0;
 }
 .partner-phone .availability-calendar .availability-toolbar {
@@ -3079,24 +3079,24 @@ body:has(.partner-phone) .availability-dialog .availability-repeat summary {
   }
 }
 @media (max-width: 352px) {
-  .partner-phone .pp-page .pp-log {
+  :is(.partner-phone, .desktop-panel) .pp-page .pp-log {
     min-height: 48px;
   }
-  .partner-phone .pp-head {
+  :is(.partner-phone, .desktop-panel) .pp-head {
     padding-inline: 10px 6px;
   }
-  .partner-phone .pp-head .pp-bold-mark {
+  :is(.partner-phone, .desktop-panel) .pp-head .pp-bold-mark {
     width: 34px;
     height: 34px;
   }
-  .partner-phone .pp-account {
+  :is(.partner-phone, .desktop-panel) .pp-account {
     gap: 5px;
     padding-inline: 10px;
   }
-  .partner-phone .pp-account button {
+  :is(.partner-phone, .desktop-panel) .pp-account button {
     font-size: 13px;
   }
-  .partner-phone .pp-account span {
+  :is(.partner-phone, .desktop-panel) .pp-account span {
     display: none;
   }
 }
@@ -3184,10 +3184,10 @@ body:has(.partner-phone) .availability-dialog .availability-repeat summary {
   color: #ab2335;
   background: #fff2f3;
 }
-.partner-phone .pp-nav button {
+:is(.partner-phone, .desktop-panel) .pp-nav button {
   position: relative;
 }
-.partner-phone .pp-nav .pp-due-count {
+:is(.partner-phone, .desktop-panel) .pp-nav .pp-due-count {
   position: absolute;
   inset: 0 auto auto calc(50% + 5px);
   background: #b32938;
@@ -3202,10 +3202,10 @@ body:has(.partner-phone) .availability-dialog .availability-repeat summary {
   text-align: center;
   color: white;
 }
-.partner-phone .pp-nav [aria-current=page] {
+:is(.partner-phone, .desktop-panel) .pp-nav [aria-current=page] {
   font-weight: 680;
 }
-.partner-phone .pp-nav [aria-current=page]::after {
+:is(.partner-phone, .desktop-panel) .pp-nav [aria-current=page]::after {
   content: "";
   position: absolute;
   width: 32px;
@@ -3214,7 +3214,7 @@ body:has(.partner-phone) .availability-dialog .availability-repeat summary {
   inset: -6px auto auto;
   border-radius: 0 0 6px 6px;
 }
-.partner-phone .pp-search input::placeholder {
+:is(.partner-phone, .desktop-panel) .pp-search input::placeholder {
   color: #586c85;
 }
 .partner-phone .availability-calendar .availability-toolbar-actions button.availability-primary:nth-child(odd) {
@@ -3339,14 +3339,14 @@ body:has(.partner-phone) .availability-dialog .availability-repeat summary {
 .partner-phone .availability-calendar [data-short] .availability-resize span {
   display: none;
 }
-.partner-phone .pp-head .pp-name {
+:is(.partner-phone, .desktop-panel) .pp-head .pp-name {
   margin: 0 6px 0 12px;
   font-size: 17px;
 }
-.partner-phone .pp-head {
+:is(.partner-phone, .desktop-panel) .pp-head {
   padding-bottom: 6px;
 }
-.partner-phone .pp-head > button.pp-identity {
+:is(.partner-phone, .desktop-panel) .pp-head > button.pp-identity {
   flex: 1;
   min-width: 0;
   display: grid;
@@ -3355,10 +3355,10 @@ body:has(.partner-phone) .availability-dialog .availability-repeat summary {
   gap: 0;
   margin: 0 6px 0 12px;
 }
-.partner-phone .pp-head .pp-identity .pp-name {
+:is(.partner-phone, .desktop-panel) .pp-head .pp-identity .pp-name {
   margin: 0;
 }
-.partner-phone .pp-head .pp-identity span {
+:is(.partner-phone, .desktop-panel) .pp-head .pp-identity span {
   display: flex;
   align-items: center;
   gap: 1px;
@@ -3366,7 +3366,7 @@ body:has(.partner-phone) .availability-dialog .availability-repeat summary {
   font-size: 13px;
   font-weight: 600;
 }
-.partner-phone .pp-balance {
+:is(.partner-phone, .desktop-panel) .pp-balance {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -3375,7 +3375,7 @@ body:has(.partner-phone) .availability-dialog .availability-repeat summary {
   background: white;
   border-bottom: 1px solid var(--line);
 }
-.partner-phone .pp-balance .pp-balance-summary {
+:is(.partner-phone, .desktop-panel) .pp-balance .pp-balance-summary {
   display: flex;
   align-items: center;
   text-align: left;
@@ -3392,34 +3392,34 @@ body:has(.partner-phone) .availability-dialog .availability-repeat summary {
     sans-serif;
   cursor: pointer;
 }
-.partner-phone .pp-balance-summary strong {
+:is(.partner-phone, .desktop-panel) .pp-balance-summary strong {
   font-size: 30px;
   letter-spacing: -.04em;
   color: var(--blue);
 }
-.partner-phone .pp-balance-summary svg {
+:is(.partner-phone, .desktop-panel) .pp-balance-summary svg {
   flex-shrink: 0;
   color: var(--sub);
 }
 @media (max-width: 355px) {
-  .partner-phone .pp-balance {
+  :is(.partner-phone, .desktop-panel) .pp-balance {
     padding-inline: 12px;
   }
-  .partner-phone .pp-balance .credit-request-open {
+  :is(.partner-phone, .desktop-panel) .pp-balance .credit-request-open {
     padding-inline: 10px;
   }
-  .partner-phone .pp-balance .pp-balance-summary {
+  :is(.partner-phone, .desktop-panel) .pp-balance .pp-balance-summary {
     font-size: 14px;
     gap: 4px;
   }
 }
-.partner-phone .pp-filter-note {
+:is(.partner-phone, .desktop-panel) .pp-filter-note {
   margin: 4px 2px 12px;
   font-size: 14px;
   line-height: 1.45;
   color: #465875;
 }
-.partner-phone .pp-visit-meta strong[data-status=Overdue] {
+:is(.partner-phone, .desktop-panel) .pp-visit-meta strong[data-status=Overdue] {
   background: #fff0dc;
   color: #883800;
 }
@@ -3649,10 +3649,10 @@ body:has(.partner-phone) .availability-dialog .availability-unblock {
     gap: 0;
   }
 }
-.partner-phone .pp-feed li {
+:is(.partner-phone, .desktop-panel) .pp-feed li {
   padding: 0;
 }
-.partner-phone .pp-feed .pp-notice-link {
+:is(.partner-phone, .desktop-panel) .pp-feed .pp-notice-link {
   display: flex;
   width: 100%;
   min-height: 58px;
@@ -3663,19 +3663,19 @@ body:has(.partner-phone) .availability-dialog .availability-unblock {
   text-align: left;
   white-space: normal;
 }
-.partner-phone .pp-notice-link > div {
+:is(.partner-phone, .desktop-panel) .pp-notice-link > div {
   flex: 1;
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.partner-phone .pp-notice-link > svg {
+:is(.partner-phone, .desktop-panel) .pp-notice-link > svg {
   flex: none;
   color: var(--sub);
 }
-.partner-phone .pp-notice-link:active {
+:is(.partner-phone, .desktop-panel) .pp-notice-link:active {
   background: #f2f6ff;
 }
-.partner-phone .pp-block-progress {
+:is(.partner-phone, .desktop-panel) .pp-block-progress {
   position: fixed;
   bottom: calc(90px + env(safe-area-inset-bottom, 0px));
   left: 50%;
@@ -3691,46 +3691,46 @@ body:has(.partner-phone) .availability-dialog .availability-unblock {
   align-items: center;
   gap: 12px;
 }
-.partner-phone .pp-block-progress button {
+:is(.partner-phone, .desktop-panel) .pp-block-progress button {
   color: var(--blue);
   min-height: 44px;
   font-weight: 600;
 }
-.partner-phone .pp-notices .pp-feed li {
+:is(.partner-phone, .desktop-panel) .pp-notices .pp-feed li {
   padding: 3px 0;
   border: none;
 }
-.partner-phone .pp-feed .pp-notice-link {
+:is(.partner-phone, .desktop-panel) .pp-feed .pp-notice-link {
   padding: 13px 10px;
   gap: 9px;
   border-radius: 13px;
   background: #fff;
 }
-.partner-phone .pp-notice-link[data-unread=true][data-priority=due] {
+:is(.partner-phone, .desktop-panel) .pp-notice-link[data-unread=true][data-priority=due] {
   background: #fff5db;
   box-shadow: inset 3px 0 #d68b09;
 }
-.partner-phone .pp-notice-link[data-unread=true][data-priority=due] > span {
+:is(.partner-phone, .desktop-panel) .pp-notice-link[data-unread=true][data-priority=due] > span {
   color: #804000;
   background: #ffe7a8;
 }
-.partner-phone .pp-notice-link[data-unread=true][data-priority=low] {
+:is(.partner-phone, .desktop-panel) .pp-notice-link[data-unread=true][data-priority=low] {
   background: #ffefee;
   box-shadow: inset 3px 0 #ce4545;
 }
-.partner-phone .pp-notice-link[data-unread=true][data-priority=low] > span {
+:is(.partner-phone, .desktop-panel) .pp-notice-link[data-unread=true][data-priority=low] > span {
   color: #a42332;
   background: #ffd9d7;
 }
-.partner-phone .pp-notice-link[data-unread=false] b {
+:is(.partner-phone, .desktop-panel) .pp-notice-link[data-unread=false] b {
   font-weight: 480;
   color: #47536b;
 }
-.partner-phone .pp-notice-link[data-unread=false] > span {
+:is(.partner-phone, .desktop-panel) .pp-notice-link[data-unread=false] > span {
   background: #eef1f6;
   color: #52647e;
 }
-.partner-phone .pp-notice-link .pp-unread-dot {
+:is(.partner-phone, .desktop-panel) .pp-notice-link .pp-unread-dot {
   position: static;
   border: none;
   box-shadow: none;
@@ -3740,14 +3740,14 @@ body:has(.partner-phone) .availability-dialog .availability-unblock {
   background: #1559d9;
   flex: none;
 }
-.partner-phone .pp-notice-link:focus-visible {
+:is(.partner-phone, .desktop-panel) .pp-notice-link:focus-visible {
   outline: 2px solid var(--blue);
   outline-offset: 1px;
 }
-.partner-phone .pp-notice-link:active {
+:is(.partner-phone, .desktop-panel) .pp-notice-link:active {
   filter: brightness(.96);
 }
-.partner-phone .pp-visit .pp-review-status {
+:is(.partner-phone, .desktop-panel) .pp-visit .pp-review-status {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -3764,7 +3764,7 @@ body:has(.partner-phone) .availability-dialog .availability-unblock {
   text-align: left;
   white-space: normal;
 }
-.partner-phone .pp-review-status::before {
+:is(.partner-phone, .desktop-panel) .pp-review-status::before {
   content: "";
   width: 6px;
   height: 6px;
@@ -4040,8 +4040,8 @@ body:has(.partner-phone) .availability-dialog .availability-unblock {
   opacity: 0.55;
   cursor: default;
 }
-.partner-phone .pp-page .firm-review button.fr-more,
-.partner-phone .pp-page .firm-review button.fr-link {
+:is(.partner-phone, .desktop-panel) .pp-page .firm-review button.fr-more,
+:is(.partner-phone, .desktop-panel) .pp-page .firm-review button.fr-link {
   display: flex;
   justify-content: space-between;
   text-align: left;
@@ -4049,7 +4049,7 @@ body:has(.partner-phone) .availability-dialog .availability-unblock {
   font-weight: 600;
   color: #234266;
 }
-.partner-phone .pp-page .firm-review button.fr-link {
+:is(.partner-phone, .desktop-panel) .pp-page .firm-review button.fr-link {
   color: #104bdf;
 }
 .firm-review details summary {
@@ -5001,7 +5001,7 @@ body {
   margin-top: 10px;
   border-radius: 14px;
 }
-.partner-phone .pp-head button.qa-add {
+:is(.partner-phone, .desktop-panel) .pp-head button.qa-add {
   font-size: clamp(12px, 3.6vw, 15px);
   padding-inline: 5px;
 }
@@ -5255,12 +5255,12 @@ select {
     gap: 2px;
   }
 }
-.partner-phone .pp-head > button.pp-switch-firm {
+:is(.partner-phone, .desktop-panel) .pp-head > button.pp-switch-firm {
   min-height: 48px;
   text-align: left;
   gap: 2px;
 }
-.partner-phone .pp-head > button.pp-switch-firm span {
+:is(.partner-phone, .desktop-panel) .pp-head > button.pp-switch-firm span {
   font-size: 14px;
   color: #124bcf;
 }
@@ -5350,7 +5350,7 @@ body {
   max-width: 590px;
   min-height: 100dvh;
 }
-.partner-phone .pp-head button.qa-add {
+:is(.partner-phone, .desktop-panel) .pp-head button.qa-add {
   font-size: 14px;
   color: #124cd5;
   white-space: nowrap;
@@ -5427,7 +5427,7 @@ body {
 .partner-phone select {
   scroll-margin-bottom: 95px;
 }
-.partner-phone .pp-nav {
+:is(.partner-phone, .desktop-panel) .pp-nav {
   padding-bottom: calc(10px + env(safe-area-inset-bottom));
 }
 
@@ -5449,97 +5449,44 @@ body { background: #f8fafc; margin: 0; }
 .firm-columns { display: none; }
 .desktop-retry { padding: 24px; }
 .desktop-retry button { color: #2244ce; font-weight: 650; }
-#root .portal-workspace:has(.partner-phone), #root .partner-phone:not([data-practice]) {
-  width: 100%; max-width: 1280px; margin: 0 auto; min-height: 0; background: transparent;
+
+#root .portal-workspace:has(.desktop-workspace) {
+  width:100%; margin:0 auto; max-width:1120px; background:transparent; min-height:0;
 }
-#root .partner-phone:not([data-practice]) { padding: 0 24px 36px; }
-#root .partner-phone:not([data-practice]) .pp-head {
-  padding: 0; background: transparent; min-height: 56px; gap: 10px;
+.desktop-workspace .portal-page-heading {padding-top:8px}
+.desktop-heading,.desktop-tools {display:flex;align-items:center;gap:10px;}
+.desktop-heading {justify-content:space-between;flex-wrap:wrap}
+.desktop-tools button {
+  display:grid; place-items:center; width:40px; height:40px; border:1px solid var(--border);
+  background:white; border-radius:10px; position:relative; color:var(--foreground); cursor:pointer
 }
-#root .partner-phone:not([data-practice]) .pp-head .pp-bold-mark,
-#root .partner-phone:not([data-practice]) .pp-head .pp-switch-firm span { display:none; }
-#root .partner-phone:not([data-practice]) .pp-head .pp-name {
-  font-size: clamp(21px,2.35vw,29px); line-height: 1.25; letter-spacing: -.035em;
-  color: #151e31; white-space: normal; overflow-wrap:anywhere; max-width:none;
+.desktop-tools button:hover { background:var(--muted) }
+.desktop-tools i {
+  position:absolute; top:-5px; right:-4px; background:#c02442; color:#fff; border-radius:20px;
+  min-width:18px; font:600 11px/18px system-ui; padding:0 4px;
 }
-#root .partner-phone:not([data-practice]) .pp-head button.pp-switch-firm {
-  pointer-events:auto; padding:0; min-width:0;
+.desktop-workspace .portal-appointments .qa-add {
+  border:none; background:var(--primary); color:var(--primary-foreground); padding:0 14px;
+  height:36px; border-radius:8px; font-size:13px; font-weight:600; cursor:pointer
 }
-#root .partner-phone:not([data-practice]) .pp-head :is([data-settings],[data-bell]) {
-  background: white; border:1px solid #dee5f0; border-radius:10px; width:42px;
+.desktop-workspace .portal-main-nav {margin-top:12px}
+.desktop-workspace .portal-main-nav button {white-space:nowrap}
+.desktop-panel {margin:20px auto 40px; max-width:960px; color:var(--foreground)}
+.desktop-panel .pp-page {width:100%; padding:0; max-width:none}
+.desktop-panel .pp-link {width:100%; text-align:left; display:flex; align-items:center;gap:10px;min-height:44px}
+.desktop-panel .pp-page > h2, .desktop-panel section h2 {margin:22px 0 10px; font-size:16px;font-weight:650}
+.desktop-panel .pp-prominent {max-width:142px;display:block;margin:35px auto}
+.desktop-workspace .portal-list-toolbar {flex-wrap:wrap;gap:12px}
+.desktop-workspace .portal-credit-grid {min-width:0}
+.desktop-workspace .portal-view-switch button {white-space:nowrap}
+#desktop-firm-profile {padding:22px 0}
+@media(max-width:720px) {
+  #root .portal-workspace:has(.desktop-workspace) {padding:0 14px 24px}
+  .desktop-workspace .portal-main-nav button {flex:auto; padding:12px 6px;}
+  .desktop-workspace .portal-main-nav {overflow:visible}
+  .desktop-workspace .portal-main-nav>div {flex-wrap:wrap}
 }
-#root .partner-phone:not([data-practice]) .pp-nav {
-  position:sticky; top:0; width:100%; max-width:none; padding:0; z-index:20;
-  justify-content:flex-start; gap:clamp(14px,3vw,40px); margin:8px 0 22px;
-  background:#f8fafc; box-shadow:none; border-bottom:1px solid #d9e0eb;
-}
-#root .partner-phone:not([data-practice]) .pp-nav button {
-  flex:0 1 auto; display:inline-flex; flex-direction:row; align-items:center;
-  gap:8px; font-size:14px; padding:0 3px; min-height:48px;
-  border-radius:0; border-bottom:3px solid transparent;
-}
-#root .partner-phone:not([data-practice]) .pp-nav button[aria-current=page] {
-  color:#253fe4; border-bottom-color:currentColor; background:transparent; font-weight:650;
-}
-#root .partner-phone:not([data-practice]) .pp-nav button::after {display:none}
-#root .partner-phone:not([data-practice]) .pp-nav svg { width:18px; height:18px; }
-#root .partner-phone:not([data-practice]) .pp-nav .pp-due-count {
-  position:static; order:2; margin:0; transform:none; display:inline-grid; place-items:center;
-}
-#root .partner-phone:not([data-practice]) .pp-balance {
-  border-radius:13px; border:1px solid #dce4ef; padding:14px 20px; margin-bottom:22px;
-}
-#root .partner-phone:not([data-practice]) .pp-page { padding: 0; }
-#root .partner-phone:not([data-practice]) .pp-page h1 { font-size:23px; margin:0; letter-spacing:-.03em; }
-#root .partner-phone:not([data-practice]) .pp-refresh { margin:18px auto; }
-#root .partner-phone:not([data-practice]) .pp-page .pp-list button:not(:disabled):hover,
-#root .partner-phone:not([data-practice]) .pp-nav button:hover { background:#eef3ff; }
-#root :is(button,a,input):focus-visible { outline: 3px solid #5473ef; outline-offset:2px; }
-@media (min-width:760px) {
-  #root .partner-phone[data-section=Consults]:not([data-practice]) .pp-page {
-    display: grid; grid-template-columns: minmax(0,1fr) minmax(255px,34%); gap:14px 24px; align-items:center;
-  }
-  #root .partner-phone[data-section=Consults]:not([data-practice]) .pp-page > :not(h1,.pp-search) { grid-column:1 / -1; }
-  #root .partner-phone:not([data-practice]) .pp-page .pp-search { margin:0; border-radius:9px; }
-  #root .partner-phone:not([data-practice]) .pp-filter { width:fit-content; min-width:365px; margin:0 0 5px; }
-  #root .partner-phone:not([data-practice]) .pp-filter button { padding:7px 18px; font-size:14px; }
-  #root .partner-phone:not([data-practice]) .pp-filter-note { margin:0; }
-  #root .partner-phone[data-section=Consults] :is(.firm-columns,.pp-list .pp-visit) {
-    display:grid; grid-template-columns:minmax(0,1.25fr) minmax(0,1fr) minmax(0,1.15fr) minmax(118px,.75fr) 18px;
-    align-items:center; column-gap:16px; padding:14px 20px; text-align:left;
-  }
-  #root .partner-phone[data-section=Consults] .firm-columns {
-    background:#f0f4f9; border:1px solid #dce4ef; border-bottom:none; border-radius:13px 13px 0 0;
-    color:#455672; margin-bottom:-14px; font-size:13px; font-weight:600;
-  }
-  #root .partner-phone[data-section=Consults]:not([data-practice]) .pp-page .pp-list {
-    padding:0; margin:0; overflow:hidden; border:1px solid #dce4ef; border-radius:0 0 13px 13px; background:#fff;
-  }
-  #root .partner-phone[data-section=Consults] .pp-visit .pp-details { display:contents; }
-  #root .partner-phone[data-section=Consults] .pp-visit .pp-details > b { grid-column:1; grid-row:1; font-size:15px; }
-  #root .partner-phone[data-section=Consults] .pp-visit .pp-details > small {
-    grid-row:1; grid-column:3; line-height:1.45; color:#425271; margin:0; font-size:14px; font-weight:450;
-  }
-  #root .partner-phone[data-section=Consults] .pp-visit .pp-details > .pp-visit-date { grid-column:2; }
-  #root .partner-phone[data-section=Consults] .pp-visit .pp-review-status { grid-row:2; grid-column:1/4; justify-self:start; }
-  #root .partner-phone[data-section=Consults] .pp-visit .pp-visit-meta { max-width:none; grid-row:1; grid-column:4; text-align:left; }
-  #root .partner-phone[data-section=Consults] .pp-visit > svg { grid-row:1; grid-column:5; }
-  #root .partner-phone[data-section=Calendar]:not([data-practice]) .pp-page {
-    display:grid;grid-template-columns:minmax(350px,1fr) minmax(300px,.88fr);gap:24px;align-items:start;
-  }
-  #root .partner-phone .pp-date-card {padding:20px;border:1px solid #dce4ef;border-radius:13px;background:white}
-  #root .partner-phone .desktop-agenda {min-width:0;}
-  #root .partner-phone .desktop-agenda .pp-day {margin-top:0}
-  #root .partner-phone .pp-month button {height:clamp(45px,5vw,68px);max-height:none}
-  #root .partner-phone .partner-report, #root .partner-phone .week-plan,
-  #root .partner-phone .pp-availability-head { width:100%;max-width:none; }
-  #root .partner-phone[data-section=Settings] .pp-page { max-width:960px; }
-  #root .partner-phone .pp-back { display:none; }
-}
-@media (max-width:759px) {
-  #root .partner-phone:not([data-practice]) { padding:0 12px 20px; }
-  #root .partner-phone:not([data-practice]) .pp-nav { gap:0; justify-content:space-between; }
-  #root .partner-phone:not([data-practice]) .pp-nav button { gap:4px; font-size:13px; padding-inline:0; }
-  #root .partner-phone:not([data-practice]) .pp-head .pp-name { font-size:20px; }
-  #root .partner-phone:not([data-practice]) .pp-nav button svg {display:none;}
-}
+
+.desktop-panel [aria-checked=true] .pp-toggle { background:var(--blue,#2542dc); }
+.desktop-workspace .portal-main-nav {scroll-margin-top:4px;}
+.desktop-workspace .portal-main-nav + :is(.desktop-panel, #desktop-firm-profile, .availability-calendar) {min-height:calc(100dvh - 90px)}

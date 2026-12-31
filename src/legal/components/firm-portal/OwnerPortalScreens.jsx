@@ -8231,16 +8231,16 @@ function clock(t) {
   const hour = Math.floor(seconds / 3600);
   return (hour % 12 || 12) + ":" + String(Math.floor(seconds / 60) % 60).padStart(2, "0") + (hour < 12 ? " am" : " pm");
 }
-function PartnerPhone(props) {
+function FirmWorkspaceSections(props) {
   const guide = usePartnerGuide(
     props.accountId,
     props.firmId,
     !!props.leavePreview || !!props.ownerBar
   );
-  if (!guide.active) return <PhoneScreen key="firm" {...props} guide={guide} />;
+  if (!guide.active) return <WorkspaceSections key="firm" {...props} guide={guide} />;
   if (props.paused) return null;
   const schedule = guide.schedule;
-  return <PhoneScreen
+  return <WorkspaceSections
     key={"practice-" + guide.step}
     guide={guide}
     accountId="walkthrough"
@@ -8271,7 +8271,17 @@ function PartnerPhone(props) {
     />}
   />;
 }
-function PhoneScreen({
+function DesktopProfile() {
+  const [problem, report] = useState8(false);
+  useEffect4(() => {
+    let live = true;
+    void bridge("profile").then(ok => { if (live && !ok) report(true); }).catch(() => {if (live) report(true);});
+    return () => { live = false; };
+  }, []);
+  return <div id="desktop-firm-profile" className="text-foreground">{problem && <p role="alert">Couldn’t load the firm profile. Reopen this tab to try again.</p>}</div>;
+}
+function WorkspaceSections({
+  revision,
   guide,
   paused,
   defaults: setup2,
@@ -8305,7 +8315,15 @@ function PhoneScreen({
   const { step, active: practice } = guide;
   const initialTab = practice ? step === 2 ? "Availability" : step < 4 ? "Calendar" : step < 9 ? "Consults" : "Reports" : "Consults";
   const setTourStep = guide.setStep;
-  const [tab, setTab] = useState8(ownerPosition?.tab ?? initialTab);
+  const [tab, setTab] = useState8(ownerPosition?.tab ?? (!practice && window.desktopSection || initialTab));
+  useEffect4(() => {
+    if (!practice) window.desktopSection = "";
+  }, []);
+  useEffect4(() => {
+    if (practice || tab === "Consults") return;
+    const task = requestAnimationFrame(() => document.querySelector(".desktop-workspace .portal-main-nav")?.scrollIntoView({block:"start"}));
+    return () => cancelAnimationFrame(task);
+  }, [tab, practice]);
   const [now, tick] = useState8(() => /* @__PURE__ */ new Date());
   const today = sydneyTodayISO(now);
   const [date, pick] = useState8(
@@ -8668,7 +8686,7 @@ function PhoneScreen({
     setBlockMode(block);
     plan(planner);
     setTab(next);
-    window.scrollTo(0, 0);
+    requestAnimationFrame(() => document.querySelector(".desktop-workspace .portal-main-nav")?.scrollIntoView({block:"start"}));
   };
   const showDue = () => {
     limit("Due");
@@ -8750,43 +8768,7 @@ function PhoneScreen({
               </button>}
           </>}
       </div>;
-  return <div className="partner-phone" data-section={tab} data-practice={practice || void 0}>
-      {practice && <PartnerGuide guide={guide} calendar={tab === "Calendar"} />}
-      {step === 6 || step === 7 ? <PracticeFile guide={guide} /> : <>
-          {ownerBar || leavePreview && <aside className="pp-viewing">
-              <span>
-                <b>{firmName}</b>Firm view · Read only
-              </span>
-              <button onClick={leavePreview}>Exit view</button>
-            </aside>}
-          <div className="pp-head">
-            <img
-    className="pp-bold-mark"
-    src={bold}
-    alt="Bold"
-    width={40}
-    height={40}
-  />
-            {!header && (switchFirm && tab !== "Settings" ? <button
-    type="button"
-    className="pp-identity pp-switch-firm"
-    onClick={switchFirm}
-    aria-label={"All firms, currently " + firmName}
-  >
-                <b className="pp-name" title={firmName}>{firmName}</b>
-                <span>All firms <ChevronRight5 size={14} /></span>
-              </button> : showBalance || tab === "Reports" ? <b className="pp-name" title={firmName}>{firmName}</b> : <button className="pp-identity" onClick={() => go("Reports")}>
-                <b className="pp-name" title={firmName}>{firmName}</b>
-                <span>{Math.abs(left)} {Math.abs(left) === 1 ? "credit" : "credits"} {left < 0 ? "owing" : "available"} <ChevronRight5 size={13} /></span>
-              </button>)}
-            {header?.(
-    date,
-    (day) => {
-      pick(day);
-      go("Calendar");
-    },
-    left
-  )}
+  const controls = <>
             <Dialog4.Root
     open={noticesOpen}
     onOpenChange={(value) => {
@@ -8839,7 +8821,7 @@ function PhoneScreen({
             </Dialog4.Root>
             <button
     data-settings
-    aria-label="Settings"
+    aria-label="Open settings"
     onClick={() => go("Settings")}
   >
               <Settings size={22} />
@@ -8847,6 +8829,166 @@ function PhoneScreen({
                   {pendingRequests > 9 ? "9+" : pendingRequests}
                 </i>}
             </button>
+  </>;
+  const reportPanel = <>
+          {tab === "Reports" && <PartnerReport
+    now={now}
+    appointments={items}
+    firmId={firmId}
+    threshold={setup2?.threshold}
+    capacity={capacity}
+    hold={hold}
+    due={due.length}
+    packAction={practice ? <PackRequest
+      practice={guide.requested}
+      balance={left}
+      firmId="practice"
+      send={async () => {
+        throw Error("Practice only");
+      }}
+    /> : <FirmPackRequest
+      firmId={firmId}
+      balance={left}
+      disabled={preview || !!ownerBar}
+    />}
+    openDue={showDue}
+  />}
+  </>;
+  if (!practice) return <div className="desktop-workspace">
+    {ownerBar}
+    <header className="portal-page-heading">
+      <div className="desktop-heading">
+        <div>
+          <p className="portal-eyebrow">Your workspace</p>
+          <h1 className="mt-2 break-words">{firmName}</h1>
+        </div>
+        <div className="desktop-tools">
+          <button type="button" aria-label="Refresh calendar" onClick={refresh2}><RefreshCw size={18} /></button>
+          {controls}
+        </div>
+      </div>
+      <p className="text-sm text-muted-foreground">Manage your consultations and keep your calendar up to date.</p>
+    </header>
+    <FirmPackBalanceCard firmId={firmId} isAdmin={false} threshold={setup2?.threshold} refreshKey={revision}
+      readOnly={preview || !!ownerBar || paused} appointments={rows} />
+    <div className="px-4 py-5 sm:px-6">{settings}</div>
+    <nav className="portal-main-nav" aria-label="Firm sections">
+      <div className="flex flex-wrap gap-1">
+        <TabBtn active={tab === "Consults"} onClick={() => { limit("Upcoming"); go("Consults"); }} icon={<ClipboardList className="h-4 w-4" />}>Appointments</TabBtn>
+        <TabBtn active={tab === "Availability"} onClick={() => go("Availability")} icon={<CalendarDays3 className="h-4 w-4" />}>Availability</TabBtn>
+        {window.desktopProfile && <TabBtn active={tab === "Profile"} onClick={() => go("Profile")} icon={<BookOpen3 className="h-4 w-4" />}>Firm Profile</TabBtn>}
+        <TabBtn active={tab === "Reports"} onClick={() => go("Reports")} icon={<Wallet2 size={16} />}>Reports</TabBtn>
+        <TabBtn active={tab === "Settings"} onClick={() => go("Settings")} icon={<Settings size={16} />}>Settings</TabBtn>
+      </div>
+    </nav>
+    {tab === "Consults" && <AppointmentsTab appts={items} tradingHours={trading} blockedSlots={blocks} overrides={exceptions}
+        firmId={firmId} firmState={state} isAdmin={false} onChange={refresh2} onSelect={open}
+        defaultFilter={filter === "Due" ? "due" : items.length && !items.some(a => !statusText(a, now)) ? "all" : "upcoming"}
+        addAction={firmId === PILOT_FIRM && !preview && !paused && switchFirm && <Add suggest selected={date}
+          onBooked={(day) => {pick(day); refresh2();}} />} />}
+    {tab === "Availability" && !paused && availability(undefined, false, false, pick)}
+    {tab === "Profile" && window.desktopProfile && !paused && <DesktopProfile />}
+    {tab === "Reports" && <section className="desktop-panel">{reportPanel}</section>}
+    {tab === "Settings" && <section className="desktop-panel">
+          {!practice && tab === "Settings" && <div className="pp-page">
+              <div className="pp-row pp-settings-heading">
+                <h1>Settings</h1>
+              </div>
+              {!preview && ownerTools}
+              <div data-log>
+                <CalendarHistory
+    settings
+    firmName={firmName}
+    key={firmId}
+    load={loadLog}
+  />
+              </div>
+              {!practice && !preview && !ownerBar && <button
+    className="pp-link pp-guide-open"
+    onClick={() => guide.start()}
+  >
+                  <BookOpen2 size={19} />
+                  {guide.resume >= 0 ? "Resume demo" : "Try the app demo"}
+                  <ChevronRight5 size={18} />
+                </button>}
+              {!practice && !preview && !ownerBar && guide.resume >= 0 && <button className="pp-link" onClick={() => guide.start(true)}>
+                  Restart demo
+                </button>}
+              <h2>In-app notifications</h2>
+              <p className="pp-muted">
+                {preview || ownerBar ? "Showing firm defaults. Each team member can choose their own alerts." : "Alerts appear while the app is open. Changes save automatically."}
+              </p>
+              <div className="pp-list">
+                {Object.keys(alerts).map((k) => <button
+    key={k}
+    role="switch"
+    aria-checked={prefs[k]}
+    disabled={saving || preview || !!ownerBar}
+    onClick={() => void toggle(k)}
+  >
+                    {alerts[k]}
+                    <span className="pp-toggle" aria-hidden="true">
+                      <span>{prefs[k] ? "On" : "Off"}</span>
+                    </span>
+                  </button>)}
+              </div>
+              {saveError && <p role="alert">
+                  Unable to save your notification preference. Check your
+                  connection and try again.
+                </p>}
+
+              {header && <p className="pp-muted">
+                  This test account uses fictional clients and credits. Messages
+                  and payments are disabled.
+                </p>}
+              {ownerBar ? null : leavePreview ? <button className="pp-link" onClick={leavePreview}>
+                  Return to admin
+                </button> : signOut ? <button className="pp-link" onClick={signOut}>
+                  All firms
+                </button> : null}
+              {settingsFooter}
+              <img className="pp-prominent" src={wordmark} alt="Prominent" />
+            </div>}
+    </section>}
+  </div>;
+  return <div className="partner-phone" data-section={tab} data-practice={practice || void 0}>
+      {practice && <PartnerGuide guide={guide} calendar={tab === "Calendar"} />}
+      {step === 6 || step === 7 ? <PracticeFile guide={guide} /> : <>
+          {ownerBar || leavePreview && <aside className="pp-viewing">
+              <span>
+                <b>{firmName}</b>Firm view · Read only
+              </span>
+              <button onClick={leavePreview}>Exit view</button>
+            </aside>}
+          <div className="pp-head">
+            <img
+    className="pp-bold-mark"
+    src={bold}
+    alt="Bold"
+    width={40}
+    height={40}
+  />
+            {!header && (switchFirm && tab !== "Settings" ? <button
+    type="button"
+    className="pp-identity pp-switch-firm"
+    onClick={switchFirm}
+    aria-label={"All firms, currently " + firmName}
+  >
+                <b className="pp-name" title={firmName}>{firmName}</b>
+                <span>All firms <ChevronRight5 size={14} /></span>
+              </button> : showBalance || tab === "Reports" ? <b className="pp-name" title={firmName}>{firmName}</b> : <button className="pp-identity" onClick={() => go("Reports")}>
+                <b className="pp-name" title={firmName}>{firmName}</b>
+                <span>{Math.abs(left)} {Math.abs(left) === 1 ? "credit" : "credits"} {left < 0 ? "owing" : "available"} <ChevronRight5 size={13} /></span>
+              </button>)}
+            {header?.(
+    date,
+    (day) => {
+      pick(day);
+      go("Calendar");
+    },
+    left
+  )}
+            {controls}
           </div>
           <div className="pp-nav" role="navigation" aria-label="Firm sections">
             {tabs.map(([t, Icon]) => <button
@@ -9013,93 +9155,12 @@ function PhoneScreen({
               </div>}
               {list(visible)}
             </div>}
-          {tab === "Reports" && <PartnerReport
-    now={now}
-    appointments={items}
-    firmId={firmId}
-    threshold={setup2?.threshold}
-    capacity={capacity}
-    hold={hold}
-    due={due.length}
-    packAction={practice ? <PackRequest
-      practice={guide.requested}
-      balance={left}
-      firmId="practice"
-      send={async () => {
-        throw Error("Practice only");
-      }}
-    /> : <FirmPackRequest
-      firmId={firmId}
-      balance={left}
-      disabled={preview || !!ownerBar}
-    />}
-    openDue={showDue}
-  />}
+          {reportPanel}
           {tab === "Calendar" && blockMode && !practice && availability(date, false, true, pick, (saved) => {
     setBlockMode(false);
     if (saved) toast.success("Time blocked");
   })}
           {tab === "Availability" && availability(date, startPlanning, blockMode, pick)}
-          {!practice && tab === "Settings" && <div className="pp-page">
-              <div className="pp-row pp-settings-heading">
-                <h1>Settings</h1>
-              </div>
-              {!preview && ownerTools}
-              <div data-log>
-                <CalendarHistory
-    settings
-    firmName={firmName}
-    key={firmId}
-    load={loadLog}
-  />
-              </div>
-              {!practice && !preview && !ownerBar && <button
-    className="pp-link pp-guide-open"
-    onClick={() => guide.start()}
-  >
-                  <BookOpen2 size={19} />
-                  {guide.resume >= 0 ? "Resume demo" : "Try the app demo"}
-                  <ChevronRight5 size={18} />
-                </button>}
-              {!practice && !preview && !ownerBar && guide.resume >= 0 && <button className="pp-link" onClick={() => guide.start(true)}>
-                  Restart demo
-                </button>}
-              <h2>In-app notifications</h2>
-              <p className="pp-muted">
-                {preview || ownerBar ? "Showing firm defaults. Each team member can choose their own alerts." : "Alerts appear while the app is open. Changes save automatically."}
-              </p>
-              <div className="pp-list">
-                {Object.keys(alerts).map((k) => <button
-    key={k}
-    role="switch"
-    aria-checked={prefs[k]}
-    disabled={saving || preview || !!ownerBar}
-    onClick={() => void toggle(k)}
-  >
-                    {alerts[k]}
-                    <span className="pp-toggle" aria-hidden="true">
-                      <span>{prefs[k] ? "On" : "Off"}</span>
-                    </span>
-                  </button>)}
-              </div>
-              {saveError && <p role="alert">
-                  Unable to save your notification preference. Check your
-                  connection and try again.
-                </p>}
-
-              {settings}
-              {header && <p className="pp-muted">
-                  This test account uses fictional clients and credits. Messages
-                  and payments are disabled.
-                </p>}
-              {ownerBar ? null : leavePreview ? <button className="pp-link" onClick={leavePreview}>
-                  Return to admin
-                </button> : signOut ? <button className="pp-link" onClick={signOut}>
-                  All firms
-                </button> : null}
-              {settingsFooter}
-              <img className="pp-prominent" src={wordmark} alt="Prominent" />
-            </div>}
           {tab !== "Settings" && <button className="pp-refresh" onClick={refresh2}>
             <RefreshCw size={15} /> Refresh {tab === "Consults" ? "consultations" : tab.toLowerCase()}
           </button>}
@@ -9928,7 +9989,8 @@ function FirmPackBalanceCard({
   isAdmin,
   threshold = 3,
   refreshKey = 0,
-  appointments
+  appointments,
+  readOnly = false
 }) {
   const setPackOnHold = useServerFn(Unavailable);
   const [packs, setPacks] = useState11([]);
@@ -10033,7 +10095,7 @@ function FirmPackBalanceCard({
               Add pack
             </Button>
           </div>}
-        {!isAdmin && firmId !== PILOT_FIRM && <FirmPackRequest firmId={firmId} balance={totalRemaining} disabled={loading || loadError} />}
+        {!isAdmin && <FirmPackRequest firmId={firmId} balance={totalRemaining} disabled={readOnly || loading || loadError} />}
       </div>
       {loading ? <div
     className="h-24 animate-pulse rounded-lg bg-muted"
@@ -10092,7 +10154,7 @@ function FirmPackBalanceCard({
               {noShows} no-show{noShows === 1 ? "" : "s"} · no credits used
             </p>}
           {(activeOnHold || noPacks || low) && <p className="portal-credit-notice">
-              {activeOnHold ? "Bookings are paused while this pack is on hold." : totalRemaining < 0 ? `${-totalRemaining} ${totalRemaining === -1 ? "credit is" : "credits are"} owing. Your next purchased pack first covers these advance bookings.` : firmId === PILOT_FIRM ? "Test calendar. Purchases are disabled." : noPacks ? isAdmin ? "Add a pack to make credits available for bookings." : "Select Add pack to request your first pack. BOLD will confirm the rate with your firm." : totalRemaining === 0 ? isAdmin ? "No credits available — add a pack to continue bookings." : "Select Add pack to request additional consultation credits." : `${totalRemaining} ${totalRemaining === 1 ? "credit" : "credits"} available. Please arrange additional credits to continue accepting bookings.`}
+              {activeOnHold ? "Bookings are paused while this pack is on hold." : totalRemaining < 0 ? `${-totalRemaining} ${totalRemaining === -1 ? "credit is" : "credits are"} owing. Your next purchased pack first covers these advance bookings.` : firmId === PILOT_FIRM ? "Test calendar. Pack requests use fictional credits and won’t charge anyone." : noPacks ? isAdmin ? "Add a pack to make credits available for bookings." : "Select Add pack to request your first pack. BOLD will confirm the rate with your firm." : totalRemaining === 0 ? isAdmin ? "No credits available — add a pack to continue bookings." : "Select Add pack to request additional consultation credits." : `${totalRemaining} ${totalRemaining === 1 ? "credit" : "credits"} available. Please arrange additional credits to continue accepting bookings.`}
             </p>}
           <details className="portal-credit-help">
             <summary>
@@ -10781,7 +10843,7 @@ function FirmPortalView({
   const [overrides, setOverrides] = useState20([]);
   const [loading, setLoading] = useState20(true);
   const [loadError, setLoadError] = useState20(null);
-  const [phone, setPhone] = useState20(() => !!ownerBar || !!leavePreview || !!onSignOut || !!accountId && typeof window !== "undefined" && (window.matchMedia("(max-width: 720px)").matches || new URLSearchParams(window.location.search).get("prominent") === "1"));
+  const inDashboard = !!accountId;
   const [packs, updatePacks] = useState20({ capacity: 0, hold: false, revision: 0 });
   const [syncedAt, sync] = useState20(null);
   const reloadRef = useRef14(() => {
@@ -10890,12 +10952,12 @@ function FirmPortalView({
     }
   }, [appts]);
   return <div className="bold-portal firm-portal-ui portal-workspace">
-      {phone && accountId ? <>
+      {inDashboard ? <>
         {ownerBar && (loadError || !syncedAt) && ownerBar}
         {!ownerBar && leavePreview && (loadError || !syncedAt) && <button className="partner-open-mobile" onClick={leavePreview}>Exit view</button>}
         {loadError && <><PortalErrorCard message={loadError} onRetry={reload} />{!leavePreview && onSignOut && <button className="partner-open-mobile" onClick={onSignOut}>Sign out</button>}</>}
         {!loadError && !syncedAt && <p role="status">Loading your calendar…</p>}
-        {syncedAt && <PartnerPhone
+        {syncedAt && <FirmWorkspaceSections
     key={accountId + ":" + firmId}
     switchFirm={switchFirm}
     ownerBar={ownerBar}
@@ -10919,15 +10981,15 @@ function FirmPortalView({
     capacity={packs.capacity}
     hold={packs.hold}
     syncedAt={syncedAt}
+    revision={packs.revision}
     open={setSelected}
     signOut={onSignOut}
-    exit={() => setPhone(false)}
+    exit={switchFirm}
     refresh={reload}
     settings={<FirmOffices key={firmId} firmId={firmId} canEdit={false} />}
     availability={(day, planning, block, selectDay, finish2) => <FirmAvailabilityPanel onQuickClose={finish2} ownerHandle={onBehalf?.handle} readOnly={!!leavePreview && !calendarEditor} initialDay={day} onDay={selectDay} openBlock={block} startPlanning={planning} firmId={firmId} onChange={reload} />}
   />}
       </> : <>
-      {accountId && <button className="partner-open-mobile" onClick={() => setPhone(true)}>Open Prominent mobile view</button>}
       <div className="portal-page-heading">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p className="portal-eyebrow">Your workspace</p>
@@ -11017,7 +11079,7 @@ function FirmPortalView({
     readOnly={!!leavePreview}
     startManaging={startManaging}
     onMove={(day) => {
-      if (phone) setMovedTo({ day, booking: selected.id });
+      if (inDashboard) setMovedTo({ day, booking: selected.id });
     }}
     appointments={appts}
     onSelect={setSelected}
@@ -11045,6 +11107,7 @@ function TabBtn({
     </button>;
 }
 function AppointmentsTab({
+  addAction, defaultFilter,
   appts,
   tradingHours,
   blockedSlots,
@@ -11088,13 +11151,13 @@ function AppointmentsTab({
               <option value="zoom">Zoom</option>
             </select>
           </label>
-          {isAdmin && <Button size="sm" onClick={() => setShowAdd(true)}>
+          {addAction}{isAdmin && <Button size="sm" onClick={() => setShowAdd(true)}>
               <Plus6 className="mr-1 h-3.5 w-3.5" /> Add appointment
             </Button>}
         </div>
       </div>
 
-      {view === "list" ? <ListView appts={visibleAppts} onSelect={onSelect} isAdmin={isAdmin} /> : <CalendarView
+      {view === "list" ? <ListView defaultFilter={defaultFilter} appts={visibleAppts} onSelect={onSelect} isAdmin={isAdmin} /> : <CalendarView
     appts={visibleAppts}
     tradingHours={tradingHours}
     blockedSlots={blockedSlots}
@@ -11129,11 +11192,12 @@ function ViewToggleBtn({
     </button>;
 }
 function ListView({
+  defaultFilter,
   appts,
   onSelect,
   isAdmin
 }) {
-  const [tab, setTab] = useState20("upcoming");
+  const [tab, setTab] = useState20(defaultFilter || "upcoming");
   const [query2, setQuery] = useState20("");
   const startOfDay = (d) => {
     const x = new Date(d);
@@ -11153,13 +11217,15 @@ function ListView({
   const isNoShow = isNoShowAppointment;
   const listedAppts = deduplicateNoShows(appts);
   const isDisqualified = (a) => a.outcome === "disqualified";
-  const isPastAppointment = (a) => Boolean(a.outcome) || a.status === "cancelled" || bookingHasStarted(a, now);
+  const dueNow = (a) => outcomeDue(a, now);
+  const isPastAppointment = (a) => !dueNow(a) && (Boolean(a.outcome) || a.status === "cancelled");
   const q = query2.trim().toLowerCase();
   const filtered = listedAppts.filter((a) => {
     const noShow = isNoShow(a);
     const disq = isDisqualified(a);
     const isPast = isPastAppointment(a);
-    if (tab === "upcoming" && (isPast || noShow || disq)) return false;
+    if (tab === "due" && !dueNow(a)) return false;
+    if (tab === "upcoming" && (dueNow(a) || isPast || noShow || disq)) return false;
     if (tab === "past" && (!isPast || noShow || disq)) return false;
     if (tab === "noshow" && !noShow) return false;
     if (tab === "disqualified" && !disq) return false;
@@ -11178,7 +11244,8 @@ function ListView({
     return (ta ? ta.h * 60 + Number(ta.min) : 0) - (tb ? tb.h * 60 + Number(tb.min) : 0);
   });
   const bucketOf = (appt) => {
-    if (tab === "noshow") return "No shows";
+    if (dueNow(appt)) return "Attendance due";
+    if (tab === "noshow" || isNoShow(appt)) return "No shows";
     if (tab === "disqualified") return "Disqualified";
     if (tab === "past" || isPastAppointment(appt)) return "Past";
     const d = startOfDay(parseDateOnly(appt.appointment_date));
@@ -11189,7 +11256,7 @@ function ListView({
     if (d <= endOfNextWeek) return "Next week";
     return "Later";
   };
-  const order = tab === "noshow" ? ["No shows"] : tab === "disqualified" ? ["Disqualified"] : tab === "past" ? ["Past"] : ["Today", "Tomorrow", "This week", "Next week", "Later"];
+  const order = ["Today", "Tomorrow", "This week", "Next week", "Later", "Attendance due", "Past", "No shows", "Disqualified"];
   const groups = /* @__PURE__ */ new Map();
   for (const a of sorted) {
     const b = bucketOf(a);
@@ -11198,10 +11265,11 @@ function ListView({
   }
   const noShowCount = listedAppts.filter(isNoShow).length;
   const disqualifiedCount = appts.filter(isDisqualified).length;
-  const upcomingCount = appts.filter(
-    (a) => !isPastAppointment(a) && !isNoShow(a) && !isDisqualified(a)
+  const dueCount = listedAppts.filter(dueNow).length;
+  const upcomingCount = listedAppts.filter(
+    (a) => !dueNow(a) && !isPastAppointment(a) && !isNoShow(a) && !isDisqualified(a)
   ).length;
-  const pastCount = appts.filter(
+  const pastCount = listedAppts.filter(
     (a) => isPastAppointment(a) && !isNoShow(a) && !isDisqualified(a)
   ).length;
   return <div>
@@ -11210,12 +11278,14 @@ function ListView({
           <ViewToggleBtn active={tab === "upcoming"} onClick={() => setTab("upcoming")} icon={null}>
             Upcoming ({upcomingCount})
           </ViewToggleBtn>
+          <ViewToggleBtn active={tab === "due"} onClick={() => setTab("due")} icon={null}>Due ({dueCount})</ViewToggleBtn>
           <ViewToggleBtn active={tab === "past"} onClick={() => setTab("past")} icon={null}>
             Past ({pastCount})
           </ViewToggleBtn>
           <ViewToggleBtn active={tab === "noshow"} onClick={() => setTab("noshow")} icon={null}>
             No shows ({noShowCount})
           </ViewToggleBtn>
+          <ViewToggleBtn active={tab === "all"} onClick={() => setTab("all")} icon={null}>All ({listedAppts.length})</ViewToggleBtn>
           {isAdmin && <ViewToggleBtn
     active={tab === "disqualified"}
     onClick={() => setTab("disqualified")}
@@ -11236,7 +11306,7 @@ function ListView({
       </div>
 
       <div className="overflow-hidden rounded-xl border border-border bg-card">
-        {sorted.length === 0 ? <AppointmentsEmptyState
+        {sorted.length === 0 && tab === "due" && !query2.trim() ? <p className="p-8 text-center text-sm">No attendance to record.</p> : sorted.length === 0 && tab === "all" ? <p className="p-8 text-center text-sm">{query2.trim() ? "No appointments match your search." : "No appointments yet."}</p> : sorted.length === 0 ? <AppointmentsEmptyState
     tab={tab}
     variant={appts.length === 0 ? "empty-all" : query2.trim() ? "no-filter-match" : "empty-tab"}
   /> : order.filter((b) => groups.has(b)).map((bucket) => {
@@ -11247,7 +11317,7 @@ function ListView({
                     <span className="font-semibold text-muted-foreground">{rows.length}</span>
                   </div>
                   {rows.map((a) => {
-      const c = OUTCOME_META[a.outcome ?? "upcoming"] ?? OUTCOME_META["upcoming"];
+      const c = dueNow(a) ? {label:unmarkedWeek(a, now) ? "Overdue" : "Attendance due", classes:"bg-amber-50 border-amber-200 text-amber-900"} : OUTCOME_META[a.outcome ?? "upcoming"] ?? OUTCOME_META["upcoming"];
       const d = parseDateOnly(a.appointment_date);
       return <button
         key={a.id}
@@ -11265,8 +11335,9 @@ function ListView({
                             {a.client_name}
                           </div>
                           <div className="text-xs text-muted-foreground">
-                            {fmtTime(a.appointment_time)} · {a.client_phone || "no phone"}
-                            <span className="mt-1 block font-medium text-foreground">{a.consult_mode === "zoom" ? "Zoom" : a.location_name || "Office not recorded"}</span>
+                            {fmtTime(a.appointment_time)}{a.client_phone && " · " + a.client_phone}
+                            {a.reclassification_pending && <span className="block font-medium text-amber-900">Reclassification pending</span>}
+                            <span className="mt-1 block font-medium text-foreground">{a.consult_mode === "zoom" ? "Zoom" : a.consult_mode === "phone" ? "Phone" : a.location_name || "Office not recorded"}</span>
                           </div>
                         </div>
                         <div className="col-start-2 flex min-w-0 flex-wrap items-center gap-1.5 sm:col-start-auto sm:justify-end">
@@ -11414,7 +11485,7 @@ function CalendarView({
                     {fmtTime(a.appointment_time)}
                   </span>
                   <span className="mt-1 block break-words font-semibold">{a.client_name}</span>
-                  <span className="mt-1 block text-sm text-muted-foreground">{a.consult_mode === "zoom" ? "Zoom" : a.location_name || "Office not recorded"}</span>
+                  <span className="mt-1 block text-sm text-muted-foreground">{a.consult_mode === "zoom" ? "Zoom" : a.consult_mode === "phone" ? "Phone" : a.location_name || "Office not recorded"}</span>
                   <span
       className={`mt-2 inline-block rounded-full border px-2 py-1 text-xs ${meta.classes}`}
     >
@@ -12773,7 +12844,7 @@ function Add({ selected, onBooked, remaining, suggest = false }) {
       dialog.current.showModal();
     }}
   >
-        + Test booking
+        + Add appointment
       </button>
       <dialog
     ref={dialog}
@@ -14373,7 +14444,9 @@ async function start2(transport, checkedDirectory) {
 
 // mobile/ios/AppStore/Partner/embedded.jsx
 var opened = false;
-window.openFirmWorkspace = async (transport, directory, initialFirm) => {
+window.openFirmWorkspace = async (transport, directory, initialFirm, section, showProfile) => {
+  window.desktopSection = section;
+  window.desktopProfile = !!showProfile;
   if (opened || directory?.role !== "owner" || window === window.parent) throw Error("Choose a firm again.");
   opened = true;
   if (initialFirm) window.initialOwnerFirm = initialFirm;

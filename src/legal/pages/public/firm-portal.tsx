@@ -67,7 +67,7 @@ function FirmPortalPage() {
   // A work account may be linked to a firm instead of a dashboard staff role.
   // Only the server's app owner grant can replace its normal page.
   if (role.isAdmin) return page;
-  return <OwnerFirmWorkspace key={user?.id}>{tools => tools
+  return <OwnerFirmWorkspace key={user?.id} directoryOnly>{tools => tools
     ? <FirmManagement owner={tools} onOpenPortal={tools.open} directoryOnly />
     : page}</OwnerFirmWorkspace>;
 }
