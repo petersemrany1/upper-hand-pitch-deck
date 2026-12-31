@@ -4,6 +4,7 @@ import { ArrowLeft, ChevronDown, PhoneIncoming, Search } from "lucide-react";
 import { toast } from "sonner";
 import { useTwilioDevice } from "@/hooks/useTwilioDevice";
 import type { Desk, DeskRow } from "@/lib/attendance/desk.server";
+import type { Biz } from "@/lib/attendance/model";
 import { BizChip, last9, phoneWords, whenWords } from "./bits";
 import { callTime } from "@/lib/attendance/flow";
 import { readiness } from "@/lib/attendance/readiness";
@@ -38,13 +39,13 @@ function mark(r: DeskRow): { text: string; tone: string } {
   return readiness(r);
 }
 
-type Props = { desk: Desk; loadedAt: number; hidden: boolean; calendar?: boolean; onShow(): void };
+type Props = { desk: Desk; loadedAt: number; hidden: boolean; calendar?: boolean; onBusiness?(business: Biz): void; onShow(): void };
 export function CallsTab(props: Props) {
   return <Work {...props} device={useTwilioDevice(true)} />;
 }
 
 /** The list on the left, the person on the right. */
-export function Work({ desk, loadedAt, hidden, calendar, onShow, device }: Props & { device: Device }) {
+export function Work({ desk, loadedAt, hidden, calendar, onBusiness, onShow, device }: Props & { device: Device }) {
   const queries = useQueryClient();
   const [picked, setPicked] = useState<string | null>(null);
   const [onPhone, setOnPhone] = useState(false); // small screens show the list or the person, not both
@@ -57,9 +58,19 @@ export function Work({ desk, loadedAt, hidden, calendar, onShow, device }: Props
   const row = (picked ? desk.rows.find((r) => r.key === picked) ?? (kept.current?.key === picked ? kept.current : null) : null) ?? queue[0] ?? null;
   useEffect(() => { kept.current = row; if (row && picked !== row.key) setPicked(row.key); }, [row, picked]);
 
+  // Match the separate script tab to the booking the team member is viewing.
+  const visibleBusiness = !hidden && !calendar ? row?.business : undefined;
+  useEffect(() => {
+    if (visibleBusiness) onBusiness?.(visibleBusiness);
+  }, [visibleBusiness, onBusiness]);
+
   const ringing = device.status === "ringing-incoming" ? device.incomingFrom : null;
-  const caller = ringing ? desk.rows.find((r) => last9(r.phone) === last9(ringing)) : undefined;
-  const answered = device.status === "in-call" ? desk.rows.find((r) => last9(r.phone) === last9(device.activePhone)) : undefined;
+  const number = last9(ringing || (device.status === "in-call" ? device.activePhone : null));
+  const matches = number ? desk.rows.filter((r) => last9(r.phone) === number) : [];
+  const shared = matches.some((r) => r.business !== matches[0]?.business);
+  // Keep an open booking on its own script. Never pick a business from the order of phone matches.
+  const caller = shared ? undefined : matches[0];
+  const answered = device.status === "in-call" ? matches.find((r) => r.key === row?.key) ?? caller : undefined;
   // Answering someone's call-back brings up that person.
   useEffect(() => { if (answered && (answered.key !== picked || calendar)) { setPicked(answered.key); setOnPhone(true); onShow(); } }, [answered?.key]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -84,8 +95,17 @@ export function Work({ desk, loadedAt, hidden, calendar, onShow, device }: Props
 
   return (
     <div hidden={hidden}>
-      {ringing && <div className="at-ringing" role="status"><PhoneIncoming size={18} /><span>{caller ? <><b>{caller.name}</b> is ringing you back.</> : <><b>{phoneWords(ringing)}</b> is ringing you.</>} Answer at the top of the screen.</span></div>}
-      <div hidden={!calendar}><Calendar desk={desk} onOpen={open} /></div>
+      {ringing && <div className="at-ringing" role="status"><PhoneIncoming size={18} /><span>{caller ? <><BizChip business={caller.business} /> <b>{caller.name}</b> is ringing you back.</> : <><b>{phoneWords(ringing)}</b> is ringing you.</>} Answer at the top of the screen.</span></div>}
+      {shared && <div className="at-shared" role="status">
+        <strong>This number has Hair and Legal bookings. Check which appointment they mean.</strong>
+        {matches.map((r) => (
+          <button key={r.key} type="button" aria-pressed={r.key === row?.key && !calendar}
+            onClick={() => { setPicked(r.key); setOnPhone(true); onShow(); }}>
+            <BizChip business={r.business} /> {r.name} · {whenWords(r, desk.today)}
+          </button>
+        ))}
+      </div>}
+      <div hidden={!calendar}><Calendar desk={desk} onOpen={open} onBusiness={!hidden && calendar ? onBusiness : undefined} /></div>
       <div hidden={!!calendar} className={`at-desk ${onPhone ? "open" : ""}`}>
         <aside className="at-list" aria-label="People">
           <label className="at-search"><Search size={16} /><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Find someone" aria-label="Find someone by name or phone" /></label>
@@ -97,7 +117,7 @@ export function Work({ desk, loadedAt, hidden, calendar, onShow, device }: Props
                 <button type="button" className="at-group" aria-expanded={show} onClick={() => setToggled((t) => ({ ...t, [g.id]: !show }))}>{g.title} <span>{g.rows.length}</span>{g.id === "missed" && !show && g.rows.some(gotInTouch) && <em>{g.rows.filter(gotInTouch).length} replied</em>}<ChevronDown size={16} /></button>
                 {show && g.rows.map((r) => {
                   const m = g.id === "booked" ? { text: r.call.callNow ? "Call now" : "", tone: "warn" } : mark(r);
-                  return <button type="button" key={r.key} className="at-row" aria-current={r.key === row?.key} onClick={() => open(r.key)}>
+                  return <button type="button" key={r.key} className="at-row" data-at-business={r.business} aria-current={r.key === row?.key} onClick={() => open(r.key)}>
                     <b>{r.name}</b><BizChip business={r.business} />
                     <small>{g.id === "booked" ? `Call ${callTime(r.callbackAt!, now).toLowerCase()}` : whenWords(r, desk.today)}<em className={m.tone}>{m.text}</em></small>
                   </button>;

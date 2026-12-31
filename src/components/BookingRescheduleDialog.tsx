@@ -1,6 +1,6 @@
 import { clinicRescheduleEmail,validClinicEmail } from "@/lib/clinic-reschedule-email";
 import { rebookEmail } from "@/lib/attendance/messages";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Dialog,DialogContent,DialogHeader,DialogTitle,DialogDescription } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { getRescheduleDetails,rescheduleBooking } from "@/utils/booking-reschedule.functions";
@@ -10,7 +10,7 @@ import { RescheduleAvailability } from "./RescheduleAvailability";
 
 /** Books a missed appointment again. Its own server step keeps the no-show on the record. */
 export type RebookSave=(input:{id:string;requestId:string;version:string;date:string;time:string;clinicEmail:string})=>Promise<{ok:boolean;message:string}>;
-export function BookingRescheduleDialog({appointmentId,onClose,onSaved,onCallBack,rebook}:{appointmentId:string;onClose:()=>void;onSaved:(notice:{ok:boolean;message:string},date:string,time:string)=>void;onCallBack?:()=>void;rebook?:RebookSave}) {
+export function BookingRescheduleDialog({appointmentId,onClose,onSaved,onCallBack,rebook,serviceLabel}:{serviceLabel?:ReactNode;appointmentId:string;onClose:()=>void;onSaved:(notice:{ok:boolean;message:string},date:string,time:string)=>void;onCallBack?:()=>void;rebook?:RebookSave}) {
  const [details,setDetails]=useState<{snapshot:RescheduleSnapshot;version:string;clinicEmail:string;clinicEmailCc:string[]}|null>(null);
  const [date,setDate]=useState("");const [time,setTime]=useState("");const [reason,setReason]=useState("");
  const [review,setReview]=useState(false);const [saving,setSaving]=useState(false);const [error,setError]=useState("");
@@ -38,7 +38,7 @@ export function BookingRescheduleDialog({appointmentId,onClose,onSaved,onCallBac
   }catch(e){setError(e instanceof Error?e.message:"Could not reschedule");}finally{setSaving(false);}
  };
  const label=(d:string,t:string)=>`${new Date(d+"T12:00:00").toLocaleDateString("en-AU",{weekday:"short",day:"numeric",month:"short",year:"numeric"})} at ${t.slice(0,5)}`;
- return <Dialog open onOpenChange={(open)=>{if(!open&&!saving)onClose();}}><DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl"><DialogHeader><DialogTitle>{rebook?(review?"Confirm this new booking":"Rebook a missed appointment"):review?"Confirm this reschedule":"Reschedule appointment"}</DialogTitle><DialogDescription>Check the patient’s name, phone and clinic. Only confirming the new time will text the patient and email the clinic.</DialogDescription></DialogHeader>
+ return <Dialog open onOpenChange={(open)=>{if(!open&&!saving)onClose();}}><DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl"><DialogHeader>{serviceLabel}<DialogTitle>{rebook?(review?"Confirm this new booking":"Rebook a missed appointment"):review?"Confirm this reschedule":"Reschedule appointment"}</DialogTitle><DialogDescription>Check the patient’s name, phone and clinic. Only confirming the new time will text the patient and email the clinic.</DialogDescription></DialogHeader>
  {error&&<div role="alert" className="rounded bg-red-50 p-3 text-sm text-red-800">{error} <button type="button" disabled={saving||checking} onClick={()=>void load()} className="underline">Refresh details</button></div>}
  {!s&&!error&&<p>Loading appointment…</p>}
  {s&&<>

@@ -7,7 +7,7 @@ import type { DeskRow } from "@/lib/attendance/desk.server";
 import { confirmCancel, getCancelPreview, getLegalDays, saveLegalTime } from "@/lib/attendance/desk.functions";
 import { dayWords, timeWords } from "@/lib/attendance/messages";
 import { addDay } from "@/lib/attendance/model";
-import { errorText, whenWords } from "./bits";
+import { BizChip, errorText, whenWords } from "./bits";
 
 type Props = { row: DeskRow; today: string; onClose(): void; onSaved(notice: Notice): void };
 type Notice = { ok: boolean; message: string };
@@ -36,7 +36,7 @@ export function LegalTimeDialog({ row, today, rebook, onClose, onSaved }: Omit<P
   return (
     <Dialog open onOpenChange={(o) => { if (!o && !saving) onClose(); }}>
       <DialogContent className="at-dialog max-h-[90vh] overflow-y-auto sm:max-w-xl">
-        <DialogHeader><DialogTitle>{rebook ? "Book a new time" : "Move to a new time"}</DialogTitle><DialogDescription>{row.name} with {row.place}. {rebook ? "Missed" : "Now"}: {whenWords(row, today)}. Confirming a new time will text the client and email the firm.</DialogDescription></DialogHeader>
+        <DialogHeader><BizChip business={row.business} full /><DialogTitle>{rebook ? "Book a new time" : "Move to a new time"}</DialogTitle><DialogDescription>{row.name} with {row.place}. {rebook ? "Missed" : "Now"}: {whenWords(row, today)}. Confirming a new time will text the client and email the firm.</DialogDescription></DialogHeader>
         <div className="at-actions"><button type="button" className="at-btn" disabled={saving || from <= today} onClick={() => { setFrom(addDay(from, -14)); setDate(null); setTime(null); }}>Earlier</button><button type="button" className="at-btn" disabled={saving} onClick={() => { setFrom(addDay(from, 14)); setDate(null); setTime(null); }}>Later dates</button></div>
         {days.isError ? <p role="alert" className="at-warn">{errorText(days.error)}</p> : days.isLoading ? <p role="status">Checking the firm&apos;s free times…</p> : !usable.length ? <p>No free times in these two weeks. Try later dates.</p> : <>
           <div className="at-days">{usable.map((d) => <button type="button" key={d.date} aria-pressed={d.date === day?.date} disabled={saving} onClick={() => { setDate(d.date); setTime(null); }}>{dayWords(d.date)}</button>)}</div>
@@ -66,7 +66,7 @@ export function CancelDialog({ row, today, onClose, onSaved }: Props) {
   return (
     <Dialog open onOpenChange={(o) => { if (!o && !saving) onClose(); }}>
       <DialogContent className="at-dialog max-h-[90vh] overflow-y-auto sm:max-w-xl">
-        <DialogHeader><DialogTitle>Cancel this appointment?</DialogTitle><DialogDescription>{row.name}, {whenWords(row, today)} with {row.place}. This counts against the monthly score. Moving it to a new time doesn&apos;t.</DialogDescription></DialogHeader>
+        <DialogHeader><BizChip business={row.business} full /><DialogTitle>Cancel this appointment?</DialogTitle><DialogDescription>{row.name}, {whenWords(row, today)} with {row.place}. This counts against the monthly score. Moving it to a new time doesn&apos;t.</DialogDescription></DialogHeader>
         {plan.isError ? <p role="alert" className="at-warn">{errorText(plan.error)}</p> : !p ? <p role="status">Loading…</p> : <>
           <div className="at-preview"><b>Text to {row.name.split(/\s+/)[0]}</b><p>{p.text}</p></div>
           <div className="at-preview"><b>Email to {p.to || `${row.place} (no email address saved)`}</b>{!!p.cc.length && <small>Copy to {p.cc.join(", ")}</small>}<p className="at-pre">{p.body}</p></div>

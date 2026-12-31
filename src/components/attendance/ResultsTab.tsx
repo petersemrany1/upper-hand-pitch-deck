@@ -5,7 +5,7 @@ import { ArrowDownRight, ArrowRight, ArrowUpRight, ChevronLeft, ChevronRight, X 
 import { getResults } from "@/lib/attendance/desk.functions";
 import { dayWords } from "@/lib/attendance/messages";
 import { GOAL, SAID_LABEL, SAID_ORDER, score, split, tally, weekOf, type Biz, type State, type Tally, type Visit } from "@/lib/attendance/model";
-import { BizChip, errorText, percent, whenWords } from "./bits";
+import { BizChip, BizLabel, errorText, percent, whenWords } from "./bits";
 import { rateZone } from "./rateZones";
 import { RateChart, type Point } from "./RateChart";
 
@@ -63,7 +63,7 @@ export function ResultsTab({ today }: { today: string }) {
           <h2>{monthWords(month)}</h2>
           <button type="button" aria-label="Next month" disabled={month >= current} onClick={() => reset(() => setMonth(shift(month, 1)))}><ChevronRight size={18} /></button>
         </div>
-        <div className="at-tabs small" role="group" aria-label="Business">{(["both", "hair", "legal"] as const).map((b) => <button type="button" key={b} aria-pressed={business === b} onClick={() => reset(() => setBusiness(b))}>{b === "both" ? "Both" : b === "hair" ? "Hair" : "Legal"}</button>)}</div>
+        <div className="at-tabs small" role="group" aria-label="Business">{(["both", "hair", "legal"] as const).map((b) => <button type="button" key={b} data-at-business={b === "both" ? undefined : b} aria-pressed={business === b} onClick={() => reset(() => setBusiness(b))}>{b === "both" ? "Both" : <BizLabel business={b} />}</button>)}</div>
       </div>
       {q.isError ? <div className="at-notice" role="alert">{errorText(q.error)} <button type="button" className="at-link" onClick={() => void q.refetch()}>Try again</button></div>
         : !q.data ? <div className="at-notice at-muted" role="status">Counting visits, texts and calls…</div> : <>

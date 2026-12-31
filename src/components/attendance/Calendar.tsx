@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { useQueryClient } from "@tanstack/react-query";
 import { Check, ChevronLeft, ChevronRight, Phone, Undo2 } from "lucide-react";
@@ -7,7 +7,7 @@ import type { Desk, DeskRow } from "@/lib/attendance/desk.server";
 import { setPhoneConfidence } from "@/lib/attendance/desk.functions";
 import { daysBetween, type Biz } from "@/lib/attendance/model";
 import { calendarDays, readiness } from "@/lib/attendance/readiness";
-import { BizChip, errorText, whenWords } from "./bits";
+import { BizChip, BizLabel, errorText, whenWords } from "./bits";
 
 export function PhoneMark({ row }: { row: DeskRow }) {
   const save = useServerFn(setPhoneConfidence);
@@ -54,10 +54,17 @@ const dateLabel = (day: string, weekday = false) =>
     })
     .replace(",", "");
 
-export function Calendar({ desk, onOpen }: { desk: Desk; onOpen(key: string): void }) {
+export function Calendar({ desk, onOpen, onBusiness }: {
+  desk: Desk;
+  onOpen(key: string): void;
+  onBusiness?(business: Biz): void;
+}) {
   const [start, setStart] = useState("");
   const [business, setBusiness] = useState<Biz | "all">("all");
   const [pending, setPending] = useState(false);
+  useEffect(() => {
+    if (business !== "all") onBusiness?.(business);
+  }, [business, onBusiness]);
   const days = calendarDays(desk.rows, desk.today, business);
   const offset = start && start > desk.today ? Math.min(daysBetween(desk.today, start), days.length - 3) : 0;
   const visible = days.slice(offset, offset + 3);
@@ -92,8 +99,8 @@ export function Calendar({ desk, onOpen }: { desk: Desk; onOpen(key: string): vo
         <div className="at-cal-filters">
           <div className="at-tabs small" role="group" aria-label="Business">
             {(["all", "hair", "legal"] as const).map((b) => (
-              <button type="button" key={b} aria-pressed={b === business} onClick={() => setBusiness(b)}>
-                {b === "all" ? "All" : b === "hair" ? "Hair" : "Legal"}
+              <button type="button" key={b} data-at-business={b === "all" ? undefined : b} aria-pressed={b === business} onClick={() => setBusiness(b)}>
+                {b === "all" ? "All" : <BizLabel business={b} />}
               </button>
             ))}
           </div>
@@ -133,7 +140,7 @@ export function Calendar({ desk, onOpen }: { desk: Desk; onOpen(key: string): vo
               {shown.map((r) => {
                 const m = readiness(r);
                 return (
-                  <article key={r.key} data-tone={m.tone}>
+                  <article key={r.key} data-at-business={r.business} data-tone={m.tone}>
                     <button type="button" className="at-visit" onClick={() => onOpen(r.key)}>
                       <span>
                         <time>{whenWords(r, r.date).replace("Today ", "")}</time>

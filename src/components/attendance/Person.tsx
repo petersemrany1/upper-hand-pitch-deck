@@ -103,13 +103,14 @@ export function Person({ row, desk, device, onNext, onChanged }: { row: DeskRow;
     : lines;
 
   return (
-    <div className="at-two">
+    <div className="at-two" data-at-business={row.business}>
     <article className="at-person">
+      <BizChip business={row.business} full />
       {live && <LiveBar device={device} name={f} />}
       <div className="at-step" key={step.at}>
       {step.at === "main" && <>
         <header className="at-who">
-          <h2>{row.name}</h2><BizChip business={row.business} />
+          <h2>{row.name}</h2>
           <p>{whenWords(row, desk.today)}, {row.place}</p>
         </header>
         {live ? guide : <>
@@ -161,7 +162,7 @@ export function Person({ row, desk, device, onNext, onChanged }: { row: DeskRow;
       </div>
 
       {dialog === "move" && c && (row.business === "hair"
-        ? <BookingRescheduleDialog appointmentId={row.appointmentId} onClose={() => setDialog(null)} rebook={noshow ? (input) => rebook({ data: input }) : undefined}
+        ? <BookingRescheduleDialog serviceLabel={<BizChip business={row.business} full />} appointmentId={row.appointmentId} onClose={() => setDialog(null)} rebook={noshow ? (input) => rebook({ data: input }) : undefined}
             onSaved={(notice, date, time) => {
               const done = () => booked(notice, date, time);
               if (noshow) return done();

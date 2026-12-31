@@ -1,3 +1,4 @@
+import { Scale, Waves } from "lucide-react";
 import { dayWords, timeWords } from "@/lib/attendance/messages";
 import { daysBetween, visitInstant, type Biz } from "@/lib/attendance/model";
 import { APP_TIMEZONE } from "@/lib/timezone";
@@ -16,8 +17,16 @@ export function whenWords(v: { date: string; time: string; zone: string }, today
   return `${day} ${timeWords(v.time)}${!otherClock(v) ? "" : ` ${v.zone.split("/").at(-1)!.replace("_", " ")} time`}`;
 }
 export const stamp = (at: string) => new Date(at).toLocaleString("en-AU", { timeZone: APP_TIMEZONE, weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
-export function BizChip({ business }: { business: Biz }) {
-  return <span className={`at-chip at-${business}`}>{business === "hair" ? "Hair" : "Legal"}</span>;
+type BizProps = { business: Biz; full?: boolean };
+
+export function BizLabel({ business, full }: BizProps) {
+  const Icon = business === "hair" ? Waves : Scale;
+  const label = business === "hair" ? (full ? "Hair transplant" : "Hair") : (full ? "Family Law" : "Legal");
+  return <><Icon size={16} strokeWidth={2.3} aria-hidden="true" />{label}</>;
+}
+
+export function BizChip(props: BizProps) {
+  return <span className="at-chip" data-at-business={props.business}><BizLabel {...props} /></span>;
 }
 export const last9 = (p: string | null | undefined) => (p ?? "").replace(/\D/g, "").slice(-9);
 export const percent = (n: number | null) => (n === null ? "—" : `${Math.floor(n * 10) / 10}%`);

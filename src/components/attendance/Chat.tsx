@@ -7,7 +7,7 @@ import { getRecording } from "@/lib/attendance/desk.functions";
 import { dayWords } from "@/lib/attendance/messages";
 import { dayIn, daysBetween } from "@/lib/attendance/model";
 import { APP_TIMEZONE } from "@/lib/timezone";
-import { errorText, phoneWords } from "./bits";
+import { BizChip, errorText, phoneWords } from "./bits";
 
 const clock = (at: string) => new Date(at).toLocaleTimeString("en-AU", { timeZone: APP_TIMEZONE, hour: "numeric", minute: "2-digit" });
 const length = (s: number) => (s >= 60 ? `${Math.floor(s / 60)} min${s % 60 ? ` ${s % 60} sec` : ""}` : `${s} sec`);
@@ -34,7 +34,7 @@ export function Chat({ row, today, client: c, error, busy, canText, quick, onRet
   const send = () => { atEnd.current = true; onText(body.trim(), () => setBody("")); };
   return (
     <section className="at-chat" aria-label={`Texts and calls with ${row.name}`}>
-      <header><b>{row.name}</b><span>{phoneWords(row.phone)}</span></header>
+      <header><b>{row.name}</b><span>{phoneWords(row.phone)}</span><BizChip business={row.business} /></header>
       <div className="at-feed" ref={scroller} tabIndex={0} onScroll={(e) => { const el = e.currentTarget; atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60; }}>
         {error && !c ? <p className="at-feed-note" role="alert">{errorText(error)} <button type="button" className="at-link" onClick={onRetry}>Try again</button></p>
           : !c ? <p className="at-feed-note" role="status">Loading…</p>
