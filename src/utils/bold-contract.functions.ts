@@ -15,7 +15,7 @@ const BOLD_BLUE = "#2020E8";
 const line = z.string().trim().min(1).max(250).regex(/^[^\u0000-\u001f<>]+$/);
 const whole = z.number().int().nonnegative().refine(Number.isSafeInteger);
 const contractInput = z.object({
-  clinicId: z.string().uuid(),
+  clinicId: z.guid(),
   to: z.string().trim().email().max(254),
   clinicName: line,
   clinicAddress: z.string().trim().max(500).regex(/^[^\u0000-\u001f<>]*$/),

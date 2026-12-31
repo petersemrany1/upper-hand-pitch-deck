@@ -106,9 +106,9 @@ function createPagedHistoryLoader(db: Db, leadIds: string[], signal: AbortSignal
 const historyRow = z.object({
   attempts: z.number().int().nonnegative(), firstCallAt: z.string().nullable(), lastAttemptAt: z.string().nullable(),
   todayAttempts: z.number().int().nonnegative(), todayFirstAttemptAt: z.string().nullable(), todayLastAttemptAt: z.string().nullable(),
-  days: z.record(z.object({ count: z.number().int().nonnegative(), lastOutcome: z.string().nullable() })),
+  days: z.record(z.string(), z.object({ count: z.number().int().nonnegative(), lastOutcome: z.string().nullable() })),
 });
-const historyResponse = z.record(historyRow);
+const historyResponse = z.record(z.string(), historyRow);
 
 function createTeamCallHistoryLoader(db: Pick<SupabaseClient<Database>, "from" | "rpc">, leadIds: string[], signal: AbortSignal) {
   const legacy = createPagedHistoryLoader(db, leadIds, signal);

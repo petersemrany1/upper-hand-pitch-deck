@@ -6,7 +6,7 @@ import { requireSupabaseAuth } from "@/legal/integrations/supabase/auth-middlewa
 export const getFirmRecording = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: { applicationId: string; callId: string }) =>
-    z.object({ applicationId: z.string().uuid(), callId: z.string().uuid() }).parse(input),
+    z.object({ applicationId: z.guid(), callId: z.guid() }).parse(input),
   )
   .handler(async ({ data, context }) => {
     const { loadFirmRecording } = await import("./firm-recording.server");

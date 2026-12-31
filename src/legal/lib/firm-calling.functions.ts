@@ -6,7 +6,7 @@ import { requireSupabaseAuth } from "@/legal/integrations/supabase/auth-middlewa
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { FirmCall } from "./firm-calling";
 
-const applicationSchema = z.object({ applicationId: z.string().uuid() });
+const applicationSchema = z.object({ applicationId: z.guid() });
 export const getFirmCallWorkspace = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((data: { applicationId: string }) => applicationSchema.parse(data))
@@ -94,7 +94,7 @@ export const prepareFirmCall = createServerFn({ method: "POST" })
   });
 export const retryFirmCallNotes = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((data: { callId: string }) => z.object({ callId: z.string().uuid() }).parse(data))
+  .inputValidator((data: { callId: string }) => z.object({ callId: z.guid() }).parse(data))
   .handler(async ({ context, data }) => {
     await assertFirmPipelineAccess(context.supabase);
     const { analyseFirmCall } = await import("./firm-calling.server");
@@ -105,7 +105,7 @@ export const retryFirmCallNotes = createServerFn({ method: "POST" })
 /** A browser/microphone failure must not leave a prepared attempt looking live. */
 export const failPreparedFirmCall = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((data: { callId: string }) => z.object({ callId: z.string().uuid() }).parse(data))
+  .inputValidator((data: { callId: string }) => z.object({ callId: z.guid() }).parse(data))
   .handler(async ({ context, data }) => {
     await assertFirmPipelineAccess(context.supabase);
     const { data: rep, error: repError } = await context.supabase

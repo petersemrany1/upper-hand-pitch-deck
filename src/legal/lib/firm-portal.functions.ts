@@ -190,7 +190,7 @@ export const availableSlotsFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator(
     z.object({
-      firmId: z.string().uuid(),
+      firmId: z.guid(),
       date: z
         .string()
         .regex(/^\d{4}-\d{2}-\d{2}$/)
@@ -198,8 +198,8 @@ export const availableSlotsFn = createServerFn({ method: "POST" })
           const date = new Date(d + "T12:00:00Z");
           return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === d;
         }, "Invalid calendar date"),
-      ignoreAppointmentId: z.string().uuid().optional(),
-      ignoreLeadId: z.string().uuid().optional(),
+      ignoreAppointmentId: z.guid().optional(),
+      ignoreLeadId: z.guid().optional(),
     }),
   )
   .handler(async ({ data, context }) => {
@@ -268,7 +268,7 @@ async function assertInviteCaller(context: Ctx & {userId?: string; claims?: {sub
 
 export const inviteFirmUserFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator(z.object({firmId:z.string().uuid(),email:z.string().trim().email()}))
+  .inputValidator(z.object({firmId:z.guid(),email:z.string().trim().email()}))
   .handler(async ({ data, context }) => {
     await assertInviteCaller(context as unknown as Ctx, data.firmId);
     const { inviteFirmUser } = await import("./firm-admin.server");
@@ -277,7 +277,7 @@ export const inviteFirmUserFn = createServerFn({ method: "POST" })
 
 export const listFirmUsersFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator(z.object({firmId:z.string().uuid()}))
+  .inputValidator(z.object({firmId:z.guid()}))
   .handler(async ({ data, context }) => {
     await assertInviteCaller(context as unknown as Ctx, data.firmId);
     const { listFirmUsers } = await import("./firm-admin.server");

@@ -17,7 +17,7 @@ async function assertAdmin(supabase: { rpc: (fn: "is_admin_user") => PromiseLike
 }
 
 const tableName = z.string().refine((t) => LEGAL_TABLE_NAMES.has(t), "Unknown Legal table");
-const userMap = z.record(z.string().uuid(), z.string().uuid());
+const userMap = z.record(z.guid(), z.guid());
 
 /** Swap Legal login ids for the matching portal login ids (also inside lists). */
 function remap(value: unknown, users: Record<string, string>): unknown {
@@ -36,8 +36,8 @@ export const legalUserMapFn = createServerFn({ method: "POST" })
   .inputValidator((input: { users: { id: string; email: string | null }[]; me?: string }) =>
     z
       .object({
-        users: z.array(z.object({ id: z.string().uuid(), email: z.string().nullable() })).max(5000),
-        me: z.string().uuid().optional(),
+        users: z.array(z.object({ id: z.guid(), email: z.string().nullable() })).max(5000),
+        me: z.guid().optional(),
       })
       .parse(input),
   )
@@ -263,7 +263,7 @@ export async function listAll(bucket: Lister, prefix: string): Promise<string[]>
 export const legalCreateFirmLoginsFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: { users: { id: string; email: string | null }[] }) =>
-    z.object({ users: z.array(z.object({ id: z.string().uuid(), email: z.string().nullable() })).max(2000) }).parse(input),
+    z.object({ users: z.array(z.object({ id: z.guid(), email: z.string().nullable() })).max(2000) }).parse(input),
   )
   .handler(async ({ data, context }) => {
     await assertAdmin(context.supabase as never);

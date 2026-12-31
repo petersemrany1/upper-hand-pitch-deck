@@ -289,7 +289,7 @@ export const submitRepInvoice = createServerFn({ method: "POST" })
 
 export const invoiceFileUrl = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator(z.object({ id: z.string().uuid() }))
+  .inputValidator(z.object({ id: z.guid() }))
   .handler(async ({ data, context }) => {
     const { db, rep } = await actor(context.claims.email);
     let q = db.from("rep_invoices").select("file_path").eq("id", data.id);
@@ -304,7 +304,7 @@ export const invoiceFileUrl = createServerFn({ method: "POST" })
   });
 export const retryInvoiceEmail = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator(z.object({ id: z.string().uuid() }))
+  .inputValidator(z.object({ id: z.guid() }))
   .handler(async ({ data, context }) => {
     const { db, rep } = await actor(context.claims.email);
     if (rep.role !== "admin") throw new Error("Admin access required.");
@@ -325,7 +325,7 @@ export const retryInvoiceEmail = createServerFn({ method: "POST" })
 
 export const recoverInvoiceCheck = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator(z.object({ id: z.string().uuid() }))
+  .inputValidator(z.object({ id: z.guid() }))
   .handler(async ({ data, context }) => {
     const { db, rep } = await actor(context.claims.email);
     if (rep.role !== "admin") throw new Error("Admin access required.");
@@ -471,7 +471,7 @@ async function processPersonalInvoice(
 ) {
   const path = `${rep.id}/${key}`;
   const id = key.slice(0, 36);
-  if (!z.string().uuid().safeParse(id).success)
+  if (!z.guid().safeParse(id).success)
     throw new Error("Invalid invoice file.");
   const { data: existing, error: readError } = await db
     .from("rep_invoices")

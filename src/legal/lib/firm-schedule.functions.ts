@@ -12,7 +12,7 @@ type Rpc = {
 };
 export const getFirmSchedule = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator(z.object({ firmId: z.string().uuid() }))
+  .inputValidator(z.object({ firmId: z.guid() }))
   .handler(async ({ data, context }) => {
     const { data: result, error } = await (context.supabase as unknown as Rpc).rpc(
       "get_firm_schedule",
@@ -26,7 +26,7 @@ export const saveFirmSchedule = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator(
     z.object({
-      firmId: z.string().uuid(),
+      firmId: z.guid(),
       version: z.string().min(1),
       command: z.custom<ScheduleCommand>((v) => !!v && typeof v === "object" && "action" in v),
     }),
@@ -43,7 +43,7 @@ export const getFirmCalendarHistory = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator(
     z.object({
-      firmId: z.string().uuid(),
+      firmId: z.guid(),
       before: z.string().regex(/^\d+$/).optional(),
       date: z
         .string()

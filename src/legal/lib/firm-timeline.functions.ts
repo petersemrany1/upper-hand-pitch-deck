@@ -17,7 +17,7 @@ import {
 
 export const getFirmTimeline = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((data: { applicationId: string }) => z.object({ applicationId: z.string().uuid() }).parse(data))
+  .inputValidator((data: { applicationId: string }) => z.object({ applicationId: z.guid() }).parse(data))
   .handler(async ({ context, data }): Promise<TimelineItem[]> => {
     await assertFirmPipelineAccess(context.supabase);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");

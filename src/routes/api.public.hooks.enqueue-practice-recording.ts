@@ -11,7 +11,7 @@ import { z } from "zod";
 const BodySchema = z.object({
   conversationId: z.string().min(1).max(200).regex(/^[a-zA-Z0-9_-]+$/),
   durationSeconds: z.number().int().min(0).max(60 * 60).optional(),
-  repId: z.string().uuid().optional(),
+  repId: z.guid().optional(),
 });
 
 export const Route = createFileRoute("/api/public/hooks/enqueue-practice-recording")({

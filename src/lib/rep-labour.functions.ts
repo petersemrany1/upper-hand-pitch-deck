@@ -125,8 +125,8 @@ export const getRepHours = createServerFn({ method: "GET" })
   });
 
 const RateSchema = z.object({
-  id: z.string().uuid().optional(),
-  rep_id: z.string().uuid(),
+  id: z.guid().optional(),
+  rep_id: z.guid(),
   hourly_rate: z.number().min(0).nullable().optional(),
   booking_bonus: z.number().min(0).nullable().optional(),
   effective_from: DateStr,
@@ -183,7 +183,7 @@ export const saveRepRate = createServerFn({ method: "POST" })
   });
 
 const SplitSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   new_from: DateStr,
   hourly_rate: z.number().min(0).nullable().optional(),
   booking_bonus: z.number().min(0).nullable().optional(),
@@ -238,7 +238,7 @@ export const splitRepRate = createServerFn({ method: "POST" })
 
 export const deleteRepRate = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input) => z.object({ id: z.string().uuid() }).parse(input))
+  .inputValidator((input) => z.object({ id: z.guid() }).parse(input))
   .handler(async ({ data, context }) => {
     const db = (await assertAdmin(context.claims as Record<string, unknown>)) as unknown as LooseDb;
     const { error } = await db.from("rep_rates").delete().eq("id", data.id);
@@ -247,7 +247,7 @@ export const deleteRepRate = createServerFn({ method: "POST" })
   });
 
 const OverrideSchema = z.object({
-  rep_id: z.string().uuid(),
+  rep_id: z.guid(),
   work_date: DateStr,
   hours: z.number().min(0).max(24),
   note: z.string().max(400).nullable().optional(),
@@ -271,7 +271,7 @@ export const saveHourOverride = createServerFn({ method: "POST" })
 export const clearHourOverride = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input) =>
-    z.object({ rep_id: z.string().uuid(), work_date: DateStr }).parse(input),
+    z.object({ rep_id: z.guid(), work_date: DateStr }).parse(input),
   )
   .handler(async ({ data, context }) => {
     const db = (await assertAdmin(context.claims as Record<string, unknown>)) as unknown as LooseDb;

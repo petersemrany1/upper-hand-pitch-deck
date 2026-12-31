@@ -5,7 +5,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { requireSupabaseAuth } from "@/legal/integrations/supabase/auth-middleware";
 import { firmCallbackIdentity } from "./firm-callbacks";
 import { assertFirmPipelineAccess } from "./firm-pipeline-access";
-const sessionSchema = z.object({ sessionId: z.string().uuid() });
+const sessionSchema = z.object({ sessionId: z.guid() });
 const callSidSchema = z.string().regex(/^CA[0-9a-f]{32}$/i);
 export const getFirmCallbackSettings = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -119,7 +119,7 @@ export const sendIncomingFirmMessage = createServerFn({ method: "POST" })
     z
       .object({
         callSid: callSidSchema,
-        id: z.string().uuid(),
+        id: z.guid(),
         body: z.string().trim().min(1).max(1600),
       })
       .parse(input),

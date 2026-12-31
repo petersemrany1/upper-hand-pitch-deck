@@ -22,7 +22,7 @@ export const manageCrmCallAlerts = createServerFn({ method: "POST" })
     requestSchema.parse(input),
   )
   .handler(async ({ context, data }) => {
-    const sessionId = z.string().uuid().parse(context.claims.session_id);
+    const sessionId = z.guid().parse(context.claims.session_id);
     const api = await import("./alerts.server");
     await api.requireCallAlertStaff(context.userId);
     if (data.action === "status")

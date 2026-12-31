@@ -2,6 +2,7 @@
 import { assertFirmPipelineAccess } from "./firm-pipeline-access";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
+import { portalTimestamp } from "@/lib/portal-datetime";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { requireSupabaseAuth } from "@/legal/integrations/supabase/auth-middleware";
 import type { FirmMessage, FirmConversationOverview, FirmSendResult } from "./firm-conversations";
@@ -14,7 +15,7 @@ export const getFirmConversation = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((data: { applicationId: string; before?: string }) =>
     z
-      .object({ applicationId: z.string().uuid(), before: z.string().datetime({ offset: true }).optional() })
+      .object({ applicationId: z.guid(), before: portalTimestamp.optional() })
       .parse(data),
   )
   .handler(async ({ context, data }) => {
@@ -148,7 +149,7 @@ export const getMissedFirmCalls = createServerFn({ method: "POST" })
     z
       .object({
         before: z
-          .object({ createdAt: z.string().datetime({ offset: true }), id: z.string().uuid() })
+          .object({ createdAt: portalTimestamp, id: z.guid() })
           .optional(),
       })
       .parse(data),
@@ -184,8 +185,8 @@ export const sendFirmMessage = createServerFn({ method: "POST" })
     (data: { applicationId: string; id: string; body: string; channel?: "sms" | "whatsapp" | "setter" }) =>
     z
       .object({
-        applicationId: z.string().uuid(),
-        id: z.string().uuid(),
+        applicationId: z.guid(),
+        id: z.guid(),
         body: z.string().trim().min(1).max(1600),
         channel: z.enum(["sms", "whatsapp", "setter"]).optional(),
       })
@@ -201,9 +202,9 @@ export const reviewFirmConversation = createServerFn({ method: "POST" })
   .inputValidator((data: { applicationId: string; messageIds: string[]; callIds: string[] }) =>
     z
       .object({
-        applicationId: z.string().uuid(),
-        messageIds: z.array(z.string().uuid()).max(100),
-        callIds: z.array(z.string().uuid()).max(50),
+        applicationId: z.guid(),
+        messageIds: z.array(z.guid()).max(100),
+        callIds: z.array(z.guid()).max(50),
       })
       .parse(data),
   )
@@ -234,9 +235,9 @@ export const readFirmConversation = createServerFn({ method: "POST" })
     (data: { applicationId: string; messageThrough: string | null; callThrough: string | null }) =>
       z
         .object({
-          applicationId: z.string().uuid(),
-          messageThrough: z.string().datetime({ offset: true }).nullable(),
-          callThrough: z.string().datetime({ offset: true }).nullable(),
+          applicationId: z.guid(),
+          messageThrough: portalTimestamp.nullable(),
+          callThrough: portalTimestamp.nullable(),
         })
         .parse(data),
   )

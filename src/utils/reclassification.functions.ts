@@ -5,7 +5,7 @@ import { reclassificationInput, type ReclassificationRequest } from "@/lib/recla
 
 export const getReclassificationRequest = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator(z.object({ appointmentId: z.string().uuid() }))
+  .inputValidator(z.object({ appointmentId: z.guid() }))
   .handler(async ({ data, context }): Promise<ReclassificationRequest | null> => {
     const { data: row, error } = await (context.supabase as any).from("clinic_reclassification_requests")
       .select("id,appointment_id,created_at,reason,status").eq("appointment_id", data.appointmentId).maybeSingle();

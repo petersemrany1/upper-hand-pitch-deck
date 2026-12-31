@@ -47,7 +47,7 @@ export type BusinessDetails = z.infer<typeof businessDetailsSchema>;
 
 export const offerDraftSchema = z
   .object({
-    applicationId: z.string().uuid(),
+    applicationId: z.guid(),
     workflow: z.literal("call_signing").optional(),
     businessDetails: businessDetailsSchema.optional(),
     firmName: z.string().trim().min(1).max(150),

@@ -2,16 +2,16 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/legal/integrations/supabase/auth-middleware";
 import { assertFirmPipelineAccess } from "./firm-pipeline-access";
-const base = z.object({ app: z.string().uuid() });
+const base = z.object({ app: z.guid() });
 const master = z.enum(["walkthrough", "benefits"]);
 const ticket = z.string().min(20).max(16000);
 const action = z.discriminatedUnion("action", [
   base.extend({ action: z.literal("info") }),
   base.extend({ action: z.literal("source"), master }),
   base.extend({ action: z.literal("save-render"), ticket }),
-  base.extend({ action: z.literal("message"), clip: z.string().uuid() }),
-  base.extend({ action: z.literal("upload"), clip: z.string().uuid() }),
-  base.extend({ action: z.literal("save"), clip: z.string().uuid() }),
+  base.extend({ action: z.literal("message"), clip: z.guid() }),
+  base.extend({ action: z.literal("upload"), clip: z.guid() }),
+  base.extend({ action: z.literal("save"), clip: z.guid() }),
   base.extend({
     action: z.literal("start"),
     approvedVoice: z.string().max(4096).optional(),
@@ -27,12 +27,12 @@ const action = z.discriminatedUnion("action", [
       .trim()
       .max(100)
       .regex(/^[\p{L}\p{M} ’'.-]*$/u),
-    attempt: z.string().uuid(),
+    attempt: z.guid(),
   }),
   base.extend({
     action: z.literal("redo"),
     ticket,
-    attempt: z.string().uuid(),
+    attempt: z.guid(),
   }),
   base.extend({ action: z.literal("poll"), ticket }),
   base.extend({

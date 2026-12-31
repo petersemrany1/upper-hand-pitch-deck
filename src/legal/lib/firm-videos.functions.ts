@@ -4,7 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { requireSupabaseAuth } from "@/legal/integrations/supabase/auth-middleware";
 import { assertFirmPipelineAccess } from "./firm-pipeline-access";
 
-const id = z.string().uuid();
+const id = z.guid();
 const app = z.object({ applicationId: id });
 const version = app.extend({ revision: z.number().int().nonnegative() });
 async function access(db: SupabaseClient, applicationId: string) {

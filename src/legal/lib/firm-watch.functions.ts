@@ -5,7 +5,7 @@ import { assertFirmPipelineAccess } from "./firm-pipeline-access";
 import { watchAsset } from "./firm-watch";
 
 const input = z.object({
-  app: z.string().uuid(),
+  app: z.guid(),
   path: z.string().max(160).optional(),
 });
 export const firmWatchInfo = createServerFn({ method: "POST" })

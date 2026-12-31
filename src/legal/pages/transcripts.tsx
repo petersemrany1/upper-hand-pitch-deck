@@ -16,7 +16,7 @@ import { legalRoute } from "@/legal/bridge/route";
 export { TranscriptPage as LegalPage };
 export const Route = legalRoute({
   validateSearch: (search: Record<string, unknown>): { lead?: string; q?: string } => {
-    const id = z.string().uuid().safeParse(search["lead"]);
+    const id = z.guid().safeParse(search["lead"]);
     return {
       ...(id.success ? { lead: id.data } : {}),
       ...(typeof search["q"] === "string" && search["q"].trim()

@@ -3,7 +3,7 @@ import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import type { Context } from "./desk.server";
 
-const booking = z.object({ business: z.enum(["hair", "legal"]), id: z.string().uuid() });
+const booking = z.object({ business: z.enum(["hair", "legal"]), id: z.guid() });
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const slot = z.object({ date: day, time: z.string().regex(/^\d{2}:\d{2}$/) });
 /** Every endpoint starts here: no ticked page, no data. */
@@ -53,16 +53,16 @@ export const finishMove = createServerFn({ method: "POST" }).middleware([require
   await (await import("./actions.server")).afterMove(actor, data.business, data.id);
   return { ok: true };
 });
-export const getLegalDays = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth]).inputValidator(z.object({ id: z.string().uuid(), from: day })).handler(async ({ data, context }) => {
+export const getLegalDays = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth]).inputValidator(z.object({ id: z.guid(), from: day })).handler(async ({ data, context }) => {
   await enter(context);
   return (await import("./actions.server")).legalDays(data.id, data.from);
 });
-export const saveLegalTime = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth]).inputValidator(slot.extend({ id: z.string().uuid(), rebook: z.boolean(), previousDate: day, previousTime: z.string().min(1).max(20) })).handler(async ({ data, context }) => {
+export const saveLegalTime = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth]).inputValidator(slot.extend({ id: z.guid(), rebook: z.boolean(), previousDate: day, previousTime: z.string().min(1).max(20) })).handler(async ({ data, context }) => {
   const { actor } = await enter(context);
   const a = await import("./actions.server");
   return data.rebook ? a.rebookLegal(actor, data.id, data.date, data.time) : a.moveLegal(actor, data.id, data.date, data.time, data.previousDate, data.previousTime);
 });
-export const saveHairRebook = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth]).inputValidator(slot.extend({ id: z.string().uuid(), requestId: z.string().uuid(), version: z.string().min(1).max(100), clinicEmail: z.string().max(320) })).handler(async ({ data, context }) => {
+export const saveHairRebook = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth]).inputValidator(slot.extend({ id: z.guid(), requestId: z.guid(), version: z.string().min(1).max(100), clinicEmail: z.string().max(320) })).handler(async ({ data, context }) => {
   const { actor, c } = await enter(context);
   return (await import("./actions.server")).rebookHair(c, actor, data);
 });
@@ -74,7 +74,7 @@ export const confirmCancel = createServerFn({ method: "POST" }).middleware([requ
   const { actor, c } = await enter(context);
   return (await import("./actions.server")).cancelVisit(c, actor, data);
 });
-export const getRecording = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth]).inputValidator(booking.extend({ source: z.enum(["hair", "legal"]), callId: z.string().uuid() })).handler(async ({ data, context }) => {
+export const getRecording = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth]).inputValidator(booking.extend({ source: z.enum(["hair", "legal"]), callId: z.guid() })).handler(async ({ data, context }) => {
   await enter(context);
   return (await import("./actions.server")).loadRecording(data.business, data.id, data.source, data.callId);
 });

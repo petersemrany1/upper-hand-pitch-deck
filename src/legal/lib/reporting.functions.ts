@@ -50,7 +50,7 @@ export const saveBookingTarget = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator(
     z.object({
-      repId: z.string().uuid(),
+      repId: z.guid(),
       month: z.string().regex(/^\d{4}-\d{2}$/),
       target: z.number().int().min(0).max(100000),
     }),

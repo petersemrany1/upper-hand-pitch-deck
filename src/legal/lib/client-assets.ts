@@ -16,7 +16,7 @@ export type AssetCategory = (typeof ASSET_CATEGORIES)[number]["key"];
 export const MAX_ASSET_ROWS = 100;
 export const ASSET_TARGET = 75_000_000; // $750,000, in cents.
 const fields = {
-  id: z.string().uuid(),
+  id: z.guid(),
   category: z.enum([
     "property",
     "super",

@@ -42,7 +42,7 @@ export const sendSms = createServerFn({ method: "POST" }).middleware([requireSup
   .inputValidator((input: { to: string; body?: string; mediaUrls?: string[]; threadId?: string }) =>
     z.object({
       to: z.string().trim(),
-      threadId: z.string().uuid().nullish(),
+      threadId: z.guid().nullish(),
       body: z.string().default(""),
       mediaUrls: z.array(z.string()).default([]),
     }).parse(input))

@@ -5,7 +5,7 @@ import { mainPath } from "./firm-outreach";
 import { isPrivateMedia, watchAsset } from "./firm-watch";
 
 const db = supabaseAdmin as unknown as SupabaseClient;
-const id = z.string().uuid();
+const id = z.guid();
 const headers = {
   "Cache-Control": "private, no-store",
   "Referrer-Policy": "no-referrer",

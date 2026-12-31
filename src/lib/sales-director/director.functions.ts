@@ -19,7 +19,7 @@ const base = z.object({
   biz: z.enum(["hair", "legal"]),
   rep: z.enum(["Bec", "Nina", "Peter"]),
 });
-const one = base.extend({ callId: z.string().uuid() });
+const one = base.extend({ callId: z.guid() });
 const filter = base.extend({
   days: z.number().int().min(1).max(60),
   yesterday: z.boolean().optional(),

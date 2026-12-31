@@ -464,7 +464,7 @@ export const listAdLeads = createServerFn({ method: "GET" })
   });
 
 const OutcomeSchema = z.object({
-  appointmentId: z.string().uuid(),
+  appointmentId: z.guid(),
   outcome: z.enum(["show", "noshow", "disqualified"]),
 });
 
@@ -506,7 +506,7 @@ export const setAppointmentOutcomeFromNumbers = createServerFn({ method: "POST" 
   });
 
 const SpendUpsertSchema = z.object({
-  id: z.string().uuid().optional(),
+  id: z.guid().optional(),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   ad_name: z.string().min(1),
   adset_name: z.string().nullable().optional(),
@@ -591,7 +591,7 @@ export const upsertManualSpend = createServerFn({ method: "POST" })
 
 export const deleteSpendRow = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input) => z.object({ id: z.string().uuid() }).parse(input))
+  .inputValidator((input) => z.object({ id: z.guid() }).parse(input))
   .handler(async ({ data, context }) => {
     const db = await assertReportAdmin(context);
     const { error } = await db.from("ad_spend_daily").delete().eq("id", data.id);
@@ -638,8 +638,8 @@ export const listClinicPacks = createServerFn({ method: "GET" })
   });
 
 const PackUpsertSchema = z.object({
-  id: z.string().uuid().optional(),
-  clinic_id: z.string().uuid(),
+  id: z.guid().optional(),
+  clinic_id: z.guid(),
   pack_name: z.string().nullable().optional(),
   pack_size: z.number().int().min(0),
   amount_paid_ex_gst: z.number().min(0).nullable().optional(),
@@ -680,7 +680,7 @@ export const upsertClinicPack = createServerFn({ method: "POST" })
 
 export const deleteClinicPack = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input) => z.object({ id: z.string().uuid() }).parse(input))
+  .inputValidator((input) => z.object({ id: z.guid() }).parse(input))
   .handler(async ({ data, context }) => {
     const db = await assertReportAdmin(context);
     const { error } = await db.from("clinic_packs").delete().eq("id", data.id);

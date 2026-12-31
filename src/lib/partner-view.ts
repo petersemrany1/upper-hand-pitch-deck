@@ -1,10 +1,10 @@
 import { z } from "zod";
 
-export const partnerViewInput = z.object({ clinicId: z.string().uuid() });
+export const partnerViewInput = z.object({ clinicId: z.guid() });
 
 export function partnerViewSearch(search: Record<string, unknown>): { viewClinic?: string; appointmentId?: string } {
   const result = partnerViewInput.shape.clinicId.safeParse(search.viewClinic);
-  const appointment = z.string().uuid().safeParse(search.appointmentId);
+  const appointment = z.guid().safeParse(search.appointmentId);
   return { ...(result.success ? { viewClinic: result.data } : {}), ...(appointment.success ? { appointmentId: appointment.data } : {}) };
 }
 

@@ -2,6 +2,7 @@
 import { legalEnv } from "@/legal/runtime/env";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
+import { portalTimestamp } from "@/lib/portal-datetime";
 
 import { requireColdCallingAccess } from "@/legal/lib/portal-access-middleware";
 
@@ -41,14 +42,14 @@ async function requireStaff(ctx: Ctx) {
   return role;
 }
 const server = () => import("./cold-calling.server");
-const uuid = z.string().uuid();
+const uuid = z.guid();
 
 // ---------------------------------------------------------------- import ----
 
 const importRowSchema = z.object({
   rowNumber: z.number().int(),
-  firm: z.record(z.unknown()),
-  contacts: z.array(z.record(z.unknown())),
+  firm: z.record(z.string(), z.unknown()),
+  contacts: z.array(z.record(z.string(), z.unknown())),
   warnings: z.array(z.string()),
 });
 
@@ -1308,7 +1309,7 @@ export const sendColdEmailFn = createServerFn({ method: "POST" })
           subject: z.string().trim().min(1).max(200),
           body: z.string().trim().min(1).max(8000),
           attemptId: uuid.nullable(),
-          callBackAt: z.string().datetime({ offset: true }).nullable().optional(),
+          callBackAt: portalTimestamp.nullable().optional(),
         })
         .parse(input),
   )
@@ -1508,7 +1509,7 @@ export const sendColdSmsFn = createServerFn({ method: "POST" })
           to: z.string().trim().min(8).max(20),
           body: z.string().trim().min(1).max(600),
           attemptId: uuid.nullable(),
-          callBackAt: z.string().datetime({ offset: true }).nullable().optional(),
+          callBackAt: portalTimestamp.nullable().optional(),
         })
         .parse(input),
   )

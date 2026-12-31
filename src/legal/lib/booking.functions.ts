@@ -60,7 +60,7 @@ export const rescheduleBookingFn = createServerFn({ method: "POST" })
 
 export const leadBookingStateFn = createServerFn({ method: "POST" })
   .middleware([requireSalesAccess])
-  .inputValidator(z.object({ leadId: z.string().uuid() }))
+  .inputValidator(z.object({ leadId: z.guid() }))
   .handler(async ({ data, context }) => {
     await assertLeadAccess(context.supabase as never, data.leadId);
     const { getLeadBookingState } = await import("./rebooking.server");
@@ -71,11 +71,11 @@ export const rebookAfterNoShowFn = createServerFn({ method: "POST" })
   .middleware([requireSalesAccess])
   .inputValidator(
     z.object({
-      leadId: z.string().uuid(),
-      previousAppointmentId: z.string().uuid(),
-      firmId: z.string().uuid(),
-      lawyerId: z.string().uuid().nullable(),
-      locationId: z.string().uuid().nullable().optional(),
+      leadId: z.guid(),
+      previousAppointmentId: z.guid(),
+      firmId: z.guid(),
+      lawyerId: z.guid().nullable(),
+      locationId: z.guid().nullable().optional(),
       date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
       time: z.string().regex(/^(?:[01]?\d|2[0-3]):[0-5]\d(?:am|pm)?$/i),
       consultMode: z.enum(["in_person", "zoom"]),
@@ -189,7 +189,7 @@ export const setConsultModeFn = createServerFn({ method: "POST" })
     return setConsultMode(data.leadId, data.mode, data.locationId);
   });
 
-const supportLead = z.object({ leadId: z.string().uuid() });
+const supportLead = z.object({ leadId: z.guid() });
 
 export const getSupportContactFn = createServerFn({ method: "POST" })
   .middleware([requireSalesAccess])
@@ -203,7 +203,7 @@ export const getSupportContactFn = createServerFn({ method: "POST" })
 export const saveSupportContactFn = createServerFn({ method: "POST" })
   .middleware([requireSalesAccess])
   .inputValidator(supportLead.extend({
-    revision: z.string().uuid().nullable(),
+    revision: z.guid().nullable(),
     contact: z.object({ name: z.string().trim().min(1).max(100), phone: z.string().trim().regex(/^[+\d ()-]{8,24}$/), consent: z.literal(true) }).nullable(),
   }))
   .handler(async ({data, context}) => {
@@ -215,7 +215,7 @@ export const saveSupportContactFn = createServerFn({ method: "POST" })
 
 export const sendSupportConfirmationFn = createServerFn({ method: "POST" })
   .middleware([requireSalesAccess])
-  .inputValidator(supportLead.extend({ appointmentId: z.string().uuid(), revision: z.string().uuid() }))
+  .inputValidator(supportLead.extend({ appointmentId: z.guid(), revision: z.guid() }))
   .handler(async ({data, context}) => {
     await assertLeadAccess(context.supabase as never, data.leadId);
     const { sendCurrentSupportConfirmation } = await import("./support-contact.server");

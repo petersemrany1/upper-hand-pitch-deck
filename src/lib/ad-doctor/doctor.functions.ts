@@ -136,8 +136,8 @@ export const reviewDoctorCall = createServerFn({ method: "POST" })
   .inputValidator(
     z.object({
       business,
-      id: z.string().uuid(),
-      lead: z.string().uuid(),
+      id: z.guid(),
+      lead: z.guid(),
       analyse: z.boolean(),
     }),
   )
@@ -277,7 +277,7 @@ export const getMissedVisits = createServerFn({ method: "POST" })
 export const reviewMissedVisits = createServerFn({ method: "POST" })
   .middleware([privateVisits])
   .inputValidator(
-    visitsInput.extend({ ids: z.array(z.string().uuid()).min(1).max(30) }),
+    visitsInput.extend({ ids: z.array(z.guid()).min(1).max(30) }),
   )
   .handler(async ({ data, context }) => {
     const { checkArea } = await import("./advisor.server");

@@ -7,7 +7,7 @@ export const getCallReviewFn = createServerFn({ method: "POST" })
   .middleware([requireSalesAccess])
   .inputValidator((input: { leadId: string; offset?: number }) =>
     z
-      .object({ leadId: z.string().uuid(), offset: z.number().int().min(0).default(0) })
+      .object({ leadId: z.guid(), offset: z.number().int().min(0).default(0) })
       .parse(input),
   )
   .handler(async ({ data, context }) => {
@@ -18,7 +18,7 @@ export const getCallReviewFn = createServerFn({ method: "POST" })
 export const getClientTranscriptsFn = createServerFn({ method: "POST" })
   .middleware([requireSalesAccess])
   .inputValidator((input: { leadId: string; offset: number }) =>
-    z.object({ leadId: z.string().uuid(), offset: z.number().int().nonnegative() }).parse(input),
+    z.object({ leadId: z.guid(), offset: z.number().int().nonnegative() }).parse(input),
   )
   .handler(async ({ data, context }) => {
     const { loadClientTranscripts } = await import("./call-review.server");
@@ -28,7 +28,7 @@ export const getClientTranscriptsFn = createServerFn({ method: "POST" })
 export const getCallRecordingFn = createServerFn({ method: "POST" })
   .middleware([requireSalesAccess])
   .inputValidator((input: { leadId: string; callId: string }) =>
-    z.object({ leadId: z.string().uuid(), callId: z.string().uuid() }).parse(input),
+    z.object({ leadId: z.guid(), callId: z.guid() }).parse(input),
   )
   .handler(async ({ data, context }) => {
     const { loadCallRecording } = await import("./call-review.server");
@@ -38,7 +38,7 @@ export const getCallRecordingFn = createServerFn({ method: "POST" })
 export const getSalesCallSummaryFn = createServerFn({ method: "POST" })
   .middleware([requireSalesAccess])
   .inputValidator((input: { leadId: string; callId: string }) =>
-    z.object({ leadId: z.string().uuid(), callId: z.string().uuid() }).parse(input),
+    z.object({ leadId: z.guid(), callId: z.guid() }).parse(input),
   )
   .handler(async ({ data, context }) => {
     const { loadSalesCallSummarySource } = await import("./call-review.server");

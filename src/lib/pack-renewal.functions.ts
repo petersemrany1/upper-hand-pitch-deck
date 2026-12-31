@@ -3,7 +3,7 @@ import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 
 const InputSchema = z.object({
-  clinicId: z.string().uuid(),
+  clinicId: z.guid(),
 });
 
 export const sendPackRenewalEmail = createServerFn({ method: "POST" })

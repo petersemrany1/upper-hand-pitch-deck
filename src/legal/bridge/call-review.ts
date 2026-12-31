@@ -87,7 +87,7 @@ export async function loadClientTranscripts(db: Db, leadId: string, offset: numb
 
 /** Same shape as the Legal app's getClientTranscriptsFn server function. */
 export async function getClientTranscriptsFn({ data }: { data: { leadId: string; offset: number } }) {
-  const input = z.object({ leadId: z.string().uuid(), offset: z.number().int().nonnegative() }).parse(data);
+  const input = z.object({ leadId: z.guid(), offset: z.number().int().nonnegative() }).parse(data);
   return loadClientTranscripts(supabase, input.leadId, input.offset);
 }
 

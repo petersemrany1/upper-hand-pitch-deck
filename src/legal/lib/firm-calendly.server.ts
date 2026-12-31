@@ -1,6 +1,7 @@
 // Ported from the Legal app (family-law-floater/src/lib/firm-calendly.server.ts). Re-run the port script to refresh.
 import { legalEnv } from "@/legal/runtime/env";
 import { z } from "zod";
+import { portalTimestamp } from "@/lib/portal-datetime";
 import { supabaseAdmin } from "@/legal/integrations/supabase/client.server";
 import { calendlyOwner } from "./firm-booking-follow-up.server";
 
@@ -8,8 +9,8 @@ const eventSchema = z
   .object({
     uri: z.string().regex(/^https:\/\/api\.calendly\.com\/scheduled_events\/[a-zA-Z0-9-]+$/),
     status: z.literal("active"),
-    start_time: z.string().datetime({ offset: true }),
-    end_time: z.string().datetime({ offset: true }),
+    start_time: portalTimestamp,
+    end_time: portalTimestamp,
   })
   .refine((event) => Date.parse(event.end_time) > Date.parse(event.start_time));
 const eventsSchema = z.object({

@@ -113,7 +113,7 @@ export const reviewPracticeCallFn = createServerFn({ method: "POST" })
     (input: { callId: string; status: "cleared" | "keep_practising"; note: string }) =>
       z
         .object({
-          callId: z.string().uuid(),
+          callId: z.guid(),
           status: z.enum(["cleared", "keep_practising"]),
           note: z.string().max(2000),
         })
@@ -147,7 +147,7 @@ export const exampleCallTranscriptPartFn = createServerFn({ method: "POST" })
       const part = z.number().int().min(0).max(20);
       return z
         .union([
-          z.object({ callRecordId: z.string().uuid(), part }),
+          z.object({ callRecordId: z.guid(), part }),
           z.object({ exampleId: z.string().regex(/^[a-z0-9-]{1,40}$/), part }),
         ])
         .parse(input);
@@ -172,7 +172,7 @@ export const publishExampleCallAudioFn = createServerFn({ method: "POST" })
     }) =>
       z
         .object({
-          callRecordId: z.string().uuid(),
+          callRecordId: z.guid(),
           exampleId: z.string().regex(/^[a-z0-9-]{1,40}$/),
           silence: z.array(z.object({ start: z.number().min(0), end: z.number().min(0) })).max(500),
         })

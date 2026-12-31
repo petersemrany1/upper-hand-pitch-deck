@@ -1,12 +1,13 @@
 // Ported from the Legal app (family-law-floater/src/lib/ad-briefing.ts). Re-run the port script to refresh.
 import { z } from "zod";
+import { utcTimestamp } from "@/lib/portal-datetime";
 
 export const BRIEF_TIMEZONE = "Australia/Sydney";
 export const MAX_CALL_SECONDS = 300;
 export const MAX_QUESTIONS = 8;
 export const reportSchema = z.object({
   report_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  collected_at: z.string().datetime(),
+  collected_at: utcTimestamp,
   summary: z.string().trim().min(20).max(3000),
   report: z.string().trim().min(20).max(20000),
 });

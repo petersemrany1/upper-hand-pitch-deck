@@ -100,7 +100,7 @@ async function assertLeadAccess(
 export const saveEligibilityFn = createServerFn({ method: "POST" })
   .middleware([requireSalesAccess])
   .inputValidator((data: { leadId: string; answers: EligibilityFlags }) =>
-    z.object({ leadId: z.string().uuid(), answers: eligibilityDataSchema }).parse(data),
+    z.object({ leadId: z.guid(), answers: eligibilityDataSchema }).parse(data),
   )
   .handler(async ({ data, context }) => {
     await assertLeadAccess(context.supabase as never, data.leadId);

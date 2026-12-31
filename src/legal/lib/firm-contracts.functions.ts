@@ -22,7 +22,7 @@ async function requireAdmin(context: Ctx): Promise<string> {
 }
 
 const draftSchema = z.object({
-  firmId: z.string().uuid(),
+  firmId: z.guid(),
   firm: z.object({
     name: z.string().trim().min(1, "Firm name is required"),
     abn: z.string().trim().default(""),
@@ -85,14 +85,14 @@ export const sendFirmContractFn = createServerFn({ method: "POST" })
 
 export const listFirmContractsFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((data: { firmId: string }) => z.object({ firmId: z.string().uuid() }).parse(data))
+  .inputValidator((data: { firmId: string }) => z.object({ firmId: z.guid() }).parse(data))
   .handler(async ({ data, context }) => {
     await requireAdmin(context as unknown as Ctx);
     const { listContracts } = await import("./firm-contracts.server");
     return listContracts(data.firmId);
   });
 
-const idSchema = z.object({ contractId: z.string().uuid() });
+const idSchema = z.object({ contractId: z.guid() });
 
 export const resendContractEmailFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])

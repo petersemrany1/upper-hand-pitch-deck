@@ -14,7 +14,7 @@ async function admin(ctx: unknown) {
 export const offerWorkspaceFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((data: { applicationId: string }) =>
-    z.object({ applicationId: z.string().uuid() }).parse(data),
+    z.object({ applicationId: z.guid() }).parse(data),
   )
   .handler(async ({ data, context }) => {
     await admin(context);
@@ -70,7 +70,7 @@ export const approvedAgreementRolesFn = createServerFn({method:"POST"})
 export const saveAgreementSignersFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: { offerId: string; changes: SignerChange[] }) =>
-    z.object({ offerId: z.string().uuid(), changes: z.array(signerChangeSchema).min(1).max(250) }).parse(input))
+    z.object({ offerId: z.guid(), changes: z.array(signerChangeSchema).min(1).max(250) }).parse(input))
   .handler(async ({ data, context }) => {
     await admin(context);
     const { loadOffer, createDraft } = await import("./store.server");
@@ -108,7 +108,7 @@ export const offerActionFn = createServerFn({ method: "POST" })
     (data: { offerId: string; action: string; note?: string; firmId?: string; digest?: string }) =>
       z
         .object({
-          offerId: z.string().uuid(),
+          offerId: z.guid(),
           action: z.enum([
             "preview",
             "signing_link",
@@ -131,7 +131,7 @@ export const offerActionFn = createServerFn({ method: "POST" })
             .regex(/^[a-f0-9]{64}$/)
             .optional(),
           note: z.string().max(2000).optional(),
-          firmId: z.string().uuid().optional(),
+          firmId: z.guid().optional(),
         })
         .parse(data),
   )

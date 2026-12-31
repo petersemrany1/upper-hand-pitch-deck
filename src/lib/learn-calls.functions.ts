@@ -79,7 +79,7 @@ export const listModelCalls = createServerFn({ method: "GET" })
 /** Records that the signed-in person listened to one of the model calls. */
 export const markModelCallListened = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input) => z.object({ callId: z.string().uuid() }).parse(input))
+  .inputValidator((input) => z.object({ callId: z.guid() }).parse(input))
   .handler(async ({ data, context }) => {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { data: row } = await supabaseAdmin

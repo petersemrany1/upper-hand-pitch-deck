@@ -57,7 +57,7 @@ export const resendStaffInviteFn = createServerFn({ method: "POST" })
 export const setStaffActiveFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: { repId: string; active: boolean }) =>
-    z.object({ repId: z.string().uuid(), active: z.boolean() }).parse(input),
+    z.object({ repId: z.guid(), active: z.boolean() }).parse(input),
   )
   .handler(async ({ data, context }) => {
     await assertAdmin(context.supabase as never);
@@ -74,7 +74,7 @@ export const setStaffActiveFn = createServerFn({ method: "POST" })
 export const renameStaffFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: { repId: string; name: string }) =>
-    z.object({ repId: z.string().uuid(), name: z.string().trim().min(1).max(120) }).parse(input),
+    z.object({ repId: z.guid(), name: z.string().trim().min(1).max(120) }).parse(input),
   )
   .handler(async ({ data, context }) => {
     await assertAdmin(context.supabase as never);
@@ -91,7 +91,7 @@ export const renameStaffFn = createServerFn({ method: "POST" })
 export const setStaffTabAccessFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: { repId: string; pages: PortalPage[] }) =>
-    z.object({ repId: z.string().uuid(), pages: pagesSchema }).parse(input),
+    z.object({ repId: z.guid(), pages: pagesSchema }).parse(input),
   )
   .handler(async ({ data, context }) => {
     const { error } = await context.supabase.rpc("set_staff_portal_pages", {
@@ -106,7 +106,7 @@ export const setStaffTabAccessFn = createServerFn({ method: "POST" })
 export const setStaffPageFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: { repId: string; page: PortalPage; checked: boolean }) =>
-    z.object({repId:z.string().uuid(), page:z.enum(PORTAL_PAGE_URLS as [PortalPage,...PortalPage[]]), checked:z.boolean()}).parse(input))
+    z.object({repId:z.guid(), page:z.enum(PORTAL_PAGE_URLS as [PortalPage,...PortalPage[]]), checked:z.boolean()}).parse(input))
   .handler(async ({data, context}) => {
     await assertAdmin(context.supabase as never);
     const db = context.supabase;

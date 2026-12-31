@@ -8,7 +8,7 @@ import { z } from "zod";
 
 export const getClinicBookingWindow = createServerFn({ method: "GET" })
   .middleware([attachSupabaseAuth, requireSupabaseAuth])
-  .inputValidator(z.object({ clinicId: z.string().uuid() }))
+  .inputValidator(z.object({ clinicId: z.guid() }))
   .handler(async ({ data, context }) => {
     await bookingActor(context.supabase);
     const { data: trial, error } = await supabaseAdmin.from("clinic_trials")

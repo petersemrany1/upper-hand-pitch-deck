@@ -15,7 +15,7 @@ export { clinicLocationKeywords } from "./clinic-capacity-state";
  */
 const capacitySchema = z.object({
   clinics: z.array(z.object({ id: z.string(), city: z.string().nullable(), location: z.string().nullable() })),
-  remaining: z.record(z.number().int()),
+  remaining: z.record(z.string(), z.number().int()),
 });
 
 const capacityCache = createCapacityCache(async (signal) => {

@@ -2,12 +2,13 @@
 // meetings. Everyone here needs Firm Pipeline access.
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
+import { portalTimestamp } from "@/lib/portal-datetime";
 import { requireSupabaseAuth } from "@/legal/integrations/supabase/auth-middleware";
 import { assertFirmPipelineAccess } from "./firm-pipeline-access";
 import { CRM_ZONES } from "./firm-deal";
 
 const zone = z.string().refine((z) => !!CRM_ZONES[z], "Pick a time zone");
-const uuid = z.string().uuid();
+const uuid = z.guid();
 const videoUrl = z
   .string()
   .trim()
@@ -95,7 +96,7 @@ export const bookFirmMeeting = createServerFn({ method: "POST" })
           requestId: uuid.optional(),
           applicationId: uuid,
           title: z.string().trim().min(1).max(200),
-          startsAt: z.string().datetime({ offset: true }),
+          startsAt: portalTimestamp,
           minutes: z.number().int().min(10).max(180),
           zone,
           email: z.string().trim().email("Enter their email address to book the meeting."),
@@ -114,7 +115,7 @@ export const bookFirmMeeting = createServerFn({ method: "POST" })
 export const rescheduleFirmMeeting = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: { meetingId: string; startsAt: string; minutes: number; zone: string }) =>
-    z.object({ meetingId: uuid, startsAt: z.string().datetime({ offset: true }), minutes: z.number().int().min(10).max(180), zone }).parse(d),
+    z.object({ meetingId: uuid, startsAt: portalTimestamp, minutes: z.number().int().min(10).max(180), zone }).parse(d),
   )
   .handler(async ({ context, data }) => {
     await assertFirmPipelineAccess(context.supabase);

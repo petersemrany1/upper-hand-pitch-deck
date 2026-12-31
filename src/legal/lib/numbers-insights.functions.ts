@@ -50,7 +50,7 @@ export const getCallHooks = createServerFn({ method: "POST" })
 export const processCallHooks = createServerFn({ method: "POST" })
   .middleware([requireNumbersAdmin])
   .inputValidator(
-    z.object({ callId: z.string().uuid().optional(), regenerate: z.boolean().default(false) }),
+    z.object({ callId: z.guid().optional(), regenerate: z.boolean().default(false) }),
   )
   .handler(async ({ data, context }) => {
     const { processNextCallHook } = await import("./call-hooks.server");
@@ -58,7 +58,7 @@ export const processCallHooks = createServerFn({ method: "POST" })
   });
 export const getHookEvidence = createServerFn({ method: "POST" })
   .middleware([requireNumbersAdmin])
-  .inputValidator(z.object({ callId: z.string().uuid() }))
+  .inputValidator(z.object({ callId: z.guid() }))
   .handler(async ({ data }) => {
     const { loadHookEvidence } = await import("./call-hooks.server");
     return loadHookEvidence(data.callId);

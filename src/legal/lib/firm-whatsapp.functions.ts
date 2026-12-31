@@ -2,7 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/legal/integrations/supabase/auth-middleware";
 import { assertFirmPipelineAccess } from "./firm-pipeline-access";
-const scope = z.object({ app: z.string().uuid().optional() });
+const scope = z.object({ app: z.guid().optional() });
 export const getWhatsAppDesk = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((v: z.infer<typeof scope>) => scope.parse(v))
@@ -24,23 +24,23 @@ export const estimateNameEdit = createServerFn({ method: "POST" })
 const hours = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 const input = z.discriminatedUnion("action", [
   z.object({action:z.literal("refresh-templates")}),
-  z.object({action:z.literal("private-test"), id:z.string().uuid(), key:z.string().regex(/^[a-f0-9]{64}$/), stop:z.boolean()}),
+  z.object({action:z.literal("private-test"), id:z.guid(), key:z.string().regex(/^[a-f0-9]{64}$/), stop:z.boolean()}),
   z.object({
     action: z.literal("approve"),
     key: z.string().regex(/^[a-f0-9]{64}$/),
     permission: z.string().trim().min(1).max(400),
-    app: z.string().uuid(),
-    id: z.string().uuid(),
+    app: z.guid(),
+    id: z.guid(),
   }),
   z.object({
     action: z.literal("state"),
-    app: z.string().uuid(),
+    app: z.guid(),
     state: z.enum(["ACT", "NSW", "NT", "QLD", "SA", "TAS", "VIC", "WA"]),
   }),
-  z.object({ action: z.literal("stop"), app: z.string().uuid() }),
+  z.object({ action: z.literal("stop"), app: z.guid() }),
   z.object({
     action: z.literal("send-video"),
-    app: z.string().uuid(),
+    app: z.guid(),
     variant: z.enum(["business", "after_hours", "booked"]),
   }),
   z.object({ action: z.literal("pause") }),

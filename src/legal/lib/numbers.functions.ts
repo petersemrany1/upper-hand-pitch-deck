@@ -148,7 +148,7 @@ export const saveReportingRate = createServerFn({ method: "POST" })
   .middleware([admin])
   .inputValidator(
     z.object({
-      rep_id: z.string().uuid(),
+      rep_id: z.guid(),
       hourly_rate: z.number().min(0).max(10000).nullable(),
       booking_bonus: z.number().min(0).max(10000).nullable(),
     }),
@@ -179,7 +179,7 @@ export const saveManualSpend = createServerFn({ method: "POST" })
   });
 export const deleteManualSpend = createServerFn({ method: "POST" })
   .middleware([admin])
-  .inputValidator(z.object({ id: z.string().uuid() }))
+  .inputValidator(z.object({ id: z.guid() }))
   .handler(async ({ data }) => {
     const { supabaseAdmin } = await import("@/legal/integrations/supabase/client.server");
     const { data: removed, error } = await supabaseAdmin
@@ -197,7 +197,7 @@ export const saveReportingHours = createServerFn({ method: "POST" })
   .middleware([admin])
   .inputValidator(
     z.object({
-      rep_id: z.string().uuid(),
+      rep_id: z.guid(),
       work_date: day,
       hours: z.number().min(0).max(24),
       note: z.string().trim().min(1).max(400),

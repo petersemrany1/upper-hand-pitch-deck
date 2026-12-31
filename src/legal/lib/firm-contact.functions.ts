@@ -35,7 +35,7 @@ export const updateFirmContact = createServerFn({ method: "POST" })
   .inputValidator((data: { applicationId: string; patch: Record<string, string> }) =>
     z
       .object({
-        applicationId: z.string().uuid(),
+        applicationId: z.guid(),
         patch: z
           .object({
             first_name: text.optional(),

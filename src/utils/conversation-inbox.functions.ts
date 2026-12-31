@@ -11,7 +11,7 @@ export const readConversationInbox = createServerFn({ method: "POST" })
       search: z.string().max(300),
       offset: z.number().int().nonnegative(),
       source: z.enum(["hair", "firm", "client"]).optional(),
-      id: z.string().uuid().optional(),
+      id: z.guid().optional(),
     }),
   )
   .handler(async ({ data, context }) => {

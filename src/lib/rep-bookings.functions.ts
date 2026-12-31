@@ -4,7 +4,7 @@ import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 
 const InputSchema = z.object({
-  repId: z.string().uuid().optional(),
+  repId: z.guid().optional(),
 });
 
 export type RepBookingRow = {

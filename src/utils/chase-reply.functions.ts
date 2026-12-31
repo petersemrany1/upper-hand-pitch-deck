@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
+import { portalTimestamp } from "@/lib/portal-datetime";
 import { attachSupabaseAuth } from "@/integrations/supabase/auth-attacher";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
@@ -8,7 +9,7 @@ import { validateClinicEmailDraft } from "@/lib/clinic-reschedule-email";
 import { deliverClinicEmailOnce } from "@/lib/clinic-email-delivery";
 import { sendClinicEmail } from "./clinic-mailer.server";
 
-const request = z.object({ appointmentId: z.string().uuid(), requestedAt: z.string().datetime({ offset: true }).nullable() });
+const request = z.object({ appointmentId: z.guid(), requestedAt: portalTimestamp.nullable() });
 const reply = request.extend({ recipient: z.string().email(), subject: z.string(), body: z.string() });
 const template = "clinic_chase_reply";
 const middleware = [attachSupabaseAuth, requireSupabaseAuth] as const;

@@ -12,7 +12,7 @@ export const markRefundedFn = createServerFn({ method: "POST" })
   .inputValidator((data: { appointmentId: string; reference?: string }) =>
     z
       .object({
-        appointmentId: z.string().uuid(),
+        appointmentId: z.guid(),
         reference: z.string().trim().max(200).optional(),
       })
       .parse(data),

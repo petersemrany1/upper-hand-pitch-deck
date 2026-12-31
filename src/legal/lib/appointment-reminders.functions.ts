@@ -32,7 +32,7 @@ export const getAppointmentRemindersFn = createServerFn({ method: "POST" })
 
 export const getFirmReminderSettingsFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator(z.object({ firmId: z.string().uuid() }))
+  .inputValidator(z.object({ firmId: z.guid() }))
   .handler(async ({ context, data }) => {
     await requireAdmin(context.supabase);
     const { supabaseAdmin } =
@@ -61,7 +61,7 @@ export const saveReminderSettingsFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator(
     z.object({
-      firm_id: z.string().uuid(),
+      firm_id: z.guid(),
       mode: z.enum(["off", "texts", "confirmation"]),
       timezone: z
         .string()
@@ -116,8 +116,8 @@ export const recordAttendanceCallFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator(
     z.object({
-      appointmentId: z.string().uuid(),
-      version: z.string().uuid(),
+      appointmentId: z.guid(),
+      version: z.guid(),
       outcome: z.enum(["confirmed", "no_answer", "voicemail"]),
     }),
   )
