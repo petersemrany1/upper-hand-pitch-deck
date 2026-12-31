@@ -145,7 +145,17 @@ function sign(
   );
 }
 
-async function find(db: Db, b: Booking): Promise<Dispatch | null> {
+type Reservation = Pick<
+  Dispatch,
+  | "serial_no"
+  | "lead_id"
+  | "media_hash"
+  | "message_sid"
+  | "snapshot_hash"
+  | "image_hash"
+>;
+
+async function find(db: Db, b: Booking): Promise<Reservation | null> {
   const { data, error } = await records(db)
     .select("serial_no,lead_id,media_hash,message_sid,snapshot_hash,image_hash")
     .eq("service", b.service)
