@@ -8483,7 +8483,10 @@ function WorkspaceSections({
     if (!kind || !prefs[kind]) return [];
     return [
       {
-        id: kind + ":" + a.id + ":" + appointmentStamp(a),
+        id: kind + ":" + a.id + ":" + appointmentStamp(a) +
+          (kind === "due" && firmId === PILOT_FIRM && accountId === "firm-member" && !practice && !preview && !ownerBar
+            ? ":" + bookingAlertTitle({ appointment_date: a.appointment_date, appointment_time: a.appointment_time, client_name: null }, kind, now)
+            : ""),
         booking: a.id,
         title: bookingAlertTitle(a, kind, now),
         kind,
