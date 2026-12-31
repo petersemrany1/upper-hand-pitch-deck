@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 // Ported from the Legal app (family-law-floater/src/lib/booking.server.ts). Re-run the port script to refresh.
 import { appointmentOffice } from "./firm-offices";
 import { smsLine } from "./appointment-reminders";
@@ -337,7 +338,7 @@ export async function sendBookingConfirmationSms(
   const started = new Date().toISOString();
   const { error: claimError } = await supabaseAdmin
     .from("app_settings")
-    .insert({ key: composed.bookingKey!, value: { sent_at: new Date().toISOString() } });
+    .insert({ key: composed.bookingKey!, value: { sent_at: started, bookingVersion: composed.bookingVersion ?? null, bodyHash: createHash("sha256").update(body).digest("hex") } });
   if (claimError) {
     // Unique violation = already sent once.
     return claimError.code === "23505"

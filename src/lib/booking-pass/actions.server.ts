@@ -1,0 +1,224 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Database } from "@/integrations/supabase/types";
+import { supabaseAdmin as db } from "@/integrations/supabase/client.server";
+import {
+  ensureSmsConversation,
+  getUserSmsSender,
+} from "@/utils/sms-sender.server";
+import { loadPatientConfirmation } from "@/utils/patient-confirmation.server";
+import { normalizeSmsPhone } from "@/utils/sms-phone";
+import { buildConfirmationSms } from "@/legal/lib/booking.server";
+import {
+  claimClientCallerId,
+  publicBaseUrl,
+  twilioEnv,
+  ensureThread,
+} from "@/legal/lib/twilio.server";
+import {
+  digest,
+  instruction,
+  readBooking,
+  type Booking,
+  type Service,
+} from "./booking.server";
+import { reviewPass, sendPass, uncertain } from "./delivery.server";
+import type { PassAction, PassResponse } from "./request";
+
+const missing =
+  "No successful confirmation text matches this booking and mobile. Check the inbox first.";
+export async function confirmation(b: Booking) {
+  const hair = b.service === "hair";
+  const stopped = await db
+    .from(hair ? "patient_sms_opt_outs" : "legal_appointment_sms_opt_outs")
+    .select("phone")
+    .eq("phone", b.phone)
+    .maybeSingle();
+  if (stopped.error || stopped.data)
+    throw Error("Check this mobile’s messaging preferences before sending.");
+  if (hair) {
+    const draft = await loadPatientConfirmation(db, b.leadId);
+    const { data: m } = await db
+      .from("sms_messages")
+      .select("twilio_message_sid,status,body,to_number,from_number")
+      .eq("lead_id", b.leadId)
+      .eq("direction", "outbound")
+      .eq("to_number", b.phone)
+      .gte("sent_at", b.paidAt)
+      .ilike("body", "%consultation is confirmed for%")
+      .order("sent_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (
+      !m?.twilio_message_sid ||
+      !m.from_number ||
+      !["accepted", "sent", "delivered", "queued", "sending"].includes(
+        m.status ?? "",
+      ) ||
+      m.body !== draft.body ||
+      normalizeSmsPhone(draft.phone) !== b.phone ||
+      m.to_number !== b.phone
+    )
+      throw Error(missing);
+    return { sid: m.twilio_message_sid, from: m.from_number };
+  }
+  const draft = await buildConfirmationSms(b.leadId);
+  if (
+    !draft.ok ||
+    !draft.bookingKey ||
+    draft.appointmentId !== b.id ||
+    draft.bookingVersion !== b.revision ||
+    normalizeSmsPhone(draft.phone) !== b.phone
+  )
+    throw Error(missing);
+  const { data: guard } = await db
+    .from("legal_app_settings")
+    .select("value")
+    .eq("key", draft.bookingKey)
+    .maybeSingle();
+  const value = guard?.value as
+    | { sent_at?: string; bookingVersion?: string; bodyHash?: string }
+    | undefined;
+  if (
+    !value?.sent_at ||
+    (value.bookingVersion && value.bookingVersion !== b.revision)
+  )
+    throw Error(missing);
+  const { data: messages } = await db
+    .from("legal_sms_messages")
+    .select("twilio_sid,phone,from_number,body,delivery_status")
+    .eq("lead_id", b.leadId)
+    .eq("direction", "outbound")
+    .eq("phone", b.phone)
+    .gte(
+      "created_at",
+      new Date(
+        Math.max(Date.parse(value.sent_at) - 5000, Date.parse(b.paidAt)),
+      ).toISOString(),
+    )
+    .order("created_at", { ascending: true })
+    .limit(12);
+  const m = messages?.find(
+    (m) =>
+      m.body &&
+      (value.bodyHash
+        ? digest(m.body) === value.bodyHash
+        : m.body === draft.body),
+  );
+  if (
+    !m?.twilio_sid ||
+    !m.from_number ||
+    m.phone !== b.phone ||
+    !["accepted", "sent", "delivered", "queued", "sending"].includes(
+      m.delivery_status ?? "",
+    )
+  )
+    throw Error(missing);
+  return { sid: m.twilio_sid, from: m.from_number };
+}
+
+export async function passAction(
+  service: Service,
+  actor: string,
+  data: PassAction,
+  hairAuth?: SupabaseClient<Database>,
+): Promise<PassResponse> {
+  const hair = service === "hair",
+    leadId = data.leadId;
+  const input = {
+    service,
+    actor,
+    leadId,
+    confirmation: async (b: Booking) => (await confirmation(b)).sid,
+  };
+  try {
+    if (data.action === "review")
+      return { state: "review", draft: await reviewPass(db, input) };
+    const booking = await readBooking(db, service, leadId);
+    const receipt = await confirmation(booking);
+    const from =
+      hair && hairAuth
+        ? await getUserSmsSender(hairAuth, receipt.from, true)
+        : !hair
+          ? await claimClientCallerId(booking.phone, { isCall: false })
+          : null;
+    if (!from) throw Error("No active number is available.");
+    const auth = hair
+      ? {
+          accountSid: process.env.TWILIO_ACCOUNT_SID,
+          authToken: process.env.TWILIO_AUTH_TOKEN,
+        }
+      : twilioEnv();
+    if (!auth.accountSid || !auth.authToken)
+      throw Error("The messaging service is unavailable.");
+    const callback = hair
+      ? "https://hairtransplantgroup.lovable.app/api/public/hooks/twilio-message-status"
+      : publicBaseUrl() + "/api/public/hooks/twilio-sms-status";
+    const result = await sendPass(db, {
+      ...input,
+      from,
+      auth: { accountSid: auth.accountSid, authToken: auth.authToken },
+      callback,
+      proof: data.proof,
+      confirmation: async (b) => {
+        const checked = await confirmation(b);
+        if (checked.sid !== receipt.sid || b.phone !== booking.phone)
+          throw Error(missing);
+        return checked.sid;
+      },
+    });
+    if (!result.ok || !result.sid)
+      return { state: "error", error: result.error || uncertain };
+    try {
+      const to = booking.phone;
+      const thread = hair
+        ? await ensureSmsConversation(to, from)
+        : await ensureThread(leadId, to);
+      if (!thread) throw Error();
+      const log = {
+        thread_id: thread,
+        sender_user_id: actor,
+        lead_id: leadId,
+        phone: to,
+        from_number: from,
+        direction: "outbound",
+        body: instruction,
+      };
+      const logged = hair
+        ? await db
+            .from("sms_messages")
+            .insert({
+              ...log,
+              to_number: to,
+              twilio_message_sid: result.sid,
+              status: "queued",
+              sent_at: new Date().toISOString(),
+              media_urls: [],
+            })
+        : await db
+            .from("legal_sms_messages")
+            .insert({
+              ...log,
+              twilio_sid: result.sid,
+              delivery_status: "queued",
+            });
+      if (logged.error) throw Error();
+      return { state: "sent" };
+    } catch {
+      return {
+        state: "sent",
+        warning:
+          "Accepted for sending. The inbox copy could not be saved. Do not resend.",
+      };
+    }
+  } catch (e) {
+    return {
+      state: "error",
+      error:
+        e instanceof Error &&
+        e.message.length < 145 &&
+        !/http|token|sql|key|password/i.test(e.message)
+          ? e.message
+          : "Could not check the pass. Check the booking and inbox.",
+    };
+  }
+}

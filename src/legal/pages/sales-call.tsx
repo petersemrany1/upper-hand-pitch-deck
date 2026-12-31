@@ -1181,6 +1181,7 @@ function SalesCallWorkspace() {
         },
         packBalances: balancesQuery.data ?? {},
         confirmationSent: Boolean(confirmationQuery.data?.sent),
+        allowBookingPass: true,
         sendingConfirmation,
         onSendConfirmation: openSmsDialog,
         handoverReady: Boolean(handoverQuery.data?.ready),

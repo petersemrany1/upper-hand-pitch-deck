@@ -1,3 +1,4 @@
+import { BookingPassButton } from "@/components/BookingPassButton";
 import { PersonalPhoneLineBadge } from "@/components/PersonalPhoneLineBadge";
 import { patientRescheduleNotice } from "@/lib/booking-confirmation-sms";
 import { createAttendanceCheck } from "./sales-call/attended-phones";
@@ -4700,8 +4701,9 @@ function BookingStep({ lead, discoveryNotes, onBooked, onDepositPaid, onBookedSa
           Patient SMS sent
         </div>
         <div style={{ fontSize: 13, color: "#666", marginBottom: 20 }}>
-          Confirmation text delivered to {patientSmsSentPopup?.phone ?? lead.phone ?? "the patient"}
+          Confirmation text sent to {patientSmsSentPopup?.phone ?? lead.phone ?? "the patient"}
         </div>
+        {paymentReceivedAt && <div style={{ marginBottom: 10 }}><BookingPassButton key={lead.id} service="hair" leadId={lead.id} /></div>}
         <button
           onClick={() => setPatientSmsSentPopupDismissed(true)}
           style={{
@@ -5010,6 +5012,11 @@ function BookingStep({ lead, discoveryNotes, onBooked, onDepositPaid, onBookedSa
             <span>{confirmationSent ? "✓" : "📱"}</span>
             <span>{confirmationSent ? "Patient SMS sent" : "Patient SMS queued (5s)"}</span>
           </div>
+          {confirmationSent && paymentReceivedAt && patientSmsSentPopupDismissed && (
+            <div style={{ marginTop: 14 }}>
+              <BookingPassButton key={lead.id} service="hair" leadId={lead.id} />
+            </div>
+          )}
         </div>
 
         {/* MUST DO'S — before you hang up */}

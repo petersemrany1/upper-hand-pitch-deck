@@ -1,3 +1,4 @@
+import { BookingPassButton } from "@/components/BookingPassButton";
 // Ported from the Legal app (family-law-floater/src/components/sales-call/steps.tsx). Re-run the port script to refresh.
 import { firmAllocatesLawyer, ANY_AVAILABLE_LAWYER, ANY_AVAILABLE_LAWYER_LABEL } from "@/legal/lib/firm-lawyer-allocation";
 import { FirmOffices, useFirmOffices } from "@/legal/components/firm-portal/FirmOffices";
@@ -96,6 +97,7 @@ export type StepContext = {
   /** Remaining consultations per firm, read via the safe balance lookup. */
   packBalances: Record<string, number | null>;
   confirmationSent: boolean;
+  allowBookingPass?: boolean;
   sendingConfirmation: boolean;
   onSendConfirmation: () => void;
   handoverReady: boolean;
@@ -1028,7 +1030,9 @@ function StandardBookStep({ ctx }: { ctx: StepContext }) {
             </Button>
           )}
 
-          {/* One button that walks the chain: book → confirmation text → handover */}
+          {ctx.allowBookingPass && !scheduleChanged && ctx.confirmationSent && ctx.lead.booking_date && depositPaid && ctx.consultMode === "in_person" && (
+            <BookingPassButton key={[ctx.lead.id, ctx.bookingDate, ctx.bookingTime, locationId].join("-")} service="legal" leadId={ctx.lead.id} />
+          )}
           {scheduleChanged ? (
             <div className="space-y-2">
               <p className="text-[13px] text-amber-700" role="status">

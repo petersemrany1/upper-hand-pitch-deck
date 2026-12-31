@@ -1,6 +1,7 @@
 // Ported from the Legal app (family-law-floater/src/lib/booking.functions.ts). Re-run the port script to refresh.
 import { createServerFn } from "@tanstack/react-start";
 import { requireSalesAccess } from "@/legal/lib/portal-access-middleware";
+import { passRequest } from "@/lib/booking-pass/request";
 import { z } from "zod";
 
 type BookingPayload = {
@@ -218,4 +219,13 @@ export const sendSupportConfirmationFn = createServerFn({ method: "POST" })
     await assertLeadAccess(context.supabase as never, data.leadId);
     const { sendCurrentSupportConfirmation } = await import("./support-contact.server");
     return sendCurrentSupportConfirmation(data.leadId,data.appointmentId,data.revision);
+  });
+
+export const legalPassFn = createServerFn({ method: "POST" })
+  .middleware([requireSalesAccess])
+  .inputValidator(passRequest)
+  .handler(async ({ context, data }) => {
+    await assertLeadAccess(context.supabase as never, data.leadId);
+    const { passAction } = await import("@/lib/booking-pass/actions.server");
+    return passAction("legal", context.userId, data);
   });

@@ -92,6 +92,7 @@ import { Route as DashboardTrainingPracticeCallRouteImport } from './routes/_das
 import { Route as DashboardTrainingProductKnowledgeRouteImport } from './routes/_dashboard.training.product-knowledge'
 import { Route as DashboardTrainingReadAlongRouteImport } from './routes/_dashboard.training.read-along'
 import { Route as DashboardTrainingSalesCallExampleRouteImport } from './routes/_dashboard.training.sales-call-example'
+import { Route as ApiPublicBookingPassRouteImport } from './routes/api.public.booking-pass'
 import { Route as ApiPublicClinicLeadsRouteImport } from './routes/api.public.clinic-leads'
 import { Route as ApiPublicConflictRouteImport } from './routes/api.public.conflict'
 import { Route as ApiPublicLegalClientLeadsRouteImport } from './routes/api.public.legal-client-leads'
@@ -606,6 +607,11 @@ const DashboardTrainingSalesCallExampleRoute =
     path: '/sales-call-example',
     getParentRoute: () => DashboardTrainingRoute,
   } as any)
+const ApiPublicBookingPassRoute = ApiPublicBookingPassRouteImport.update({
+  id: '/api/public/booking-pass',
+  path: '/api/public/booking-pass',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicClinicLeadsRoute = ApiPublicClinicLeadsRouteImport.update({
   id: '/api/public/clinic-leads',
   path: '/api/public/clinic-leads',
@@ -1077,6 +1083,7 @@ export interface FileRoutesByFullPath {
   '/training/product-knowledge': typeof DashboardTrainingProductKnowledgeRoute
   '/training/read-along': typeof DashboardTrainingReadAlongRoute
   '/training/sales-call-example': typeof DashboardTrainingSalesCallExampleRoute
+  '/api/public/booking-pass': typeof ApiPublicBookingPassRoute
   '/api/public/clinic-leads': typeof ApiPublicClinicLeadsRoute
   '/api/public/conflict': typeof ApiPublicConflictRoute
   '/api/public/legal-client-leads': typeof ApiPublicLegalClientLeadsRoute
@@ -1227,6 +1234,7 @@ export interface FileRoutesByTo {
   '/training/product-knowledge': typeof DashboardTrainingProductKnowledgeRoute
   '/training/read-along': typeof DashboardTrainingReadAlongRoute
   '/training/sales-call-example': typeof DashboardTrainingSalesCallExampleRoute
+  '/api/public/booking-pass': typeof ApiPublicBookingPassRoute
   '/api/public/clinic-leads': typeof ApiPublicClinicLeadsRoute
   '/api/public/conflict': typeof ApiPublicConflictRoute
   '/api/public/legal-client-leads': typeof ApiPublicLegalClientLeadsRoute
@@ -1380,6 +1388,7 @@ export interface FileRoutesById {
   '/_dashboard/training/product-knowledge': typeof DashboardTrainingProductKnowledgeRoute
   '/_dashboard/training/read-along': typeof DashboardTrainingReadAlongRoute
   '/_dashboard/training/sales-call-example': typeof DashboardTrainingSalesCallExampleRoute
+  '/api/public/booking-pass': typeof ApiPublicBookingPassRoute
   '/api/public/clinic-leads': typeof ApiPublicClinicLeadsRoute
   '/api/public/conflict': typeof ApiPublicConflictRoute
   '/api/public/legal-client-leads': typeof ApiPublicLegalClientLeadsRoute
@@ -1533,6 +1542,7 @@ export interface FileRouteTypes {
     | '/training/product-knowledge'
     | '/training/read-along'
     | '/training/sales-call-example'
+    | '/api/public/booking-pass'
     | '/api/public/clinic-leads'
     | '/api/public/conflict'
     | '/api/public/legal-client-leads'
@@ -1683,6 +1693,7 @@ export interface FileRouteTypes {
     | '/training/product-knowledge'
     | '/training/read-along'
     | '/training/sales-call-example'
+    | '/api/public/booking-pass'
     | '/api/public/clinic-leads'
     | '/api/public/conflict'
     | '/api/public/legal-client-leads'
@@ -1835,6 +1846,7 @@ export interface FileRouteTypes {
     | '/_dashboard/training/product-knowledge'
     | '/_dashboard/training/read-along'
     | '/_dashboard/training/sales-call-example'
+    | '/api/public/booking-pass'
     | '/api/public/clinic-leads'
     | '/api/public/conflict'
     | '/api/public/legal-client-leads'
@@ -1943,6 +1955,7 @@ export interface RootRouteChildren {
   MeetTokenRoute: typeof MeetTokenRoute
   PayTokenRoute: typeof PayTokenRoute
   WatchTokenRoute: typeof WatchTokenRoute
+  ApiPublicBookingPassRoute: typeof ApiPublicBookingPassRoute
   ApiPublicClinicLeadsRoute: typeof ApiPublicClinicLeadsRoute
   ApiPublicConflictRoute: typeof ApiPublicConflictRoute
   ApiPublicLegalClientLeadsRoute: typeof ApiPublicLegalClientLeadsRoute
@@ -2594,6 +2607,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DashboardTrainingSalesCallExampleRouteImport
       parentRoute: typeof DashboardTrainingRoute
     }
+    '/api/public/booking-pass': {
+      id: '/api/public/booking-pass'
+      path: '/api/public/booking-pass'
+      fullPath: '/api/public/booking-pass'
+      preLoaderRoute: typeof ApiPublicBookingPassRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/clinic-leads': {
       id: '/api/public/clinic-leads'
       path: '/api/public/clinic-leads'
@@ -3222,6 +3242,7 @@ const rootRouteChildren: RootRouteChildren = {
   MeetTokenRoute: MeetTokenRoute,
   PayTokenRoute: PayTokenRoute,
   WatchTokenRoute: WatchTokenRoute,
+  ApiPublicBookingPassRoute: ApiPublicBookingPassRoute,
   ApiPublicClinicLeadsRoute: ApiPublicClinicLeadsRoute,
   ApiPublicConflictRoute: ApiPublicConflictRoute,
   ApiPublicLegalClientLeadsRoute: ApiPublicLegalClientLeadsRoute,
