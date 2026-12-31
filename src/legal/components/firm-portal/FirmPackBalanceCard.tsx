@@ -17,6 +17,7 @@ import { collectPages } from "@/legal/lib/collect-pages";
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -185,7 +186,7 @@ export function FirmPackBalanceCard({
         {!isAdmin && (
           <Button size="sm" disabled={loading || loadError} onClick={() => setShowAdd(true)}>
             <Plus className="mr-1 h-3.5 w-3.5" />
-            Add Pack
+            Request pack
           </Button>
         )}
       </div>
@@ -263,12 +264,12 @@ export function FirmPackBalanceCard({
                   : noPacks
                     ? isAdmin
                       ? "Add a pack to make credits available for bookings."
-                      : "Contact Bold to set up your first pack and agreed rate."
+                      : "Select Request pack to ask BOLD about your first pack."
                     : totalRemaining === 0
                       ? isAdmin
                         ? "No credits available — add a pack to continue bookings."
-                        : "No credits available — select Add Pack to top up."
-                      : `${totalRemaining} ${totalRemaining === 1 ? "credit" : "credits"} left — add a pack soon.`}
+                        : "No credits available. Select Request pack to contact BOLD."
+                      : `${totalRemaining} ${totalRemaining === 1 ? "credit" : "credits"} left. Arrange another pack soon.`}
             </p>
           )}
           <details className="portal-credit-help">
@@ -299,12 +300,7 @@ export function FirmPackBalanceCard({
         />
       )}
       {showAdd && !isAdmin && (
-        <FirmAddPackDialog
-          firmId={firmId}
-          balance={totalRemaining}
-          onClose={() => setShowAdd(false)}
-          onAdded={() => void load()}
-        />
+        <FirmAddPackDialog balance={totalRemaining} onClose={() => setShowAdd(false)} />
       )}
     </section>
   );
@@ -387,13 +383,16 @@ function AddPackModal({
   const [purchasedAt, setPurchasedAt] = useState<string>(sydneyTodayISO());
   const [pricePerShow, setPricePerShow] = useState<string>("");
   const [saving, setSaving] = useState(false);
-  const size = parseInt(sizeStr, 10);
+  const size = /^[0-9]+$/.test(sizeStr) ? Number(sizeStr) : NaN;
 
   const save = async () => {
-    if (!Number.isFinite(size) || size <= 0) {
-      toast.error("Pack size must be greater than 0");
+    if (!Number.isSafeInteger(size) || size <= 0 || size > 2147483647) {
+      toast.error("Enter a whole number of credits.");
       return;
     }
+    if (saving || !window.confirm(
+      `Have you verified payment for ${size} credits? Confirming makes them available immediately. This does not take payment.`,
+    )) return;
     setSaving(true);
     const price = parseFloat(pricePerShow);
     const { error } = await supabase.from("firm_packs").insert({
@@ -422,16 +421,15 @@ function AddPackModal({
         <DialogHeader>
           <DialogTitle style={{ fontFamily: "var(--font-heading)" }}>Add client pack</DialogTitle>
         </DialogHeader>
-        <p className="text-sm text-muted-foreground">
-          The firm will see this balance in their portal. A credit is consumed each time a client
-          shows up.
-        </p>
+        <DialogDescription>
+          Confirm payment before adding credits. The firm will see the new balance immediately.
+        </DialogDescription>
 
         <label className="mb-1 block text-sm font-semibold text-foreground">
           Pack size (number of clients)
         </label>
         <div className="mb-3 flex flex-wrap gap-2">
-          {[10, 20, 30, 50].map((n) => (
+          {[10, 20, 40, 50].map((n) => (
             <Button
               key={n}
               type="button"
@@ -446,14 +444,16 @@ function AddPackModal({
         <Input
           type="number"
           min={1}
+          aria-label="Pack size (number of clients)"
           value={sizeStr}
-          onChange={(e) => setSizeStr(e.target.value.replace(/[^0-9]/g, ""))}
+          onChange={(e) => setSizeStr(e.target.value)}
           className="mb-4"
         />
 
         <label className="mb-1 block text-sm font-semibold text-foreground">Date of purchase</label>
         <Input
           type="date"
+          aria-label="Date of purchase"
           value={purchasedAt}
           onChange={(e) => setPurchasedAt(e.target.value)}
           className="mb-4"
@@ -463,6 +463,7 @@ function AddPackModal({
           Price per show (optional)
         </label>
         <Textarea
+          aria-label="Price per show (optional)"
           value={pricePerShow}
           onChange={(e) => setPricePerShow(e.target.value.replace(/[^0-9.]/g, ""))}
           placeholder="e.g. 150"

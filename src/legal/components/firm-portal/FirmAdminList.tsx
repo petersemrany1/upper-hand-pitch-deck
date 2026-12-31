@@ -607,12 +607,20 @@ function FirmDrawer({ firm, onClose, testPortal, owner }: {
                     type="button"
                     size="sm"
                     disabled={addPack.isPending}
-                    onClick={() =>
+                    onClick={() => {
+                      const size = Number(customPack.size);
+                      if (!/^[0-9]+$/.test(customPack.size) || !Number.isSafeInteger(size) || size < 1 || size > 2147483647) {
+                        toast.error("Enter a whole number of credits.");
+                        return;
+                      }
+                      if (addPack.isPending || !window.confirm(
+                        `Have you verified payment for ${size} credits for ${firm.firm_name}? Confirming makes them available immediately. This does not take payment.`,
+                      )) return;
                       addPack.mutate({
-                        size: Number(customPack.size),
+                        size,
                         ...(customPack.price ? { pricePerShow: Number(customPack.price) } : {}),
-                      })
-                    }
+                      });
+                    }}
                   >
                     {addPack.isPending ? "Adding…" : "Add pack"}
                   </Button>

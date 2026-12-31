@@ -1,20 +1,10 @@
-// Ported from the Legal app (family-law-floater/src/lib/firm-pack-orders.functions.ts). Re-run the port script to refresh.
-import { createServerFn } from "@tanstack/react-start";
-import { requireSupabaseAuth } from "@/legal/integrations/supabase/auth-middleware";
-import { packOrderSchema, placeFirmPackOrder, type PackOrderRpc } from "./firm-pack-orders";
+import { packRequestSizes, type PackRequestSize } from "./firm-pack-orders";
 
-export const orderFirmPackFn = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .inputValidator(packOrderSchema)
-  .handler(async ({ data, context }) => {
-    const result = await placeFirmPackOrder(context.supabase as unknown as PackOrderRpc, data);
-    // The order and notification are committed together. A mail outage must
-    // never turn a successful purchase into a retry that creates another pack.
-    try {
-      const { sendFirmPackOrderNotifications } = await import("./firm-pack-orders.server");
-      await sendFirmPackOrderNotifications(result.id);
-    } catch {
-      console.error("[firm-pack-order] notification remains queued");
-    }
-    return result;
-  });
+// The original desktop portal is only used outside the member rollout.
+// Open a draft on the user's device. No automated mail, order or balance change.
+export function packRequestDraft(quantity: PackRequestSize): string {
+  if (!packRequestSizes.includes(quantity)) throw Error("Choose a pack size.");
+  const subject = `Request for ${quantity} consultation credits`;
+  const body = `Hi BOLD,\n\nPlease confirm pricing and payment details for ${quantity} consultation credits.\n\nFirm name: `;
+  return `mailto:peter@gobold.com.au?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+}
