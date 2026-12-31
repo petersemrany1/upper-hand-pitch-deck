@@ -1,3 +1,4 @@
+import { verifiedPayment } from "./pitch-offer.server";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { normalizeSmsPhone, INVALID_SMS_PHONE } from "./sms-phone";
 import { createServerFn } from "@tanstack/react-start";
@@ -54,6 +55,9 @@ export const sendPaymentLinkSMS = createServerFn({ method: "POST" }).middleware(
     const formattedPhone = normalizeSmsPhone(data.to);
     if (!formattedPhone) return { success: false as const, error: INVALID_SMS_PHONE };
 
+    const history = await verifiedPayment(context, {
+      stripeLink: data.stripeLink, phone: data.to, firstName: data.firstName,
+    }, "sms");
     const accountSid = process.env.TWILIO_ACCOUNT_SID;
     const authToken = process.env.TWILIO_AUTH_TOKEN;
     const from = await getUserSmsSender(context.supabase);
@@ -98,6 +102,7 @@ export const sendPaymentLinkSMS = createServerFn({ method: "POST" }).middleware(
       });
       return { success: false as const, error: result.message || "Failed to send SMS" };
     }
+    if (history) await history(result.sid);
     await persistOutboundSms({ userId: context.userId,
       to: formattedPhone,
       from,

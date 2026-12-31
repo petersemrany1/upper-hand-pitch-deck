@@ -17,7 +17,7 @@ import { Phone as PhoneIcon, X, ChevronDown, ChevronUp } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useTwilioDevice } from "@/hooks/useTwilioDevice";
 import { useCurrentRepId } from "@/hooks/useCurrentRepId";
-import { updateLeadStatus, clearBooking } from "@/utils/sales-call.functions";
+import { clearBooking } from "@/utils/sales-call.functions";
 import { sendClinicHandoverEmail } from "@/utils/resend.functions";
 import { toast } from "sonner";
 
@@ -334,39 +334,25 @@ export function BookedAppointmentsPage() {
     if (appointment && /^[0-9a-f-]{36}$/i.test(appointment)) document.getElementById(`appointment-${appointment}`)?.scrollIntoView({ block: "center" });
   }, [loading]);
 
-  const onCancel = async (r: Reminder) => {
+  const saveBookingDecision = async (r: Reminder, action: "cancel" | "no_show") => {
     setBusy(r.id);
-    const upd = await supabase
-      .from("appointment_reminders")
-      .update({ status: "cancelled" })
-      .eq("id", r.id);
-    if (upd.error) { setBusy(null); toast.error("Cancel failed"); return; }
-    if (r.lead_id) {
-      // Free the clinic slot first (clearBooking also resets status to "new"),
-      // THEN set status to "cancelled" so it isn't overwritten.
-      await clearBooking({ data: { leadId: r.lead_id } });
-      await updateLeadStatus({ data: { leadId: r.lead_id, status: "cancelled" } });
+    try {
+      const result = await clearBooking({ data: {
+        action, leadId: r.lead_id, appointmentId: r.appointment_id, reminderId: r.id,
+        date: r.booking_date, time: r.booking_time,
+      } });
+      if (!result.success) { toast.error(result.error); return; }
+      if (action === "cancel") setConfirmCancel(null);
+      toast.success(action === "cancel" ? "Appointment cancelled" : "Marked as no-show");
+      void load();
+    } catch {
+      toast.error("Could not update this booking. Refresh and try again.");
+    } finally {
+      setBusy(null);
     }
-    setBusy(null);
-    setConfirmCancel(null);
-    toast.success("Appointment cancelled");
-    void load();
   };
-
-  const onNoShow = async (r: Reminder) => {
-    setBusy(r.id);
-    const upd = await supabase
-      .from("appointment_reminders")
-      .update({ status: "no_show" })
-      .eq("id", r.id);
-    if (upd.error) { setBusy(null); toast.error("Failed"); return; }
-    if (r.lead_id) {
-      await updateLeadStatus({ data: { leadId: r.lead_id, status: "no_show" } });
-    }
-    setBusy(null);
-    toast.success("Marked as no-show");
-    void load();
-  };
+  const onCancel = (r: Reminder) => saveBookingDecision(r, "cancel");
+  const onNoShow = (r: Reminder) => saveBookingDecision(r, "no_show");
 
   const onShowedUp = async (r: Reminder) => {
     setBusy(r.id);

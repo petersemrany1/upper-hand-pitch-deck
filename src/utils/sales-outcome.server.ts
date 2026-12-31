@@ -23,7 +23,7 @@ const CALL_OUTCOME_STATUSES = new Set([
   "not_interested", "dropped", "booked_deposit_paid",
 ]);
 
-export async function stampLatestCallOutcome(db: OutcomeDb, leadId: string, status: string): Promise<void> {
+export async function stampLatestCallOutcome(db: OutcomeDb, leadId: string, status: string, repId: string | null = null): Promise<void> {
   try {
     if (!CALL_OUTCOME_STATUSES.has(status)) return;
     const since = new Date(Date.now() - 6 * 60 * 60 * 1000).toISOString();
@@ -41,20 +41,34 @@ export async function stampLatestCallOutcome(db: OutcomeDb, leadId: string, stat
     // Don't stamp a call that's still in flight.
     const live = ["initiated", "queued", "ringing", "in-progress"];
     if (recent.status && live.includes(recent.status)) return;
-    await db.from("call_records")
+    const stamp = db.from("call_records")
       .update({ outcome: status, updated_at: new Date().toISOString() })
       .eq("id", recent.id)
+      .eq("lead_id", leadId)
       .is("outcome", null);
+    await (repId === null ? stamp.is("rep_id", null) : stamp.eq("rep_id", repId));
   } catch { /* non-fatal */ }
 }
 
-export async function saveSalesOutcome(db: OutcomeDb, data: {leadId: string; status: string; callbackAt?: string}) {
-  if (!data.leadId || !data.status) return { success: false as const, error: "leadId and status required" };
-  const { data: saved, error } = await db.from("meta_leads")
-    .update({ status: data.status, updated_at: new Date().toISOString(),
-      ...(data.callbackAt ? { callback_scheduled_at: data.callbackAt } : {}) })
-    .eq("id", data.leadId).select("id").maybeSingle();
-  if (error || !saved) return { success: false as const, error: error?.message ?? "Lead is no longer available" };
-  await stampLatestCallOutcome(db, data.leadId, data.status);
+// Match the exact assignment again at write time, including the shared
+// (unassigned) queue. Never report success when access or ownership changed.
+export async function updateSalesLead(db: OutcomeDb, leadId: string, owner: string | null,
+  changes: Database["public"]["Tables"]["meta_leads"]["Update"]) {
+  const patch = db.from("meta_leads").update(changes).eq("id", leadId);
+  const { data: saved, error } = await (owner === null ? patch.is("rep_id", null) : patch.eq("rep_id", owner))
+    .select("id").maybeSingle();
+  return { error: error ?? (saved ? null : { message: "Lead is no longer available" }) };
+}
+
+export async function saveSalesOutcome(db: OutcomeDb, data: {leadId: string; status: string; callbackAt?: string},
+  owner: string | null = null, repId: string | null = null) {
+  if (!data.leadId || (!CALL_OUTCOME_STATUSES.has(data.status) && data.status !== "cancelled" && data.status !== "no_show")) {
+    return { success: false as const, error: "Invalid lead or outcome" };
+  }
+  const { error } = await updateSalesLead(db, data.leadId, owner,
+    { status: data.status, updated_at: new Date().toISOString(),
+      ...(data.callbackAt ? { callback_scheduled_at: data.callbackAt } : {}) });
+  if (error) return { success: false as const, error: error.message };
+  await stampLatestCallOutcome(db, data.leadId, data.status, repId);
   return { success: true as const };
 }

@@ -1,3 +1,4 @@
+import { assertReportAdmin } from "./report-admin.server";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
@@ -29,16 +30,7 @@ export const listRepBookingsWithRecordings = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input) => InputSchema.parse(input ?? {}))
   .handler(async ({ data, context }) => {
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-
-    // Admin gate
-    const email = (context.claims?.email as string | undefined)?.toLowerCase();
-    const { data: me } = await supabaseAdmin
-      .from("sales_reps")
-      .select("role")
-      .ilike("email", email ?? "")
-      .maybeSingle();
-    if (me?.role !== "admin") throw new Error("Forbidden");
+    const supabaseAdmin = await assertReportAdmin(context);
 
     // List reps for the picker
     const { data: reps } = await supabaseAdmin

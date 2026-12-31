@@ -1,3 +1,4 @@
+import { assertReportAdmin } from "./report-admin.server";
 import { createServerFn } from "@tanstack/react-start";
 import { isExampleBooking } from "./booking-performance";
 import { z } from "zod";
@@ -99,19 +100,6 @@ export type SpendRow = {
   clicks: number;
   source: string;
 };
-
-async function assertAdmin(claims: Record<string, unknown> | null | undefined) {
-  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-  const email = (claims?.email as string | undefined)?.toLowerCase();
-  if (!email) throw new Error("Forbidden");
-  const { data: me } = await supabaseAdmin
-    .from("sales_reps")
-    .select("role")
-    .ilike("email", email)
-    .maybeSingle();
-  if (me?.role !== "admin") throw new Error("Forbidden");
-  return supabaseAdmin;
-}
 
 export type LabourRow = {
   key: string;
@@ -232,7 +220,7 @@ export const getHeadlineNumbers = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input) => RangeSchema.parse(input ?? {}))
   .handler(async ({ data, context }) => {
-    const db = await assertAdmin(context.claims as Record<string, unknown>);
+    const db = await assertReportAdmin(context);
     const from = data.from ?? undefined;
     const to = data.to ?? undefined;
     const { readActivityTotals } = await import("./numbers-ad-report.server");
@@ -259,7 +247,7 @@ export const getNumbersReport = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input) => RangeSchema.parse(input ?? {}))
   .handler(async ({ data, context }) => {
-    const db = await assertAdmin(context.claims as Record<string, unknown>);
+    const db = await assertReportAdmin(context);
     const from = data.from ?? undefined;
     const to = data.to ?? undefined;
     const location = data.location && data.location.length > 0 ? data.location : undefined;
@@ -455,7 +443,7 @@ export const listAdLeads = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input) => AdLeadsSchema.parse(input))
   .handler(async ({ data, context }) => {
-    const db = await assertAdmin(context.claims as Record<string, unknown>);
+    const db = await assertReportAdmin(context);
     const { readAdActivity } = await import("./numbers-ad-report.server");
     const { readHairHeadlineCounts } = await import("./headline-counts.server");
     const { members } = await readAdActivity(db, reportingWindow(data));
@@ -485,7 +473,7 @@ export const setAppointmentOutcomeFromNumbers = createServerFn({ method: "POST" 
   .middleware([requireSupabaseAuth])
   .inputValidator((input) => OutcomeSchema.parse(input))
   .handler(async ({ data, context }) => {
-    const db = await assertAdmin(context.claims as Record<string, unknown>);
+    const db = await assertReportAdmin(context);
     const patch =
       data.outcome === "disqualified"
         ? {
@@ -532,7 +520,7 @@ export const listSpendRows = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input) => RangeSchema.parse(input ?? {}))
   .handler(async ({ data, context }) => {
-    const db = await assertAdmin(context.claims as Record<string, unknown>);
+    const db = await assertReportAdmin(context);
     // Every row in the range, a page at a time: a flat 500-row cap silently
     // dropped the oldest entries once the table grew past it.
     const rows: Record<string, unknown>[] = [];
@@ -558,7 +546,7 @@ export const upsertManualSpend = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input) => SpendUpsertSchema.parse(input))
   .handler(async ({ data, context }) => {
-    const db = await assertAdmin(context.claims as Record<string, unknown>);
+    const db = await assertReportAdmin(context);
     const campaign = data.campaign_name?.trim() || null;
     const { locationFromCampaign } = await import("@/lib/meta-spend.server");
     const location = locationFromCampaign(campaign);
@@ -605,7 +593,7 @@ export const deleteSpendRow = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input) => z.object({ id: z.string().uuid() }).parse(input))
   .handler(async ({ data, context }) => {
-    const db = await assertAdmin(context.claims as Record<string, unknown>);
+    const db = await assertReportAdmin(context);
     const { error } = await db.from("ad_spend_daily").delete().eq("id", data.id);
     if (error) throw new Error(error.message);
     return { ok: true };
@@ -630,7 +618,7 @@ export type ClinicPackRow = {
 export const listClinicPacks = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
-    const db = await assertAdmin(context.claims as Record<string, unknown>);
+    const db = await assertReportAdmin(context);
     const [packs, clinics] = await Promise.all([
       db
         .from("clinic_packs")
@@ -665,7 +653,7 @@ export const upsertClinicPack = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input) => PackUpsertSchema.parse(input))
   .handler(async ({ data, context }) => {
-    const db = await assertAdmin(context.claims as Record<string, unknown>);
+    const db = await assertReportAdmin(context);
     const row = {
       clinic_id: data.clinic_id,
       pack_name: data.pack_name?.trim() || null,
@@ -694,7 +682,7 @@ export const deleteClinicPack = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input) => z.object({ id: z.string().uuid() }).parse(input))
   .handler(async ({ data, context }) => {
-    const db = await assertAdmin(context.claims as Record<string, unknown>);
+    const db = await assertReportAdmin(context);
     const { error } = await db.from("clinic_packs").delete().eq("id", data.id);
     if (error) throw new Error(error.message);
     return { ok: true };
@@ -711,7 +699,7 @@ export const backfillMetaSpend = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input) => BackfillSchema.parse(input))
   .handler(async ({ data, context }) => {
-    await assertAdmin(context.claims as Record<string, unknown>);
+    await assertReportAdmin(context);
     const { syncMetaSpend } = await import("@/lib/meta-spend.server");
     return syncMetaSpend({ since: data.since, until: data.until });
   });
@@ -720,7 +708,7 @@ export const backfillMetaSpend = createServerFn({ method: "POST" })
 export const runNumbersDataAudit = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
-    const db = await assertAdmin(context.claims as Record<string, unknown>);
+    const db = await assertReportAdmin(context);
     const { runNumbersAudit } = await import("@/lib/numbers-audit.server");
     return runNumbersAudit(db as unknown as Parameters<typeof runNumbersAudit>[0], {
       accessToken: process.env.META_ACCESS_TOKEN,

@@ -274,6 +274,16 @@ export async function firmFacingBrief(leadId: string | null): Promise<string | n
   return notes.trim() ? notes : null;
 }
 
+// Revalidate the exact booking links at the write. Neither a reassignment
+// nor a stale screen can carry an attendance decision to another record.
+function scopedVisit<T extends {
+  eq(column: "firm_id" | "lead_id", value: string): T;
+  is(column: "firm_id" | "lead_id", value: null): T;
+}>(query: T, appt: Pick<AppointmentRow, "firm_id" | "lead_id">): T {
+  const firm = appt.firm_id ? query.eq("firm_id", appt.firm_id) : query.is("firm_id", null);
+  return appt.lead_id ? firm.eq("lead_id", appt.lead_id) : firm.is("lead_id", null);
+}
+
 /* ================================= REFUNDS ================================= */
 
 /**
@@ -293,13 +303,30 @@ async function refundHoldingFee(
 
   // Claim once across the desktop action and the app callback. Recheck the
   // booking, firm and outcome before making any provider request.
-  let claim = db.from("firm_appointments").update({ refund_status: "processing" })
-    .eq("id", appt.id).eq("status", appt.status).eq("outcome", appt.outcome)
-    .is("refund_status", null).is("stripe_refund_id", null);
-  claim = appt.firm_id ? claim.eq("firm_id", appt.firm_id) : claim.is("firm_id", null);
-  claim = appt.lead_id ? claim.eq("lead_id", appt.lead_id) : claim.is("lead_id", null);
-  const { data: held, error: holdError } = await claim.select("id").maybeSingle();
-  if (holdError || !held) return false;
+  const outcome = appt.outcome;
+  const fromUnclaimed = (status: "processing" | "failed") => {
+    const update = db.from("firm_appointments").update({ refund_status: status })
+      .eq("id", appt.id).eq("status", appt.status).eq("outcome", outcome)
+      .is("refund_status", null).is("stripe_refund_id", null).is("refund_processed_at", null);
+    return scopedVisit(update, appt).select("id").maybeSingle();
+  };
+  try {
+    const held = await fromUnclaimed("processing");
+    if (held.error) throw held.error;
+    if (!held.data) return false; // stale visit or another worker already owns this payment
+  } catch {
+    // The first write may have landed even when its response was lost.
+    // Mark only a still-unclaimed row for review. Never claim or pay again.
+    let flagged = false;
+    try {
+      const result = await fromUnclaimed("failed");
+      flagged = !result.error && Boolean(result.data);
+    } catch { /* The staff list also flags paid visits with no result. */ }
+    await logError("firm-portal/refund", "Refund claim not confirmed. Check the original payment before acting.", {
+      appointmentId: appt.id, flagged,
+    });
+    return false;
+  }
 
   const { data: lead, error: leadError } = appt.lead_id
     ? await db
@@ -324,8 +351,10 @@ async function refundHoldingFee(
   }
 
   if (!intent) {
-    await db.from("firm_appointments").update({ refund_status: "manual" })
+    const manual = db.from("firm_appointments").update({ refund_status: "manual" })
       .eq("id", appt.id).eq("refund_status", "processing").is("stripe_refund_id", null);
+    const written = await scopedVisit(manual, appt).select("id").maybeSingle();
+    if (written.error || !written.data) return false;
     // Say WHY so the admin knows which drawer to open.
     const depositTaken = Boolean(lead?.deposit_paid_at);
     const why = depositTaken
@@ -351,6 +380,14 @@ async function refundHoldingFee(
 
   let definitiveFailure = false;
   try {
+    // The original payment lookup is a separate read. Confirm this worker
+    // still holds the same appointment immediately before contacting the provider.
+    const verify = db.from("firm_appointments").select("id").eq("id", appt.id)
+      .eq("status", appt.status).eq("outcome", appt.outcome)
+      .eq("refund_status", "processing").is("stripe_refund_id", null);
+    const current = await scopedVisit(verify, appt).maybeSingle();
+    if (current.error || !current.data) return false;
+
     // Deposits are taken through Square (AU); the *_stripe_* column names are legacy.
     // Bookings paid before the Square switch still hold a Stripe PaymentIntent.
     const amountCents = lead?.deposit_amount ? lead.deposit_amount * 100 : null;
@@ -382,7 +419,7 @@ async function refundHoldingFee(
     }
     const pending = refunded.status.toLowerCase() === "pending";
     // Only the request that first records this refund may notify the client.
-    const { data: saved, error: saveError } = await db
+    const result = db
       .from("firm_appointments")
       .update({
         refund_status: pending ? "pending" : "refunded",
@@ -391,20 +428,18 @@ async function refundHoldingFee(
       })
       .eq("id", appt.id)
       .eq("refund_status", "processing")
-      .is("stripe_refund_id", null)
-      .select("id")
-      .maybeSingle();
+      .is("stripe_refund_id", null);
+    const { data: saved, error: saveError } = await scopedVisit(result, appt).select("id").maybeSingle();
     if (saveError || !saved) throw new Error("Provider responded but the refund record was not confirmed");
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     // A timeout or a lost database acknowledgement can follow a successful
     // refund. Keep processing on uncertain results and never retry the refund.
-    if (definitiveFailure) await db
-      .from("firm_appointments")
-      .update({ refund_status: "failed" })
-      .eq("id", appt.id)
-      .eq("refund_status", "processing")
-      .is("stripe_refund_id", null);
+    if (definitiveFailure) {
+      const failed = db.from("firm_appointments").update({ refund_status: "failed" })
+        .eq("id", appt.id).eq("refund_status", "processing").is("stripe_refund_id", null);
+      await scopedVisit(failed, appt);
+    }
     await logError("firm-portal/refund", message, { appointmentId: appt.id, reason });
     await sendEmail({
       to: [INTERNAL_ALERT_TO],
@@ -451,7 +486,7 @@ export async function processConsultOutcome(
   if (appt.outcome === "disqualified") throw new Error("This appointment is disqualified");
 
   const db = await admin();
-  const { data: saved, error } = await db
+  const attendance = db
     .from("firm_appointments")
     .update({
       outcome: input.signed ? "signed" : "show",
@@ -462,9 +497,8 @@ export async function processConsultOutcome(
     .is("outcome", null)
     .is("disqualified_at", null)
     .is("stripe_refund_id", null)
-    .is("refund_status", null)
-    .select("id")
-    .maybeSingle();
+    .is("refund_status", null);
+  const { data: saved, error } = await scopedVisit(attendance, appt).select("id").maybeSingle();
   if (error) throw new Error(error.message);
   if (!saved) throw new Error("This booking changed. Refresh before recording attendance.");
 
@@ -485,7 +519,7 @@ export async function markNoShow(
   assertAppointmentAccess(appt, caller);
   if (appt.outcome === "disqualified") throw new Error("This appointment is disqualified");
   const db = await admin();
-  const { data: saved, error } = await db
+  const attendance = db
     .from("firm_appointments")
     .update({
       outcome: "noshow",
@@ -496,9 +530,8 @@ export async function markNoShow(
     .is("outcome", null)
     .is("disqualified_at", null)
     .is("stripe_refund_id", null)
-    .is("refund_status", null)
-    .select("id")
-    .maybeSingle();
+    .is("refund_status", null);
+  const { data: saved, error } = await scopedVisit(attendance, appt).select("id").maybeSingle();
   if (error) throw new Error(error.message);
   if (!saved) throw new Error("This booking changed. Refresh before recording attendance.");
   // The consult is over — no unsent reminders should survive.
@@ -790,7 +823,7 @@ export async function disqualifyAppointment(
   const appt = await loadAppointment(appointmentId);
 
   const db = await admin();
-  const { error } = await db
+  const change = db
     .from("firm_appointments")
     .update({
       outcome: "disqualified",
@@ -799,7 +832,9 @@ export async function disqualifyAppointment(
       disqualified_by: caller.userId,
     })
     .eq("id", appointmentId);
+  const { data: changed, error } = await scopedVisit(change, appt).select("id").maybeSingle();
   if (error) throw new Error(error.message);
+  if (!changed) throw new Error("Booking changed. Refresh before disqualifying.");
 
   // Verify the write actually landed before touching money.
   const check = await loadAppointment(appointmentId);

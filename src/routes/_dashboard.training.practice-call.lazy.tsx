@@ -3,9 +3,9 @@ import { useEffect, useState } from "react";
 import { ConversationProvider } from "@elevenlabs/react";
 import { SalesCallPortal } from "@/components/SalesCallPortal";
 import { ArrowLeft } from "lucide-react";
-import { supabase } from "@/integrations/supabase/client";
+import { useServerFn } from "@tanstack/react-start";
 import { QuizLockedNotice } from "./_dashboard.training.knowledge-quiz";
-import { loadIsAdmin } from "@/lib/training-modules";
+import { checkPracticeAccess } from "@/lib/practice-recordings.functions";
 
 export const Route = createLazyFileRoute("/_dashboard/training/practice-call")({
   component: PracticeCallPageWrapper,
@@ -15,26 +15,15 @@ function PracticeCallPageWrapper() {
   const navigate = useNavigate();
   const [status, setStatus] = useState<"loading" | "locked" | "unlocked">("loading");
 
+  const checkAccess = useServerFn(checkPracticeAccess);
   useEffect(() => {
-    (async () => {
-      const { data: userData } = await supabase.auth.getUser();
-      const uid = userData.user?.id;
-      if (!uid) {
-        setStatus("locked");
-        return;
-      }
-      const [{ data }, isAdmin] = await Promise.all([
-        supabase
-          .from("rep_quiz_progress")
-          .select("passed")
-          .eq("user_id", uid)
-          .maybeSingle(),
-        loadIsAdmin(),
-      ]);
-      setStatus(isAdmin || data?.passed ? "unlocked" : "locked");
-    })();
-  }, []);
-
+    let active = true;
+    void checkAccess().then(
+      ({ allowed }) => { if (active) setStatus(allowed ? "unlocked" : "locked"); },
+      () => { if (active) setStatus("locked"); },
+    );
+    return () => { active = false; };
+  }, [checkAccess]);
 
   return (
     <div className="h-full flex flex-col">

@@ -1,16 +1,10 @@
 import { createServerFn } from "@tanstack/react-start";
-import { createClient } from "@supabase/supabase-js";
+import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { bookingActor } from "./booking-access.server";
 
-// Logs every send (payment link or contract) so it can be resent later
-// from the Sent Links page. Uses service role to bypass RLS for trusted writes.
-
-function getAdminClient() {
-  const url = process.env.SUPABASE_URL!;
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY!;
-  return createClient(url, key);
-}
-
+// Sent Links is an admin ledger. Keep database permissions in force, even on server calls.
 export const recordSentLink = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
   .inputValidator(
     (data: {
       kind: "payment_link" | "contract";
@@ -28,8 +22,8 @@ export const recordSentLink = createServerFn({ method: "POST" })
       sendMethod: "email" | "sms" | "both";
     }) => data
   )
-  .handler(async ({ data }) => {
-    const supabase = getAdminClient();
+  .handler(async ({ data, context: { supabase } }) => {
+    if ((await bookingActor(supabase)).role !== "admin") throw new Error("Admin access required");
     const { data: row, error } = await supabase
       .from("sent_links")
       .insert({
@@ -47,7 +41,7 @@ export const recordSentLink = createServerFn({ method: "POST" })
         stripe_url: data.stripeUrl,
         send_method: data.sendMethod,
       })
-      .select()
+      .select("id")
       .single();
 
     if (error) {
@@ -58,34 +52,37 @@ export const recordSentLink = createServerFn({ method: "POST" })
   });
 
 export const updateSentLinkMethod = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
   .inputValidator((data: { id: string; method: "email" | "sms" | "both" }) => data)
-  .handler(async ({ data }) => {
-    const supabase = getAdminClient();
+  .handler(async ({ data, context: { supabase } }) => {
+    if ((await bookingActor(supabase)).role !== "admin") throw new Error("Admin access required");
     const { error } = await supabase
       .from("sent_links")
       .update({ send_method: data.method })
-      .eq("id", data.id);
+      .eq("id", data.id).select("id").single();
     if (error) return { success: false as const, error: error.message };
     return { success: true as const };
   });
 
 export const deleteSentLink = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
   .inputValidator((data: { id: string }) => data)
-  .handler(async ({ data }) => {
-    const supabase = getAdminClient();
-    const { error } = await supabase.from("sent_links").delete().eq("id", data.id);
+  .handler(async ({ data, context: { supabase } }) => {
+    if ((await bookingActor(supabase)).role !== "admin") throw new Error("Admin access required");
+    const { error } = await supabase.from("sent_links").delete().eq("id", data.id).select("id").single();
     if (error) return { success: false as const, error: error.message };
     return { success: true as const };
   });
 
 export const updateSentLinkNotes = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
   .inputValidator((data: { id: string; notes: string }) => data)
-  .handler(async ({ data }) => {
-    const supabase = getAdminClient();
+  .handler(async ({ data, context: { supabase } }) => {
+    if ((await bookingActor(supabase)).role !== "admin") throw new Error("Admin access required");
     const { error } = await supabase
       .from("sent_links")
       .update({ notes: data.notes })
-      .eq("id", data.id);
+      .eq("id", data.id).select("id").single();
     if (error) return { success: false as const, error: error.message };
     return { success: true as const };
   });

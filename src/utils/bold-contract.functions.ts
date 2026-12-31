@@ -1,19 +1,37 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { logError } from "./error-logger.functions";
-import { createClient } from "@supabase/supabase-js";
+import { z } from "zod";
+import { supabaseAdmin } from "@/integrations/supabase/client.server";
+import { bookingActor } from "./booking-access.server";
+import { resolveAllowedTabs } from "@/lib/tab-access";
+import { BOLD_STANDARD_FEE, BOLD_STANDARD_PACKS, boldTotals } from "@/lib/bold-contract-terms";
 
 const RESEND_API_KEY = process.env.RESEND_API_KEY ?? "";
 const DOCUSEAL_API_KEY = process.env.DOCUSEAL_API_KEY ?? "";
 const BOLD_TEMPLATE_ID = 3486637;
 const BOLD_BLUE = "#2020E8";
 
-function getAdminClient() {
-  const url = process.env.SUPABASE_URL || import.meta.env.VITE_SUPABASE_URL;
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!url || !key) throw new Error("Missing Supabase env vars for server");
-  return createClient(url, key);
-}
+const line = z.string().trim().min(1).max(250).regex(/^[^\u0000-\u001f<>]+$/);
+const whole = z.number().int().nonnegative().refine(Number.isSafeInteger);
+const contractInput = z.object({
+  clinicId: z.string().uuid(),
+  to: z.string().trim().email().max(254),
+  clinicName: line,
+  clinicAddress: z.string().trim().max(500).regex(/^[^\u0000-\u001f<>]*$/),
+  contactName: line,
+  packName: line,
+  shows: whole.refine(n => n > 0),
+  perShowFee: whole.refine(n => n > 0),
+  totalExGst: whole,
+  gstAmount: whole,
+  totalIncGst: whole,
+  agreementDate: z.string().regex(/^\d{1,2}\/\d{1,2}\/\d{4}$/).refine(value => {
+    const [day, month, year] = value.split("/").map(Number);
+    const date = new Date(Date.UTC(year, month - 1, day));
+    return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+  }),
+});
 
 function fmtDollar(n: number) {
   return "$" + Math.round(n).toLocaleString();
@@ -21,22 +39,50 @@ function fmtDollar(n: number) {
 
 export const sendBoldContractEmail = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator(
-    (data: {
-      to: string;
-      clinicName: string;
-      clinicAddress: string;
-      contactName: string;
-      packName: string;
-      shows: number;
-      perShowFee: number;
-      totalExGst: number;
-      gstAmount: number;
-      totalIncGst: number;
-      agreementDate: string;
-    }) => data
-  )
-  .handler(async ({ data }) => {
+  .inputValidator((input: z.input<typeof contractInput>) => contractInput.parse(input))
+  .handler(async ({ data, context }) => {
+    // No provider action (including the pre-signed side) until the current
+    // account, permissions, saved recipient and financial terms are checked.
+    const actor = await bookingActor(context.supabase);
+    if (!actor.id || (actor.role !== "admin" && actor.role !== "rep")) throw new Error("Forbidden");
+    const [account, profile] = await Promise.all([
+      supabaseAdmin.auth.admin.getUserById(context.userId),
+      supabaseAdmin.from("sales_reps").select("id,email,allowed_tabs")
+        .eq("id", actor.id).eq("role", actor.role).eq("is_active", true).maybeSingle(),
+    ]);
+    const user = account.data?.user;
+    const rep = profile.data;
+    if (account.error || profile.error || !user?.email || user.id !== context.userId || !user.email_confirmed_at
+      || user.is_anonymous || (user.banned_until && Date.parse(user.banned_until) > Date.now())
+      || !rep?.email || rep.id !== actor.id || rep.email.toLowerCase() !== user.email.toLowerCase()
+      || !resolveAllowedTabs(actor.role, rep.allowed_tabs).includes("clinics")) {
+      throw new Error("Forbidden");
+    }
+    const { data: clinic, error } = await context.supabase.from("clinics")
+      .select("id,clinic_name,owner_name,email,city,state").eq("id", data.clinicId).maybeSingle();
+    if (error || !clinic || clinic.id !== data.clinicId) throw new Error("Clinic unavailable");
+    const recipient = clinic.email?.trim();
+    if (!recipient || recipient.toLowerCase() !== data.to.toLowerCase()) {
+      return { success: false, error: "Check the saved clinic email and reopen the agreement." };
+    }
+    // Use the current saved destination, even for custom admin offers.
+    data.to = recipient;
+    if (actor.role !== "admin") {
+      const preset = BOLD_STANDARD_PACKS.find(pack => pack.name === data.packName);
+      if (!preset || data.shows !== preset.shows || data.perShowFee !== BOLD_STANDARD_FEE) {
+        return { success: false, error: "Only an admin can send custom terms." };
+      }
+      if (data.clinicName !== clinic.clinic_name.trim() || data.contactName !== clinic.owner_name?.trim()
+        || data.clinicAddress !== [clinic.city, clinic.state].filter(Boolean).join(", ").trim()) {
+        return { success: false, error: "Refresh the clinic and check the saved contact before sending." };
+      }
+    }
+    const totals = boldTotals(data.shows, data.perShowFee);
+    if (!Number.isSafeInteger(totals.totalIncGst) || data.totalExGst !== totals.totalExGst
+      || data.gstAmount !== totals.gstAmount || data.totalIncGst !== totals.totalIncGst) {
+      return { success: false, error: "The contract totals have changed. Please check the offer." };
+    }
+    if (!DOCUSEAL_API_KEY || !RESEND_API_KEY) return { success: false, error: "Contract delivery is unavailable." };
     try {
       // Step 1 — Create DocuSeal submission
       const docusealResponse = await fetch("https://api.docuseal.com/submissions", {
@@ -61,9 +107,9 @@ export const sendBoldContractEmail = createServerFn({ method: "POST" })
                 package_selected: data.packName,
                 num_shows: String(data.shows),
                 per_show_fee: fmtDollar(data.perShowFee),
-                total_fee: fmtDollar(data.totalExGst),
-                gst_amount: fmtDollar(data.gstAmount),
-                total_inc_gst: fmtDollar(data.totalIncGst),
+                total_fee: fmtDollar(totals.totalExGst),
+                gst_amount: fmtDollar(totals.gstAmount),
+                total_inc_gst: fmtDollar(totals.totalIncGst),
                 agency_date: data.agreementDate,
               },
             },
@@ -84,25 +130,25 @@ export const sendBoldContractEmail = createServerFn({ method: "POST" })
           email: data.to,
           clinicName: data.clinicName,
           packName: data.packName,
-          rawResponse: docusealResult,
+          status: docusealResponse.status,
         });
         return { success: false, error: "Failed to prepare contract" };
       }
 
       // Step 2 — Extract client signing URL
-      let signingUrl: string | null = null;
-      if (Array.isArray(docusealResult)) {
-        const clientSub = docusealResult.find((s: any) => s.role?.toLowerCase() === "client");
-        if (clientSub?.slug) signingUrl = `https://docuseal.com/s/${clientSub.slug}`;
-      } else if (docusealResult?.submitters) {
-        const clientSub = docusealResult.submitters.find((s: any) => s.role?.toLowerCase() === "client");
-        if (clientSub?.slug) signingUrl = `https://docuseal.com/s/${clientSub.slug}`;
-      }
+      const submitters = Array.isArray(docusealResult) ? docusealResult : docusealResult?.submitters;
+      const clients = Array.isArray(submitters)
+        ? submitters.filter((s: { role?: string }) => s.role?.toLowerCase() === "client")
+        : [];
+      const client = clients.length === 1 ? clients[0] : null;
+      const signingUrl = client?.slug && (!client.email || client.email.toLowerCase() === recipient.toLowerCase())
+        ? "https://docuseal.com/s/" + encodeURIComponent(client.slug)
+        : null;
       if (!signingUrl) {
         await logError("sendBoldContractEmail", "Could not extract signing URL", {
           email: data.to,
           clinicName: data.clinicName,
-          rawResponse: docusealResult,
+          status: docusealResponse.status,
         });
         return { success: false, error: "Could not get signing link — please try again." };
       }
@@ -166,15 +212,14 @@ export const sendBoldContractEmail = createServerFn({ method: "POST" })
           email: data.to,
           clinicName: data.clinicName,
           packName: data.packName,
-          rawResponse: resendResult,
+          status: response.status,
         });
         return { success: false, error: resendResult.message || "Failed to send email" };
       }
 
       // Log successful contract send
       try {
-        const admin = getAdminClient();
-        await admin.from("contract_logs").insert({
+        const { error: logError } = await supabaseAdmin.from("contract_logs").insert({
           clinic_name: data.clinicName,
           contact_name: data.contactName,
           email: data.to,
@@ -182,6 +227,7 @@ export const sendBoldContractEmail = createServerFn({ method: "POST" })
           status: "sent",
           source: "bold_patients",
         });
+        if (logError) throw logError;
       } catch (logErr) {
         console.error("Failed to log Bold contract:", logErr);
       }

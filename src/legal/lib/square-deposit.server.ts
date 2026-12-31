@@ -347,6 +347,24 @@ export async function refundSquarePayment(args: {
     amount_money: { amount: args.amountCents, currency: "AUD" },
     ...(args.reason ? { reason: args.reason.slice(0, 192) } : {}),
   });
-  const refund = (json["refund"] ?? {}) as { id?: string; status?: string };
-  return { refundId: refund.id ?? null, status: String(refund.status ?? "UNKNOWN") };
+  const refund = json["refund"] as {
+    id?: string;
+    status?: string;
+    payment_id?: string;
+    location_id?: string;
+    amount_money?: { amount?: number; currency?: string };
+  } | undefined;
+  // The provider can already have moved money. A contradictory or incomplete
+  // receipt must stay in processing for staff to reconcile without resending.
+  const errors = json["errors"];
+  if (
+    (errors != null && (!Array.isArray(errors) || errors.length > 0)) ||
+    !refund || typeof refund.id !== "string" || !refund.id || /\s/.test(refund.id) ||
+    typeof refund.status !== "string" || refund.payment_id !== args.paymentId ||
+    (refund.location_id !== undefined && refund.location_id !== payment.location_id) ||
+    refund.amount_money?.amount !== args.amountCents || refund.amount_money.currency !== "AUD"
+  ) {
+    throw new Error("Verify the Square refund receipt against the original payment. Do not retry.");
+  }
+  return { refundId: refund.id, status: refund.status };
 }

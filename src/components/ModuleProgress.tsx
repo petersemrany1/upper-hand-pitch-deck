@@ -6,6 +6,7 @@ import {
   markModuleComplete,
   nextModule,
   previousModule,
+  unlockedSlugs,
   TRAINING_MODULES,
   type ModuleSlug,
 } from "@/lib/training-modules";
@@ -31,10 +32,7 @@ export function ModuleGate({ slug, children }: Props) {
   useEffect(() => {
     (async () => {
       const status = await loadModuleStatus();
-      if (status.isAdmin) return setState("unlocked");
-      const prev = previousModule(slug);
-      if (!prev || status.completed[prev.slug]) setState("unlocked");
-      else setState("locked");
+      setState(unlockedSlugs(status).has(slug) ? "unlocked" : "locked");
     })();
   }, [slug]);
 

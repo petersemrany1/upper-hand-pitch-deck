@@ -1,3 +1,4 @@
+import { MmsAttachment } from "@/components/MmsAttachment";
 import { BookingPassButton } from "@/components/BookingPassButton";
 import { PersonalPhoneLineBadge } from "@/components/PersonalPhoneLineBadge";
 import { patientRescheduleNotice } from "@/lib/booking-confirmation-sms";
@@ -58,7 +59,7 @@ import { Calendar } from "@/components/ui/calendar";
 import { ChargeCardOverPhoneModal } from "@/components/ChargeCardOverPhoneModal";
 import { openMessenger, setMessengerThread } from "@/hooks/useMessenger";
 import { useConversation } from "@elevenlabs/react";
-import { savePracticeCallRecording, enqueuePracticeCallSave } from "@/lib/practice-recordings.functions";
+import { savePracticeCallRecording, enqueuePracticeCallSave, issuePracticeCallToken } from "@/lib/practice-recordings.functions";
 import { useCurrentRepId } from "@/hooks/useCurrentRepId";
 import NorwoodPricingCalculator from "@/components/NorwoodPricingCalculator";
 import { GRO_SYDNEY_SELLING_POINTS, isGroSydney } from "@/lib/gro-sydney";
@@ -70,7 +71,6 @@ import { addPreviewAppointment, fetchClinicSchedule, loadApprovalSchedule } from
 import { futureScheduleSlots } from "@/lib/clinic-schedule";
 import { ConnectedScheduleSlotPicker } from "./ConnectedScheduleSlotPicker";
 
-const PRACTICE_AGENT_ID = "agent_1301kt5fgx3ye9krpyc25900fy60";
 
 
 type Lead = {
@@ -3794,7 +3794,7 @@ function BookingStep({ lead, discoveryNotes, onBooked, onDepositPaid, onBookedSa
   };
   const [booked, setBooked] = useState(false);
   const [bookedData, setBookedData] = useState<{ date: string; time: string; clinicName: string; doctorName: string } | null>(null);
-  const [savedAppointment, setSavedAppointment] = useState<{ clinic_id: string; doctor_id: string | null; doctor_name: string | null } | null>(null);
+  const [savedAppointment, setSavedAppointment] = useState<{ id: string | null; clinic_id: string; doctor_id: string | null; doctor_name: string | null } | null>(null);
   const [sendingHandover, setSendingHandover] = useState(false);
   const [sendingDeposit, setSendingDeposit] = useState(false);
   const [handoverSent, setHandoverSent] = useState(false);
@@ -4246,7 +4246,7 @@ function BookingStep({ lead, discoveryNotes, onBooked, onDepositPaid, onBookedSa
     let cancelled = false;
     void supabase
       .from("clinic_appointments")
-      .select("clinic_id, doctor_id, doctor_name")
+      .select("id, clinic_id, doctor_id, doctor_name")
       .eq("lead_id", lead.id)
       .order("created_at", { ascending: false })
       .limit(1)
@@ -4394,7 +4394,7 @@ function BookingStep({ lead, discoveryNotes, onBooked, onDepositPaid, onBookedSa
       }
       const clinicName = selectedClinic.clinic_name;
       const doctorName = r.booking.doctorName;
-      setSavedAppointment({ clinic_id: r.booking.clinicId, doctor_id: r.booking.doctorId, doctor_name: doctorName });
+      setSavedAppointment({ id: r.booking.id, clinic_id: r.booking.clinicId, doctor_id: r.booking.doctorId, doctor_name: doctorName });
       setBookedData({ date: form.date, time: form.time, clinicName, doctorName });
       setBooked(true);
       // Status is promoted atomically inside saveBooking (promoteStatus: true)
@@ -4849,20 +4849,19 @@ function BookingStep({ lead, discoveryNotes, onBooked, onDepositPaid, onBookedSa
 
     const handleResetBooking = async () => {
       setResetting(true);
-      const r = await clearBooking({ data: { leadId: lead.id } });
-      if (!r.success) {
-        setResetting(false);
-        toast.error(`Reset failed: ${r.error}`);
-        return;
-      }
       try {
-        await supabase
-          .from("appointment_reminders")
-          .update({ status: "cancelled" })
-          .eq("lead_id", lead.id)
-          .eq("status", "confirmed");
-        await supabase.from("clinic_appointments").delete().eq("lead_id", lead.id);
-      } catch (e) { console.error("[appointment_reminders] cancel failed", e); }
+        const r = await clearBooking({ data: {
+          action: "reset", leadId: lead.id, appointmentId: savedAppointment?.id ?? null,
+          reminderId: null, date: bookedData.date, time: bookedData.time,
+        } });
+        if (!r.success) { toast.error(r.error); return; }
+      } catch {
+        toast.error("Could not reset this booking. Refresh and try again.");
+        return;
+      } finally {
+        setResetting(false);
+      }
+      setSavedAppointment(null);
       // Mutate the lead prop so the restore-effect doesn't re-trigger when
       // the rep navigates away and comes back to this lead.
       (lead as { booking_date: string | null }).booking_date = null;
@@ -4880,7 +4879,6 @@ function BookingStep({ lead, discoveryNotes, onBooked, onDepositPaid, onBookedSa
       lastCondensedKeyRef.current = "";
 
       setShowResetConfirm(false);
-      setResetting(false);
       toast.success("Booking permanently cleared — fresh slate");
     };
 
@@ -6997,8 +6995,9 @@ function RightPanel({
     setPracticeConnecting(true);
     try {
       await navigator.mediaDevices.getUserMedia({ audio: true });
+      const { token } = await issuePracticeCallToken();
       const convId = await practiceConversation.startSession({
-        agentId: PRACTICE_AGENT_ID,
+        conversationToken: token,
         connectionType: "webrtc",
       });
       if (typeof convId === "string") practiceConvIdRef.current = convId;
@@ -8748,7 +8747,7 @@ function RightPanel({
                       {messageItem(m).title} · {formatSydney(m.sent_at ?? m.created_at)}
                     </div>
                     {m.body}
-                    {mediaUrls(m.media_urls).map((url,i) => <a key={url} href={url} target="_blank" rel="noopener noreferrer" className="block underline">View attachment {i+1}</a>)}
+                    {mediaUrls(m.media_urls).map((url,i) => <MmsAttachment key={url} url={url}>{(src) => <a href={src} target="_blank" rel="noopener noreferrer" className="block underline">View attachment {i+1}</a>}</MmsAttachment>)}
                   </div>
                 ))}
               </div>

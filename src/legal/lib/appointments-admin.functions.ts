@@ -18,12 +18,12 @@ export const markRefundedFn = createServerFn({ method: "POST" })
       .parse(data),
   )
   .handler(async ({ data, context }) => {
-    const { data: isAdmin } = await context.supabase.rpc("is_admin_user");
-    if (isAdmin !== true) throw new Error("Admins only");
+    const { data: isAdmin, error: authError } = await context.supabase.rpc("is_admin_user");
+    if (authError || isAdmin !== true) throw new Error("Admins only");
     const { supabaseAdmin } = await import("@/legal/integrations/supabase/client.server");
     const { data: appt, error: readErr } = await supabaseAdmin
       .from("firm_appointments")
-      .select("id, notes, refund_status, stripe_refund_id")
+      .select("id, firm_id, lead_id, updated_at, notes, refund_status, stripe_refund_id")
       .eq("id", data.appointmentId)
       .maybeSingle();
     if (readErr) throw new Error(readErr.message);
@@ -39,7 +39,7 @@ export const markRefundedFn = createServerFn({ method: "POST" })
       timeStyle: "short",
     });
     const line = `[${stamp}] Refund marked done manually${data.reference ? ` — ${data.reference}` : ""} (was: ${appt.refund_status ?? "none"})`;
-    const { data: written, error } = await supabaseAdmin
+    let confirmation = supabaseAdmin
       .from("firm_appointments")
       .update({
         refund_status: "refunded",
@@ -47,9 +47,13 @@ export const markRefundedFn = createServerFn({ method: "POST" })
         notes: appt.notes ? `${appt.notes}\n${line}` : line,
       })
       .eq("id", data.appointmentId)
-      .eq("refund_status", appt.refund_status)
-      .select("id")
-      .maybeSingle();
+      .eq("refund_status", appt.refund_status);
+    // A new payment response, note or booking owner invalidates this confirmation.
+    confirmation = appt.firm_id ? confirmation.eq("firm_id", appt.firm_id) : confirmation.is("firm_id", null);
+    confirmation = appt.lead_id ? confirmation.eq("lead_id", appt.lead_id) : confirmation.is("lead_id", null);
+    confirmation = confirmation.eq("updated_at", appt.updated_at);
+    confirmation = appt.stripe_refund_id ? confirmation.eq("stripe_refund_id", appt.stripe_refund_id) : confirmation.is("stripe_refund_id", null);
+    const { data: written, error } = await confirmation.select("id").maybeSingle();
     if (error) throw new Error(error.message);
     if (!written) throw new Error("Refund changed. Refresh before confirming.");
     return { ok: true };

@@ -23,17 +23,8 @@ export type ModuleStatus = {
 };
 
 export async function loadIsAdmin(): Promise<boolean> {
-  const { data: userData } = await supabase.auth.getUser();
-  const user = userData.user;
-  if (!user) return false;
-  const email = user.email ?? "";
-  const { data } = await supabase
-    .from("sales_reps")
-    .select("role")
-    .or(`id.eq.${user.id},email.eq.${email}`)
-    .limit(1)
-    .maybeSingle();
-  return (data as any)?.role === "admin";
+  const { data, error } = await supabase.rpc("training_staff_role" as never);
+  return !error && data === "admin";
 }
 
 export async function loadModuleStatus(): Promise<ModuleStatus> {
@@ -57,9 +48,9 @@ export async function loadModuleStatus(): Promise<ModuleStatus> {
 
   const completed: Record<string, boolean> = {};
   for (const row of progress ?? []) {
-    if ((row as any).module_complete) completed[(row as any).module_slug] = true;
+    if (row.module_complete && row.module_slug !== "knowledge-quiz") completed[row.module_slug] = true;
   }
-  // Quiz passing = knowledge-quiz module complete (in addition to any row that exists).
+  // The server grade is authoritative, including for older module records.
   if (quiz?.passed) completed["knowledge-quiz"] = true;
   return { completed, quizPassed: !!quiz?.passed, isAdmin };
 }
@@ -101,6 +92,7 @@ export function nextModule(slug: ModuleSlug) {
 }
 
 export async function markModuleComplete(slug: ModuleSlug): Promise<boolean> {
+  if (slug === "knowledge-quiz") return (await loadModuleStatus()).quizPassed;
   const { data: userData } = await supabase.auth.getUser();
   const uid = userData.user?.id;
   if (!uid) return false;

@@ -12,7 +12,7 @@ import { contentFacts, MIN_PRACTICE_CALL_S } from "./content-facts";
 import { MODULE_VIDEOS, isVideoModule } from "./media";
 import { blockingModule, type ModuleSlug, type ModuleStatus } from "./registry";
 import { DRILL_CARDS, SALES_BEATS } from "./sales-framework";
-import { READ_ALONG_SECTIONS } from "./read-along";
+import { READ_ALONG_SECTIONS, READ_ALONG_INTRO, CONTENT_CURRENT_AS_AT } from "./read-along";
 
 export type StateUpdate =
   | {
@@ -64,6 +64,12 @@ export async function loadProgress(userId: string) {
   return { rows, status };
 }
 
+export async function getReadAlongLesson(userId: string) {
+  const { status } = await loadProgress(userId);
+  assertUnlocked(status, "read-along");
+  return { sections: READ_ALONG_SECTIONS, intro: READ_ALONG_INTRO, asAt: CONTENT_CURRENT_AS_AT };
+}
+
 export function assertUnlocked(status: ModuleStatus, slug: ModuleSlug) {
   const blocker = blockingModule(status, slug);
   if (blocker) throw new Error(`This module is locked — finish ${blocker.title} first.`);
@@ -83,7 +89,7 @@ export async function completeModule(userId: string, slug: ModuleSlug) {
   if (!status.isAdmin) {
     assertUnlocked(status, slug);
     const row = rows.find((r) => r.module_slug === slug);
-    const problem = evidenceProblem(slug, parseState(row?.state), contentFacts(), {
+    const problem = evidenceProblem(slug, parseState(row?.state), contentFacts(READ_ALONG_SECTIONS.length), {
       quizPassed: status.quizPassed,
       longestPracticeCallS: slug === "ai" ? await longestPracticeCallS(userId) : null,
       minPracticeCallS: MIN_PRACTICE_CALL_S,

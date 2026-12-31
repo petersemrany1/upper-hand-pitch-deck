@@ -12,6 +12,8 @@ import {
 } from "lucide-react";
 import { sendPaymentLinkSMS } from "@/utils/twilio.functions";
 import { sendBoldContractEmail } from "@/utils/bold-contract.functions";
+import { useAuth } from "@/hooks/useAuth";
+import { BOLD_STANDARD_FEE, BOLD_STANDARD_PACKS, boldTotals } from "@/lib/bold-contract-terms";
 import { useServerFn } from "@tanstack/react-start";
 import { useCompactCrm } from "@/hooks/use-compact-crm";
 import "@/components/business/crm-mobile.css";
@@ -360,41 +362,45 @@ function ClinicsPage() {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Bold Patients contract modal
+  const { ready: staffReady, userType, allowedTabs } = useAuth();
+  const canCustomise = staffReady && userType === "admin";
+  const canSendAgreement = canCustomise || (staffReady && userType === "rep" && allowedTabs.includes("clinics"));
   const [showBoldModal, setShowBoldModal] = useState(false);
   const [boldClinicName, setBoldClinicName] = useState("");
   const [boldClinicAddress, setBoldClinicAddress] = useState("");
   const [boldDate, setBoldDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [boldPackName, setBoldPackName] = useState("");
   const [boldShows, setBoldShows] = useState("");
-  const [boldPerShowFee, setBoldPerShowFee] = useState("800");
+  const [boldPerShowFee, setBoldPerShowFee] = useState(String(BOLD_STANDARD_FEE));
   const [boldClientName, setBoldClientName] = useState("");
   const [boldClientEmail, setBoldClientEmail] = useState("");
   const [boldSending, setBoldSending] = useState(false);
   const [boldStatus, setBoldStatus] = useState<{ type: "success" | "error"; message: string } | null>(null);
   const sendBoldContractFn = useServerFn(sendBoldContractEmail);
 
-  const boldShowsNum = parseInt(boldShows.replace(/[^0-9]/g, "")) || 0;
-  const boldPerShowFeeNum = parseInt(boldPerShowFee.replace(/[^0-9]/g, "")) || 0;
-  const boldTotalExGst = boldShowsNum * boldPerShowFeeNum;
-  const boldGstAmount = Math.round(boldTotalExGst * 0.1);
-  const boldTotalIncGst = boldTotalExGst + boldGstAmount;
+  const boldShowsNum = Number(boldShows);
+  const boldPerShowFeeNum = Number(boldPerShowFee);
+  const { totalExGst: boldTotalExGst, gstAmount: boldGstAmount, totalIncGst: boldTotalIncGst } =
+    boldTotals(boldShowsNum, boldPerShowFeeNum);
   const boldValid =
+    canSendAgreement && boldDate &&
     boldClinicName.trim() &&
     boldPackName.trim() &&
-    boldShowsNum > 0 &&
-    boldPerShowFeeNum > 0 &&
+    Number.isSafeInteger(boldShowsNum) && boldShowsNum > 0 &&
+    Number.isSafeInteger(boldPerShowFeeNum) && boldPerShowFeeNum > 0 &&
+    Number.isSafeInteger(boldTotalIncGst) &&
     boldClientName.trim() &&
     /^\S+@\S+\.\S+$/.test(boldClientEmail.trim());
 
   const openBoldModal = () => {
-    if (!selectedClinic) return;
+    if (!selectedClinic || !canSendAgreement) return;
     setBoldClinicName(selectedClinic.clinic_name || "");
     const addr = [selectedClinic.city, selectedClinic.state].filter(Boolean).join(", ");
     setBoldClinicAddress(addr);
     setBoldDate(new Date().toISOString().slice(0, 10));
     setBoldPackName("");
     setBoldShows("");
-    setBoldPerShowFee("800");
+    setBoldPerShowFee(String(BOLD_STANDARD_FEE));
     setBoldClientName(selectedClinic.owner_name || "");
     setBoldClientEmail(selectedClinic.email || "");
     setBoldStatus(null);
@@ -402,13 +408,14 @@ function ClinicsPage() {
   };
 
   const handleSendBoldContract = async () => {
-    if (!boldValid || !selectedClinic) return;
+    if (!boldValid || !selectedClinic || boldSending) return;
     setBoldSending(true);
     setBoldStatus(null);
     try {
       const agreementDate = new Date(boldDate + "T00:00:00").toLocaleDateString("en-AU");
       const result = await sendBoldContractFn({
         data: {
+          clinicId: selectedClinic.id,
           to: boldClientEmail.trim(),
           clinicName: boldClinicName.trim(),
           clinicAddress: boldClinicAddress.trim(),
@@ -1871,13 +1878,15 @@ function ClinicsPage() {
                 <Button onClick={openLogModal} className="w-full border-0 text-xs font-semibold" style={{ background: "#f4522d", color: "#111111" }}>
                   <MessageSquare className="w-3.5 h-3.5 mr-1.5" /> Log Activity
                 </Button>
-                <Button
-                  onClick={openBoldModal}
-                  className="w-full border-0 text-xs font-semibold mt-2"
-                  style={{ background: "#f4522d", color: "#111111" }}
-                >
-                  <Send className="w-3.5 h-3.5 mr-1.5" /> Send Bold Contract
-                </Button>
+                {canSendAgreement && (
+                  <Button
+                    onClick={openBoldModal}
+                    className="w-full border-0 text-xs font-semibold mt-2"
+                    style={{ background: "#f4522d", color: "#111111" }}
+                  >
+                    <Send className="w-3.5 h-3.5 mr-1.5" /> Send Bold Contract
+                  </Button>
+                )}
               </div>
 
               {/* ===== LATEST SMS ===== */}
@@ -2009,7 +2018,7 @@ function ClinicsPage() {
       )}
 
       {/* Bold Patients Contract Modal */}
-      {showBoldModal && (
+      {showBoldModal && canSendAgreement && (
         <div className="fixed inset-0 z-[60] flex items-center justify-center" onClick={() => !boldSending && setShowBoldModal(false)}>
           <div className="absolute inset-0 bg-black/70" />
           <div className="relative rounded-lg p-5 w-full max-w-md mx-3 max-h-[90vh] overflow-y-auto" style={{ background: "#ffffff", border: "1px solid #ebebeb" }} onClick={(e) => e.stopPropagation()}>
@@ -2022,11 +2031,11 @@ function ClinicsPage() {
             <div className="space-y-3">
               <div>
                 <label className="text-[10px] uppercase font-semibold block mb-1" style={{ color: "#111111", letterSpacing: "0.1em" }}>Clinic Name</label>
-                <Input value={boldClinicName} onChange={(e) => setBoldClinicName(e.target.value)} className="border-0 text-xs h-8" style={{ background: "#f9f9f9", color: "#111111" }} />
+                <Input readOnly={!canCustomise} value={boldClinicName} onChange={(e) => setBoldClinicName(e.target.value)} className="border-0 text-xs h-8" style={{ background: "#f9f9f9", color: "#111111" }} />
               </div>
               <div>
                 <label className="text-[10px] uppercase font-semibold block mb-1" style={{ color: "#111111", letterSpacing: "0.1em" }}>Clinic Address</label>
-                <Input value={boldClinicAddress} onChange={(e) => setBoldClinicAddress(e.target.value)} className="border-0 text-xs h-8" style={{ background: "#f9f9f9", color: "#111111" }} />
+                <Input readOnly={!canCustomise} value={boldClinicAddress} onChange={(e) => setBoldClinicAddress(e.target.value)} className="border-0 text-xs h-8" style={{ background: "#f9f9f9", color: "#111111" }} />
               </div>
               <div>
                 <label className="text-[10px] uppercase font-semibold block mb-1" style={{ color: "#111111", letterSpacing: "0.1em" }}>Date</label>
@@ -2034,16 +2043,28 @@ function ClinicsPage() {
               </div>
               <div>
                 <label className="text-[10px] uppercase font-semibold block mb-1" style={{ color: "#111111", letterSpacing: "0.1em" }}>Pack Name</label>
-                <Input value={boldPackName} onChange={(e) => setBoldPackName(e.target.value)} placeholder="e.g. Custom 5 Pack" className="border-0 text-xs h-8" style={{ background: "#f9f9f9", color: "#111111" }} />
+                {canCustomise ? (
+                  <Input value={boldPackName} onChange={(e) => setBoldPackName(e.target.value)} placeholder="e.g. Custom 5 Pack" className="border-0 text-xs h-8" style={{ background: "#f9f9f9", color: "#111111" }} />
+                ) : (
+                  <select aria-label="Pack name" value={boldPackName} className="w-full rounded-md bg-gray-50 px-2 text-xs h-8"
+                    onChange={e => {
+                      const selected = BOLD_STANDARD_PACKS.find(pack => pack.name === e.target.value);
+                      setBoldPackName(selected?.name ?? "");
+                      setBoldShows(selected ? String(selected.shows) : "");
+                    }}>
+                    <option value="">Select a pack</option>
+                    {BOLD_STANDARD_PACKS.map(pack => <option key={pack.name} value={pack.name}>{pack.name} · {pack.shows} shows</option>)}
+                  </select>
+                )}
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <div>
                   <label className="text-[10px] uppercase font-semibold block mb-1" style={{ color: "#111111", letterSpacing: "0.1em" }}>Number of Shows</label>
-                  <Input type="number" min="0" value={boldShows} onChange={(e) => setBoldShows(e.target.value)} className="border-0 text-xs h-8" style={{ background: "#f9f9f9", color: "#111111" }} />
+                  <Input type="number" min="1" step="1" readOnly={!canCustomise} value={boldShows} onChange={(e) => setBoldShows(e.target.value)} className="border-0 text-xs h-8" style={{ background: "#f9f9f9", color: "#111111" }} />
                 </div>
                 <div>
                   <label className="text-[10px] uppercase font-semibold block mb-1" style={{ color: "#111111", letterSpacing: "0.1em" }}>Per Show Fee ($)</label>
-                  <Input type="number" min="0" value={boldPerShowFee} onChange={(e) => setBoldPerShowFee(e.target.value)} className="border-0 text-xs h-8" style={{ background: "#f9f9f9", color: "#111111" }} />
+                  <Input type="number" min="1" step="1" readOnly={!canCustomise} value={boldPerShowFee} onChange={(e) => setBoldPerShowFee(e.target.value)} className="border-0 text-xs h-8" style={{ background: "#f9f9f9", color: "#111111" }} />
                 </div>
               </div>
 
@@ -2064,13 +2085,17 @@ function ClinicsPage() {
 
               <div>
                 <label className="text-[10px] uppercase font-semibold block mb-1" style={{ color: "#111111", letterSpacing: "0.1em" }}>Client Name</label>
-                <Input value={boldClientName} onChange={(e) => setBoldClientName(e.target.value)} className="border-0 text-xs h-8" style={{ background: "#f9f9f9", color: "#111111" }} />
+                <Input readOnly={!canCustomise} value={boldClientName} onChange={(e) => setBoldClientName(e.target.value)} className="border-0 text-xs h-8" style={{ background: "#f9f9f9", color: "#111111" }} />
               </div>
               <div>
                 <label className="text-[10px] uppercase font-semibold block mb-1" style={{ color: "#111111", letterSpacing: "0.1em" }}>Client Email</label>
-                <Input type="email" value={boldClientEmail} onChange={(e) => setBoldClientEmail(e.target.value)} className="border-0 text-xs h-8" style={{ background: "#f9f9f9", color: "#111111" }} />
+                <Input type="email" readOnly value={boldClientEmail} className="border-0 text-xs h-8" style={{ background: "#f9f9f9", color: "#111111" }} />
               </div>
 
+              <p className="text-xs text-gray-700">
+                Update the clinic first to change the recipient email.
+                {!canCustomise && " Ask an admin for a custom offer."}
+              </p>
               {boldStatus && (
                 <div
                   className="rounded-md px-3 py-2 text-[11px] font-medium"

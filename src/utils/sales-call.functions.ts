@@ -1,7 +1,7 @@
 import { mapChunks, readAllPages } from "@/lib/parallel-reads";
-import { ALL_TAB_KEYS, changeHairTab, type TabKey } from "@/lib/tab-access";
+import { ALL_TAB_KEYS, changeHairTab, resolveAllowedTabs, type TabKey } from "@/lib/tab-access";
 import { getUserSmsSender, ensureSmsConversation } from "./sms-sender.server";
-import { saveSalesOutcome, stampLatestCallOutcome } from "./sales-outcome.server";
+import { saveSalesOutcome, stampLatestCallOutcome, updateSalesLead } from "./sales-outcome.server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { salesCallCounts, dashboardMetrics, conversionPercent, isRankedRep } from "@/lib/leaderboard-metrics";
 import { addDays, periodDates, sydneyMidnight } from "@/lib/reporting-period";
@@ -20,20 +20,49 @@ import { dateInBookingWindow, trialBookingWindow } from "@/lib/clinic-booking-wi
 import { CALENDAR_APPROVAL_ONLY } from "@/lib/calendar-release";
 import { futureScheduleSlots, type ClinicSchedule } from "@/lib/clinic-schedule";
 
-// Gate helper: ensures the calling user is an admin in sales_reps.
-// Uses email matching (case-insensitive).
-async function assertAdmin(userId: string): Promise<string> {
-  const { data: u, error } = await supabaseAdmin.auth.admin.getUserById(userId);
-  if (error || !u?.user?.email) throw new Error("Could not verify caller");
-  const email = u.user.email;
-  const { data: rep } = await supabaseAdmin
-    .from("sales_reps")
-    .select("role")
-    .eq("is_active", true)
-    .ilike("email", email)
-    .maybeSingle();
-  if (rep?.role !== "admin") throw new Error("Forbidden: admin only");
-  return email;
+type SalesContext = { userId: string; supabase: typeof supabaseAdmin };
+
+// Bind the active, non-clinic staff identity from the caller's session to
+// the current confirmed account. Reject stale email/role changes and locks.
+async function salesStaff(context: SalesContext, tabs: TabKey[] = [], leadBooking?: string) {
+  const actor = leadBooking
+    ? await assertExistingBookingAccess(context.supabase, supabaseAdmin, leadBooking)
+    : await bookingActor(context.supabase);
+  if (!actor.id || (actor.role !== "admin" && actor.role !== "rep")) throw new Error("Sales access required");
+  const [account, profile] = await Promise.all([
+    supabaseAdmin.auth.admin.getUserById(context.userId),
+    supabaseAdmin.from("sales_reps").select("id,role,email,name,first_name,allowed_tabs")
+      .eq("id", actor.id).eq("is_active", true).maybeSingle(),
+  ]);
+  const user = account.data?.user;
+  const rep = profile.data;
+  if (account.error || profile.error || !user?.email || user.id !== context.userId || !user.email_confirmed_at
+    || user.is_anonymous || (user.banned_until && Date.parse(user.banned_until) > Date.now())
+    || !rep?.email || rep.role !== actor.role || rep.email.toLowerCase() !== user.email.toLowerCase()) {
+    throw new Error("Could not verify caller");
+  }
+  const allowed = resolveAllowedTabs(actor.role, rep.allowed_tabs);
+  if (tabs.length && !tabs.some(tab => allowed.includes(tab))) throw new Error("Sales access required");
+  return { ...rep, email: user.email };
+}
+
+async function assertAdmin(context: SalesContext): Promise<string> {
+  const rep = await salesStaff(context);
+  if (rep.role !== "admin") throw new Error("Forbidden: admin only");
+  return rep.email;
+}
+
+// Unassigned enquiries are the shared pool. A booking additionally has
+// a frozen owner, which can differ from the current lead assignment.
+async function salesLead(context: SalesContext, leadId: string, tabs: TabKey[] = ["sales_portal"], checkBooking = false) {
+  if (!leadId) throw new Error("Lead required");
+  const actor = await salesStaff(context, tabs, checkBooking ? leadId : undefined);
+  const { data, error } = await context.supabase.from("meta_leads")
+    .select("id,rep_id").eq("id", leadId).maybeSingle();
+  if (error || !data || (actor.role !== "admin" && data.rep_id !== null && data.rep_id !== actor.id)) {
+    throw new Error("Lead unavailable");
+  }
+  return { actor, owner: data.rep_id };
 }
 
 const MMS_STATUS_CALLBACK_PATH = "/api/public/hooks/twilio-message-status";
@@ -60,14 +89,16 @@ function getMessageStatusCallbackUrl(): string | null {
 /* ───────────────────────── Distance Matrix ───────────────────────── */
 
 export const matchClinicsBySuburb = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
   .inputValidator((data: { suburb: string }) => ({ suburb: String(data.suburb ?? "").trim() }))
-  .handler(async ({ data }) => {
+  .handler(async ({ data, context }) => {
+    await salesStaff(context, ["sales_portal"]);
     if (!data.suburb) return { success: false as const, error: "Suburb required", clinics: [] };
 
     const apiKey = process.env.GOOGLE_MAPS_API_KEY;
     const { data: clinics, error } = await supabaseAdmin
       .from("clinics")
-      .select("id, clinic_name, address, city, state, doctor_name, phone, email")
+      .select("id, clinic_name, address, doctor_name")
       .order("clinic_name");
 
     if (error || !clinics) {
@@ -119,12 +150,17 @@ export const sendLeadMms = createServerFn({ method: "POST" }).middleware([requir
   .handler(async ({ data, context }) => {
     if (!data.leadId || !data.mediaUrl) return { success: false as const, error: "leadId and mediaUrl required" };
 
+    const { owner } = await salesLead(context, data.leadId);
+    const library = await mmsLibrary();
+    if (!library.success || !library.images.some(image => image.url === data.mediaUrl)) {
+      return { success: false as const, error: "Choose a photo from the message library" };
+    }
     const accountSid = process.env.TWILIO_ACCOUNT_SID;
     const authToken = process.env.TWILIO_AUTH_TOKEN;
     if (!accountSid || !authToken) return { success: false as const, error: "Twilio credentials not configured" };
 
-    const { data: lead } = await supabaseAdmin
-      .from("meta_leads").select("id, phone, first_name").eq("id", data.leadId).single();
+    const contact = context.supabase.from("meta_leads").select("phone").eq("id", data.leadId);
+    const { data: lead } = await (owner === null ? contact.is("rep_id", null) : contact.eq("rep_id", owner)).maybeSingle();
     if (!lead?.phone) return { success: false as const, error: "Lead has no phone" };
 
     const TWILIO_FROM = await getUserSmsSender(context.supabase, null, true);
@@ -174,7 +210,13 @@ export const sendLeadMms = createServerFn({ method: "POST" }).middleware([requir
 
 /* ───────────────────────── List MMS images ───────────────────────── */
 
-export const listMmsImages = createServerFn({ method: "GET" }).handler(async () => {
+export const listMmsImages = createServerFn({ method: "GET" }).middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await salesStaff(context, ["sales_portal"]);
+    return mmsLibrary();
+  });
+
+async function mmsLibrary() {
   const { data, error } = await supabaseAdmin.storage.from("mms-images").list("", { limit: 100 });
   if (error) return { success: false as const, error: error.message, images: [] };
   const images = (data ?? [])
@@ -184,7 +226,7 @@ export const listMmsImages = createServerFn({ method: "GET" }).handler(async () 
       return { name: f.name, url: pub.publicUrl };
     });
   return { success: true as const, images };
-});
+}
 
 /* ───────────────────────── AI Coach (Claude streaming) ───────────────────────── */
 
@@ -192,8 +234,10 @@ const COACH_SYSTEM = `You are an expert sales coach specialising in NEPQ (Neuro-
 
 // Server route handles streaming; this is a simple non-stream wrapper as fallback.
 export const analyseCallNotes = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
   .inputValidator((data: { notes: string }) => ({ notes: String(data.notes ?? "") }))
-  .handler(async ({ data }) => {
+  .handler(async ({ data, context }) => {
+    await salesStaff(context, ["sales_portal"]);
     const apiKey = process.env.ANTHROPIC_API_KEY;
     if (!apiKey) return { success: false as const, error: "ANTHROPIC_API_KEY not configured" };
     if (!data.notes.trim()) return { success: false as const, error: "Call notes are empty" };
@@ -222,8 +266,10 @@ export const analyseCallNotes = createServerFn({ method: "POST" })
 
 /* Generate amplification + audiobook pre-fill from discovery notes */
 export const discoveryToAmpAudio = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
   .inputValidator((data: { notes: string }) => ({ notes: String(data.notes ?? "") }))
-  .handler(async ({ data }) => {
+  .handler(async ({ data, context }) => {
+    await salesStaff(context, ["sales_portal"]);
     const apiKey = process.env.ANTHROPIC_API_KEY;
     if (!apiKey) return { success: false as const, error: "ANTHROPIC_API_KEY not configured" };
     if (!data.notes.trim()) return { success: false as const, error: "Discovery notes are empty" };
@@ -268,13 +314,14 @@ export const saveFinanceCheck = createServerFn({ method: "POST" })
   .inputValidator((data: { leadId: string; eligible: boolean; answers: Record<string, unknown> }) => ({
     leadId: String(data.leadId ?? ""), eligible: !!data.eligible, answers: data.answers ?? {},
   }))
-  .handler(async ({ data }) => {
+  .handler(async ({ data, context }) => {
     if (!data.leadId) return { success: false as const, error: "leadId required" };
-    const { error } = await supabaseAdmin.from("meta_leads").update({
+    const { owner } = await salesLead(context, data.leadId);
+    const { error } = await updateSalesLead(context.supabase, data.leadId, owner, {
       finance_eligible: data.eligible,
       finance_form_answers: data.answers as never,
       updated_at: new Date().toISOString(),
-    }).eq("id", data.leadId);
+    });
     if (error) return { success: false as const, error: error.message };
     return { success: true as const };
   });
@@ -297,7 +344,7 @@ export const saveBooking = createServerFn({ method: "POST" })
     promoteStatus: data.promoteStatus === true,
   }))
   .handler(async ({ data, context }) => {
-    const actor = await assertExistingBookingAccess(context.supabase, supabaseAdmin, data.leadId);
+    const { actor, owner } = await salesLead(context, data.leadId, ["sales_portal", "appointments"], true);
     if (actor.role !== "admin" || !data.repId) data.repId = actor.id;
     if (!data.leadId || !data.clinicId || !data.doctorId || !data.date || !data.time) {
       return { success: false as const, error: "Lead, clinic, consultation team member, date and time are required" };
@@ -366,17 +413,19 @@ export const saveBooking = createServerFn({ method: "POST" })
     // handover email is sent.
     let savedAppointmentId: string | null = null;
     if (data.clinicId) {
-      const { data: leadRow } = await supabaseAdmin
+      const { data: leadRow } = await context.supabase
         .from("meta_leads")
-        .select("first_name, last_name, phone, email, deposit_amount, stripe_payment_intent_id, square_payment_id")
+        .select("rep_id, first_name, last_name, phone, email, deposit_amount, stripe_payment_intent_id, square_payment_id")
         .eq("id", data.leadId)
         .maybeSingle();
+      if (!leadRow || leadRow.rep_id !== owner) throw new Error("Lead unavailable");
       const patientName = `${leadRow?.first_name ?? ""} ${leadRow?.last_name ?? ""}`.trim() || "Patient";
-      const { data: existing } = await supabaseAdmin
+      const { data: existing, error: existingErr } = await context.supabase
         .from("clinic_appointments")
         .select("id, deposit_amount, stripe_payment_intent_id, square_payment_id")
         .eq("lead_id", data.leadId)
         .limit(1);
+      if (existingErr) throw new Error("Could not check existing booking");
       const nowIso = new Date().toISOString();
       const payload: any = {
         clinic_id: data.clinicId,
@@ -411,10 +460,11 @@ export const saveBooking = createServerFn({ method: "POST" })
         }
         if (existing[0].deposit_amount != null) delete payload.deposit_amount;
         payload.booked_at = nowIso;
-        const { error: apptErr } = await supabaseAdmin
+        const { data: changed, error: apptErr } = await context.supabase
           .from("clinic_appointments")
           .update(payload)
-          .eq("id", existing[0].id);
+          .eq("id", existing[0].id).eq("lead_id", data.leadId).select("id").maybeSingle();
+        if (!apptErr && !changed) throw new Error("Booking unavailable");
         if (apptErr) {
           await logError("saveBooking.appointmentUpdate", apptErr.message, { leadId: data.leadId });
           return { success: false as const, error: `Could not update clinic appointment: ${apptErr.message}` };
@@ -424,7 +474,7 @@ export const saveBooking = createServerFn({ method: "POST" })
         // (WHERE lead_id IS NOT NULL), which ON CONFLICT cannot target — an
         // upsert here fails with "no unique or exclusion constraint matching
         // the ON CONFLICT specification". A competing booking must be reviewed.
-        const { error: apptErr } = await supabaseAdmin
+        const { error: apptErr } = await context.supabase
           .from("clinic_appointments")
           .insert({ ...payload, ...(data.repId ? { booking_rep_id: data.repId } : {}), intel_notes: null, booked_at: nowIso });
         if (apptErr) {
@@ -456,28 +506,26 @@ export const saveBooking = createServerFn({ method: "POST" })
     }
 
     // A rejected/racing slot must not leave an unreserved date on the lead.
-    const { error } = await supabaseAdmin.from("meta_leads").update(updatePayload).eq("id", data.leadId);
+    const { error } = await updateSalesLead(context.supabase, data.leadId, owner, updatePayload);
     if (error) return { success: false as const, error: error.message };
 
     // Step 3: promote status IF this call came from the Book button and a
     // clinic is set (no clinic = no appointment = trigger would block us).
     if (data.promoteStatus && data.clinicId) {
-      const { error: statusErr } = await supabaseAdmin
-        .from("meta_leads")
-        .update({ status: "booked_deposit_paid", updated_at: new Date().toISOString() })
-        .eq("id", data.leadId);
+      const { error: statusErr } = await updateSalesLead(context.supabase, data.leadId, data.repId,
+        { status: "booked_deposit_paid", updated_at: new Date().toISOString() });
       if (statusErr) {
         await logError("saveBooking.statusPromote", statusErr.message, { leadId: data.leadId });
         return { success: false as const, error: `Booked, but status update failed: ${statusErr.message}` };
       }
-      await stampLatestCallOutcome(supabaseAdmin, data.leadId, "booked_deposit_paid");
+      await stampLatestCallOutcome(context.supabase, data.leadId, "booked_deposit_paid", data.repId);
     }
 
     // The appointment trigger owns the schedule/provider and resets flags only
     // on a real reschedule. Re-saving an unchanged booking must not resend SMS.
     try {
       if (savedAppointmentId) {
-        const { error: reminderError } = await supabaseAdmin
+        const { error: reminderError } = await context.supabase
           .from("appointment_reminders")
           .update({ status: "confirmed" })
           .eq("appointment_id", savedAppointmentId);
@@ -489,6 +537,7 @@ export const saveBooking = createServerFn({ method: "POST" })
     return {
       success: true as const,
       booking: {
+        id: savedAppointmentId,
         clinicId: data.clinicId,
         doctorId: doctor.id,
         doctorName: consultationMemberLabel(doctor),
@@ -513,8 +562,10 @@ export const saveNorwoodExpectations = createServerFn({ method: "POST" })
     expectationsSet: data.expectationsSet === true ? true : data.expectationsSet === false ? false : null,
     repId: data.repId ?? null,
   }))
-  .handler(async ({ data }) => {
+  .handler(async ({ data, context }) => {
     if (!data.leadId) return { success: false as const, error: "leadId required" };
+    const { actor, owner } = await salesLead(context, data.leadId, ["sales_portal"], true);
+    if (actor.role !== "admin" || !data.repId) data.repId = actor.id;
     const n = data.norwoodLevel;
     if (!Number.isFinite(n) || n < 1 || n > 7) {
       return { success: false as const, error: "Norwood level must be between 1 and 7" };
@@ -536,10 +587,10 @@ export const saveNorwoodExpectations = createServerFn({ method: "POST" })
     } else if (data.expectationsSet === false) {
       patch.expectations_set = false;
     }
-    const { error } = await supabaseAdmin.from("meta_leads").update(patch).eq("id", data.leadId);
+    const { error } = await updateSalesLead(context.supabase, data.leadId, owner, patch);
     if (error) return { success: false as const, error: error.message };
     // Keep an already-created appointment row in step (a re-book on the same lead).
-    await supabaseAdmin
+    const { error: appointmentError } = await context.supabase
       .from("clinic_appointments")
       .update({
         norwood_level: n,
@@ -547,24 +598,33 @@ export const saveNorwoodExpectations = createServerFn({ method: "POST" })
         updated_at: new Date().toISOString(),
       })
       .eq("lead_id", data.leadId);
+    if (appointmentError) return { success: false as const, error: "Could not update booking" };
     return { success: true as const };
   });
 
 export const clearBooking = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((data: { leadId: string }) => ({ leadId: String(data.leadId ?? "") }))
+  .inputValidator((data: {
+    action: "reset" | "cancel" | "no_show";
+    appointmentId: string | null; leadId: string | null; reminderId: string | null;
+    date: string | null; time: string | null;
+  }) => data)
   .handler(async ({ data, context }) => {
-    await assertExistingBookingAccess(context.supabase, supabaseAdmin, data.leadId);
-    if (!data.leadId) return { success: false as const, error: "leadId required" };
-    const { error } = await supabaseAdmin.from("meta_leads").update({
-      booking_date: null,
-      booking_time: null,
-      status: "new",
-      updated_at: new Date().toISOString(),
-    }).eq("id", data.leadId);
-    if (error) return { success: false as const, error: error.message };
-    // Free the slot in the clinic portal availability view.
-    await supabaseAdmin.from("clinic_appointments").delete().eq("lead_id", data.leadId);
+    const retry = { success: false as const, error: "Booking not updated. Refresh and check its current details." };
+    if (!data?.date || !data.time || !["reset", "cancel", "no_show"].includes(data.action)
+      || (data.action === "reset" ? !data.leadId || !data.appointmentId : !data.reminderId)) return retry;
+    const tabs: TabKey[] = [data.action === "reset" ? "sales_portal" : "appointments"];
+    const { actor, owner } = data.leadId
+      ? await salesLead(context, data.leadId, tabs, true)
+      : { actor: await salesStaff(context, tabs), owner: null };
+    // The caller cannot delete appointments directly under the existing row
+    // policies. Commit the reminder, appointment and lead together or none.
+    const { data: committed, error } = await (supabaseAdmin as unknown as SupabaseClient)
+      .rpc("sales_booking_decision_v1", {
+        p_actor: actor.id, p_owner: owner, p_lead: data.leadId, p_appointment: data.appointmentId,
+        p_reminder: data.reminderId, p_date: data.date, p_time: data.time, p_action: data.action,
+      });
+    if (error || committed !== true) return retry;
     return { success: true as const };
   });
 
@@ -577,17 +637,24 @@ export const updateLeadStatus = createServerFn({ method: "POST" })
     return { leadId: String(data.leadId ?? ""), status: String(data.status ?? ""),
       callbackAt: data.callbackAt === undefined ? undefined : new Date(data.callbackAt).toISOString() };
   })
-  .handler(({ data }) => saveSalesOutcome(supabaseAdmin, data));
+  .handler(async ({ data, context }) => {
+    if (data.status === "cancelled" || data.status === "no_show") {
+      return { success: false as const, error: "Update this booking on the Appointments page." };
+    }
+    const { actor, owner } = await salesLead(context, data.leadId, ["sales_portal"], true);
+    return saveSalesOutcome(context.supabase, data, owner, actor.id);
+  });
 
 export const saveCallNotes = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((data: { leadId: string; notes: string }) => ({
     leadId: String(data.leadId ?? ""), notes: String(data.notes ?? ""),
   }))
-  .handler(async ({ data }) => {
+  .handler(async ({ data, context }) => {
     if (!data.leadId) return { success: false as const, error: "leadId required" };
-    const { error } = await supabaseAdmin.from("meta_leads")
-      .update({ call_notes: data.notes, updated_at: new Date().toISOString() }).eq("id", data.leadId);
+    const { owner } = await salesLead(context, data.leadId);
+    const { error } = await updateSalesLead(context.supabase, data.leadId, owner,
+      { call_notes: data.notes, updated_at: new Date().toISOString() });
     if (error) return { success: false as const, error: error.message };
     return { success: true as const };
   });
@@ -604,10 +671,12 @@ export const logCallAttempt = createServerFn({ method: "POST" })
     attemptNumber: number; dialNumber: number; dayNumber: number; timeSlot: string;
     durationSeconds?: number;
   }) => data)
-  .handler(async ({ data }) => {
+  .handler(async ({ data, context }) => {
     if (!data.leadId) return { success: false as const, error: "leadId required" };
-    const { error } = await supabaseAdmin.from("call_records").insert({
-      lead_id: data.leadId, rep_id: data.repId, outcome: data.outcome,
+    const { actor, owner } = await salesLead(context, data.leadId);
+    if (!["no_answer", "connected"].includes(data.outcome)) throw new Error("Invalid call outcome");
+    const { error } = await context.supabase.from("call_records").insert({
+      lead_id: data.leadId, rep_id: actor.id, outcome: data.outcome,
       attempt_number: data.attemptNumber, dial_number: data.dialNumber,
       day_number: data.dayNumber, time_slot: data.timeSlot,
       duration_seconds: data.durationSeconds ?? null,
@@ -616,8 +685,9 @@ export const logCallAttempt = createServerFn({ method: "POST" })
     });
     if (error) return { success: false as const, error: error.message };
     if (data.outcome === "connected") {
-      await supabaseAdmin.from("meta_leads")
-        .update({ status: "contacted", updated_at: new Date().toISOString() }).eq("id", data.leadId);
+      const { error: leadError } = await updateSalesLead(context.supabase, data.leadId, owner,
+        { status: "contacted", updated_at: new Date().toISOString() });
+      if (leadError) return { success: false as const, error: leadError.message };
     }
     return { success: true as const };
   });
@@ -629,15 +699,13 @@ export const ensureRepForEmail = createServerFn({ method: "POST" })
   .inputValidator((data: { email: string; name?: string }) => ({
     email: String(data.email ?? "").toLowerCase().trim(), name: data.name ?? "",
   }))
-  .handler(async ({ data }) => {
-    if (!data.email) return { success: false as const, error: "email required", rep: null };
-    const { data: existing } = await supabaseAdmin.from("sales_reps").select("*").eq("email", data.email).maybeSingle();
-    if (existing) return { success: true as const, rep: existing };
-    const { data: created, error } = await supabaseAdmin.from("sales_reps")
-      .insert({ email: data.email, name: data.name || data.email.split("@")[0] }).select("*").single();
-    if (error) return { success: false as const, error: error.message, rep: null };
-    return { success: true as const, rep: created };
+  .handler(async ({ data, context }) => {
+    // This is a self lookup. Only the admin add/invite flows can create staff.
+    const rep = await salesStaff(context);
+    if (rep.email.toLowerCase() !== data.email) return { success: false as const, error: "Account mismatch", rep: null };
+    return { success: true as const, rep: { id: rep.id, first_name: rep.first_name, name: rep.name } };
   });
+
 
 export const addRep = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -645,7 +713,7 @@ export const addRep = createServerFn({ method: "POST" })
     name: String(data.name ?? "").trim(), email: String(data.email ?? "").toLowerCase().trim(),
   }))
   .handler(async ({ data, context }) => {
-    try { await assertAdmin(context.userId); } catch (e) {
+    try { await assertAdmin(context); } catch (e) {
       return { success: false as const, error: e instanceof Error ? e.message : "Forbidden" };
     }
     if (!data.name) return { success: false as const, error: "Name required" };
@@ -669,7 +737,7 @@ export const inviteRep = createServerFn({ method: "POST" })
       : null,
   }))
   .handler(async ({ data, context }) => {
-    try { await assertAdmin(context.userId); } catch (e) {
+    try { await assertAdmin(context); } catch (e) {
       return { success: false as const, error: (e as Error).message };
     }
     if (!data.firstName) return { success: false as const, error: "First name required" };
@@ -857,7 +925,7 @@ export const inviteRep = createServerFn({ method: "POST" })
 export const listReps = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
-    try { await assertAdmin(context.userId); } catch (e) {
+    try { await assertAdmin(context); } catch (e) {
       return { success: false as const, error: (e as Error).message, reps: [] };
     }
     const { data, error } = await supabaseAdmin.from("sales_reps")
@@ -873,7 +941,7 @@ export const setRepPage = createServerFn({ method: "POST" })
     return data;
   })
   .handler(async ({ data, context }) => {
-    await assertAdmin(context.userId);
+    await assertAdmin(context);
     const { data: rep, error } = await supabaseAdmin.from("sales_reps").select("role,allowed_tabs")
       .eq("id", data.id).eq("is_active", true).single();
     if (error) throw error;
@@ -902,7 +970,7 @@ export const updateRep = createServerFn({ method: "POST" })
         : null,
   }))
   .handler(async ({ data, context }) => {
-    try { await assertAdmin(context.userId); } catch (e) {
+    try { await assertAdmin(context); } catch (e) {
       return { success: false as const, error: (e as Error).message };
     }
     if (!data.id) return { success: false as const, error: "id required" };
@@ -924,7 +992,7 @@ export const setRepPassword = createServerFn({ method: "POST" })
     password: String(data.password ?? ""),
   }))
   .handler(async ({ data, context }) => {
-    try { await assertAdmin(context.userId); } catch (e) {
+    try { await assertAdmin(context); } catch (e) {
       return { success: false as const, error: (e as Error).message };
     }
     if (!data.id) return { success: false as const, error: "id required" };
@@ -954,7 +1022,7 @@ export const updateRepEmail = createServerFn({ method: "POST" })
     email: String(data.email ?? "").trim().toLowerCase(),
   }))
   .handler(async ({ data, context }) => {
-    try { await assertAdmin(context.userId); } catch (e) {
+    try { await assertAdmin(context); } catch (e) {
       return { success: false as const, error: (e as Error).message };
     }
     if (!data.id) return { success: false as const, error: "id required" };
@@ -991,7 +1059,7 @@ export const updateRepRole = createServerFn({ method: "POST" })
     role: data.role === "admin" ? ("admin" as const) : data.role === "caller" ? ("caller" as const) : ("rep" as const),
   }))
   .handler(async ({ data, context }) => {
-    try { await assertAdmin(context.userId); } catch (e) {
+    try { await assertAdmin(context); } catch (e) {
       return { success: false as const, error: (e as Error).message };
     }
     if (!data.id) return { success: false as const, error: "id required" };
@@ -1011,7 +1079,7 @@ export const setRepActive = createServerFn({ method: "POST" })
   }))
   .handler(async ({ data, context }) => {
     let callerEmail: string;
-    try { callerEmail = await assertAdmin(context.userId); } catch (e) {
+    try { callerEmail = await assertAdmin(context); } catch (e) {
       return { success: false as const, error: (e as Error).message };
     }
     if (!data.id) return { success: false as const, error: "id required" };
@@ -1046,7 +1114,7 @@ export const deleteRep = createServerFn({ method: "POST" })
   .inputValidator((data: { id: string }) => ({ id: String(data.id ?? "") }))
   .handler(async ({ data, context }) => {
     let callerEmail: string;
-    try { callerEmail = await assertAdmin(context.userId); } catch (e) {
+    try { callerEmail = await assertAdmin(context); } catch (e) {
       return { success: false as const, error: (e as Error).message };
     }
     if (!data.id) return { success: false as const, error: "id required" };
@@ -1474,17 +1542,20 @@ function phoneTail9(raw: string | null | undefined): string {
 export const findLeadByPhone = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((data: { phone: string }) => ({ phone: String(data.phone ?? "") }))
-  .handler(async ({ data }) => {
+  .handler(async ({ data, context }) => {
+    const actor = await salesStaff(context, ["sales_portal", "phone"]);
     const tail = phoneTail9(data.phone);
-    if (!tail) return { success: false as const, error: "No phone provided", lead: null };
+    if (!tail || tail.length !== 9) return { success: false as const, error: "No phone provided", lead: null };
 
     // Fast path: ask the DB to find rows whose phone CONTAINS the last 9 digits.
     // This returns in milliseconds vs scanning 2000 rows JS-side.
-    const { data: candidates, error } = await supabaseAdmin
+    const query = context.supabase
       .from("meta_leads")
       .select("id, first_name, last_name, phone, day_number, status, call_notes, callback_scheduled_at, booking_date, booking_time")
       .ilike("phone", `%${tail}%`)
       .limit(10);
+    if (actor.role !== "admin") query.or("rep_id.is.null,rep_id.eq." + actor.id);
+    const { data: candidates, error } = await query;
 
     if (error) return { success: false as const, error: error.message, lead: null };
 
@@ -1492,7 +1563,7 @@ export const findLeadByPhone = createServerFn({ method: "POST" })
     if (!match) return { success: true as const, lead: null };
 
     // Count attempts for context (run after match found — small query)
-    const { count } = await supabaseAdmin
+    const { count } = await context.supabase
       .from("call_records")
       .select("id", { count: "exact", head: true })
       .eq("lead_id", match.id);
@@ -1519,43 +1590,31 @@ export const findLeadByPhone = createServerFn({ method: "POST" })
 // Persists Start/End Session in DB so the timer survives tab refreshes.
 // Source of truth = `started_at` of the rep's currently open row.
 
-async function resolveRepIdForUser(userId: string): Promise<string> {
-  const { data: u, error } = await supabaseAdmin.auth.admin.getUserById(userId);
-  if (error || !u?.user?.email) throw new Error("Could not verify caller");
-  const { data: rep, error: repErr } = await supabaseAdmin
-    .from("sales_reps")
-    .select("id")
-    .ilike("email", u.user.email)
-    .maybeSingle();
-  if (repErr || !rep?.id) throw new Error("No sales rep record for this user");
-  return rep.id as string;
-}
-
 // Server-owned session timestamps and presence checks for invoice evidence.
-async function repSessionAction(userId: string, action: "current" | "start" | "end" | "heartbeat") {
-  const repId = await resolveRepIdForUser(userId);
+async function repSessionAction(context: SalesContext, action: "current" | "start" | "end" | "heartbeat") {
+  const { id: repId } = await salesStaff(context, ["sales_portal"]);
   const { data, error } = await (supabaseAdmin as unknown as SupabaseClient).rpc("rep_invoice_session_action", { p_rep: repId, p_action: action });
   if (error) throw new Error(error.message);
   return data as { id: string; started_at: string } | null;
 }
 export const getCurrentRepSession = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
-  .handler(async ({ context }) => repSessionAction(context.userId, "current"));
+  .handler(async ({ context }) => repSessionAction(context, "current"));
 export const startRepSession = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
-    const row = await repSessionAction(context.userId, "start");
+    const row = await repSessionAction(context, "start");
     if (!row) throw new Error("Could not start calling session");
     return row;
   });
 export const endRepSession = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
-    const repId = await resolveRepIdForUser(context.userId);
+    const { id: repId } = await salesStaff(context, ["sales_portal"]);
     const { data, error } = await (supabaseAdmin as unknown as SupabaseClient)
       .rpc("end_session_after_handovers", { p_rep: repId });
     if (error) throw new Error("Could not check outstanding handovers. Please retry.");
     return data as import("@/lib/handover-session").EndSessionResult;
   });
 export const heartbeatRepSession = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
-  .handler(async ({ context }) => { await repSessionAction(context.userId, "heartbeat"); return { ok: true as const }; });
+  .handler(async ({ context }) => { await repSessionAction(context, "heartbeat"); return { ok: true as const }; });
 
 // Marks leads that are still "new" but were dialled hours ago with nobody
 // answering as no_answer, so the new list only holds leads nobody has tried.
@@ -1563,11 +1622,17 @@ export const heartbeatRepSession = createServerFn({ method: "POST" }).middleware
 // when a rep starts a calling session; safe to run any number of times.
 export const sweepAbandonedCalls = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .handler(async () => {
+  .handler(async ({ context }) => {
+    const actor = await salesStaff(context, ["sales_portal"]);
     const cols = "id, status, callback_scheduled_at, booking_date";
+    const pool = () => {
+      const query = context.supabase.from("meta_leads").select(cols);
+      if (actor.role !== "admin") query.or("rep_id.is.null,rep_id.eq." + actor.id);
+      return query;
+    };
     const [blank, fresh] = await Promise.all([
-      supabaseAdmin.from("meta_leads").select(cols).is("status", null).limit(5000),
-      supabaseAdmin.from("meta_leads").select(cols).in("status", ["", "new", "New"]).limit(5000),
+      pool().is("status", null).limit(5000),
+      pool().in("status", ["", "new", "New"]).limit(5000),
     ]);
     if (blank.error) return { success: false as const, error: blank.error.message, swept: 0 };
     if (fresh.error) return { success: false as const, error: fresh.error.message, swept: 0 };
@@ -1577,7 +1642,7 @@ export const sweepAbandonedCalls = createServerFn({ method: "POST" })
     const calls: { lead_id: string | null; called_at: string | null; duration: number | null; duration_seconds: number | null }[] = [];
     const ids = leads.map((l) => l.id);
     for (let i = 0; i < ids.length; i += 200) {
-      const { data, error } = await supabaseAdmin
+      const { data, error } = await context.supabase
         .from("call_records")
         .select("lead_id, called_at, duration, duration_seconds")
         .in("lead_id", ids.slice(i, i + 200))
@@ -1589,10 +1654,14 @@ export const sweepAbandonedCalls = createServerFn({ method: "POST" })
     const toSweep = abandonedLeadIds(leads, calls, new Date());
     if (toSweep.length === 0) return { success: true as const, swept: 0 };
     for (let i = 0; i < toSweep.length; i += 200) {
-      const { error } = await supabaseAdmin
+      const query = context.supabase
         .from("meta_leads")
         .update({ status: "no_answer", updated_at: new Date().toISOString() })
-        .in("id", toSweep.slice(i, i + 200));
+        .in("id", toSweep.slice(i, i + 200))
+        .or("status.is.null,status.eq.new,status.eq.New,status.eq.\"\"")
+        .is("booking_date", null).is("callback_scheduled_at", null);
+      if (actor.role !== "admin") query.or("rep_id.is.null,rep_id.eq." + actor.id);
+      const { error } = await query;
       if (error) return { success: false as const, error: error.message, swept: i };
     }
     return { success: true as const, swept: toSweep.length };
@@ -1606,14 +1675,14 @@ export const impersonateRep = createServerFn({ method: "POST" })
   .inputValidator((data: { id: string }) => ({ id: String(data.id ?? "") }))
   .handler(async ({ data, context }) => {
     let adminEmail: string;
-    try { adminEmail = await assertAdmin(context.userId); } catch (e) {
+    try { adminEmail = await assertAdmin(context); } catch (e) {
       return { success: false as const, error: (e as Error).message };
     }
     if (!data.id) return { success: false as const, error: "id required" };
     const { data: rep } = await supabaseAdmin
       .from("sales_reps")
       .select("email, name")
-      .eq("id", data.id)
+      .eq("id", data.id).eq("is_active", true)
       .maybeSingle();
     if (!rep?.email) return { success: false as const, error: "That person has no login email" };
     try {

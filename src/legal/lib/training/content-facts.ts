@@ -1,13 +1,12 @@
 // Ported from the Legal app (family-law-floater/src/lib/training/content-facts.ts). Re-run the port script to refresh.
 import { CALL_EXAMPLES } from "./call-examples";
 import type { ContentFacts } from "./completion";
-import { READ_ALONG_SECTIONS } from "./read-along";
 import { DRILL_CARDS, SALES_BEATS, STRICT_FINISH } from "./sales-framework";
 
 /** Counts and ids the completion check needs, read from the live content. */
-export function contentFacts(): ContentFacts {
+export function contentFacts(readAlongSectionCount: number): ContentFacts {
   return {
-    readAlongSectionCount: READ_ALONG_SECTIONS.length,
+    readAlongSectionCount,
     salesFramework: {
       beatIds: SALES_BEATS.map((b) => b.id),
       cardIds: DRILL_CARDS.map((c) => c.id),

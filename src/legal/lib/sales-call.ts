@@ -3,7 +3,10 @@ import { supabase } from "@/legal/integrations/supabase/client";
 import type { Database } from "@/legal/integrations/supabase/types";
 import { statusSaveError } from "@/legal/lib/client-leads";
 
-export type LeadPatch = Database["public"]["Tables"]["client_leads"]["Update"];
+const leadFields = [
+  "first_name", "last_name", "ex_partner_full_name", "funding_preference", "status", "callback_scheduled_at",
+] as const;
+export type LeadPatch = Pick<Database["public"]["Tables"]["client_leads"]["Update"], typeof leadFields[number]>;
 
 export type CallLead = {
   id: string;
@@ -97,7 +100,11 @@ export async function fetchLead(id: string): Promise<CallLead | null> {
 }
 
 export async function updateLead(id: string, patch: LeadPatch): Promise<void> {
-  const { error } = await supabase.from("client_leads").update(patch).eq("id", id);
+  const allowed: readonly string[] = leadFields;
+  if (Object.keys(patch).some((key) => !allowed.includes(key))) {
+    throw new Error("This field cannot be changed through a lead edit.");
+  }
+  const { error } = await supabase.from("client_leads").update(patch).eq("id", id).select("id").single();
   if (error) throw statusSaveError(error);
 }
 
@@ -249,22 +256,35 @@ export type FirmAppointmentInput = {
 // the −24h / −3h reminders. No client-side booking inserts live here.
 
 
+// The UI also hides these controls from reps. Confirm the active admin on
+// the server first. The database applies its own guard to every write.
+async function changeAdminDeposit(leadId: string, action: "mark" | "reset"): Promise<void> {
+  const { data: admin, error: authError } = await supabase.rpc("is_admin_user");
+  if (authError || admin !== true) throw new Error("Only an active BOLD admin can change a deposit.");
+
+  const change = action === "mark"
+    ? { deposit_paid_at: new Date().toISOString(), deposit_amount: DEPOSIT_AMOUNT }
+    : {
+        deposit_paid_at: null,
+        deposit_amount: null,
+        stripe_checkout_session_id: null,
+        stripe_payment_intent_id: null,
+        handover_sent_at: null,
+      };
+  const query = supabase.from("client_leads").update(change).eq("id", leadId);
+  if (action === "mark") query.is("deposit_paid_at", null);
+  const { data, error } = await query.select("id").maybeSingle();
+  if (error) throw statusSaveError(error);
+  if (!data) throw new Error("The payment was not changed. Refresh the lead and check its status.");
+}
+
 export async function markDepositPaid(leadId: string): Promise<void> {
-  await updateLead(leadId, {
-    deposit_paid_at: new Date().toISOString(),
-    deposit_amount: DEPOSIT_AMOUNT,
-  });
+  await changeAdminDeposit(leadId, "mark");
 }
 
 /** Admin-only test helper: clears the Square deposit and the handover stamp. */
 export async function resetDepositAndHandover(leadId: string): Promise<void> {
-  await updateLead(leadId, {
-    deposit_paid_at: null,
-    deposit_amount: null,
-    stripe_checkout_session_id: null,
-    stripe_payment_intent_id: null,
-    handover_sent_at: null,
-  });
+  await changeAdminDeposit(leadId, "reset");
 }
 
 export function formatDuration(totalSeconds: number): string {

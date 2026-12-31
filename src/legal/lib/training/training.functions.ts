@@ -6,6 +6,14 @@ import { requireTrainingAccess } from "@/legal/lib/portal-access-middleware";
 
 import { MODULE_SLUGS } from "./registry";
 
+/** Lesson text is returned only after both staff access and module order are checked. */
+export const getReadAlongLessonFn = createServerFn({ method: "POST" })
+  .middleware([requireTrainingAccess])
+  .handler(async ({ context }) => {
+    const { getReadAlongLesson } = await import("./training.server");
+    return getReadAlongLesson(context.userId);
+  });
+
 /** Mark a module complete. The server re-checks order and the module's own evidence. */
 export const completeTrainingModuleFn = createServerFn({ method: "POST" })
   .middleware([requireTrainingAccess])

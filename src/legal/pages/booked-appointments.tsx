@@ -190,7 +190,14 @@ function outcomeChip(a: Appt): {
       return { label: "Booked", tone: "blue" };
   }
 }
+// Attendance can commit before a database outage interrupts payment
+// processing. Show staff an unresolved deposit even if no error flag saved.
+function missingRefundResult(a: Appt): boolean {
+  return a.status === "booked" && (a.outcome === "show" || a.outcome === "signed" || a.outcome === "disqualified")
+    && Boolean(a.client_leads?.deposit_paid_at) && !a.refund_status && !a.refund_processed_at;
+}
 function refundChip(a: Appt): { label: string; tone: "grey" | "green" | "amber" | "red" } | null {
+  if (missingRefundResult(a)) return { label: "Check refund status", tone: "amber" };
   switch (a.refund_status) {
     case "refunded":
       return { label: "Refunded", tone: "green" };
@@ -210,6 +217,7 @@ function needsAttention(a: Appt, today: string): boolean {
   if (a.status === "cancelled" || isTest(a)) return false;
   const past = Boolean(a.appointment_date && a.appointment_date < today);
   if (past && !a.outcome) return true;
+  if (missingRefundResult(a)) return true;
   if (["failed", "manual", "pending", "processing"].includes(a.refund_status ?? "")) return true;
   if (a.conflict_status === "conflict") return true;
   if (a.chase_status === "requested") return true;

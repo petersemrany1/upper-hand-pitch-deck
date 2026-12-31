@@ -1,3 +1,4 @@
+import { MmsAttachment } from "@/components/MmsAttachment";
 import { reliableRead } from "@/lib/reliable-read";
 import { readAllPages } from "@/lib/parallel-reads";
 import { ConversationPicker, useOpenConversation } from "@/components/ConversationPicker";
@@ -414,14 +415,15 @@ function InboxPage() {
                       {m.media_urls && m.media_urls.length > 0 && (
                         <div className="flex flex-wrap gap-2 mb-1">
                           {m.media_urls.map((u) => (
-                            <button
-                              key={u}
-                              type="button"
-                              onClick={() => setLightboxUrl(u)}
-                              className="block p-0 border-0 bg-transparent cursor-zoom-in"
-                            >
-                              <img src={u} alt="MMS" className="max-h-48 rounded-lg" />
-                            </button>
+                            <MmsAttachment key={u} url={u}>{(src) => (
+                              <button
+                                type="button"
+                                onClick={() => setLightboxUrl(src)}
+                                className="block p-0 border-0 bg-transparent cursor-zoom-in"
+                              >
+                                <img src={src} alt="MMS" className="max-h-48 rounded-lg" />
+                              </button>
+                            )}</MmsAttachment>
                           ))}
                         </div>
                       )}

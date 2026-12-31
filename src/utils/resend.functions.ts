@@ -1,8 +1,14 @@
+import { pitchActor, verifiedPayment } from "./pitch-offer.server";
+import { BOLD_STANDARD_FEE, BOLD_STANDARD_PACKS, boldTotals } from "@/lib/bold-contract-terms";
 import { sendViaHandoverMailer } from "./booking-handover-mailer.server";
-import { normalizeSmsPhone, INVALID_SMS_PHONE } from "./sms-phone";
+import { normalizeSmsPhone } from "./sms-phone";
 import { getUserSmsSender, ensureSmsConversation } from "./sms-sender.server";
 import { loadPatientConfirmation } from "./patient-confirmation.server";
-import { assertExistingBookingAccess } from "./booking-access.server";
+import { assertExistingBookingAccess, bookingActor } from "./booking-access.server";
+import { resolveAllowedTabs, type TabKey } from "@/lib/tab-access";
+import type { Database } from "@/integrations/supabase/types";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { z } from "zod";
 import { patientRescheduleNotice, PATIENT_SMS_FROM } from "@/lib/booking-confirmation-sms";
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
@@ -78,6 +84,8 @@ async function depositPayUrl(leadId: string, clinicId?: string): Promise<string>
  * so the checkout page can never brand itself to a stale clinic.
  */
 async function requireClinicSnapshot(
+  db: StaffDb,
+  recipient: { savedPhone: string; updatedAt: string },
   fnName: string,
   leadId: string,
   clinicId: string | null | undefined,
@@ -86,8 +94,7 @@ async function requireClinicSnapshot(
     return { ok: false, error: "Select a clinic before sending the payment link" };
   }
   try {
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { data: clinic, error: clinicError } = await supabaseAdmin
+    const { data: clinic, error: clinicError } = await db
       .from("partner_clinics")
       .select("id, clinic_name, phone")
       .eq("id", clinicId)
@@ -97,10 +104,10 @@ async function requireClinicSnapshot(
       return { ok: false, error: "That clinic no longer exists — select a clinic and try again" };
     }
 
-    const { data: savedLead, error: clinicSaveError } = await supabaseAdmin
+    const { data: savedLead, error: clinicSaveError } = await db
       .from("meta_leads")
       .update({ clinic_id: clinicId })
-      .eq("id", leadId)
+      .eq("id", leadId).eq("phone", recipient.savedPhone).eq("updated_at", recipient.updatedAt)
       .select("clinic_id")
       .maybeSingle();
     if (clinicSaveError || savedLead?.clinic_id !== clinicId) {
@@ -135,6 +142,51 @@ function getAdminClient() {
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !key) throw new Error("Missing Supabase env vars for server");
   return createClient(url, key);
+}
+
+type StaffDb = SupabaseClient<Database>;
+
+// Only the signed-in sales identity and its current page grants can authorise sends.
+async function requireMessagingPage(
+  db: StaffDb,
+  pages: TabKey[],
+  actor?: Awaited<ReturnType<typeof bookingActor>>,
+) {
+  const staff = actor ?? await bookingActor(db);
+  if (staff.role === "admin") return staff;
+  if (staff.role !== "rep" || !pages.length) throw new Error("Admin access required");
+  const { data, error } = await db.from("sales_reps").select("allowed_tabs")
+    .eq("id", staff.id).eq("role", "rep").eq("is_active", true).maybeSingle();
+  if (error || !data || !pages.some(page => resolveAllowedTabs("rep", data.allowed_tabs).includes(page))) {
+    throw new Error("Access to this page is required");
+  }
+  return staff;
+}
+
+// The unbooked pool is shared. Once booked, only the booking rep or an admin may send.
+// Check the persisted number even for admins. Never send a deposit token to a typed number.
+async function savedRecipient(db: StaffDb, input: { leadId: string; phone: string; clinicId?: string }) {
+  const denied = { ok: false as const, error: "Reopen the lead and check your access and contact details." };
+  try {
+    const actor = await requireMessagingPage(db, ["sales_portal"]);
+    const { data: lead, error } = await db.from("meta_leads")
+      .select("phone,first_name,rep_id,updated_at").eq("id", input.leadId).maybeSingle();
+    if (error || !lead) return denied;
+    const phone = normalizeSmsPhone(lead.phone);
+    if (!lead.phone || !phone || phone !== normalizeSmsPhone(input.phone)) return denied;
+    // Use the full ownership lookup so an invisible booking cannot be mistaken for an unbooked lead.
+    const { data: booking, error: bookingError } = await getAdminClient().from("clinic_appointments")
+      .select("booking_rep_id,clinic_id").eq("lead_id", input.leadId).maybeSingle();
+    if (bookingError || (booking && input.clinicId && input.clinicId !== booking.clinic_id)) return denied;
+    if (actor.role !== "admin" && (booking ? booking.booking_rep_id !== actor.id : lead.rep_id && lead.rep_id !== actor.id)) return denied;
+    return { ok: true as const, phone, savedPhone: lead.phone, firstName: lead.first_name || "there", updatedAt: lead.updated_at };
+  } catch {
+    return denied;
+  }
+}
+
+function emailText(value: string) {
+  return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 }
 
 function fmtDollar(n: number) {
@@ -288,16 +340,20 @@ async function resolveHandoverPatientIntel(
  * are visible in the Inbox. Mirrors the logic used by the sms-inbound edge function.
  */
 async function ensureSmsThread(
-  admin: ReturnType<typeof getAdminClient>,
+  db: StaffDb,
   phone: string,
+  from: string,
   leadId?: string | null,
 ): Promise<string | null> {
   try {
-    const threadId = await ensureSmsConversation(phone, "");
+    // The conversation RPC is service-only. All other inbox work uses the caller's session.
+    const threadId = await ensureSmsConversation(phone, from);
     if (leadId) {
-      const { data: lead } = await admin.from("meta_leads").select("first_name,last_name").eq("id", leadId).maybeSingle();
-      const name = lead ? [lead.first_name, lead.last_name].filter(Boolean).join(" ").trim() : "";
-      if (name) await admin.from("sms_threads").update({ display_name: name }).eq("id", threadId).is("display_name", null);
+      const { data: lead } = await db.from("meta_leads").select("first_name,last_name,phone").eq("id", leadId).maybeSingle();
+      const name = lead && normalizeSmsPhone(lead.phone) === phone
+        ? [lead.first_name, lead.last_name].filter(Boolean).join(" ").trim() : "";
+      if (name) await db.from("sms_threads").update({ display_name: name })
+        .eq("id", threadId).eq("phone", phone).is("clinic_id", null).is("display_name", null);
     }
     return threadId;
   } catch (e) {
@@ -380,11 +436,45 @@ export const sendContractEmail = createServerFn({ method: "POST" })
       totalFee: number;
     }) => data
   )
-  .handler(async ({ data }) => {
-    // data.totalFee is exc-GST. Forward-calculate from shows × perShowFee.
-    const totalExcGst = data.shows * data.perShowFee;
-    const gst = Math.round(totalExcGst * 0.10);
-    const totalIncGst = totalExcGst + gst;
+  .handler(async ({ data, context }) => {
+    const actor = await pitchActor(context);
+    const admin = getAdminClient();
+    data.to = z.string().trim().email().max(254).parse(data.to);
+    const whole = (n: number) => Number.isSafeInteger(n) && n > 0;
+    if (![data.shows, data.perShowFee, data.totalFee].every(whole) ||
+        ![data.clinicName, data.contactName, data.packageName].every(v => typeof v === "string" && v.trim().length > 0) ||
+        ![data.clinicName, data.contactName, data.clinicAddress, data.packageName, data.phone]
+          .every(v => typeof v === "string" && v.length <= 500 && !/[<>\u0000-\u001f]/.test(v))) {
+      return { success: false, error: "Check the agreement details before sending." };
+    }
+    const preset = BOLD_STANDARD_PACKS.find(p => p.name + " — " + p.shows + " Shows" === data.packageName);
+    if (actor.role !== "admin" && (!preset || data.shows !== preset.shows || data.perShowFee !== BOLD_STANDARD_FEE)) {
+      return { success: false, error: "Only an admin can send custom terms." };
+    }
+    // The Pitch Deck's Custom option sends the default unit rate and the actual quoted subtotal.
+    // Use the exact quote for that admin-only case, never for ordinary or saved offers.
+    if (actor.role === "admin" && data.clinicAddress.trim() &&
+        data.packageName === "Custom (" + data.shows + " Shows)") {
+      data.perShowFee = data.totalFee / data.shows;
+    }
+    const { totalExGst: totalExcGst, gstAmount: gst, totalIncGst } = boldTotals(data.shows, data.perShowFee);
+    if (!whole(data.perShowFee) || data.totalFee !== totalExcGst || !whole(totalIncGst)) {
+      return { success: false, error: "Check the fee and quoted subtotal." };
+    }
+    // Brand-new prospects supply an address. The existing Sent Links resend omits it.
+    if (!data.clinicAddress.trim()) {
+      if (actor.role !== "admin") return { success: false, error: "Reopen the saved agreement." };
+      const {data: saved, error} = await context.supabase.from("sent_links").select("email")
+        .eq("kind","contract").eq("clinic_name",data.clinicName).eq("contact_name",data.contactName)
+        .eq("package_name",data.packageName).eq("shows",data.shows).eq("per_show_fee",data.perShowFee)
+        .eq("total_exc_gst",totalExcGst).eq("email",data.to).limit(1).maybeSingle();
+      if (error || !saved?.email || saved.email !== data.to) {
+        return { success: false, error: "Check the saved agreement and recipient." };
+      }
+      data.to = saved.email;
+    } else if (actor.role !== "admin" && !normalizeSmsPhone(data.phone)) {
+      return { success: false, error: "Check the phone number." };
+    }
 
     // Format today as DD/MM/YYYY (en-AU)
     const today = new Date().toLocaleDateString("en-AU");
@@ -425,7 +515,7 @@ export const sendContractEmail = createServerFn({ method: "POST" })
       ],
     };
 
-    console.log("DocuSeal request payload:", JSON.stringify(docusealPayload, null, 2));
+
 
     try {
       // Step 1 — Create DocuSeal submission but don't send their email
@@ -439,7 +529,7 @@ export const sendContractEmail = createServerFn({ method: "POST" })
       });
 
       const docusealResult = await docusealResponse.json();
-      console.log("DocuSeal full response:", JSON.stringify(docusealResult, null, 2));
+
 
       if (!docusealResponse.ok) {
         console.error("DocuSeal error:", JSON.stringify(docusealResult));
@@ -454,6 +544,12 @@ export const sendContractEmail = createServerFn({ method: "POST" })
       }
 
       // Step 2 — Extract the client signing URL from DocuSeal response
+      const signers = Array.isArray(docusealResult) ? docusealResult : docusealResult?.submitters;
+      const clients = Array.isArray(signers) ? signers.filter((s: any) => s?.role?.toLowerCase() === "client") : [];
+      if (clients.length !== 1 || (clients[0].email != null &&
+          String(clients[0].email).trim().toLowerCase() !== data.to.toLowerCase())) {
+        return { success: false, error: "Check the signing recipient." };
+      }
       let signingUrl: string | null = null;
       if (Array.isArray(docusealResult)) {
         const clientSub = docusealResult.find((s: any) => s.role?.toLowerCase() === "client");
@@ -491,13 +587,13 @@ export const sendContractEmail = createServerFn({ method: "POST" })
         // Body
         '<tr><td style="padding:40px;">',
 
-        '<p style="margin:0 0 20px;color:#0f172a;font-size:18px;font-weight:600;">Hi ' + firstName + ',</p>',
+        '<p style="margin:0 0 20px;color:#0f172a;font-size:18px;font-weight:600;">Hi ' + emailText(firstName) + ',</p>',
         '<p style="margin:0 0 16px;color:#374151;font-size:15px;line-height:1.6;">Thank you for choosing Bold. Please find your Services Agreement ready for review and signature.</p>',
         '<p style="margin:0 0 32px;color:#374151;font-size:15px;line-height:1.6;">Please click the button below to review and sign your agreement. It only takes a few minutes.</p>',
 
         // Button
         '<table width="100%" cellpadding="0" cellspacing="0"><tr><td align="center">',
-        '<a href="' + signingUrl + '" style="display:inline-block;background:' + BOLD_BLUE + ';color:#ffffff;font-size:16px;font-weight:700;text-decoration:none;padding:16px 48px;border-radius:8px;">Review &amp; Sign Agreement &rarr;</a>',
+        '<a href="' + emailText(signingUrl) + '" style="display:inline-block;background:' + BOLD_BLUE + ';color:#ffffff;font-size:16px;font-weight:700;text-decoration:none;padding:16px 48px;border-radius:8px;">Review &amp; Sign Agreement &rarr;</a>',
         '</td></tr></table>',
 
         '<p style="margin:32px 0 16px;color:#374151;font-size:15px;line-height:1.6;">Once signed we will be in touch to get everything underway.</p>',
@@ -559,9 +655,32 @@ export const sendContractEmail = createServerFn({ method: "POST" })
           stepsToReproduce: `Sending contract to ${data.to} for ${data.packageName} pack`,
         });
       } else {
+        // Reps have no ledger access. Only this successful send may append its own
+        // verified, standard offer. The existing admin form records admin sends.
+        if (actor.role === "rep") {
+          let stored = false;
+          try {
+            if (typeof resendResult.id === "string" && resendResult.id.trim() && preset) {
+              const { error } = await admin.from("sent_links").insert({
+                kind: "contract", clinic_name: data.clinicName, contact_name: data.contactName,
+                email: data.to, phone: data.phone, package_name: preset.name, shows: preset.shows,
+                per_show_fee: BOLD_STANDARD_FEE, total_exc_gst: totalExcGst, gst,
+                total_inc_gst: totalIncGst, stripe_url: null, send_method: "email",
+              });
+              stored = !error;
+            }
+          } catch { /* A lost history response must never repeat the send. */ }
+          if (!stored) {
+            try {
+              await logError("sendContractEmail", "Check agreement delivery and Sent Links before retrying.", {
+                staffId: actor.id, providerId: resendResult.id ?? null,
+              });
+            } catch { /* Preserve the provider result. */ }
+          }
+        }
+
         // Log successful contract send
         try {
-          const admin = getAdminClient();
           await admin.from("contract_logs").insert({
             clinic_name: data.clinicName,
             contact_name: data.contactName,
@@ -605,6 +724,16 @@ export const sendContractSMS = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const accountSid = process.env.TWILIO_ACCOUNT_SID;
     const authToken = process.env.TWILIO_AUTH_TOKEN;
+    // Contract SMS is a resend from the admin-only Sent Links ledger.
+    await requireMessagingPage(context.supabase, []);
+    const { data: row, error } = await context.supabase.from("sent_links").select("phone")
+      .eq("kind", "contract").eq("clinic_name", data.clinicName).eq("contact_name", data.contactName)
+      .eq("package_name", data.packageName).eq("shows", data.shows).eq("per_show_fee", data.perShowFee)
+      .eq("phone", data.to).limit(1).maybeSingle();
+    const formattedPhone = normalizeSmsPhone(row?.phone);
+    if (error || !formattedPhone || formattedPhone !== normalizeSmsPhone(data.to)) {
+      return { success: false as const, error: "Reopen the saved contract and check its phone number." };
+    }
     const fromNumber = await getUserSmsSender(context.supabase, process.env.TWILIO_FROM_NUMBER ?? null);
 
     if (!accountSid || !authToken) {
@@ -701,14 +830,6 @@ export const sendContractSMS = createServerFn({ method: "POST" })
       return { success: false as const, error: "Failed to prepare contract" };
     }
 
-    // Step 2 — Format AU phone
-    let formattedPhone = data.to.replace(/[\s\-()]/g, "");
-    if (formattedPhone.startsWith("0")) {
-      formattedPhone = "+61" + formattedPhone.slice(1);
-    } else if (!formattedPhone.startsWith("+")) {
-      formattedPhone = "+61" + formattedPhone;
-    }
-
     const firstName = data.contactName.trim().split(" ")[0] || "there";
     const message = `Hi ${firstName}, here's your Bold Patients Services Agreement ready to review and sign: ${signingUrl} — any questions, just reply.`;
     const url = `https://api.twilio.com/2010-04-01/Accounts/${accountSid}/Messages.json`;
@@ -740,8 +861,8 @@ export const sendContractSMS = createServerFn({ method: "POST" })
         return { success: false as const, error: result.message || "Failed to send SMS" };
       }
 
-      const threadId = await ensureSmsThread(getAdminClient(), formattedPhone);
-      if (threadId) await getAdminClient().from("sms_messages").insert({
+      const threadId = await ensureSmsThread(context.supabase, formattedPhone, fromNumber);
+      if (threadId) await context.supabase.from("sms_messages").insert({
         thread_id: threadId, sender_user_id: context.userId, direction: "outbound",
         body: message, from_number: fromNumber, to_number: formattedPhone,
         twilio_message_sid: result.sid, status: result.status ?? "queued", media_urls: [],
@@ -786,7 +907,9 @@ export const sendInvoiceEmail = createServerFn({ method: "POST" })
       stripeLink: string;
     }) => data
   )
-  .handler(async ({ data }) => {
+  .handler(async ({ data, context }) => {
+    // Pitch Deck supports new prospects who do not yet have a saved record.
+    data.to = z.string().trim().email().parse(data.to);
     if (!data.stripeLink.trim()) {
       await logError("sendInvoiceEmail", "Missing payment link", {
         email: data.to,
@@ -797,6 +920,12 @@ export const sendInvoiceEmail = createServerFn({ method: "POST" })
       return { success: false, error: "No Stripe payment link is configured for this package at the current price." };
     }
 
+    const checkout = new URL(data.stripeLink);
+    if (!["https://checkout.stripe.com", "https://buy.stripe.com"].includes(checkout.origin) ||
+        checkout.username || checkout.password) {
+      return { success: false, error: "Use the Stripe checkout link generated for this package." };
+    }
+    const history = await verifiedPayment(context, { ...data, email: data.to }, "email");
     const firstName = data.contactName.trim().split(" ")[0];
 
     const html = [
@@ -813,11 +942,11 @@ export const sendInvoiceEmail = createServerFn({ method: "POST" })
 
       // Body
       '<tr><td style="padding:40px;">',
-      '<p style="margin:0 0 20px;color:#0f172a;font-size:18px;font-weight:600;">Hi ' + firstName + ',</p>',
-      '<p style="margin:0 0 32px;color:#374151;font-size:15px;line-height:1.6;">Here\'s your payment link for the <strong>' + data.packageName + '</strong> package (' + data.amount + ' inc GST). Click the button below to pay securely.</p>',
+      '<p style="margin:0 0 20px;color:#0f172a;font-size:18px;font-weight:600;">Hi ' + emailText(firstName) + ',</p>',
+      '<p style="margin:0 0 32px;color:#374151;font-size:15px;line-height:1.6;">Here\'s your payment link for the <strong>' + emailText(data.packageName) + '</strong> package (' + emailText(data.amount) + ' inc GST). Click the button below to pay securely.</p>',
 
       // Button
-      '<table width="100%" cellpadding="0" cellspacing="0"><tr><td align="center"><a href="' + data.stripeLink + '" style="display:inline-block;background:' + BOLD_BLUE + ';color:#ffffff;font-size:16px;font-weight:700;text-decoration:none;padding:16px 48px;border-radius:8px;">Pay Now &rarr;</a></td></tr></table>',
+      '<table width="100%" cellpadding="0" cellspacing="0"><tr><td align="center"><a href="' + emailText(checkout.href) + '" style="display:inline-block;background:' + BOLD_BLUE + ';color:#ffffff;font-size:16px;font-weight:700;text-decoration:none;padding:16px 48px;border-radius:8px;">Pay Now &rarr;</a></td></tr></table>',
 
       '<p style="margin:32px 0 0;color:#374151;font-size:14px;line-height:1.6;">Any questions, just reply to this email.</p>',
 
@@ -843,6 +972,7 @@ export const sendInvoiceEmail = createServerFn({ method: "POST" })
       });
     }
 
+    if (result.success && history) await history(result.id);
     return result;
   });
 
@@ -870,7 +1000,8 @@ export const sendClinicHandoverEmail = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const apiKey = process.env.ANTHROPIC_API_KEY;
     const supabase = getAdminClient();
-    await assertExistingBookingAccess(context.supabase, supabase, data.leadId);
+    const actor = await assertExistingBookingAccess(context.supabase, supabase, data.leadId);
+    await requireMessagingPage(context.supabase, ["sales_portal", "appointments"], actor);
 
     const invalidBookingLabel = (value: string | null | undefined) =>
       !value?.trim() || value.trim().startsWith("[");
@@ -964,12 +1095,14 @@ export const sendClinicHandoverEmail = createServerFn({ method: "POST" })
 
 
     // Identity is saved separately; stale handovers cannot undo corrections.
-    const { data: currentContact, error: contactError } = await supabase.from("meta_leads")
-      .select("first_name,last_name,phone").eq("id", data.leadId).single();
+    const { data: currentContact, error: contactError } = await context.supabase.from("meta_leads")
+      .select("first_name,last_name,phone,email").eq("id", data.leadId).single();
     if (contactError || !currentContact) return { success: false, error: "Could not load current contact details" };
     data.firstName = currentContact.first_name ?? "";
     data.lastName = currentContact.last_name ?? "";
     data.phone = currentContact.phone;
+    data.email = currentContact.email;
+    data.doctorName = savedAppointment.doctor_name;
     const fullName = [data.firstName, data.lastName].filter(Boolean).join(" ");
     const bookingDisplay = (() => {
       try {
@@ -1197,7 +1330,7 @@ export const sendClinicHandoverEmail = createServerFn({ method: "POST" })
     // If this fails, do not send the email — we never want a clinic email whose
     // patient-card intel wasn't captured.
     try {
-      const { data: updated, error } = await supabase.from("clinic_appointments")
+      const { data: updated, error } = await context.supabase.from("clinic_appointments")
         .update({ intel_notes: rawNotes || null, updated_at: new Date().toISOString() })
         .eq("id", savedAppointment.id).eq("clinic_id", savedAppointment.clinic_id)
         .eq("appointment_date", savedAppointment.appointment_date)
@@ -1279,8 +1412,9 @@ export const sendDepositSmsToPatient = createServerFn({ method: "POST" })
     }) => data
   )
   .handler(async ({ data, context }) => {
-    const formatted = normalizeSmsPhone(data.phone);
-    if (!formatted) return { success: false as const, error: INVALID_SMS_PHONE };
+    const recipient = await savedRecipient(context.supabase, data);
+    if (!recipient.ok) return { success: false as const, error: recipient.error };
+    const formatted = recipient.phone;
 
     const accountSid = process.env.TWILIO_ACCOUNT_SID;
     const authToken = process.env.TWILIO_AUTH_TOKEN;
@@ -1291,6 +1425,7 @@ export const sendDepositSmsToPatient = createServerFn({ method: "POST" })
     }
 
     const snapshot = await requireClinicSnapshot(
+      context.supabase, recipient,
       "sendDepositSmsToPatient",
       data.leadId,
       data.clinicId,
@@ -1318,7 +1453,7 @@ export const sendDepositSmsToPatient = createServerFn({ method: "POST" })
 
     const doctorDisplay = data.doctorName ?? "your specialist";
 
-    const message = `Hi ${data.firstName}, to book your consultation with ${doctorDisplay} at ${snapshot.clinicName} for ${bookingDisplay}, pay your $75 refundable consultation deposit here: ${depositUrl}\n\n${patientDepositTerms(snapshot.clinicPhone)}`;
+    const message = `Hi ${recipient.firstName}, to book your consultation with ${doctorDisplay} at ${snapshot.clinicName} for ${bookingDisplay}, pay your $75 refundable consultation deposit here: ${depositUrl}\n\n${patientDepositTerms(snapshot.clinicPhone)}`;
 
     try {
       const response = await fetch(
@@ -1350,10 +1485,9 @@ export const sendDepositSmsToPatient = createServerFn({ method: "POST" })
 
       // Log to sms_messages so the inbox shows the deposit-link thread
       try {
-        const admin = getAdminClient();
-        const threadId = await ensureSmsThread(admin, formatted, data.leadId);
+        const threadId = await ensureSmsThread(context.supabase, formatted, TWILIO_FROM, data.leadId);
         if (!threadId) throw new Error("Could not create or find SMS thread");
-        await admin.from("sms_messages").insert({
+        await context.supabase.from("sms_messages").insert({
           sender_user_id: context.userId,
           thread_id: threadId,
           lead_id: data.leadId,
@@ -1381,7 +1515,11 @@ export const sendDepositSmsToPatient = createServerFn({ method: "POST" })
 export const getBookingConfirmationDraft = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((data: { leadId: string }) => data)
-  .handler(({ data, context }) => loadPatientConfirmation(context.supabase, data.leadId));
+  .handler(async ({ data, context }) => {
+    const actor = await assertExistingBookingAccess(context.supabase, getAdminClient(), data.leadId);
+    await requireMessagingPage(context.supabase, ["sales_portal"], actor);
+    return loadPatientConfirmation(context.supabase, data.leadId);
+  });
 
 export const sendBookingConfirmationSms = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -1394,6 +1532,8 @@ export const sendBookingConfirmationSms = createServerFn({ method: "POST" })
       return { success: false as const, error: "Twilio credentials not configured" };
     }
 
+    const actor = await assertExistingBookingAccess(context.supabase, getAdminClient(), data.leadId);
+    await requireMessagingPage(context.supabase, ["sales_portal"], actor);
     try {
       const draft = await loadPatientConfirmation(context.supabase, data.leadId);
       if (data.expected && (data.expected.body !== draft.body || data.expected.phone !== draft.phone)) {
@@ -1436,10 +1576,9 @@ export const sendBookingConfirmationSms = createServerFn({ method: "POST" })
 
       // Log to sms_messages so the inbox shows the confirmation thread
       try {
-        const admin = getAdminClient();
-        const threadId = await ensureSmsThread(admin, formatted, data.leadId);
+        const threadId = await ensureSmsThread(context.supabase, formatted, TWILIO_FROM, data.leadId);
         if (!threadId) throw new Error("Could not create or find SMS thread");
-        await admin.from("sms_messages").insert({
+        await context.supabase.from("sms_messages").insert({
           sender_user_id: context.userId,
           thread_id: threadId,
           lead_id: data.leadId,
@@ -1470,6 +1609,9 @@ export const sendManualSms = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((data: { leadId: string; phone: string; body: string }) => data)
   .handler(async ({ data, context }) => {
+    const recipient = await savedRecipient(context.supabase, data);
+    if (!recipient.ok) return { success: false as const, error: recipient.error };
+    const formatted = recipient.phone;
     const accountSid = process.env.TWILIO_ACCOUNT_SID;
     const authToken = process.env.TWILIO_AUTH_TOKEN;
     const TWILIO_FROM = await getUserSmsSender(context.supabase, PATIENT_SMS_FROM);
@@ -1479,13 +1621,6 @@ export const sendManualSms = createServerFn({ method: "POST" })
     if (!data.body.trim()) {
       return { success: false as const, error: "Message is empty" };
     }
-
-    const raw = data.phone.replace(/[\s\-()]/g, "");
-    const formatted = raw.startsWith("+")
-      ? raw
-      : raw.startsWith("0")
-      ? "+61" + raw.slice(1)
-      : "+61" + raw;
 
     try {
       const res = await fetch(
@@ -1512,10 +1647,9 @@ export const sendManualSms = createServerFn({ method: "POST" })
 
       // Log to sms_messages and link to a thread so it shows in the inbox
       try {
-        const admin = getAdminClient();
-        const threadId = await ensureSmsThread(admin, formatted, data.leadId);
+        const threadId = await ensureSmsThread(context.supabase, formatted, TWILIO_FROM, data.leadId);
         if (!threadId) throw new Error("Could not create or find SMS thread");
-        await admin.from("sms_messages").insert({
+        await context.supabase.from("sms_messages").insert({
           sender_user_id: context.userId,
           thread_id: threadId,
           lead_id: data.leadId,
@@ -1548,7 +1682,8 @@ export const analyseCallPatterns = createServerFn({ method: "POST" })
   // The analysis itself always looks at today + yesterday; the range is only
   // carried through for logging, so any leaderboard range label is accepted.
   .inputValidator((data: { range: string }) => data)
-  .handler(async ({ data }) => {
+  .handler(async ({ data, context }) => {
+    await requireMessagingPage(context.supabase, ["leaderboard"]);
     const apiKey = process.env.ANTHROPIC_API_KEY;
     if (!apiKey) {
       return { success: false as const, error: "ANTHROPIC_API_KEY not configured" };
@@ -1560,10 +1695,8 @@ export const analyseCallPatterns = createServerFn({ method: "POST" })
     from.setHours(0, 0, 0, 0);
     const to = new Date();
 
-    const admin = getAdminClient();
-
     // Step 1 — fetch all leads with call notes in this date range (exclude Peter Test)
-    const { data: leads } = await admin
+    const { data: leads } = await context.supabase
       .from("meta_leads")
       .select("id, call_notes, status, first_name, last_name, booking_date")
       .gte("updated_at", from.toISOString())
@@ -1582,7 +1715,7 @@ export const analyseCallPatterns = createServerFn({ method: "POST" })
 
     // Step 2 — fetch call_records for all these leads to get duration data
     const leadIds = (filteredLeads as { id: string }[]).map((l) => l.id);
-    const { data: callRecs } = await admin
+    const { data: callRecs } = await context.supabase
       .from("call_records")
       .select("lead_id, duration_seconds")
       .in("lead_id", leadIds)
@@ -1695,8 +1828,9 @@ export const sendStandaloneDepositSms = createServerFn({ method: "POST" })
     }
   )
   .handler(async ({ data, context }) => {
-    const formatted = normalizeSmsPhone(data.phone);
-    if (!formatted) return { success: false as const, error: INVALID_SMS_PHONE };
+    const recipient = await savedRecipient(context.supabase, data);
+    if (!recipient.ok) return { success: false as const, error: recipient.error };
+    const formatted = recipient.phone;
 
     const accountSid = process.env.TWILIO_ACCOUNT_SID;
     const authToken = process.env.TWILIO_AUTH_TOKEN;
@@ -1709,6 +1843,7 @@ export const sendStandaloneDepositSms = createServerFn({ method: "POST" })
     // The checkout page brands itself from the selected clinic, so validate and
     // persist it before generating the link.
     const snapshot = await requireClinicSnapshot(
+      context.supabase, recipient,
       "sendStandaloneDepositSms",
       data.leadId,
       data.clinicId,
@@ -1718,7 +1853,7 @@ export const sendStandaloneDepositSms = createServerFn({ method: "POST" })
     // Snapshot the selected clinic into this URL as well as the lead. This makes
     // the checkout deterministic even if the lead is later reassigned.
     const depositUrl = await depositPayUrl(data.leadId, data.clinicId);
-    const message = `Hi ${data.firstName}, to book your consultation at ${snapshot.clinicName}, pay your $75 refundable consultation deposit here: ${depositUrl}\n\n${patientDepositTerms(snapshot.clinicPhone)}`;
+    const message = `Hi ${recipient.firstName}, to book your consultation at ${snapshot.clinicName}, pay your $75 refundable consultation deposit here: ${depositUrl}\n\n${patientDepositTerms(snapshot.clinicPhone)}`;
 
 
     try {
@@ -1751,10 +1886,9 @@ export const sendStandaloneDepositSms = createServerFn({ method: "POST" })
 
       // Log to sms_messages so it shows up in history
       try {
-        const admin = getAdminClient();
-        const threadId = await ensureSmsThread(admin, formatted, data.leadId);
+        const threadId = await ensureSmsThread(context.supabase, formatted, TWILIO_FROM, data.leadId);
         if (!threadId) throw new Error("Could not create or find SMS thread");
-        await admin.from("sms_messages").insert({
+        await context.supabase.from("sms_messages").insert({
           sender_user_id: context.userId,
           thread_id: threadId,
           lead_id: data.leadId,

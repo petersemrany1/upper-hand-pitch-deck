@@ -3,17 +3,15 @@ import { getUserSmsSender, ensureSmsConversation } from "./sms-sender.server";
 import { createServerFn } from "@tanstack/react-start";
 
 import { createClient } from "@supabase/supabase-js";
+import { normalizeSmsPhone, INVALID_SMS_PHONE } from "./sms-phone";
+import { z } from "zod";
 import { logError } from "./error-logger.functions";
 
 const MMS_STATUS_CALLBACK_PATH = "/api/public/hooks/twilio-message-status";
 
-function formatAUPhone(raw: string): string {
-  const cleaned = raw.replace(/[\s\-()]/g, "");
-  if (cleaned.startsWith("+")) return cleaned;
-  if (cleaned.startsWith("0")) return "+61" + cleaned.slice(1);
-  if (cleaned.startsWith("61")) return "+" + cleaned;
-  return "+61" + cleaned;
-}
+// Keep this exact quick reply in sync with IncomingCallDialog.
+const CALLBACK_TEXT = "Hi, I'm just on the phone at the moment — I'll call you back shortly.";
+const OUTBOUND_IMAGE = /\/(outbound\/[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}\.(?:jpe?g|png|gif|webp))$/i;
 
 function getAdminClient() {
   const url = process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL;
@@ -41,14 +39,13 @@ function getMessageStatusCallbackUrl(): string | null {
 }
 
 export const sendSms = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
-  .inputValidator(
-    (data: { to: string; body?: string; mediaUrls?: string[]; threadId?: string }) => ({
-      to: String(data.to ?? ""),
-      threadId: data.threadId || null,
-      body: data.body ?? "",
-      mediaUrls: Array.isArray(data.mediaUrls) ? data.mediaUrls.filter(Boolean) : [],
-    }),
-  )
+  .inputValidator((input: { to: string; body?: string; mediaUrls?: string[]; threadId?: string }) =>
+    z.object({
+      to: z.string().trim(),
+      threadId: z.string().uuid().nullish(),
+      body: z.string().default(""),
+      mediaUrls: z.array(z.string()).default([]),
+    }).parse(input))
   .handler(async ({ data, context }) => {
     const accountSid = process.env.TWILIO_ACCOUNT_SID;
     const authToken = process.env.TWILIO_AUTH_TOKEN;
@@ -58,16 +55,33 @@ export const sendSms = createServerFn({ method: "POST" }).middleware([requireSup
     if (!data.to.trim()) {
       return { success: false as const, error: "Recipient phone is required" };
     }
-    if (!data.body && data.mediaUrls.length === 0) {
+    if (!data.body.trim() && data.mediaUrls.length === 0) {
       return { success: false as const, error: "Message body or media is required" };
     }
 
     const mms = data.mediaUrls.length > 0;
-    const formattedTo = formatAUPhone(data.to);
+    const formattedTo = normalizeSmsPhone(data.to);
+    if (!formattedTo) return { success: false as const, error: INVALID_SMS_PHONE };
+    const media = context.supabase.storage.from("mms-images");
+    const paths: string[] = [];
+    for (const url of data.mediaUrls) {
+      const path = OUTBOUND_IMAGE.exec(url)?.[1];
+      if (!path || media.getPublicUrl(path).data.publicUrl !== url) {
+        return { success: false as const, error: "Attach a JPG, PNG, GIF or WebP image from your device." };
+      }
+      paths.push(path);
+    }
+    const { data: allowed, error: accessError } = await context.supabase.rpc("can_send_staff_sms" as never, {
+      p_phone: formattedTo, p_thread_id: data.threadId ?? null, p_paths: paths,
+      p_callback: !data.threadId && !mms && data.body === CALLBACK_TEXT,
+    } as never);
+    if (accessError || allowed !== true) {
+      return { success: false as const, error: "Could not confirm the recipient or attachments. Reopen the conversation and check your access." };
+    }
     let previous: string | null = null;
     if (data.threadId) {
       const {data: thread,error}=await context.supabase.from("sms_threads").select("phone").eq("id",data.threadId).single();
-      if (error || formatAUPhone(thread.phone)!==formattedTo) throw new Error("Reopen this conversation to verify the recipient.");
+      if (error || !thread || normalizeSmsPhone(thread.phone)!==formattedTo) throw new Error("Reopen this conversation to verify the recipient.");
       const {data: history,error: readError}=await context.supabase.from("sms_messages")
         .select("from_number,to_number,direction").eq("thread_id",data.threadId)
         .or("and(direction.eq.inbound,to_number.not.is.null),and(direction.eq.outbound,from_number.not.is.null)")
@@ -82,7 +96,7 @@ export const sendSms = createServerFn({ method: "POST" }).middleware([requireSup
     params.set("To", formattedTo);
     params.set("From", TWILIO_FROM);
     if (data.body) params.set("Body", data.body);
-    for (const url of data.mediaUrls) params.append("MediaUrl", url);
+    for (const path of paths) params.append("MediaUrl", media.getPublicUrl(path).data.publicUrl);
     const statusCallback = getMessageStatusCallbackUrl();
     if (statusCallback) params.set("StatusCallback", statusCallback);
 

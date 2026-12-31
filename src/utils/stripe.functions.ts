@@ -1,3 +1,5 @@
+import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { ordinaryOffer, pitchActor } from "./pitch-offer.server";
 import { createServerFn } from "@tanstack/react-start";
 import { logError } from "./error-logger.functions";
 
@@ -14,6 +16,7 @@ type StripeApiResponse = {
 // The amount is the TOTAL inc GST in AUD dollars (e.g. 8000 for $8,000).
 // Returns the hosted Checkout URL the client can be sent to.
 export const createStripeCheckoutSession = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
   .inputValidator(
     (data: {
       clinicName: string;
@@ -23,7 +26,19 @@ export const createStripeCheckoutSession = createServerFn({ method: "POST" })
       totalIncGst: number;
     }) => data
   )
-  .handler(async ({ data }) => {
+  .handler(async ({ data, context }) => {
+    const actor = await pitchActor(context);
+    if (actor.role === "rep") {
+      const offer = ordinaryOffer(data.packageName);
+      if (!offer || data.totalIncGst !== offer.totalIncGst) {
+        return { success: false as const, error: "Only an admin can send custom terms." };
+      }
+      if (!data.clinicName?.trim() || !data.contactName?.trim() ||
+          !/^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(data.email?.trim() ?? "") ||
+          /[\u0000-\u001f<>]/.test(data.contactName + data.clinicName)) {
+        return { success: false as const, error: "Check the new prospect's details." };
+      }
+    }
     const stripeKey = process.env.STRIPE_SECRET_KEY;
     if (!stripeKey) {
       const msg = "STRIPE_SECRET_KEY is not configured";
@@ -49,7 +64,8 @@ export const createStripeCheckoutSession = createServerFn({ method: "POST" })
     params.append("mode", "payment");
     params.append("success_url", "https://bold-patients.com/thank-you");
     params.append("cancel_url", "https://bold-patients.com");
-    if (data.email) params.append("customer_email", data.email);
+    if (data.email) params.append("customer_email", data.email.trim());
+    if (actor.role === "rep") params.append("metadata[pitch_actor]", actor.id);
     params.append("line_items[0][quantity]", "1");
     params.append("line_items[0][price_data][currency]", "aud");
     params.append("line_items[0][price_data][unit_amount]", String(amountCents));

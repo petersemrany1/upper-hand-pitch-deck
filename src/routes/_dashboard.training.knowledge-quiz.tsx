@@ -3,7 +3,6 @@ import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { ArrowLeft, Lock, CheckCircle2 } from "lucide-react";
 import { ModuleGate } from "@/components/ModuleProgress";
-import { markModuleComplete } from "@/lib/training-modules";
 
 export const Route = createFileRoute("/_dashboard/training/knowledge-quiz")({
   component: KnowledgeQuizWrapper,
@@ -31,7 +30,7 @@ function KnowledgeQuizWrapper() {
 const FONT = `"DM Sans", system-ui, -apple-system, sans-serif`;
 const ACCENT = "#f4522d";
 
-type Option = { text: string; correct: boolean };
+type Option = { text: string };
 type Question = {
   id: string;
   question_no: number;
@@ -66,7 +65,7 @@ function KnowledgeQuizPage() {
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState<{ score: number; wrong: number[]; passed: boolean } | null>(null);
   const [alreadyPassed, setAlreadyPassed] = useState(false);
-  const [userId, setUserId] = useState<string | null>(null);
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   const loadAndShuffle = async () => {
     setLoading(true);
@@ -74,41 +73,22 @@ function KnowledgeQuizPage() {
     setResult(null);
     setAnswers({});
     setCurrent(0);
-    const { data, error } = await supabase
-      .from("quiz_questions")
-      .select("id, question_no, section, question, options")
-      .order("question_no");
-    if (error) {
-      setError(error.message);
+    setSubmitError(null);
+    try {
+      const { data, error } = await supabase.rpc("training_knowledge_quiz" as never);
+      if (error) throw error;
+      const quiz = data as unknown as { questions: Question[]; alreadyPassed: boolean };
+      if (!quiz?.questions?.length) throw new Error("Quiz unavailable");
+      setQuestions(shuffle(quiz.questions));
+      setAlreadyPassed(quiz.alreadyPassed);
+    } catch {
+      setError("Check your training access and try again.");
+    } finally {
       setLoading(false);
-      return;
     }
-    const shuffled: Question[] = shuffle(
-      (data ?? []).map((q: any) => ({
-        ...q,
-        options: shuffle(q.options as Option[]),
-      })),
-    );
-    setQuestions(shuffled);
-    setLoading(false);
   };
 
-  useEffect(() => {
-    (async () => {
-      const { data: userData } = await supabase.auth.getUser();
-      const uid = userData.user?.id ?? null;
-      setUserId(uid);
-      if (uid) {
-        const { data: prog } = await supabase
-          .from("rep_quiz_progress")
-          .select("passed")
-          .eq("user_id", uid)
-          .maybeSingle();
-        if (prog?.passed) setAlreadyPassed(true);
-      }
-      await loadAndShuffle();
-    })();
-  }, []);
+  useEffect(() => { void loadAndShuffle(); }, []);
 
   const total = questions.length;
   const q = questions[current];
@@ -119,42 +99,19 @@ function KnowledgeQuizPage() {
   const submit = async () => {
     if (!allAnswered || submitting) return;
     setSubmitting(true);
-    let score = 0;
-    const wrong: number[] = [];
-    for (const qq of questions) {
-      const idx = answers[qq.id];
-      const opt = qq.options[idx];
-      if (opt?.correct) score += 1;
-      else wrong.push(qq.question_no);
+    setSubmitError(null);
+    try {
+      const selected = Object.fromEntries(questions.map(item => [item.id, item.options[answers[item.id]].text]));
+      const { data, error } = await supabase.rpc("training_knowledge_quiz" as never, { p_answers: selected } as never);
+      if (error || !data) throw new Error("Could not submit quiz");
+      const grade = data as unknown as { score: number; wrong: number[]; passed: boolean };
+      setResult(grade);
+      if (grade.passed) setAlreadyPassed(true);
+    } catch {
+      setSubmitError("Your result could not be confirmed. Check your connection and try again.");
+    } finally {
+      setSubmitting(false);
     }
-    const passed = score === total;
-
-    if (userId) {
-      const { data: existing } = await supabase
-        .from("rep_quiz_progress")
-        .select("attempts, best_score, passed, passed_at")
-        .eq("user_id", userId)
-        .maybeSingle();
-      const attempts = (existing?.attempts ?? 0) + 1;
-      const best_score = Math.max(existing?.best_score ?? 0, score);
-      const newPassed = existing?.passed || passed;
-      const passed_at = existing?.passed_at ?? (passed ? new Date().toISOString() : null);
-      await supabase.from("rep_quiz_progress").upsert({
-        user_id: userId,
-        attempts,
-        best_score,
-        passed: newPassed,
-        passed_at,
-        updated_at: new Date().toISOString(),
-      });
-    }
-    wrong.sort((a, b) => a - b);
-    setResult({ score, wrong, passed });
-    if (passed) {
-      setAlreadyPassed(true);
-      await markModuleComplete("knowledge-quiz");
-    }
-    setSubmitting(false);
   };
 
   const headerBar = (
@@ -327,6 +284,7 @@ function KnowledgeQuizPage() {
             return (
               <button
                 key={i}
+                disabled={submitting}
                 onClick={() => setAnswers((a) => ({ ...a, [q.id]: i }))}
                 style={{
                   textAlign: "left",
@@ -365,10 +323,11 @@ function KnowledgeQuizPage() {
           })}
         </div>
 
+        {submitError && <p role="alert" style={{ marginTop: 16, color: "#b91c1c" }}>{submitError}</p>}
         <div style={{ display: "flex", justifyContent: "space-between", marginTop: 28 }}>
           <button
             onClick={() => setCurrent((c) => Math.max(0, c - 1))}
-            disabled={current === 0}
+            disabled={current === 0 || submitting}
             style={{
               background: "#fff",
               color: current === 0 ? "#c4c4c4" : "#111",

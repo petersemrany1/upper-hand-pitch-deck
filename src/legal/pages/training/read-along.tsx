@@ -7,14 +7,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { CompleteModuleBar, ModuleGate } from "@/legal/components/training/module-progress";
 import { useModuleState } from "@/legal/components/training/training-video";
 import { cn } from "@/legal/lib/utils";
-import {
-  CONTENT_CURRENT_AS_AT,
-  READ_ALONG_INTRO,
-  READ_ALONG_SECTIONS,
-} from "@/legal/lib/training/read-along";
 import { moduleNumber } from "@/legal/lib/training/registry";
 import { queuedSave, withRetry } from "@/legal/lib/training/save-queue";
-import { saveModuleStateFn } from "@/legal/lib/training/training.functions";
+import { saveModuleStateFn, getReadAlongLessonFn } from "@/legal/lib/training/training.functions";
 
 const LegalRoutePage = () => (
     <ModuleGate slug="read-along">
@@ -30,8 +25,33 @@ export const Route = legalRoute({
   component: LegalRoutePage,
 });
 
+type Lesson = Awaited<ReturnType<typeof getReadAlongLessonFn>>;
+
 function ReadAlong() {
-  const sections = READ_ALONG_SECTIONS;
+  const fetchLesson = useServerFn(getReadAlongLessonFn);
+  const [lesson, setLesson] = useState<Lesson | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let active = true;
+    setFailed(false);
+    void fetchLesson().then(
+      item => { if (active) setLesson(item); },
+      () => { if (active) setFailed(true); },
+    );
+    return () => { active = false; };
+  }, [fetchLesson, attempt]);
+  if (failed) return (
+    <div role="alert" className="p-6">
+      Could not open this lesson. Check your training access and connection.
+      <button className="ml-2 underline" onClick={() => setAttempt(n => n + 1)}>Retry</button>
+    </div>
+  );
+  if (!lesson) return <div role="status" className="p-6">Loading lesson…</div>;
+  return <LessonBody {...lesson} />;
+}
+
+function LessonBody({ sections, intro, asAt }: Lesson) {
   const total = sections.length;
   const state = useModuleState("read-along");
   const save = useServerFn(saveModuleStateFn);
@@ -117,9 +137,7 @@ function ReadAlong() {
         <>
           {index === 0 && (
             <p className="mb-[18px] text-sm italic leading-[1.7] text-muted-foreground">
-              Built on one spine: why you're here → understand the client one level deeper than they
-              do → the one idea that explains everything → the solution → the alternatives → the
-              barriers, one by one → how you say it. {READ_ALONG_INTRO}
+              {intro}
             </p>
           )}
 
@@ -187,7 +205,7 @@ function ReadAlong() {
 
       {total > 0 ? (
         <p className="mt-6 text-xs text-muted-foreground">
-          Content current as at {CONTENT_CURRENT_AS_AT}. General information for training only —
+          Content current as at {asAt}. General information for training only —
           never legal advice.
         </p>
       ) : null}

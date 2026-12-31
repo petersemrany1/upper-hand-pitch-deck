@@ -192,6 +192,31 @@ async function findPaidDepositPaymentIntent(stripeKey: string, leadId: string | 
 }
 
 type SupabaseAdmin = Awaited<ReturnType<typeof getSupabaseAdmin>>;
+type Caller = Pick<SupabaseAdmin, "from" | "rpc">;
+
+// Sales staff can see other reps' bookings. Only the assigned active rep,
+// an active admin or the booking's own clinic may act on the deposit.
+async function managedAppointment(caller: Caller, appointmentId: string, adminOnly = false) {
+  if (typeof appointmentId !== "string" || !appointmentId.trim()) return null;
+  const { data: clinicId, error: clinicError } = await caller.rpc("current_clinic_id");
+  if (clinicError) return null;
+  const query = caller.from("clinic_appointments")
+    .select("id, clinic_id, lead_id, stripe_payment_intent_id, stripe_refund_id, refund_status, deposit_amount, payment_processor, square_payment_id, square_refund_id")
+    .eq("id", appointmentId);
+  if (clinicId) {
+    if (adminOnly) return null;
+    query.eq("clinic_id", clinicId);
+  } else {
+    const { data: actor, error } = await caller.rpc("booking_sales_actor").maybeSingle();
+    if (error || !actor?.id) return null;
+    if (actor.role !== "admin") {
+      if (adminOnly || actor.role !== "rep") return null;
+      query.eq("booking_rep_id", actor.id);
+    }
+  }
+  const { data, error } = await query.maybeSingle();
+  return error || !data?.clinic_id ? null : data;
+}
 
 /**
  * Shared refund settlement for any path that records an attended outcome
@@ -282,6 +307,19 @@ type ApptDepositRow = {
   deposit_amount: number | null;
 };
 
+function ambiguousPayment(
+  payment: Pick<ApptDepositRow, "stripe_payment_intent_id" | "square_payment_id" | "deposit_amount">,
+  processor: string | null,
+) {
+  const stripe = payment.stripe_payment_intent_id;
+  const square = payment.square_payment_id;
+  return Boolean(
+    (stripe && square) || (stripe && processor === "square") || (square && processor === "stripe") ||
+    (stripe != null && !stripe.trim()) || (square != null && !square.trim()) ||
+    (payment.deposit_amount != null && (!Number.isFinite(payment.deposit_amount) || payment.deposit_amount <= 0))
+  );
+}
+
 // Works out how the patient actually paid so the refund goes back the same
 // way. Order of trust: what is stamped on the appointment, then the lead row
 // (a deposit paid before the booking row existed), then the Stripe lookups
@@ -290,7 +328,11 @@ type ApptDepositRow = {
 async function resolveDepositForAppointment(
   supabaseAdmin: SupabaseAdmin,
   appt: ApptDepositRow,
+  authorizedClinicId?: string,
 ): Promise<DepositPayment | null> {
+  // Interactive actions must have a single original payment linked to this
+  // appointment or its exact lead. Never infer it from contact details.
+  if (authorizedClinicId && ambiguousPayment(appt, appt.payment_processor)) return null;
   if (appt.square_payment_id) {
     return { processor: "square", paymentId: appt.square_payment_id, depositAmount: appt.deposit_amount };
   }
@@ -299,12 +341,21 @@ async function resolveDepositForAppointment(
   }
 
   const stamp = async (patch: Database["public"]["Tables"]["clinic_appointments"]["Update"]) => {
-    await supabaseAdmin
+    const mutation = supabaseAdmin
       .from("clinic_appointments")
       .update(patch)
       .eq("id", appt.id)
       .is("stripe_refund_id", null)
       .is("square_refund_id", null);
+    if (!authorizedClinicId) {
+      await mutation;
+      return true;
+    }
+    if (!appt.lead_id) return false;
+    const { data, error } = await mutation.eq("clinic_id", authorizedClinicId)
+      .eq("lead_id", appt.lead_id).is("stripe_payment_intent_id", null).is("square_payment_id", null)
+      .select("id").maybeSingle();
+    return !error && !!data;
   };
   const amountPatch = (amount: number | null): { deposit_amount?: number } =>
     amount != null ? { deposit_amount: amount } : {};
@@ -315,16 +366,20 @@ async function resolveDepositForAppointment(
       .select("square_payment_id, stripe_payment_intent_id, deposit_amount")
       .eq("id", appt.lead_id)
       .maybeSingle();
+    if (authorizedClinicId && lead && (ambiguousPayment(lead, appt.payment_processor) ||
+      (lead.deposit_amount != null && appt.deposit_amount != null && lead.deposit_amount !== appt.deposit_amount))) return null;
     const depositAmount = appt.deposit_amount ?? lead?.deposit_amount ?? null;
     if (lead?.square_payment_id) {
-      await stamp({ square_payment_id: lead.square_payment_id, payment_processor: "square", ...amountPatch(depositAmount) });
+      if (!await stamp({ square_payment_id: lead.square_payment_id, payment_processor: "square", ...amountPatch(depositAmount) })) return null;
       return { processor: "square", paymentId: lead.square_payment_id, depositAmount };
     }
     if (lead?.stripe_payment_intent_id) {
-      await stamp({ stripe_payment_intent_id: lead.stripe_payment_intent_id, payment_processor: "stripe", ...amountPatch(depositAmount) });
+      if (!await stamp({ stripe_payment_intent_id: lead.stripe_payment_intent_id, payment_processor: "stripe", ...amountPatch(depositAmount) })) return null;
       return { processor: "stripe", paymentId: lead.stripe_payment_intent_id, depositAmount };
     }
   }
+
+  if (authorizedClinicId) return null;
 
   // Old bookings with nothing saved anywhere: recover the Stripe payment
   // (managed account first, then the legacy HTG account).
@@ -366,35 +421,26 @@ async function resolveDepositForAppointment(
 export const processConsultOutcome = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((data: ProcessInput) => data)
-  .handler(async ({ data }) => {
+  .handler(async ({ data, context }) => {
     const { appointmentId, summary, proceeded } = data;
-    const supabaseAdmin = await getSupabaseAdmin();
-
-    // 1. Re-fetch authoritative appointment state.
-    const { data: appt, error: fetchErr } = await supabaseAdmin
-      .from("clinic_appointments")
-      .select(
-        "id, clinic_id, lead_id, stripe_payment_intent_id, stripe_refund_id, refund_status, deposit_amount, payment_processor, square_payment_id, square_refund_id",
-      )
-      .eq("id", appointmentId)
-      .maybeSingle();
-
-    if (fetchErr || !appt) {
-      return { success: false as const, error: fetchErr?.message || "Appointment not found" };
-    }
+    const authorized = await managedAppointment(context.supabase, appointmentId);
+    if (!authorized) return { success: false as const, error: "Appointment not found" };
 
     const trimmedSummary = summary?.trim() || null;
     const newOutcome = proceeded ? "proceeded" : "show";
 
-    // 2. Save outcome + summary first.
-    const { error: updateErr } = await supabaseAdmin
+    // Recheck row permissions on write and use the payment data returned by
+    // that same write. A stale or denied update must never start a refund.
+    const { data: appt, error: updateErr } = await context.supabase
       .from("clinic_appointments")
       .update({ outcome: newOutcome, consult_summary: trimmedSummary })
-      .eq("id", appointmentId);
-
-    if (updateErr) {
-      return { success: false as const, error: updateErr.message };
+      .eq("id", appointmentId).eq("clinic_id", authorized.clinic_id)
+      .select("id, clinic_id, lead_id, stripe_payment_intent_id, stripe_refund_id, refund_status, deposit_amount, payment_processor, square_payment_id, square_refund_id")
+      .maybeSingle();
+    if (updateErr || !appt) {
+      return { success: false as const, error: "Could not save this appointment" };
     }
+    const supabaseAdmin = await getSupabaseAdmin();
 
     // 3. If already refunded previously, don't try again — just confirm.
     if (appt.stripe_refund_id || appt.square_refund_id) {
@@ -403,12 +449,12 @@ export const processConsultOutcome = createServerFn({ method: "POST" })
 
     const { refundDeposit } = await import("./deposit-refund.server");
 
-    const payment = await resolveDepositForAppointment(supabaseAdmin, appt);
+    const payment = await resolveDepositForAppointment(supabaseAdmin, appt, appt.clinic_id);
 
     if (!payment) {
       // No processor path exists — this needs a bank transfer, which is a
       // different thing from a processor error.
-      await persistRefundState(supabaseAdmin, appointmentId, { refund_status: "manual_required", refund_error: "No card payment is recorded. Check the deposit and arrange a manual refund if it was paid." });
+      await persistRefundState(supabaseAdmin, appointmentId, { refund_status: "manual_required", refund_error: "Could not confirm the original payment. Verify the deposit before issuing any refund." });
       return { success: true as const, refunded: false as const, manual: true as const };
     }
 
@@ -482,17 +528,12 @@ export const processConsultOutcome = createServerFn({ method: "POST" })
 export const resolveAppointmentDeposit = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((data: { appointmentId: string }) => data)
-  .handler(async ({ data }) => {
-    const { appointmentId } = data;
-    const supabaseAdmin = await getSupabaseAdmin();
-    const { data: appt } = await supabaseAdmin
-      .from("clinic_appointments")
-      .select("id, lead_id, stripe_payment_intent_id, square_payment_id, payment_processor, deposit_amount")
-      .eq("id", appointmentId)
-      .maybeSingle();
+  .handler(async ({ data, context }) => {
+    const appt = await managedAppointment(context.supabase, data.appointmentId);
     if (!appt) return { success: false as const, error: "Appointment not found" };
+    const supabaseAdmin = await getSupabaseAdmin();
 
-    const payment = await resolveDepositForAppointment(supabaseAdmin, appt);
+    const payment = await resolveDepositForAppointment(supabaseAdmin, appt, appt.clinic_id);
     if (!payment) {
       return { success: true as const, processor: null, paymentId: null, depositAmount: null };
     }
@@ -513,38 +554,16 @@ export const disqualifyAppointment = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((data: { appointmentId: string; reason: string }) => data)
   .handler(async ({ data, context }) => {
-    const supabaseAdmin = await getSupabaseAdmin();
-    const email = (context.claims?.email as string | undefined)?.toLowerCase();
-    if (!email) return { success: false as const, error: "Not signed in" };
-
-    // Admin gate — same pattern as listRepBookingsWithRecordings.
-    const { data: me } = await supabaseAdmin
-      .from("sales_reps")
-      .select("role")
-      .ilike("email", email)
-      .maybeSingle();
-    if (me?.role !== "admin") {
-      return { success: false as const, error: "Forbidden — admin only" };
-    }
+    const authorized = await managedAppointment(context.supabase, data.appointmentId, true);
+    if (!authorized) return { success: false as const, error: "Forbidden — admin only" };
 
     const reason = data.reason?.trim();
     if (!reason || reason.length < 5) {
       return { success: false as const, error: "Reason is required (min 5 chars)" };
     }
 
-    const { data: appt, error: fetchErr } = await supabaseAdmin
-      .from("clinic_appointments")
-      .select(
-        "id, lead_id, stripe_payment_intent_id, square_payment_id, payment_processor, stripe_refund_id, square_refund_id, refund_status, outcome, deposit_amount",
-      )
-      .eq("id", data.appointmentId)
-      .maybeSingle();
-    if (fetchErr || !appt) {
-      return { success: false as const, error: fetchErr?.message || "Appointment not found" };
-    }
-
-    // Flip outcome + audit fields.
-    const { error: updateErr } = await supabaseAdmin
+    // Retain the admin-only rule and the written audit trail.
+    const { data: appt, error: updateErr } = await context.supabase
       .from("clinic_appointments")
       .update({
         outcome: "disqualified",
@@ -552,30 +571,23 @@ export const disqualifyAppointment = createServerFn({ method: "POST" })
         disqualified_at: new Date().toISOString(),
         disqualified_by: context.userId,
       })
-      .eq("id", data.appointmentId);
-    if (updateErr) return { success: false as const, error: updateErr.message };
-
-    const { data: saved, error: verifyErr } = await supabaseAdmin
-      .from("clinic_appointments")
-      .select("outcome, disqualified_reason")
-      .eq("id", data.appointmentId)
+      .eq("id", data.appointmentId).eq("clinic_id", authorized.clinic_id)
+      .select("id, clinic_id, lead_id, stripe_payment_intent_id, square_payment_id, payment_processor, stripe_refund_id, square_refund_id, refund_status, outcome, disqualified_reason, deposit_amount")
       .maybeSingle();
-    if (verifyErr || saved?.outcome !== "disqualified" || saved.disqualified_reason !== reason) {
-      return {
-        success: false as const,
-        error: verifyErr?.message || "Disqualification did not save correctly",
-      };
+    if (updateErr || appt?.outcome !== "disqualified" || appt.disqualified_reason !== reason) {
+      return { success: false as const, error: "Disqualification did not save correctly" };
     }
+    const supabaseAdmin = await getSupabaseAdmin();
 
     // Refund the deposit if it hasn't been refunded already.
     if (appt.stripe_refund_id || appt.square_refund_id) {
       return { success: true as const, refunded: false as const, alreadyRefunded: true as const };
     }
 
-    const payment = await resolveDepositForAppointment(supabaseAdmin, appt);
+    const payment = await resolveDepositForAppointment(supabaseAdmin, appt, appt.clinic_id);
     if (!payment) {
       // No card payment on file — admin marks the manual refund separately.
-      await persistRefundState(supabaseAdmin, data.appointmentId, { refund_status: "manual_required", refund_error: "No card payment is recorded. Check the deposit and arrange a manual refund if it was paid." });
+      await persistRefundState(supabaseAdmin, data.appointmentId, { refund_status: "manual_required", refund_error: "Could not confirm the original payment. Verify the deposit before issuing any refund." });
       return { success: true as const, refunded: false as const, manual: true as const };
     }
 

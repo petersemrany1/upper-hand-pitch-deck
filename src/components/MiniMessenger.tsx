@@ -1,3 +1,4 @@
+import { MmsAttachment } from "@/components/MmsAttachment";
 import { readAllPages } from "@/lib/parallel-reads";
 import { ConversationPicker, useOpenConversation } from "@/components/ConversationPicker";
 import { useQueryClient } from "@tanstack/react-query";
@@ -430,14 +431,15 @@ export function MiniMessenger() {
                       {m.media_urls && m.media_urls.length > 0 && (
                         <div className="flex flex-wrap gap-1 mb-1">
                           {m.media_urls.map((u) => (
-                            <button
-                              key={u}
-                              type="button"
-                              onClick={() => setLightboxUrl(u)}
-                              className="block p-0 border-0 bg-transparent cursor-zoom-in"
-                            >
-                              <img src={u} alt="MMS" className="max-h-36 rounded-lg" />
-                            </button>
+                            <MmsAttachment key={u} url={u}>{(src) => (
+                              <button
+                                type="button"
+                                onClick={() => setLightboxUrl(src)}
+                                className="block p-0 border-0 bg-transparent cursor-zoom-in"
+                              >
+                                <img src={src} alt="MMS" className="max-h-36 rounded-lg" />
+                              </button>
+                            )}</MmsAttachment>
                           ))}
                         </div>
                       )}

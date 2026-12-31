@@ -2,6 +2,42 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Database } from "@/integrations/supabase/types";
+
+// The route check is for navigation. Recheck on every actual call and recording request.
+async function canPractise(db: SupabaseClient<Database>, uid: string): Promise<boolean> {
+  const { data: role, error } = await db.rpc("training_staff_role" as never);
+  if (error || !uid) return false;
+  if (role === "admin") return true;
+  if (role !== "rep") return false;
+  const grade = await db.from("rep_quiz_progress").select("passed").eq("user_id", uid).maybeSingle();
+  return !grade.error && grade.data?.passed === true;
+}
+
+async function requirePracticeAccess(db: SupabaseClient<Database>, uid: string) {
+  if (!(await canPractise(db, uid))) throw new Error("Pass the knowledge quiz before starting a practice call.");
+}
+
+export const checkPracticeAccess = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => ({ allowed: await canPractise(context.supabase, context.userId) }));
+
+export const issuePracticeCallToken = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await requirePracticeAccess(context.supabase, context.userId);
+    const PRACTICE_AGENT_ID = "agent_1301kt5fgx3ye9krpyc25900fy60";
+    const key = process.env.ELEVENLABS_API_KEY;
+    const res = await fetch(
+      `https://api.elevenlabs.io/v1/convai/conversation/token?agent_id=${PRACTICE_AGENT_ID}`,
+      { headers: key ? { "xi-api-key": key } : {}, signal: AbortSignal.timeout(10_000), cache: "no-store" },
+    );
+    const result = res.ok ? await res.json() as { token?: unknown } : null;
+    if (typeof result?.token !== "string" || !result.token) throw new Error("Could not start the practice call. Try again.");
+    return { token: result.token };
+  });
+
 const InputSchema = z.object({
   conversationId: z.string().min(1).max(200).regex(/^[a-zA-Z0-9_-]+$/),
   durationSeconds: z.number().int().min(0).max(60 * 60).optional(),
@@ -14,6 +50,7 @@ export const enqueuePracticeCallSave = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input) => InputSchema.parse(input))
   .handler(async ({ data, context }) => {
+    await requirePracticeAccess(context.supabase, context.userId);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const email = (context.claims?.email as string | undefined)?.toLowerCase();
     const authUserId = context.userId as string | undefined;
@@ -115,6 +152,7 @@ export const savePracticeCallRecording = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input) => InputSchema.parse(input))
   .handler(async ({ data, context }) => {
+    await requirePracticeAccess(context.supabase, context.userId);
     const apiKey = process.env.ELEVENLABS_API_KEY;
     if (!apiKey) throw new Error("ELEVENLABS_API_KEY is not configured");
 

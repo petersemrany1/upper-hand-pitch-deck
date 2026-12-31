@@ -48,10 +48,25 @@ export async function refundStripePayment(args: {
   const json = (await res.json()) as {
     id?: string;
     status?: string;
+    payment_intent?: string | { id?: string } | null;
+    amount?: number;
+    currency?: string;
     error?: { message?: string };
   };
   if (!res.ok || !json.id) {
     throw new Error(json.error?.message ?? `Stripe refund failed [${res.status}]`);
   }
-  return { refundId: json.id, status: json.status ?? "unknown" };
+  // This path refunds PaymentIntents only. Never acknowledge a different
+  // payment or amount, even when the provider returns a successful status.
+  const original = typeof json.payment_intent === "string"
+    ? json.payment_intent
+    : json.payment_intent?.id;
+  if (
+    json.error != null || typeof json.id !== "string" || /\s/.test(json.id) ||
+    typeof json.status !== "string" || original !== args.paymentIntentId ||
+    json.amount !== args.amountCents || json.currency !== "aud"
+  ) {
+    throw new Error("Verify the Stripe refund receipt against the original payment. Do not retry.");
+  }
+  return { refundId: json.id, status: json.status };
 }

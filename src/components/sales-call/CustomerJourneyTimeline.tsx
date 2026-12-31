@@ -1,3 +1,4 @@
+import { MmsAttachment } from "@/components/MmsAttachment";
 import { formatSydney } from "@/lib/timezone";
 import { journeyItems, type CustomerJourney } from "./customer-journey";
 export function CustomerJourneyTimeline({data,loading,error,onRetry}:{data:CustomerJourney|null;loading:boolean;error:boolean;onRetry:()=>void}) {
@@ -19,10 +20,10 @@ export function CustomerJourneyTimeline({data,loading,error,onRetry}:{data:Custo
         {item.rep&&` · ${item.rep}`}{item.duration&&` · ${item.duration}`}
       </div>
       <p className="mt-2 whitespace-pre-wrap text-[13px] leading-relaxed text-slate-700">{item.summary}</p>
-      {Boolean(item.media?.length)&&<div className="mt-2 flex flex-wrap gap-2">{item.media!.map((url,i)=><a key={url} href={url} target="_blank" rel="noopener noreferrer" className="rounded border border-slate-200 p-1 text-xs text-blue-700">
-        {/\.(png|jpe?g|gif|webp|avif)(?:[?#]|$)|\/mms-images\//i.test(url)&&<img src={url} alt={`Photo ${i+1}`} loading="lazy" className="h-16 w-20 rounded object-cover"/>}
+      {Boolean(item.media?.length)&&<div className="mt-2 flex flex-wrap gap-2">{item.media!.map((url,i)=><MmsAttachment key={url} url={url}>{(src) => <a href={src} target="_blank" rel="noopener noreferrer" className="rounded border border-slate-200 p-1 text-xs text-blue-700">
+        {/\.(png|jpe?g|gif|webp|avif)(?:[?#]|$)|\/mms-images\//i.test(url)&&<img src={src} alt={`Photo ${i+1}`} loading="lazy" className="h-16 w-20 rounded object-cover"/>}
         <span className="block px-1 py-1">View attachment {i+1}</span>
-      </a>)}</div>}
+      </a>}</MmsAttachment>)}</div>}
       {item.detail&&item.detail.replace(/\s+/g," ").trim()!==item.summary&&<details className="mt-2 text-xs text-blue-700"><summary className="cursor-pointer">{item.kind==="call"?"Full call summary":"Full message"}</summary><p className="mt-2 whitespace-pre-wrap text-[13px] leading-relaxed text-slate-700">{item.detail}</p></details>}
       {item.transcript&&<details className="mt-2 text-xs text-blue-700"><summary className="cursor-pointer">Call transcript</summary><p className="mt-2 max-h-60 overflow-y-auto whitespace-pre-wrap text-[13px] leading-relaxed text-slate-700">{item.transcript}</p></details>}
     </article>)}</div>
