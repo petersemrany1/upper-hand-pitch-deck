@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import { FirmProfileTab } from "./FirmProfileTab";
 import { isOwnerEmail } from "@/lib/owner-dashboard";
 import { supabase as portal } from "@/integrations/supabase/client";
 
@@ -7,7 +9,7 @@ type Request = { op: string; [key: string]: unknown };
 type Transport = (op: string, data?: string) => Promise<string | boolean>;
 type Screen = Window & {
   leaveFirmWorkspace?: () => Promise<void>;
-  openFirmWorkspace?: (send: Transport, directory: Directory, initialFirm?: string) => Promise<void>;
+  openFirmWorkspace?: (send: Transport, directory: Directory, initialFirm?: string, section?: string, profile?: boolean) => Promise<void>;
 };
 // These two RPCs validate the user and scope every operation to the selected
 // workspace. They are outside the generated Legal schema and must not be prefixed.
@@ -28,17 +30,21 @@ async function request(server: Server, q: Request) {
 type Row = { id: string; name: string; active: boolean };
 const validId = (id: unknown): id is string =>
   typeof id === "string" && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(id);
-export type OwnerTools = { testId: string; open: (id: string) => void; list: () => Promise<Row[]> };
+type Section = "Consults" | "Settings" | "Availability" | "Reports";
+export type OwnerTools = { testId: string; open: (id: string, view?: Section) => void; list: () => Promise<Row[]> };
 type WorkspaceProps = {
+  directoryOnly?: boolean;
   children: (tools?: OwnerTools) => ReactNode;
   direct?: { firmId: string; navigation: ReactNode; back: () => void };
 };
 
 // Reuse the dashboard session. A matching email can explain a stale session,
 // but only the two server checks can enable the owner's directory or actions.
-export function OwnerFirmWorkspace({ children, direct }: WorkspaceProps) {
+export function OwnerFirmWorkspace({ children, direct, directoryOnly = false }: WorkspaceProps) {
   const server = portal as unknown as Server;
   const [selected, choose] = useState(direct?.firmId ?? "");
+  const [section, setSection] = useState<Section>("Consults");
+  const [profileSlot, setProfileSlot] = useState<HTMLElement | null>(null);
   const [screen, setScreen] = useState<Directory | "loading" | "admin" | "renew" | "failed">("loading");
   const [retry, attempt] = useState(0);
   const [html, setHtml] = useState("");
@@ -138,7 +144,7 @@ export function OwnerFirmWorkspace({ children, direct }: WorkspaceProps) {
     return rows;
   }
   function back() {
-    setHtml(""); choose(""); setClosing(false);
+    setProfileSlot(null); setSection("Consults"); setHtml(""); choose(""); setClosing(false);
     direct?.back();
   }
   async function leave() {
@@ -154,6 +160,11 @@ export function OwnerFirmWorkspace({ children, direct }: WorkspaceProps) {
     if (!child || child.location.href !== "about:srcdoc" || !child.openFirmWorkspace) throw Error();
     const send: Transport = async (op, payload = "") => {
       if (generation.current !== rev || frame.current?.contentWindow !== child) throw Error("Workspace closed.");
+      if (op === "profile" && !directoryOnly && validId(selected)) {
+        const slot = child.document.getElementById("desktop-firm-profile");
+        setProfileSlot(slot);
+        return !!slot;
+      }
       if (op === "role") return "desk";
       if (op === "ready") return true;
       if (op === "attendancePermission") return "browser";
@@ -172,19 +183,20 @@ export function OwnerFirmWorkspace({ children, direct }: WorkspaceProps) {
       throw Error("This action isn’t available here.");
     };
 
-    await child.openFirmWorkspace(send, directory, selected);
+    await child.openFirmWorkspace(send, directory, selected, section, !directoryOnly);
   }
   return <>
     {!direct && <div hidden={!!selected}>
-      {children({testId, list, open(id) {
+      {children({testId, list, open(id, view = "Consults") {
         if (!validId(id)) return;
-        choose(id);
+        setSection(view); choose(id);
       }})}
     </div>}
     {direct ? direct.navigation : selected && <div className="mx-auto flex max-w-7xl items-center px-6 py-3">
       <button type="button" className="rounded-md px-3 py-2 text-sm font-semibold text-primary hover:bg-muted"
         disabled={closing} onClick={() => void leave()}>← All firms</button>
     </div>}
+    {!directoryOnly && selected && profileSlot?.isConnected && createPortal(<FirmProfileTab key={selected} firmId={selected} />, profileSlot)}
     {selected && (!html ? <p className="p-6" role="status">Opening firm…</p> :
       <iframe key={selected} title="Partner firm details" ref={frame} srcDoc={html}
         className="block w-full border-0" style={{height:"max(640px, calc(100dvh - 10rem))"}}
