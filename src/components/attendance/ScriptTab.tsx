@@ -17,7 +17,7 @@ export function ScriptTab() {
       <p className="at-muted">For a personalised script, open a booking in Calendar and select <b>Call script</b> above the call button.</p>
       <CallGuide key={business} business={business}>
         <div className="at-say">
-          <small>Confirm who answered and that it’s private. Check the pass, fees and provider title first. Pause after each question.</small>
+          <small>Confirm who answered and that it’s private. Check the pass, deposit and provider title first. Pause after each question.</small>
           {scriptTemplate(business).map(line => <p key={line}>{line}</p>)}
         </div>
       </CallGuide>

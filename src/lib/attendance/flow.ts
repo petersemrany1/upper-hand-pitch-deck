@@ -81,15 +81,14 @@ export function scriptTemplate(business: Biz): string[] {
 
 function bookingScript(business: Biz, f: string, caller: string, place: string, when: string, facts?: CallFacts) {
   const hair = business === "hair";
-  const fee = hair ? "$395" : "$695";
   const reminder = facts?.depositPaid
-    ? "Make sure you have it because you paid a $75 deposit and we don’t want you to lose that."
-    : "Make sure you have your booking pass with you.";
+    ? "Your consultation is free. The $75 deposit you paid is refundable when you attend. Please have your booking pass handy."
+    : "Your consultation is free. Please have your booking pass handy.";
   const who = facts?.provider;
   return [
     `Hi ${f}, it’s ${caller} calling in connection with your ${hair ? "hair transplant" : "family law"} consultation. How are you?`,
     "Good, thanks. I just wanted to make sure you received your booking pass.",
-    `${reminder} Keep in mind you need to present it, otherwise you’ll have to pay ${fee}.`,
+    reminder,
     who ? `I can see you’re booked in with our top senior ${who}, so you’re definitely in good hands.`
       : `I can see you’re booked in with ${place}, so you’re definitely in good hands.`,
     `I’ve got you down for ${when}. How does that fit in with the rest of your day?`,

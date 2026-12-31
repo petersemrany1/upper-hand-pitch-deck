@@ -361,3 +361,14 @@
 @media (max-width: 480px) {
   .at-concerns button { font-size: 13px; padding: 6px 9px; }
 }
+.at-concerns .at-featured { display: inline-flex; align-items: center; gap: 6px; border-color: #d7ae50; color: #704600; background: #fff8e7; font-weight: 700; }
+.at-concerns .at-featured[aria-pressed="true"], .at-concerns .at-featured:hover { color: #492e00; background: #ffdc82; border-color: #d7ae50; }
+.at-branches { display: flex; gap: 6px; flex-wrap: wrap; }
+.at-branches button { padding: 7px 10px; color: #193e33; font-weight: 600; font-size: 14px; border: 1px solid #bad6c8; border-radius: 9px; background: white; min-height: 38px; }
+.at-branches button[aria-pressed="true"] { background: #173a31; border-color: #173a31; color: white; }
+.at-clinic-rate { background: #fff8e7; padding: 12px 14px; border-radius: 12px; }
+.at-clinic-rate strong { display: block; color: #704600; font-size: 14px; margin-bottom: 5px; }
+@media (max-width: 480px) {
+  .at-branches { gap: 4px; }
+  .at-branches button { padding: 6px; font-size: 12px; }
+}

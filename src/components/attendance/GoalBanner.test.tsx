@@ -32,7 +32,7 @@ test("no outcomes, zero shows, and reaching or beating the goal stay distinct", 
   }
 });
 
-test("both script templates work without a booking and keep the right fees", () => {
+test("both script templates work without a booking and distinguish the refundable deposit from the free consultation", () => {
   const html = renderToStaticMarkup(<ScriptTab />);
   expect(html).toContain("Hair");
   expect(html).toContain("Family Law");
@@ -42,8 +42,9 @@ test("both script templates work without a booking and keep the right fees", () 
     expect(words).toContain("[client name]");
     expect(words).toContain("[your name]");
     expect(words).toContain("[day] at [time]");
-    expect(words).toContain(business === "hair" ? "$395" : "$695");
-    expect(words).not.toContain(business === "hair" ? "$695" : "$395");
+    expect(words).toContain("Your consultation is free.");
+    expect(words).toContain("refundable when you attend");
+    expect(words).not.toMatch(/\$395|\$695/);
   }
 });
 

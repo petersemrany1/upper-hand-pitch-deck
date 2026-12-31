@@ -25,11 +25,11 @@ test("each person comes with one task and a plain reason", () => {
 test("booking pass script personalises each business and keeps sensitive details out of recovery calls", () => {
   const hair = script(row(), "Mia Cruz", { depositPaid: true, provider: "doctor" }).join(" ");
   expect(hair).toContain("Hi Sam, it’s Mia calling in connection with your hair transplant consultation. How are you?");
-  for (const phrase of ["booking pass", "$75 deposit", "pay $395", "top senior doctor", "Wednesday 3 March at 10:00am"]) expect(hair).toContain(phrase);
-  expect(hair).not.toContain("$695");
+  for (const phrase of ["booking pass", "$75 deposit", "consultation is free", "top senior doctor", "Wednesday 3 March at 10:00am"]) expect(hair).toContain(phrase);
+  expect(hair).not.toMatch(/\$395|\$695/);
   const law = script(row({ business: "legal" }), "Mia Cruz", { depositPaid: true, provider: "lawyer" }).join(" ");
-  for (const phrase of ["family law consultation", "$75 deposit", "pay $695", "top senior lawyer"]) expect(law).toContain(phrase);
-  expect(law).not.toContain("$395");
+  for (const phrase of ["family law consultation", "$75 deposit", "consultation is free", "top senior lawyer"]) expect(law).toContain(phrase);
+  expect(law).not.toMatch(/\$395|\$695/);
   expect(script(row(), "Mia").join(" ")).not.toMatch(/\$75|senior doctor|undefined/);
   for (const r of [row({ business: "legal", state: "noshow", list: "noshow" }), row({ business: "legal", state: "cancelled", list: "wrote_back" })])
     expect(script(r, "Mia").join(" ")).not.toMatch(/family|divorce|hair|undefined|booking pass|\$/i);

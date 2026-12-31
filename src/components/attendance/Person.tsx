@@ -93,13 +93,13 @@ export function Person({ row, desk, device, onNext, onChanged }: { row: DeskRow;
   const upcoming = row.state === "upcoming";
   const current = c?.status === "open" && c.date === row.date && c.time === row.time;
   const lines = <div className="at-say">
-    {upcoming && <small>Confirm who answered and that it’s private. Check the pass, fees and provider title first. Pause after each question.</small>}
+    {upcoming && <small>Confirm who answered and that it’s private. Check the pass, deposit and provider title first. Pause after each question.</small>}
     {upcoming && c && !current ? <p>The booking changed. Refresh before confirming the details.</p>
       : script(row, desk.me.name, current ? c.callFacts : undefined).map(line => <p key={line}>{line}</p>)}
   </div>;
 
   const guide = upcoming && current
-    ? <CallGuide business={row.business} when={whenWords(row, desk.today)} onTimes={() => setDialog("move")}>{lines}</CallGuide>
+    ? <CallGuide business={row.business} when={whenWords(row, desk.today)} onTimes={() => setDialog("move")} onLater={() => setStep({ at: "later" })}>{lines}</CallGuide>
     : lines;
 
   return (
