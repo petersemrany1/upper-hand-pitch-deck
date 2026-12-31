@@ -1,6 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
-import { requireInternalOrSalesRole } from "../_shared/authorize.ts";
+import { isRecordId, staffFor, deny, recording, audio } from "../_shared/recording-access.ts";
 
 // Auto CRM call logger.
 // Triggered by twilio-status after a recording is saved (server-to-server with
@@ -213,10 +213,9 @@ serve(async (req) => {
     return new Response(null, { status: 204, headers: corsHeaders });
   }
 
-  // Trusted internal caller (twilio-status / cron via service-role key or
-  // INTERNAL_FUNCTION_SECRET) OR an authenticated admin/rep from the app.
-  const denied = await requireInternalOrSalesRole(req, corsHeaders);
-  if (denied) return denied;
+  // The automatic job is launched by trusted webhooks or an active administrator.
+  const actor = await staffFor(req, "worker");
+  if (!actor || actor.role === "rep") return deny(corsHeaders);
 
   let callRecordId: string | undefined;
   let supabaseForCatch: ReturnType<typeof createClient<any>> | null = null;
@@ -224,7 +223,7 @@ serve(async (req) => {
   try {
     const body = await req.json().catch(() => ({}));
     callRecordId = body?.callRecordId;
-    if (!callRecordId) {
+    if (!isRecordId(callRecordId)) {
       return new Response(JSON.stringify({ error: "callRecordId required" }), {
         status: 400,
         headers: { ...corsHeaders, "Content-Type": "application/json" },
@@ -254,7 +253,7 @@ serve(async (req) => {
 
     const { data: row, error: rowErr } = await supabase
       .from("call_records")
-      .select("id, recording_url, clinic_id, lead_id, duration, is_attendance")
+      .select("id, recording_url, recording_sid, clinic_id, lead_id, duration, is_attendance")
       .eq("id", callRecordId)
       .maybeSingle();
 
@@ -266,6 +265,8 @@ serve(async (req) => {
       await logErr("No recording_url on call record");
       throw new Error("No recording_url on call record");
     }
+    const media = recording(row.recording_url, row.recording_sid);
+    if (!media) return deny(corsHeaders);
     const isPatientCall = !row.clinic_id && !!row.lead_id;
 
     if (!row.clinic_id && !row.lead_id) {
@@ -295,7 +296,6 @@ serve(async (req) => {
     // another 30–120s and returns 404 (RestException 20404) in the meantime.
     // Retry with backoff before giving up so a real conversation never gets
     // marked as "failed" just because we asked too early.
-    console.log("auto-analyse-call: fetching recording", row.recording_url);
     const BACKOFF_MS = [0, 8_000, 15_000, 25_000, 40_000, 60_000]; // ~148s total
     let audioBlob: Blob | null = null;
     let lastStatus = 0;
@@ -304,9 +304,7 @@ serve(async (req) => {
       if (BACKOFF_MS[attempt] > 0) {
         await new Promise((r) => setTimeout(r, BACKOFF_MS[attempt]));
       }
-      const audioResp = await fetch(row.recording_url, {
-        headers: { Authorization: twilioAuthHeader() },
-      });
+      const audioResp = await audio(media.url, twilioAuthHeader());
       if (audioResp.ok) {
         audioBlob = await audioResp.blob();
         if (audioBlob.size > 0) {

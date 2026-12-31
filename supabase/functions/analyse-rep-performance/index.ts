@@ -350,22 +350,16 @@ async function processJob(jobId: string, repId: string, dateFrom: string | null,
   }
 }
 
-import { requireAuth } from "../_shared/require-auth.ts";
+import { isRecordId, staffFor, deny } from "../_shared/recording-access.ts";
 
 serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders });
-  const unauthorized = await requireAuth(req, corsHeaders);
-  if (unauthorized) return unauthorized;
+  const actor = await staffFor(req, "staff");
+  if (!actor?.session) return deny(corsHeaders);
 
   try {
     const { repId, dateFrom, dateTo } = await req.json();
-    if (!repId) {
-      return new Response(JSON.stringify({ error: "repId required" }), {
-        status: 400,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
-    }
-
+    if (!isRecordId(repId) || (actor.role !== "admin" && actor.id !== repId)) return deny(corsHeaders);
     const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
     const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
     const supabase = createClient(SUPABASE_URL, SERVICE_KEY);

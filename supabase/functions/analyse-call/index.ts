@@ -1,5 +1,4 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -33,23 +32,24 @@ function twilioAuthHeader(): string {
   return "Basic " + btoa(`${TWILIO_ACCOUNT_SID}:${TWILIO_AUTH_TOKEN}`);
 }
 
-import { requireAuth } from "../_shared/require-auth.ts";
+import { isRecordId, staffFor, deny, recording, audio } from "../_shared/recording-access.ts";
 
 serve(async (req) => {
   if (req.method === "OPTIONS") {
     return new Response(null, { status: 204, headers: corsHeaders });
   }
-  const unauthorized = await requireAuth(req, corsHeaders);
-  if (unauthorized) return unauthorized;
+  const actor = await staffFor(req, "staff");
+  if (!actor?.session) return deny(corsHeaders);
 
   try {
     const { recordingUrl, recordSid } = await req.json();
-    if (!recordingUrl) {
-      return new Response(JSON.stringify({ error: "recordingUrl is required" }), {
-        status: 400,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
-    }
+    if (!isRecordId(recordSid)) return deny(corsHeaders);
+    const { data: row, error: readError } = await actor.session.from("call_records")
+      .select("id,rep_id,recording_url,recording_sid").eq("id", recordSid).maybeSingle();
+    if (readError || !row || (actor.role !== "admin" && row.rep_id !== actor.id) ||
+        row.recording_url !== recordingUrl) return deny(corsHeaders);
+    const media = recording(row.recording_url, row.recording_sid);
+    if (!media) return deny(corsHeaders);
 
     const OPENAI_API_KEY = Deno.env.get("OPENAI_API_KEY");
     const ANTHROPIC_API_KEY = Deno.env.get("ANTHROPIC_API_KEY");
@@ -57,14 +57,8 @@ serve(async (req) => {
     if (!ANTHROPIC_API_KEY) throw new Error("ANTHROPIC_API_KEY not configured");
 
     // 1. Download audio from Twilio (auth required)
-    console.log("Fetching recording:", recordingUrl);
-    const audioResp = await fetch(recordingUrl, {
-      headers: { Authorization: twilioAuthHeader() },
-    });
-    if (!audioResp.ok) {
-      const t = await audioResp.text();
-      throw new Error(`Failed to download recording (${audioResp.status}): ${t.slice(0, 200)}`);
-    }
+    const audioResp = await audio(media.url, twilioAuthHeader());
+    if (!audioResp.ok) throw new Error("Recording unavailable");
     const audioBlob = await audioResp.blob();
     console.log("Audio downloaded, size:", audioBlob.size);
 
@@ -130,17 +124,11 @@ serve(async (req) => {
     }
 
     // 4. Persist to call_records
-    if (recordSid) {
-      const supabase = createClient(
-        Deno.env.get("SUPABASE_URL")!,
-        Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
-      );
-      const { error } = await supabase
-        .from("call_records")
-        .update({ call_analysis: analysis })
-        .eq("id", recordSid);
-      if (error) console.error("DB save error:", error);
-    }
+    let update = actor.session.from("call_records").update({ call_analysis: analysis })
+      .eq("id", recordSid).eq("recording_url", media.url);
+    if (actor.role !== "admin") update = update.eq("rep_id", actor.id);
+    const saved = await update.select("id").maybeSingle();
+    if (saved.error || !saved.data) return deny(corsHeaders);
 
     return new Response(JSON.stringify({ analysis, transcript }), {
       status: 200,
@@ -149,7 +137,7 @@ serve(async (req) => {
   } catch (err) {
     console.error("analyse-call error:", err);
     return new Response(
-      JSON.stringify({ error: (err as Error).message }),
+      JSON.stringify({ error: "Call analysis unavailable" }),
       { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } },
     );
   }

@@ -9,7 +9,7 @@ const corsHeaders = {
 };
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
-const SERVICE_ROLE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+const PUBLIC_KEY = Deno.env.get("SUPABASE_ANON_KEY") || Deno.env.get("SUPABASE_PUBLISHABLE_KEY")!;
 const ANTHROPIC_API_KEY = Deno.env.get("ANTHROPIC_API_KEY")!;
 
 function json(body: unknown, status = 200) {
@@ -47,12 +47,29 @@ serve(async (req) => {
 
   let body: { clinic_id?: string };
   try { body = await req.json(); } catch { return json({ error: "Invalid JSON" }, 400); }
-  const clinicId = body.clinic_id;
-  if (!clinicId) return json({ error: "clinic_id required" }, 400);
+  const clinicId = body?.clinic_id;
+  if (typeof clinicId !== "string" || !clinicId.trim()) return json({ error: "clinic_id required" }, 400);
 
-  const admin = createClient(SUPABASE_URL, SERVICE_ROLE);
+  // Use the verified user for every query, including failed enrichment updates.
+  // Reading one's clinic through the portal does not grant staff privileges.
+  const caller = createClient(SUPABASE_URL, PUBLIC_KEY, {
+    global: { headers: { Authorization: req.headers.get("authorization")! } },
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+  const [identity, portal] = await Promise.all([
+    caller.rpc("current_sales_rep_id"),
+    caller.rpc("current_clinic_id"),
+  ]);
+  if (identity.error || !identity.data || portal.error || portal.data !== null) {
+    return json({ error: "Staff access required" }, 403);
+  }
+  const { data: staff, error: staffError } = await caller.from("sales_reps")
+    .select("role").eq("id", identity.data).eq("is_active", true).maybeSingle();
+  if (staffError || !staff || !["admin", "rep", "caller", "clinic_setter"].includes(staff.role)) {
+    return json({ error: "Staff access required" }, 403);
+  }
 
-  const { data: clinic, error: loadErr } = await admin
+  const { data: clinic, error: loadErr } = await caller
     .from("clinics")
     .select("id, clinic_name, city, state, website, owner_name, owner_title")
     .eq("id", clinicId)
@@ -98,7 +115,7 @@ If you can't find either, return both null with confidence 'low'.`;
       }),
     });
   } catch (e) {
-    await admin.from("clinics").update({
+    await caller.from("clinics").update({
       contact_enrichment_status: "error",
       contact_enriched_at: new Date().toISOString(),
       contact_enrichment_raw: { error: String((e as Error).message) },
@@ -111,7 +128,7 @@ If you can't find either, return both null with confidence 'low'.`;
   try { parsed = JSON.parse(rawText); } catch { /* noop */ }
 
   if (!apiResp.ok) {
-    await admin.from("clinics").update({
+    await caller.from("clinics").update({
       contact_enrichment_status: "error",
       contact_enriched_at: new Date().toISOString(),
       contact_enrichment_raw: { status: apiResp.status, body: parsed ?? rawText },
@@ -124,7 +141,7 @@ If you can't find either, return both null with confidence 'low'.`;
   const result = extractResult(joined);
 
   if (!result) {
-    await admin.from("clinics").update({
+    await caller.from("clinics").update({
       contact_enrichment_status: "error",
       contact_enriched_at: new Date().toISOString(),
       contact_enrichment_raw: { parse_error: true, joined_text: joined.slice(0, 4000) },
@@ -154,8 +171,9 @@ If you can't find either, return both null with confidence 'low'.`;
     update.owner_email_suggested = email;
   }
 
-  const { error: updErr } = await admin.from("clinics").update(update).eq("id", clinicId);
-  if (updErr) return json({ error: "Update failed", detail: updErr.message }, 500);
+  const { data: saved, error: updErr } = await caller.from("clinics")
+    .update(update).eq("id", clinicId).select("id").maybeSingle();
+  if (updErr || !saved) return json({ error: "Update failed" }, 500);
 
   return json({ ok: true, suggestion: { ...result, linkedin_url: linkedin, email } });
 });

@@ -1,9 +1,5 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
-
-// Streams a Twilio recording. SECURITY: requires a Supabase auth header so
-// only signed-in users can fetch recordings. Twilio credentials are pulled
-// from environment secrets — never hard-coded.
+import { staffFor, deny, recording, audio, isTrainingRecording } from "../_shared/recording-access.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -12,48 +8,22 @@ const corsHeaders = {
   "Access-Control-Expose-Headers": "Content-Length, Content-Range, Accept-Ranges",
 };
 
-function unauthorized(msg: string): Response {
-  return new Response(
-    JSON.stringify({ error: msg }),
-    { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } },
-  );
-}
-
 serve(async (req) => {
   if (req.method === "OPTIONS") {
     return new Response(null, { status: 204, headers: corsHeaders });
   }
 
-  // 1. Require Supabase auth — accept either Authorization header OR ?token=
-  //    query param (needed for <audio src> / <a download> which can't set headers).
+  if (req.method !== "GET") return deny(corsHeaders);
+  const actor = await staffFor(req, "playback");
+  if (!actor?.session) return deny(corsHeaders);
   const url = new URL(req.url);
-  const authHeader = req.headers.get("Authorization") || req.headers.get("authorization");
-  let userJwt = "";
-  if (authHeader && authHeader.toLowerCase().startsWith("bearer ")) {
-    userJwt = authHeader.slice(7).trim();
-  } else {
-    userJwt = (url.searchParams.get("token") || "").trim();
-  }
-  if (!userJwt) {
-    return unauthorized("Missing Authorization");
-  }
-
-  const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
-  const anonKey = Deno.env.get("SUPABASE_ANON_KEY") ?? Deno.env.get("SUPABASE_PUBLISHABLE_KEY") ?? "";
-  if (supabaseUrl && anonKey) {
-    try {
-      const sb = createClient(supabaseUrl, anonKey);
-      const { data: userData, error: userErr } = await sb.auth.getUser(userJwt);
-      if (userErr || !userData?.user) return unauthorized("Invalid or expired session");
-    } catch (e) {
-      console.error("twilio-recording: auth check failed", e);
-      return unauthorized("Auth verification failed");
-    }
-  } else {
-    return new Response(
-      JSON.stringify({ error: "Server misconfigured: missing Supabase env vars" }),
-      { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } },
-    );
+  const media = recording(url.searchParams.get("url"));
+  if (!media) return deny(corsHeaders);
+  if (!(await isTrainingRecording(media.sid))) {
+    // Honour the authenticated caller's team recording permissions.
+    const { data, error } = await actor.session.from("call_records")
+      .select("id,recording_sid").eq("recording_url", media.url).limit(1).maybeSingle();
+    if (error || !data || (data.recording_sid && data.recording_sid !== media.sid)) return deny(corsHeaders);
   }
 
   // 2. Validate Twilio creds from secrets (no hard-coded values)
@@ -66,32 +36,13 @@ serve(async (req) => {
     );
   }
 
-  const recordingUrl = url.searchParams.get("url");
-
-
-  if (!recordingUrl) {
-    return new Response(
-      JSON.stringify({ error: "Missing url parameter" }),
-      { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } },
-    );
-  }
-
-  if (!recordingUrl.startsWith("https://api.twilio.com/")) {
-    return new Response(
-      JSON.stringify({ error: "Invalid URL" }),
-      { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } },
-    );
-  }
-
   try {
     // Twilio's transcoded .mp3 endpoint does NOT return Content-Length or
     // honor Range reliably, which breaks <audio> seeking (duration shows as
     // a tiny number and the scrubber jumps to the wrong spot).
     // Fix: always download the full file server-side, then serve it with a
     // correct Content-Length and honor Range requests from the buffered bytes.
-    const upstream = await fetch(recordingUrl, {
-      headers: { "Authorization": "Basic " + btoa(`${accountSid}:${authToken}`) },
-    });
+    const upstream = await audio(media.url, "Basic " + btoa(accountSid + ":" + authToken));
 
     if (!upstream.ok) {
       return new Response(
@@ -108,7 +59,7 @@ serve(async (req) => {
       ...corsHeaders,
       "Content-Type": "audio/mpeg",
       "Accept-Ranges": "bytes",
-      "Cache-Control": "private, max-age=3600",
+      "Cache-Control": "private, no-store",
     };
     if (download) baseHeaders["Content-Disposition"] = "attachment; filename=recording.mp3";
 
@@ -143,7 +94,7 @@ serve(async (req) => {
     });
   } catch (error) {
     return new Response(
-      JSON.stringify({ error: error instanceof Error ? error.message : "Unknown error" }),
+      JSON.stringify({ error: "Recording unavailable" }),
       { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } },
     );
   }

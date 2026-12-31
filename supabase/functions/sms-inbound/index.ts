@@ -21,42 +21,119 @@ const corsHeaders = {
   "Access-Control-Allow-Headers": "Content-Type",
 };
 
-async function downloadMedia(mediaUrl: string, contentType: string): Promise<Uint8Array | null> {
-  // Twilio media URLs require auth — use HTTP Basic Auth with API Key SID/Secret
-  // (matching the pattern used by analyse-call / auto-analyse-call).
-  const sid = Deno.env.get("TWILIO_API_KEY_SID");
-  const secret = Deno.env.get("TWILIO_API_KEY_SECRET");
-  if (!sid || !secret) {
-    console.error("Missing TWILIO_API_KEY_SID or TWILIO_API_KEY_SECRET for media download");
-    return null;
-  }
-  try {
-    const auth = "Basic " + btoa(`${sid}:${secret}`);
-    const res = await fetch(mediaUrl, {
-      headers: {
-        "Authorization": auth,
-        "Accept": contentType || "*/*",
-      },
-      redirect: "follow",
-    });
-    if (!res.ok) {
-      console.error("Media download failed", res.status, await res.text());
-      return null;
+const MEDIA_LIMIT = 10;
+const BYTE_LIMIT = 5_000_000;
+const BUCKET = "sms-media";
+const formats = {
+  "image/jpeg": "jpg",
+  "image/png": "png",
+  "image/gif": "gif",
+  "image/webp": "webp",
+} as const;
+type Format = keyof typeof formats;
+
+function format(value: string | null): Format | null {
+  const type = value?.split(";")[0].trim().toLowerCase();
+  if (type === "image/jpg") return "image/jpeg";
+  return type && Object.hasOwn(formats, type) ? type as Format : null;
+}
+
+// Check binary signatures and structural markers independently of MIME headers.
+// These checks do not attempt to decode images in the webhook.
+function matchesImage(b: Uint8Array, type: Format) {
+  const n = b.length;
+  if (n < 20) return false;
+  const view = new DataView(b.buffer, b.byteOffset, n);
+  const at = (i: number, tag: string) => [...tag].every((c, j) => b[i + j] === c.charCodeAt(0));
+  const dimensions = (w: number, h: number) => w > 0 && h > 0 && w * h <= 64_000_000;
+  switch (type) {
+    case "image/gif":
+      return (at(0, "GIF87a") || at(0, "GIF89a")) && dimensions(view.getUint16(6, true), view.getUint16(8, true))
+        && b.indexOf(0x2c, 13) > 0 && b[n - 1] === 0x3b;
+    case "image/webp":
+      return n >= 26 && at(0, "RIFF") && view.getUint32(4, true) === n - 8 && at(8, "WEBP")
+        && (at(12, "VP8 ") || at(12, "VP8L") || at(12, "VP8X"))
+        && view.getUint32(16, true) >= 5 && view.getUint32(16, true) <= n - 20;
+    case "image/png": {
+      if (n < 58 || view.getUint32(0) !== 0x89504e47 || view.getUint32(4) !== 0x0d0a1a0a
+        || view.getUint32(8) !== 13 || !at(12, "IHDR") || !dimensions(view.getUint32(16), view.getUint32(20))) return false;
+      let pixels = false;
+      for (let i = 33; i <= n - 12;) {
+        const size = view.getUint32(i);
+        if (at(i + 4, "IDAT") && size > 0) pixels = true;
+        if (at(i + 4, "IEND")) return pixels && !size && i === n - 12 && view.getUint32(i + 8) === 0xae426082;
+        i += 12 + size;
+      }
+      return false;
     }
-    return new Uint8Array(await res.arrayBuffer());
-  } catch (e) {
-    console.error("Media download error", e);
-    return null;
+    case "image/jpeg": {
+      if (view.getUint16(0) !== 0xffd8 || view.getUint16(n - 2) !== 0xffd9) return false;
+      let frame = false;
+      for (let i = 2; i + 4 < n && b[i] === 0xff;) {
+        if (b[i + 1] === 0xff) { i++; continue; }
+        const marker = b[i + 1], size = view.getUint16(i + 2);
+        if (size < 2 || i + 2 + size >= n - 2) return false;
+        if (marker === 0xda) return frame && size >= 6;
+        if (marker >= 0xc0 && marker <= 0xc3) {
+          if (size < 8 || !dimensions(view.getUint16(i + 5), view.getUint16(i + 7))) return false;
+          frame = true;
+        }
+        i += size + 2;
+      }
+      return false;
+    }
   }
 }
 
-function extFromContentType(ct: string): string {
-  if (!ct) return "bin";
-  const parts = ct.split("/");
-  if (parts.length !== 2) return "bin";
-  const sub = parts[1].split(";")[0].trim();
-  if (sub === "jpeg") return "jpg";
-  return sub || "bin";
+async function downloadMedia(
+  source: string, account: string, message: string, type: Format, budget: { left: number }, signal: AbortSignal,
+): Promise<Uint8Array | null> {
+  // Never send credentials to a URL supplied by the message sender. Bind
+  // the signed media resource to this account and message before the GET.
+  const match = /^https:\/\/api\.twilio\.com\/2010-04-01\/Accounts\/(AC[0-9a-f]{32})\/Messages?\/((?:MM|SM)[0-9a-f]{32})\/Media\/ME[0-9a-f]{32}$/i.exec(source);
+  if (!match || match[1] !== account || match[2] !== message) return null;
+  const sid = Deno.env.get("TWILIO_API_KEY_SID");
+  const secret = Deno.env.get("TWILIO_API_KEY_SECRET");
+  if (!sid || !secret) return null;
+
+  const initial = { Authorization: "Basic " + btoa(sid + ":" + secret), Accept: type };
+  let res = await fetch(source, { headers: initial, redirect: "manual", signal });
+  if ([301, 302, 303, 307, 308].includes(res.status)) {
+    // Authenticated Twilio media may redirect once to a temporary CDN URL.
+    // The redirect must not receive the account credentials.
+    await res.body?.cancel();
+    const dest = new URL(res.headers.get("location") ?? "", source);
+    if (dest.protocol !== "https:" || dest.port || dest.username || dest.password ||
+      !/\.(twilio|twiliocdn)\.com$/i.test(dest.hostname)) return null;
+    res = await fetch(dest.href, { headers: { Accept: type }, redirect: "error", signal });
+  }
+  const length = res.headers.get("content-length");
+  if (res.status !== 200 || !res.body || format(res.headers.get("content-type")) !== type ||
+    (length !== null && (!/^\d+$/.test(length) || Number(length) > budget.left))) {
+    await res.body?.cancel();
+    return null;
+  }
+
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      budget.left -= value.length;
+      if (budget.left < 0) { await reader.cancel(); return null; }
+      chunks.push(value);
+      total += value.length;
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  if (length !== null && total !== Number(length)) return null;
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.length; }
+  return matchesImage(bytes, type) ? bytes : null;
 }
 
 serve(async (req) => {
@@ -84,7 +161,7 @@ serve(async (req) => {
     const to = form.get("To")?.toString() ?? "";
     const body = form.get("Body")?.toString() ?? "";
     const messageSid = form.get("MessageSid")?.toString() ?? "";
-    const numMedia = parseInt(form.get("NumMedia")?.toString() ?? "0", 10);
+    const numMedia = Number(form.get("NumMedia")?.toString() ?? "0");
 
     console.log("sms-inbound: received", { from, to, messageSid, numMedia, bodyLen: body.length });
 
@@ -99,27 +176,41 @@ serve(async (req) => {
       return new Response("Message storage failed", { status: 500 });
     }
 
-    // 2) Download media into sms-media bucket
+    // 2) Keep validated images private. Even a storage or media error must
+    // not stop the text, appointment confirmation or opt-out below.
     const mediaUrls: string[] = [];
-    for (let i = 0; i < numMedia; i++) {
-      const url = form.get(`MediaUrl${i}`)?.toString() ?? "";
-      const ct = form.get(`MediaContentType${i}`)?.toString() ?? "application/octet-stream";
-      if (!url) continue;
-      const bytes = await downloadMedia(url, ct);
-      if (!bytes) continue;
-      const ext = extFromContentType(ct);
-      const path = `${threadId}/${messageSid || crypto.randomUUID()}_${i}.${ext}`;
-      // Upload to the PUBLIC mms-images bucket so <img src> works in the inbox.
-      // sms-media is private and getPublicUrl on it returns a 403 link.
-      const { error: upErr } = await sb.storage.from("mms-images").upload(path, bytes, {
-        contentType: ct, upsert: true,
-      });
-      if (upErr) {
-        console.error("sms-inbound: media upload failed", upErr);
-        continue;
+    if (numMedia > 0 && numMedia <= MEDIA_LIMIT && Number.isInteger(numMedia)) {
+      const accountSid = form.get("AccountSid")?.toString() ?? "";
+      const budget = { left: BYTE_LIMIT };
+      const signal = AbortSignal.timeout(7_000);
+      try {
+        const { data: bucket, error } = await sb.storage.getBucket(BUCKET);
+        if (error || bucket?.public !== false) {
+          console.error("sms-inbound: private media storage unavailable");
+        } else {
+          for (let i = 0; i < numMedia && budget.left > 0 && !signal.aborted; i++) {
+            const url = form.get(`MediaUrl${i}`)?.toString() ?? "";
+            const type = format(form.get(`MediaContentType${i}`)?.toString() ?? null);
+            if (!type) continue;
+            try {
+              const bytes = await downloadMedia(url, accountSid, messageSid, type, budget, signal);
+              if (!bytes) continue;
+              const path = `inbound/${threadId}/${messageSid}_${i}.${formats[type]}`;
+              const { error: uploadError } = await sb.storage.from(BUCKET).upload(path, bytes, {
+                contentType: type, upsert: true, cacheControl: "0",
+              });
+              if (uploadError) { console.error("sms-inbound: private media upload failed"); continue; }
+              // Store neither a bearer token nor a public or time-limited URL.
+              mediaUrls.push(`${supabaseUrl}/storage/v1/object/authenticated/${BUCKET}/${path}`);
+            } catch {
+              console.error("sms-inbound: attachment unavailable");
+            }
+          }
+        }
+      } catch {
+        console.error("sms-inbound: could not confirm private media storage");
       }
-      const { data: pub } = sb.storage.from("mms-images").getPublicUrl(path);
-      mediaUrls.push(pub.publicUrl);
+      if (mediaUrls.length < numMedia) console.warn("sms-inbound: one or more attachments skipped");
     }
 
     // 3) Insert message
