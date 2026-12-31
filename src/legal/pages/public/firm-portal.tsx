@@ -1,15 +1,21 @@
 // Ported from the Legal app (family-law-floater/src/routes/firm-portal.tsx). Re-run the port script to refresh.
 import { useEffect, useState } from "react";
+import { createServerFn, useServerFn } from "@tanstack/react-start";
+import { attachSupabaseAuth } from "@/integrations/supabase/auth-attacher";
+import { requireSupabaseAuth } from "@/legal/integrations/supabase/auth-middleware";
+import { legalDataMode } from "@/legal/runtime/mode";
 import { redirect, useNavigate } from "@/legal/runtime/router";
 import { ArrowLeft, LayoutDashboard, Loader2, LogOut } from "lucide-react";
 
+import { memberRollout } from "@/legal/components/firm-portal/availability";
+import { MemberFirmWorkspace } from "@/legal/components/firm-portal/MemberFirmWorkspace";
 import { StaffFirmPortal } from "@/legal/components/firm-portal/StaffFirmPortal";
 import { BoldBrand } from "@/legal/components/firm-portal/BoldBrand";
 import { FirmAdminList, FirmManagement } from "@/legal/components/firm-portal/FirmAdminList";
 import { OwnerFirmWorkspace } from "@/legal/components/firm-portal/OwnerFirmWorkspace";
 import { FirmPortalView } from "@/legal/components/firm-portal/FirmPortalView";
 import { supabase } from "@/legal/integrations/supabase/client";
-import { landingPathFor, roleMayOpen, resolveRole } from "@/legal/lib/roles";
+import { landingPathFor, parsePortalRole, roleMayOpen, resolveRole } from "@/legal/lib/roles";
 
 // Rendered inside the Upper Hand portal when Legal is selected.
 import { legalRoute } from "@/legal/bridge/route";
@@ -55,12 +61,34 @@ export const Route = legalRoute({
 
 type Resolved = { firmId: string; firmName: string; isAdmin: boolean; preview: boolean };
 
+// Determine rollout separately from permission to open a workspace. Directory
+// denial can mean expired access, so it must never trigger the original portal.
+// Neither the query string nor the caller supplies a firm to this service.
+const memberRoute = createServerFn({ method: "POST" })
+  .middleware([attachSupabaseAuth, requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    if (!memberRollout || !context.userId || context.claims?.sub !== context.userId) return null;
+    const access = await context.supabase.rpc("current_portal_access");
+    if (access.error) return null;
+    const role = parsePortalRole(access.data);
+    if (role.isStaff || role.isAdmin || role.salesOnly || !role.firmId || !roleMayOpen(role, "/firm-portal")) return null;
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const service = supabaseAdmin as unknown as {
+      rpc(fn: "flp_member_invite_enabled", args: { p_firm: string }): PromiseLike<{ data: unknown; error: unknown }>;
+    };
+    const release = await service.rpc("flp_member_invite_enabled", { p_firm: role.firmId });
+    if (release.error || typeof release.data !== "boolean") return null;
+    return { userId: context.userId, firmId: role.firmId, enabled: release.data };
+  });
+
 function FirmPortalPage() {
   const { role, user } = Route.useRouteContext();
   const search = Route.useSearch();
   if (!roleMayOpen(role, "/firm-portal")) return <p className="p-6">Firm portal access is required.</p>;
   const page = role.isStaff && !role.isAdmin ? (
     <StaffFirmPortal role={role} />
+  ) : memberRollout && legalDataMode() === "portal" && !role.isAdmin && role.firmId ? (
+    <FirmMemberRoute key={JSON.stringify([user.id, role.firmId])} firmId={role.firmId} userId={user.id} />
   ) : (
     <ManagedFirmPortalPage key={JSON.stringify([user?.id, search.firmId, search.viewFirm])} />
   );
@@ -72,7 +100,41 @@ function FirmPortalPage() {
     : page}</OwnerFirmWorkspace>;
 }
 
-function ManagedFirmPortalPage() {
+type MemberIdentity = { firmId: string; userId: string };
+
+function FirmMemberRoute({ firmId, userId }: MemberIdentity) {
+  const check = useServerFn(memberRoute);
+  const [route, setRoute] = useState<"checking" | "member" | "original" | "failed">("checking");
+  const [attempt, retry] = useState(0);
+  const navigate = useNavigate();
+  useEffect(() => {
+    let current = true;
+    const fail = () => { if (current) setRoute("failed"); };
+    const timer = window.setTimeout(() => { fail(); current = false; }, 12000);
+    void check().then((result) => {
+      if (!current) return;
+      if (result?.userId !== userId || result.firmId !== firmId || typeof result.enabled !== "boolean") return fail();
+      setRoute(result.enabled ? "member" : "original");
+    }).catch(fail).finally(() => window.clearTimeout(timer));
+    return () => { current = false; window.clearTimeout(timer); };
+  }, [check, userId, firmId, attempt]);
+
+  if (route === "member") return <MemberFirmWorkspace firmId={firmId} userId={userId} />;
+  if (route === "original") return <ManagedFirmPortalPage expected={{ firmId, userId }} />;
+  if (route === "checking") return <p role="status" className="p-6">Opening your firm…</p>;
+  return <main className="p-6" role="alert">
+    We couldn’t confirm access to your firm.
+    <button type="button" className="mx-4 underline" onClick={() => { setRoute("checking"); retry(n => n + 1); }}>Retry</button>
+    <button type="button" className="underline" onClick={async () => {
+      await supabase.auth.signOut();
+      void navigate({ to: "/auth", replace: true });
+    }}>Sign out</button>
+  </main>;
+}
+
+function ManagedFirmPortalPage({ expected }: { expected?: MemberIdentity }) {
+  const expectedFirm = expected?.firmId;
+  const expectedUser = expected?.userId;
   const navigate = useNavigate();
   const search = Route.useSearch();
   const [state, setState] = useState<Resolved | null>(null);
@@ -87,11 +149,17 @@ function ManagedFirmPortalPage() {
     (async () => {
       try {
         const { data: auth } = await supabase.auth.getUser();
+        if (cancelled) return;
         if (!auth.user) {
           void navigate({ to: "/auth", search: { redirect: "/firm-portal" }, replace: true });
           return;
         }
         const role = await resolveRole();
+        if (cancelled) return;
+        if (expectedFirm && (auth.user.id !== expectedUser || role.firmId !== expectedFirm ||
+            role.isStaff || role.isAdmin || role.salesOnly || !roleMayOpen(role, "/firm-portal"))) {
+          throw new Error("Your firm access changed. Sign in again.");
+        }
         const preview = role.isAdmin && !!search.viewFirm;
         const firmId = role.isAdmin ? search.viewFirm || search.firmId || role.firmId : role.firmId;
         if (!firmId) {
@@ -106,11 +174,12 @@ function ManagedFirmPortalPage() {
 
         const { data: firm, error: firmError } = await supabase
           .from("firms")
-          .select("firm_name")
+          .select("firm_name,is_active")
           .eq("id", firmId)
           .maybeSingle();
         if (firmError) throw firmError;
-        if (!firm) throw new Error("This firm could not be found or you do not have access.");
+        if (!firm || (expectedFirm && firm.is_active !== true))
+          throw new Error("This firm could not be found or you do not have access.");
         if (cancelled) return;
         setState({
           firmId,
@@ -130,7 +199,7 @@ function ManagedFirmPortalPage() {
     return () => {
       cancelled = true;
     };
-  }, [navigate, search.firmId, search.viewFirm]);
+  }, [navigate, search.firmId, search.viewFirm, expectedFirm, expectedUser]);
 
   const signOut = async () => {
     await supabase.auth.signOut();

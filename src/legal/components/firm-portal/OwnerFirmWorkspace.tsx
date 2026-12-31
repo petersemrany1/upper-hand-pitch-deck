@@ -188,17 +188,18 @@ export function OwnerFirmWorkspace({ children, direct, directoryOnly = false }: 
   }
   async function onboarding(firm: string, signal: AbortSignal, choice?: InviteChoice) {
     const rev = generation.current;
-    if (firm !== testId || typeof screen === "string" || !validId(firm) || selected || signal.aborted ||
+    if (typeof screen === "string" || !validId(firm) || selected || signal.aborted ||
         (choice && choice.firm !== firm)) throw Error();
     const send: Transport = async (op, payload = "") => {
       const q: Request = JSON.parse(payload);
+      const prefix = firm === testId ? "" : "owner-";
       const allowed = ["view", "manage", "read", "close", ...(choice ? ["setup"] : [])];
-      const closing = q.op === "close";
+      const closing = q.op === prefix + "close";
       if (op !== "desk" || rev !== generation.current || (signal.aborted && !closing) ||
-          (q.op !== "owner-list" && (q.firm !== firm || !allowed.some(name => name === q.op)))) throw Error();
+          (q.op !== "owner-list" && (q.firm !== firm || !allowed.some(name => prefix + name === q.op)))) throw Error();
       // A preference write must never complete a profile or change the calendar.
-      if (q.op === "setup") {
-        const setup = (q.details as Request)?.setup as Request;
+      if (q.op === prefix + "setup") {
+        const setup = (firm === testId ? (q.details as Request)?.setup : q.setup) as Request;
         if (q.command || setup?.completed !== false || setup.revision !== (choice?.revision ?? -1) + 1) throw Error();
       }
       const response = await request(server, q);
@@ -252,7 +253,7 @@ export function OwnerFirmWorkspace({ children, direct, directoryOnly = false }: 
   return <>
     {!direct && <div hidden={!!selected}>
       {children({testId, list, onboarding, open(id, view = "Consults") {
-        if (!validId(id) || (view === "Prepare" && id !== testId)) return;
+        if (!validId(id)) return;
         setSection(view); choose(id);
       }})}
     </div>}

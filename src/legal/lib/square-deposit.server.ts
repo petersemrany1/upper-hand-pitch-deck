@@ -323,12 +323,13 @@ export async function reconcileLeadDeposit(
 
 /** Refund a Square deposit payment in full. Returns the Square refund id. */
 export async function refundSquarePayment(args: {
+  idempotencyKey?: string;
   paymentId: string;
   amountCents?: number | null;
   reason?: string;
 }): Promise<{ refundId: string | null; status: string }> {
   const json = await squarePost("/refunds", {
-    idempotency_key: `refund-${randomUUID()}`,
+    idempotency_key: args.idempotencyKey ?? `refund-${randomUUID()}`,
     payment_id: args.paymentId,
     amount_money: { amount: args.amountCents ?? DEPOSIT_CENTS, currency: "AUD" },
     ...(args.reason ? { reason: args.reason.slice(0, 192) } : {}),

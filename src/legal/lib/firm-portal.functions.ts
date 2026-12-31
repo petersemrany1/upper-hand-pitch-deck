@@ -1,5 +1,7 @@
 // Ported from the Legal app (family-law-floater/src/lib/firm-portal.functions.ts). Re-run the port script to refresh.
 import { z } from "zod";
+import { isOwnerEmail } from "@/lib/owner-dashboard";
+import { memberRollout } from "@/legal/components/firm-portal/availability";
 import { APP_TIMEZONE, sydneyTodayISO } from "./timezone";
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/legal/integrations/supabase/auth-middleware";
@@ -251,20 +253,33 @@ async function assertAdminCaller(context: Ctx): Promise<void> {
   if (!caller.isAdmin) throw new Error("Admins only");
 }
 
+// Only invitation and member-list requests may use the owner's existing
+// server grant. The middleware verifies the bearer token on every request.
+async function assertInviteCaller(context: Ctx & {userId?: string; claims?: {sub?: string; email?: string}}, firmId: string) {
+  if ((await resolveCaller(context)).isAdmin) return;
+  if (!memberRollout || !context.userId || context.claims?.sub !== context.userId ||
+      !isOwnerEmail(context.claims.email)) throw Error("Admins only");
+  const {data,error} = await context.supabase.rpc("prominent_firm_desk", {p_request:{op:"directory"}});
+  const directory = data as {role?: string; firms?: {id?: string}[]} | null;
+  if (error || directory?.role !== "owner" || !Array.isArray(directory.firms) ||
+      directory.firms.length !== 1 || !directory.firms[0]?.id ||
+      directory.firms[0].id.toLowerCase() === firmId.toLowerCase()) throw Error("Check firm access");
+}
+
 export const inviteFirmUserFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((data: { firmId: string; email: string }) => data)
+  .inputValidator(z.object({firmId:z.string().uuid(),email:z.string().trim().email()}))
   .handler(async ({ data, context }) => {
-    await assertAdminCaller(context as unknown as Ctx);
+    await assertInviteCaller(context as unknown as Ctx, data.firmId);
     const { inviteFirmUser } = await import("./firm-admin.server");
     return inviteFirmUser(data.firmId, data.email);
   });
 
 export const listFirmUsersFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((data: { firmId: string }) => data)
+  .inputValidator(z.object({firmId:z.string().uuid()}))
   .handler(async ({ data, context }) => {
-    await assertAdminCaller(context as unknown as Ctx);
+    await assertInviteCaller(context as unknown as Ctx, data.firmId);
     const { listFirmUsers } = await import("./firm-admin.server");
     return listFirmUsers(data.firmId);
   });

@@ -1,4 +1,6 @@
+import { NotificationOptions } from "./NotificationOptions";
 // Ported from the Legal app (family-law-floater/src/components/firm-portal/FirmAdminList.tsx). Re-run the port script to refresh.
+import { memberRollout } from "./availability";
 import { OwnerFirmWorkspace, type OwnerTools, type InviteChoice } from "./OwnerFirmWorkspace";
 import { HandoverRecipients } from "./HandoverRecipients";
 import { FirmReminderSettings } from "@/legal/components/appointments/reminder-settings";
@@ -572,7 +574,7 @@ function FirmDrawer({ firm, onClose, testPortal, owner }: {
             <TabsContent value="reminders">{testPortal ? <section className="space-y-3 py-3"><p className="text-sm text-muted-foreground">Manage alerts for your test calendar.</p><Button variant="outline" onClick={() => testPortal("Settings")}>Edit notification preferences</Button></section> : (<FirmReminderSettings firmId={firm.id} />)}</TabsContent>
 
             <TabsContent value="access">
-              {testPortal ? (owner && <FirmInvitation firmId={firm.id} owner={owner} closeDrawer={onClose} />) : <FirmPortalUsers firmId={firm.id} />}
+              <FirmInvitation firmId={firm.id} active={firm.is_active === true} owner={owner} closeDrawer={onClose} />
             </TabsContent>
 
             <TabsContent value="packs">{testPortal ? <section className="space-y-3 py-3"><p className="text-sm text-muted-foreground">Peter Test uses fictional credits. Request a test pack from Reports.</p><Button variant="outline" onClick={() => testPortal("Reports")}>View test credits</Button></section> : (<section className="space-y-3">
@@ -634,11 +636,12 @@ function FirmDrawer({ firm, onClose, testPortal, owner }: {
   );
 }
 
-function FirmInvitation({ firmId, owner, closeDrawer }: {
+function FirmInvitation({ firmId, owner, closeDrawer, active, setupOnly = false }: {
+  active: boolean; setupOnly?: boolean;
   firmId: string; owner?: OwnerTools; closeDrawer: () => void;
 }) {
   const test = owner?.testId === firmId;
-  if (!test) owner = undefined;
+  if (!test && !memberRollout) owner = undefined;
   const [saved, remember] = useState<InviteChoice>();
   const [choice, choose] = useState<InviteChoice>();
   const [retry, reload] = useState(0);
@@ -731,7 +734,7 @@ function FirmInvitation({ firmId, owner, closeDrawer }: {
             owner.open(firmId, "Prepare");
           }}>Enter answers for the firm</Button>
         </div>
-        {dirty && <p className="text-xs text-muted-foreground">Save before entering answers.</p>}
+        {dirty && <p className="text-xs text-muted-foreground">Save before entering answers.{!test && active && (!setupOnly || memberRollout) && " Sending an invitation also saves your choice."}</p>}
         {notice && <p role="status" className="text-xs text-muted-foreground">{notice}</p>}
       </>}
   </div>;
@@ -739,10 +742,17 @@ function FirmInvitation({ firmId, owner, closeDrawer }: {
     <p className="text-sm text-muted-foreground">Only your linked owner accounts can use this test workspace. Invitations are off.</p>
     {options}
   </section>;
-  return null;
+  if (setupOnly && (!owner || !memberRollout)) return options;
+  if (setupOnly && !active) return <>{options}<p>Activate this firm before sending invitations.</p></>;
+  const access = <>{options}{owner && active && <NotificationOptions firmId={firmId} scope="offer" />}</>;
+  return <FirmPortalUsers key={firmId} firmId={firmId} options={access} active={active}
+    canRemove={!setupOnly} locked={locked} prepare={prepare} />;
 }
 
-function FirmPortalUsers({ firmId }: { firmId: string }) {
+function FirmPortalUsers({ firmId, options, active, canRemove, locked, prepare }: {
+  active: boolean; canRemove: boolean;
+  firmId: string; options: React.ReactNode; locked: boolean; prepare: () => Promise<void>;
+}) {
   const queryClient = useQueryClient();
   const listUsers = useServerFn(listFirmUsersFn);
   const invite = useServerFn(inviteFirmUserFn);
@@ -758,6 +768,7 @@ function FirmPortalUsers({ firmId }: { firmId: string }) {
     mutationFn: async () => {
       const value = email.trim();
       if (!value) throw new Error("Email is required");
+      await prepare();
       const result = await invite({ data: { firmId, email: value } });
       if (!result.ok) throw new Error(result.error ?? "Invite failed");
       return result;
@@ -812,7 +823,7 @@ function FirmPortalUsers({ firmId }: { firmId: string }) {
         {(users.data ?? []).map((u) => (
           <div key={u.id} className="flex items-center gap-2 text-sm">
             <span className="flex-1 truncate">{u.email ?? u.id}</span>
-            <Button
+            {canRemove && <Button
               type="button"
               size="sm"
               variant="ghost"
@@ -823,7 +834,7 @@ function FirmPortalUsers({ firmId }: { firmId: string }) {
               }}
             >
               Remove
-            </Button>
+            </Button>}
           </div>
         ))}
         {users.isPending && (
@@ -843,12 +854,14 @@ function FirmPortalUsers({ firmId }: { firmId: string }) {
           <p className="text-sm text-muted-foreground">No portal logins yet.</p>
         )}
       </div>
-      <div className="flex flex-wrap items-end gap-2">
+      <fieldset disabled={inviteUser.isPending}>{options}</fieldset>
+      {!active ? <p>Activate this firm before sending invitations.</p> : <div className="flex flex-wrap items-end gap-2">
         <div className="flex-1 space-y-1.5">
           <Label className="text-xs">Invite by email</Label>
           <Input
             type="email"
             aria-label="Invite by email"
+            disabled={inviteUser.isPending}
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             placeholder="reception@firm.com.au"
@@ -858,11 +871,11 @@ function FirmPortalUsers({ firmId }: { firmId: string }) {
           type="button"
           size="sm"
           onClick={() => inviteUser.mutate()}
-          disabled={inviteUser.isPending || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())}
+          disabled={locked || inviteUser.isPending || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())}
         >
           {inviteUser.isPending ? "Sending…" : "Send invitation"}
         </Button>
-      </div>
+      </div>}
     </section>
   );
 }
@@ -930,7 +943,7 @@ export function FirmManagement({ onOpenPortal, owner, directoryOnly = false }: {
     id: row.id, firm_name: row.id === testId ? "Peter Test" : row.name.replace(/^Prominent · /,""), is_active: row.active,
     city: records.get(row.id)?.city, state: records.get(row.id)?.state, email: records.get(row.id)?.email,
   })) : (firms.data ?? []);
-  const setupOnly = owner && openId === testId && !openFirm && !directory.isError
+  const setupOnly = owner && !openFirm && !directory.isError
     ? allFirms.find(f => f.id === openId) : undefined;
   const filtered = allFirms
     .filter(
@@ -1064,7 +1077,7 @@ export function FirmManagement({ onOpenPortal, owner, directoryOnly = false }: {
                     <Button
                       variant="outline"
                       disabled={!canManage && (!owner || (!directoryOnly && firms.isPending))}
-                      onClick={() => canManage || isTest ? setOpenId(firm.id) : owner?.open(firm.id, "Settings")}
+                      onClick={() => setOpenId(firm.id)}
                       aria-label={`Manage ${firm.firm_name}`}
                     >
                       <Settings2 className="mr-1.5 h-4 w-4" />
@@ -1124,7 +1137,7 @@ export function FirmManagement({ onOpenPortal, owner, directoryOnly = false }: {
           )}
         </>
       )}
-      {openFirm && <FirmDrawer key={openFirm.id} firm={openFirm} owner={openFirm.id === testId ? owner : undefined} onClose={() => setOpenId(null)}
+      {openFirm && <FirmDrawer key={openFirm.id} firm={openFirm} owner={owner} onClose={() => setOpenId(null)}
         testPortal={owner && openFirm.id === testId ? (view) => {
           setOpenId(null);
           owner.open(openFirm.id, view);
@@ -1135,7 +1148,10 @@ export function FirmManagement({ onOpenPortal, owner, directoryOnly = false }: {
             <SheetTitle>{setupOnly.firm_name}</SheetTitle>
             <SheetDescription>Manage what the firm sees at first sign-in.</SheetDescription>
           </SheetHeader>
-          <FirmInvitation key={setupOnly.id} owner={owner} firmId={setupOnly.id} closeDrawer={() => setOpenId(null)} />
+          <FirmInvitation key={setupOnly.id} active={setupOnly.is_active === true} owner={owner} firmId={setupOnly.id} setupOnly closeDrawer={() => setOpenId(null)} />
+          {setupOnly.id !== testId && !memberRollout && <p className="text-sm text-muted-foreground">
+            Manage the firm’s profile in Settings. New invite options are currently available for the test firm only.
+          </p>}
           <Button type="button" variant="outline" onClick={() => {
             setOpenId(null);
             owner.open(setupOnly.id, "Settings");

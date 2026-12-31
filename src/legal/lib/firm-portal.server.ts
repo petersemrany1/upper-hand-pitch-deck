@@ -35,11 +35,13 @@ type AppointmentRow = {
   client_name: string | null;
   client_phone: string | null;
   stripe_refund_id: string | null;
+  refund_status: string | null;
+  disqualified_at: string | null;
   location_id: string | null;
 };
 
 const APPT_COLUMNS =
-  "id, firm_id, lead_id, appointment_date, appointment_time, status, outcome, conflict_status, chase_status, client_name, client_phone, stripe_refund_id, location_id";
+  "id, firm_id, lead_id, appointment_date, appointment_time, status, outcome, conflict_status, chase_status, client_name, client_phone, stripe_refund_id, refund_status, disqualified_at, location_id";
 
 async function admin() {
   const { supabaseAdmin } = await import("@/legal/integrations/supabase/client.server");
@@ -282,9 +284,10 @@ export async function firmFacingBrief(leadId: string | null): Promise<string | n
 async function refundHoldingFee(
   appt: AppointmentRow,
   reason: "consult_complete" | "disqualified",
-): Promise<void> {
+  refundKey?: string,
+): Promise<boolean> {
   const db = await admin();
-  if (appt.stripe_refund_id) return;
+  if (appt.stripe_refund_id) return true;
 
   const { data: lead } = appt.lead_id
     ? await db
@@ -322,7 +325,7 @@ async function refundHoldingFee(
         `Once refunded, mark it done here: ${publicBaseUrl()}/booked-appointments`,
       ].join("\n"),
     });
-    return;
+    return false;
   }
 
   try {
@@ -344,6 +347,7 @@ async function refundHoldingFee(
           await import("./square-deposit.server")
         ).refundSquarePayment({
           paymentId: intent,
+          idempotencyKey: refundKey,
           amountCents,
           reason: note,
         });
@@ -364,7 +368,7 @@ async function refundHoldingFee(
       .select("id")
       .maybeSingle();
     if (saveError) throw new Error(saveError.message);
-    if (!saved) return;
+    if (!saved) return true;
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     await db
@@ -384,10 +388,10 @@ async function refundHoldingFee(
         `Error: ${message}`,
       ].join("\n"),
     });
-    return;
+    return false;
   }
 
-  if (reason !== "consult_complete") return;
+  if (reason !== "consult_complete") return true;
   // SMS failures must not turn an accepted refund into a failed refund.
   try {
     const { sendSmsToLead } = await import("./twilio.server");
@@ -403,6 +407,7 @@ async function refundHoldingFee(
       leadId: appt.lead_id,
     });
   }
+  return true;
 }
 
 /* ============================ OUTCOME + WORKFLOW ============================ */
@@ -613,11 +618,21 @@ export async function flagConflict(
     .eq("id", appointmentId);
   if (error) throw new Error(error.message);
 
+  try {
+    await notifyConflict(appt, trimmed);
+  } catch (err) {
+    console.error("[firm-portal] conflict alert email failed", err);
+  }
+  return { ok: true };
+}
+
+async function notifyConflict(appt: AppointmentRow, trimmed: string, idempotencyKey?: string): Promise<boolean> {
+  const db = await admin();
   const { data: firm } = appt.firm_id
     ? await db.from("firms").select("firm_name").eq("id", appt.firm_id).maybeSingle()
     : { data: null };
-  try {
-    await sendEmail({
+  const sent = await sendEmail({
+      idempotencyKey,
       to: [INTERNAL_ALERT_TO],
       subject: `⚠️ Conflict flagged — ${appt.client_name ?? "client"}`,
       text: [
@@ -629,10 +644,59 @@ export async function flagConflict(
         `Reason: ${trimmed}`,
       ].join("\n"),
     });
-  } catch (err) {
-    console.error("[firm-portal] conflict alert email failed", err);
+  return sent.ok;
+}
+
+type MemberJob =
+  | { op: "member-pack-request"; firm: string; label: string; request: string; quantity: number }
+  | { op: "member-show" | "member-conflict"; firm: string; label: string; visit: string; lead: string | null; reason: string | null };
+
+// A service-only RPC consumes an opaque ticket once, after the tenant-checked
+// write commits. Never interpret a callback as authority to change a booking.
+export async function deliverMemberAction(ticket: string): Promise<void> {
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const service = supabaseAdmin as unknown as {
+    rpc(name: "flp_take_member_action", args: { p_ticket: string; p_result: boolean | null }):
+      Promise<{ data: MemberJob | null; error: unknown }>;
+  };
+  const claim = (p_result: boolean | null) => service.rpc("flp_take_member_action", { p_ticket: ticket, p_result });
+  const { data: job, error } = await claim(null);
+  if (error) throw Error("Unable to claim member action");
+  if (!job) return;
+  let ok = false;
+  try {
+    if (job.op === "member-pack-request") {
+      // The existing order function issues credits. Members request review only.
+      const sent = await sendEmail({
+        to: [INTERNAL_ALERT_TO],
+        subject: "Firm credit pack request",
+        text: [
+          job.label,
+          `${job.quantity} credits requested.`,
+          `Request ${job.request}`,
+          "Confirm with the firm before ordering. No credits have been issued and no payment was taken.",
+        ].join("\n"),
+        idempotencyKey: "firm-pack-" + job.request,
+        redactErrors: true,
+      });
+      ok = sent.ok;
+    } else {
+      const appointment = await loadAppointment(job.visit);
+      if (appointment.firm_id !== job.firm || appointment.lead_id !== job.lead ||
+          appointment.status !== "booked" || appointment.disqualified_at) return;
+      if (job.op === "member-show" && (appointment.outcome === "show" || appointment.outcome === "signed")) {
+        if (appointment.stripe_refund_id) { ok = true; return; }
+        if (["manual", "failed", "refunded"].includes(appointment.refund_status ?? "")) return;
+        ok = await refundHoldingFee(appointment, "consult_complete", "refund-" + appointment.id);
+      } else if (job.op === "member-conflict" && !appointment.outcome && appointment.conflict_status === "flagged" && job.reason) {
+        ok = await notifyConflict(appointment, job.reason, "firm-conflict-" + ticket);
+      }
+    }
+  } finally {
+    // Never retry a payment or email because acknowledgement failed.
+    const saved = await claim(ok);
+    if (saved.error) throw Error("Member action needs reconciliation");
   }
-  return { ok: true };
 }
 
 export async function clearConflict(

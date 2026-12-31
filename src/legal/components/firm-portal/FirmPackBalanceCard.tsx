@@ -1,3 +1,4 @@
+import { comparePackDates, packDateLabel } from "./creditPackDates";
 // Ported from the Legal app (family-law-floater/src/components/firm-portal/FirmPackBalanceCard.tsx). Re-run the port script to refresh.
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Plus, Trash2, ChevronDown, ChevronUp, Info } from "lucide-react";
@@ -28,7 +29,7 @@ type Pack = {
   firm_id: string;
   pack_size: number;
   price_per_show: number;
-  purchased_at: string;
+  purchased_at?: string | null;
   status: "active" | "completed" | "voided";
   on_hold: boolean;
   created_at: string;
@@ -90,7 +91,7 @@ export function FirmPackBalanceCard({
   const { activePack, totalRemaining, totalCapacity } = useMemo(() => {
     const sorted = packs
       .filter(isCountedPack)
-      .sort((a, b) => a.purchased_at.localeCompare(b.purchased_at));
+      .sort(comparePackDates);
     let remaining = delivered;
     let active: Pack | null = null;
     let deliveredIn = 0;
@@ -318,7 +319,7 @@ function PackHistoryList({
   delivered: number;
   onChange: () => void;
 }) {
-  const sorted = [...packs].sort((a, b) => a.purchased_at.localeCompare(b.purchased_at));
+  const sorted = [...packs].sort(comparePackDates);
   let remaining = delivered;
   const rows = sorted.map((p) => {
     const del = isCountedPack(p) ? Math.min(p.pack_size, remaining) : 0;
@@ -355,7 +356,7 @@ function PackHistoryList({
               delivered
               <span className="ml-2.5 text-muted-foreground">
                 {isCountedPack(p) ? "purchased" : "voided — not purchased"}{" "}
-                {new Date(p.purchased_at).toLocaleDateString()}
+                {packDateLabel(p)}
               </span>
               {p.on_hold && <span className="ml-2.5 text-destructive">· on hold</span>}
             </div>

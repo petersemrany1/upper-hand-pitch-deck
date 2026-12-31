@@ -119,14 +119,32 @@ export const Route = createFileRoute("/lovable/email/queue/process")({
         // Other callers retain their original auth + transactional queue behaviour.
         let refundAlertsOnly = false
         let handoverAlertsOnly = false
+        let memberAlertsOnly = false
         let reclassificationAlertsOnly = false
         try {
           const body = await request.json()
           refundAlertsOnly = body?.refundAlertsOnly === true
           handoverAlertsOnly = body?.handoverAlertsOnly === true
+          memberAlertsOnly = body?.memberAlertsOnly === true
           reclassificationAlertsOnly = body?.reclassificationAlertsOnly === true
         } catch { /* Existing callers use empty bodies. */ }
-        if ([refundAlertsOnly, handoverAlertsOnly, reclassificationAlertsOnly].filter(Boolean).length > 1) return Response.json({ error: 'Select one alert queue' }, { status: 400 })
+        if ([refundAlertsOnly, handoverAlertsOnly, reclassificationAlertsOnly, memberAlertsOnly].filter(Boolean).length > 1) return Response.json({ error: 'Select one alert queue' }, { status: 400 })
+
+        // A dedicated authenticated tick. Never empty the ordinary queues here.
+        if (memberAlertsOnly) {
+          if (process.env.FLP_MEMBER_ALERTS !== 'enabled') return Response.json({ disabled: true })
+          try {
+            const { runMemberNotices } = await import('@/legal/lib/member-notices.server')
+            const { sendFirmHandover } = await import('@/legal/lib/email.server')
+            const result = await runMemberNotices(supabase, {
+              email: process.env.FLP_MEMBER_EMAIL === 'enabled' ? sendFirmHandover : undefined,
+              push: process.env.FLP_MEMBER_PUSH === 'enabled' ? {
+                keyId: process.env.FLP_MEMBER_KEY_ID, key: process.env.FLP_MEMBER_KEY,
+              } : undefined,
+            })
+            return Response.json(result, { status: result.failures ? 503 : 200 })
+          } catch { return Response.json({ error: 'Member alerts unavailable' }, { status: 503 }) }
+        }
 
         // 1. Check rate-limit cooldown and read queue config
         const { data: state } = await supabase

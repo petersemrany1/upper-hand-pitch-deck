@@ -15,6 +15,10 @@ export async function logFrontendError(
   description: string,
   context: Record<string, unknown> = {}
 ) {
+  // The invitation form removes its one-time fragment as soon as it mounts.
+  // Do not record startup errors with a live invitation URL or its contents.
+  if (typeof window !== "undefined" && window.location.pathname === "/set-password" &&
+      new URLSearchParams(window.location.hash.slice(1)).has("invite")) return;
   const safeMessage = scrubMessage(description);
   const safeContext = scrubPii({
     ...context,

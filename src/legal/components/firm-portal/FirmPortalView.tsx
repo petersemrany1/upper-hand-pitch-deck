@@ -936,7 +936,7 @@ function CalendarView({
             return (
               <button
                 key={dateStr}
-                aria-label={`${d.toLocaleDateString("en-AU", { day: "numeric", month: "long" })}, ${count} appointments`}
+                aria-label={`${d.toLocaleDateString("en-AU", { day: "numeric", month: "long" })}, ${count} ${count === 1 ? "appointment" : "appointments"}`}
                 aria-pressed={selectedDay === dateStr}
                 aria-current={dateStr === todayStr ? "date" : undefined}
                 onClick={() => setSelectedDay(dateStr)}
@@ -976,7 +976,7 @@ function CalendarView({
           })}
         </h2>
         <p className="mt-1 mb-4 text-sm text-muted-foreground">
-          {selectedAppointments.length} appointments
+          {selectedAppointments.length} {selectedAppointments.length === 1 ? "appointment" : "appointments"}
         </p>
         {selectedAppointments.length === 0 ? (
           <p className="rounded-lg bg-muted p-5 text-sm text-muted-foreground">

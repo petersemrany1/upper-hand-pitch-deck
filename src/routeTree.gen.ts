@@ -75,6 +75,7 @@ import { Route as DashboardTrainingRouteImport } from './routes/_dashboard.train
 import { Route as ApiCoachStreamRouteImport } from './routes/api.coach-stream'
 import { Route as ApiCrmCallPushRouteImport } from './routes/api.crm-call-push'
 import { Route as ApiDirectorReviewRouteImport } from './routes/api.director-review'
+import { Route as ApiFirmMemberActionRouteImport } from './routes/api.firm-member-action'
 import { Route as ApiLegalLiveRouteImport } from './routes/api.legal-live'
 import { Route as EmailUnsubscribeRouteImport } from './routes/email/unsubscribe'
 import { Route as MeetTokenRouteImport } from './routes/meet.$token'
@@ -507,6 +508,11 @@ const ApiCrmCallPushRoute = ApiCrmCallPushRouteImport.update({
 const ApiDirectorReviewRoute = ApiDirectorReviewRouteImport.update({
   id: '/api/director-review',
   path: '/api/director-review',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiFirmMemberActionRoute = ApiFirmMemberActionRouteImport.update({
+  id: '/api/firm-member-action',
+  path: '/api/firm-member-action',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiLegalLiveRoute = ApiLegalLiveRouteImport.update({
@@ -1067,6 +1073,7 @@ export interface FileRoutesByFullPath {
   '/api/coach-stream': typeof ApiCoachStreamRoute
   '/api/crm-call-push': typeof ApiCrmCallPushRoute
   '/api/director-review': typeof ApiDirectorReviewRoute
+  '/api/firm-member-action': typeof ApiFirmMemberActionRoute
   '/api/legal-live': typeof ApiLegalLiveRoute
   '/email/unsubscribe': typeof EmailUnsubscribeRoute
   '/meet/$token': typeof MeetTokenRoute
@@ -1217,6 +1224,7 @@ export interface FileRoutesByTo {
   '/api/coach-stream': typeof ApiCoachStreamRoute
   '/api/crm-call-push': typeof ApiCrmCallPushRoute
   '/api/director-review': typeof ApiDirectorReviewRoute
+  '/api/firm-member-action': typeof ApiFirmMemberActionRoute
   '/api/legal-live': typeof ApiLegalLiveRoute
   '/email/unsubscribe': typeof EmailUnsubscribeRoute
   '/meet/$token': typeof MeetTokenRoute
@@ -1371,6 +1379,7 @@ export interface FileRoutesById {
   '/api/coach-stream': typeof ApiCoachStreamRoute
   '/api/crm-call-push': typeof ApiCrmCallPushRoute
   '/api/director-review': typeof ApiDirectorReviewRoute
+  '/api/firm-member-action': typeof ApiFirmMemberActionRoute
   '/api/legal-live': typeof ApiLegalLiveRoute
   '/email/unsubscribe': typeof EmailUnsubscribeRoute
   '/meet/$token': typeof MeetTokenRoute
@@ -1526,6 +1535,7 @@ export interface FileRouteTypes {
     | '/api/coach-stream'
     | '/api/crm-call-push'
     | '/api/director-review'
+    | '/api/firm-member-action'
     | '/api/legal-live'
     | '/email/unsubscribe'
     | '/meet/$token'
@@ -1676,6 +1686,7 @@ export interface FileRouteTypes {
     | '/api/coach-stream'
     | '/api/crm-call-push'
     | '/api/director-review'
+    | '/api/firm-member-action'
     | '/api/legal-live'
     | '/email/unsubscribe'
     | '/meet/$token'
@@ -1829,6 +1840,7 @@ export interface FileRouteTypes {
     | '/api/coach-stream'
     | '/api/crm-call-push'
     | '/api/director-review'
+    | '/api/firm-member-action'
     | '/api/legal-live'
     | '/email/unsubscribe'
     | '/meet/$token'
@@ -1950,6 +1962,7 @@ export interface RootRouteChildren {
   ApiCoachStreamRoute: typeof ApiCoachStreamRoute
   ApiCrmCallPushRoute: typeof ApiCrmCallPushRoute
   ApiDirectorReviewRoute: typeof ApiDirectorReviewRoute
+  ApiFirmMemberActionRoute: typeof ApiFirmMemberActionRoute
   ApiLegalLiveRoute: typeof ApiLegalLiveRoute
   EmailUnsubscribeRoute: typeof EmailUnsubscribeRoute
   MeetTokenRoute: typeof MeetTokenRoute
@@ -2486,6 +2499,13 @@ declare module '@tanstack/react-router' {
       path: '/api/director-review'
       fullPath: '/api/director-review'
       preLoaderRoute: typeof ApiDirectorReviewRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/firm-member-action': {
+      id: '/api/firm-member-action'
+      path: '/api/firm-member-action'
+      fullPath: '/api/firm-member-action'
+      preLoaderRoute: typeof ApiFirmMemberActionRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/legal-live': {
@@ -3237,6 +3257,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiCoachStreamRoute: ApiCoachStreamRoute,
   ApiCrmCallPushRoute: ApiCrmCallPushRoute,
   ApiDirectorReviewRoute: ApiDirectorReviewRoute,
+  ApiFirmMemberActionRoute: ApiFirmMemberActionRoute,
   ApiLegalLiveRoute: ApiLegalLiveRoute,
   EmailUnsubscribeRoute: EmailUnsubscribeRoute,
   MeetTokenRoute: MeetTokenRoute,

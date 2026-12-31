@@ -1,3 +1,4 @@
+import { comparePackDates, packDateLabel } from "./creditPackDates";
 // Owner workspace rendered with the partner app screens. Data enters through the signed-in portal.
 // Suburb suggestions use the ABS State Suburbs and Postal Areas (2011), via
 // https://github.com/joahua/AusPostcode (CC BY 2.5 AU, https://creativecommons.org/licenses/by/2.5/au/).
@@ -4440,7 +4441,7 @@ function Onboarding({
                       {stages_default[i]}</label>)}
                   </details>
                 </div>}
-              {step === 0 && !desk?.canRecordEmail && supplied.length > 0 && <p className="ob-note">We already have {supplied.length === allTopics.length ? "your firm profile" : "some of your answers"}. You’ll only see the remaining questions.</p>}
+              {step === 0 && !desk?.canRecordEmail && supplied.length > 0 && <p className="ob-note">{supplied.length === allTopics.length ? "Your profile is on file. Confirm your details and set your availability." : "We’ll skip the profile questions you’ve already answered."}</p>}
               {step === 0 && <>
                   <div className="ob-card ob-stack">
                     <FirmFields
@@ -4681,7 +4682,7 @@ function Onboarding({
   ].map(([title2, group]) => <div key={title2} className="ob-stack review-group">
                       <h2>{title2}</h2>
                       <div className="ob-card ob-days">
-                        {group.map((i) => supplied.includes(i) ? <div className="ob-summary" key={i}><span className="grow"><b>{stages_default[i]}</b><small>Received by email</small></span><Check7 size={16} /></div> : <button
+                        {group.map((i) => supplied.includes(i) ? <div className="ob-summary" key={i}><span className="grow"><b>{stages_default[i]}</b><small>Already on file</small></span><Check7 size={16} /></div> : <button
     key={i}
     className="ob-summary"
     aria-label={"Edit " + stages_default[i]}
@@ -4774,7 +4775,7 @@ var init_Onboarding = __esm({
       "Add a break, block dates or check public holidays.",
       "You can change these later in Settings.",
       ...firmTopics.map((t) => t[1]),
-      "Tap a date to check availability. You can edit any answer below before opening the calendar."
+      "Tap a date to check availability. Use Edit to change your answers before saving."
     ];
     symbols = [
       Building22,
@@ -5067,7 +5068,7 @@ function PartnerSetup({
             {availableTopics(d.profile).map((i) => <div key={i} className="my-3">
                 <b>{stages_default[i]}</b>
                 <p className="whitespace-pre-line">
-                  {d.suppliedTopics?.includes(i) ? "Received by email" : topicSummary(d.profile, d.answers, i)}
+                  {d.suppliedTopics?.includes(i) ? "Already on file" : topicSummary(d.profile, d.answers, i)}
                 </p>
               </div>)}
           </details>
@@ -7366,6 +7367,7 @@ function RequestSheet({
   const [choice, select] = useState4(draft?.quantity ?? null);
   const [submission, setSubmission] = useState4(draft);
   const [error, warn] = useState4(false);
+  const [existing, setExisting] = useState4(false);
   const [saving, save] = useState4(false);
   const [practised, finishPractice] = useState4(null);
   const [receipt, confirm2] = useState4(null);
@@ -7410,7 +7412,11 @@ function RequestSheet({
       }
       confirm2(result);
       window.dispatchEvent(new Event("pack-requests-changed"));
-    } catch {
+    } catch (error) {
+      if (error instanceof Error && error.message==="PACK_PENDING") {
+        try { localStorage.removeItem(key2); } catch { /* Private browsing. */ }
+        setExisting(true);
+      }
       warn(true);
     } finally {
       save(false);
@@ -7483,17 +7489,17 @@ function RequestSheet({
               </div>
             </fieldset>
             <p>
-              {practice || simulate ? "Demo only. Choose a size, then tap Practise request. No email will be sent." : test ? "This test request stays in the app. No email will be sent." : ownerRequest ? "Your request will appear in Owner activity. No email will be sent." : "BOLD will receive your request by email and contact you to confirm."}{" "}
+              {practice || simulate ? "Demo only. Choose a size, then tap Practise request. No email will be sent." : test ? "This test request stays in the app. No email will be sent." : ownerRequest ? "Your request will appear in Owner activity. No email will be sent." : "BOLD will review your request and contact you to confirm."}{" "}
               No payment is taken and no credits are added when you submit.
             </p>
             {(error || submission && !saving) && <p role="alert">
-                Submission has not been confirmed. Retry the same request to
-                avoid duplicates.
+                {existing ? "There is already a pack request for your firm. No further request was sent." :
+                  "Submission has not been confirmed. Retry the same request to avoid duplicates."}
               </p>}
             <button
     className="cr-primary"
     onClick={() => void submit()}
-    disabled={saving || choice === null}
+    disabled={existing || saving || choice === null}
   >
               {saving ? "Submitting…" : submission ? "Retry request" : practice || simulate ? "Practise request" : "Submit request"}
             </button>
@@ -7582,7 +7588,7 @@ function cue(g) {
     [
       6,
       "Check your updates",
-      (g.quantity ? g.quantity + " credits selected in the demo. BOLD reviews real requests before adding credits. " : "") + "Tap the bell, then close it. You’ll stay on this page.",
+      (g.quantity ? g.quantity + " credits selected in the demo. No order was placed. " : "") + "Tap the bell, then close it. You’ll stay on this page.",
       "[data-bell]"
     ],
     [
@@ -7906,12 +7912,13 @@ function FirmPackRequest({
   disabled = false
 }) {
   const request = useServerFn(requestFirmPackFn);
+  const portalAction = React9.useContext(MemberAction) /* member request */;
   return <PackRequest
     firmId={firmId}
     balance={balance2}
     disabled={disabled}
     test={isTrialFirm(firmId)}
-    ownerRequest={storesTrialRequests && !isTrialFirm(firmId)}
+    ownerRequest={!portalAction && storesTrialRequests && !isTrialFirm(firmId)}
     simulate={isTrialFirm(firmId) && !storesTrialRequests}
     send={(data) => request({ data })}
   />;
@@ -8474,19 +8481,20 @@ function WorkspaceSections({
     [firmId, history]
   );
   const low = left <= (setup2?.threshold ?? 3);
+  const memberInbox = !practice && !preview && !paused && !ownerBar &&
+    firmId !== PILOT_FIRM && accountId.startsWith("member-") ? pilotInbox(firmId) : undefined;
   const notices = items.flatMap((a) => {
     if (a.outcome) return [];
     const cached = changes?.[a.id];
-    const saved = firmId === PILOT_FIRM && !practice && !preview && !ownerBar ? pilotBookingNotice(a.pilot_last_move) : void 0;
+    const saved = (firmId === PILOT_FIRM || !!memberInbox) && !practice && !preview && !ownerBar ? pilotBookingNotice(a.pilot_last_move) : void 0;
     const change = saved ?? (cached?.stamp === appointmentStamp(a) ? cached : void 0);
     const kind = outcomeDue(a, now) ? "due" : change?.kind;
     if (!kind || !prefs[kind]) return [];
     return [
       {
         id: kind + ":" + a.id + ":" + appointmentStamp(a) +
-          (kind === "due" && firmId === PILOT_FIRM && accountId === "firm-member" && !practice && !preview && !ownerBar
-            ? ":" + bookingAlertTitle({ appointment_date: a.appointment_date, appointment_time: a.appointment_time, client_name: null }, kind, now)
-            : ""),
+            (kind === "due" ? ":" + bookingAlertTitle({appointment_date:a.appointment_date,appointment_time:a.appointment_time,client_name:null}, kind, now)
+              : memberInbox && saved?.kind === "moved" ? ":" + saved.at : ""),
         booking: a.id,
         title: bookingAlertTitle(a, kind, now),
         kind,
@@ -8509,7 +8517,7 @@ function WorkspaceSections({
       }
     ] : []
   ];
-  const inbox = !practice && !preview && !paused && !ownerBar && firmId === PILOT_FIRM && accountId === "firm-member" ? pilotInbox(firmId) : void 0;
+  const inbox = memberInbox ?? (!practice && !preview && !paused && !ownerBar && firmId === PILOT_FIRM && accountId === "firm-member" ? pilotInbox(firmId) : void 0);
   function shareReceipt(id) {
     if (inbox) void recordOpened(inbox, id).catch(() => {
       toast.error("Read on this device. Couldn’t sync this alert. Open it again to retry.");
@@ -8638,7 +8646,7 @@ function WorkspaceSections({
     go("Consults");
     open(target);
   };
-  const acceptsTaps = !paused && !!changes && !practice && !preview && !ownerBar && firmId === PILOT_FIRM && items.length > 0;
+  const acceptsTaps = !paused && !!changes && !practice && !preview && !ownerBar && (firmId === PILOT_FIRM || !!memberInbox) && items.length > 0;
   useEffect4(() => {
     if (!acceptsTaps || !native) return;
     let disposed = false, reading = false, requested = false;
@@ -8937,9 +8945,9 @@ function WorkspaceSections({
               {!practice && !preview && !ownerBar && guide.resume >= 0 && <button className="pp-link" onClick={() => guide.start(true)}>
                   Restart demo
                 </button>}
-              <h2>In-app notifications</h2>
+              <h2>Notification types</h2>
               <p className="pp-muted">
-                {preview || ownerBar ? "Showing firm defaults. Each team member can choose their own alerts." : "Alerts appear while the app is open. Changes save automatically."}
+                {preview || ownerBar ? "Showing firm defaults. Each team member can choose their own alerts." : "Choose which alerts you receive here. These settings also apply to any email and iPhone alerts you’ve enabled."}
               </p>
               <div className="pp-list">
                 {Object.keys(alerts).map((k) => <button
@@ -8966,7 +8974,7 @@ function WorkspaceSections({
                 </p>}
               {ownerBar ? null : leavePreview ? <button className="pp-link" onClick={leavePreview}>
                   Return to admin
-                </button> : signOut ? <button className="pp-link" onClick={signOut}>
+                </button> : signOut && !window.isInvitedMember ? <button className="pp-link" onClick={signOut}>
                   All firms
                 </button> : null}
               {settingsFooter}
@@ -10047,7 +10055,7 @@ function FirmPackBalanceCard({
     void load();
   }, [load, refreshKey]);
   const { activePack, totalRemaining, totalCapacity } = useMemo2(() => {
-    const sorted = packs.filter(isCountedPack).sort((a, b) => a.purchased_at.localeCompare(b.purchased_at));
+    const sorted = packs.filter(isCountedPack).sort(comparePackDates);
     let remaining = delivered;
     let active = null;
     let deliveredIn = 0;
@@ -10208,7 +10216,7 @@ function PackHistoryList({
   delivered,
   onChange
 }) {
-  const sorted = [...packs].sort((a, b) => a.purchased_at.localeCompare(b.purchased_at));
+  const sorted = [...packs].sort(comparePackDates);
   let remaining = delivered;
   const rows = sorted.map((p) => {
     const del2 = isCountedPack(p) ? Math.min(p.pack_size, remaining) : 0;
@@ -10241,7 +10249,7 @@ function PackHistoryList({
               delivered
               <span className="ml-2.5 text-muted-foreground">
                 {isCountedPack(p) ? "purchased" : "voided — not purchased"}{" "}
-                {new Date(p.purchased_at).toLocaleDateString()}
+                {packDateLabel(p)}
               </span>
               {p.on_hold && <span className="ml-2.5 text-destructive">· on hold</span>}
             </div>
@@ -11453,7 +11461,7 @@ function CalendarView({
     const count = apptsByDate.get(dateStr)?.length ?? 0;
     return <button
       key={dateStr}
-      aria-label={`${d.toLocaleDateString("en-AU", { day: "numeric", month: "long" })}, ${count} appointments`}
+      aria-label={`${d.toLocaleDateString("en-AU", { day: "numeric", month: "long" })}, ${count} ${count === 1 ? "appointment" : "appointments"}`}
       aria-pressed={selectedDay === dateStr}
       aria-current={dateStr === todayStr ? "date" : void 0}
       onClick={() => setSelectedDay(dateStr)}
@@ -11492,7 +11500,7 @@ function CalendarView({
   })}
         </h2>
         <p className="mt-1 mb-4 text-sm text-muted-foreground">
-          {selectedAppointments.length} appointments
+          {selectedAppointments.length} {selectedAppointments.length === 1 ? "appointment" : "appointments"}
         </p>
         {selectedAppointments.length === 0 ? <p className="rounded-lg bg-muted p-5 text-sm text-muted-foreground">
             No appointments on this day. Choose another date.
@@ -12039,7 +12047,7 @@ Reason (required — will be logged):`,
         {appt.location_address && <a className="text-primary underline" target="_blank" rel="noopener noreferrer" href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(appt.location_address)}`}>Open map</a>}
       </section>}
       {appt.pilot_handover && <ClientHandover brief={appt.pilot_handover} phone={appt.client_phone} email={appt.client_email} />}
-      {!appt.pilot_handover && !readOnly && appt.client_phone && <a
+      {!appt.pilot_handover && !readOnly && appt.client_phone && /[0-9]/.test(appt.client_phone) && <a
     href={`tel:${appt.client_phone}`}
     className="mb-1 block text-sm font-medium text-primary"
   >
@@ -12215,7 +12223,7 @@ function FlagConflictModal({
     }
     setSaving(true);
     try {
-      await flagConflict({ data: { ...onBehalf ? { onBehalf } : {}, appointmentId: appt.id, reason: trimmed } });
+      await flagConflict({ data: { ...onBehalf ? { onBehalf } : {}, appointmentId: appt.id, expected: appointmentStamp(appt), reason: trimmed } });
       toast3.success("Conflict flagged");
       onSaved();
     } catch (e) {
@@ -13802,7 +13810,7 @@ function ownerPortals(bridge2, ended2) {
       }
       if (op === "setup") {
         const state = { ...current, history: [] };
-        const result = setup(state, d);
+        const result = setup(state, d, true);
         if (!result.changed) return result.data;
         const fields2 = state.setup.completed ? {
           command: setupCommand(s, state.schedule, state.setup.draft.profile),
@@ -14093,7 +14101,7 @@ function useOwnerSelection(access, desk, workspace, staff, setMode, cache2, repo
   useEffect14(() => {
     const expired = () => {
       clear();
-      report("Your session ended. Choose a firm to continue.");
+      report("This firm view has closed. If you opened another tab, use that tab or choose the firm again here.");
     };
     window.addEventListener("firm-ended", expired);
     return () => window.removeEventListener("firm-ended", expired);
@@ -14484,10 +14492,165 @@ async function start2(transport, checkedDirectory) {
   throw Error("Owner access required.");
 }
 
+const MemberAction = React9.createContext(false);
+// Never create or acquire an owner grant for a member. This transport has no
+// owner-list, switch, test clients, notice previews or approval operations.
+let memberGeneration = 0;
+function createMemberDesk(transport, directory) {
+  const invalid = () => { throw Error("Please sign in to your firm again."); };
+  const id = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
+  const row = directory?.firms?.[0];
+  if (directory?.channel !== "portal" || directory?.role !== "member" ||
+      !Array.isArray(directory.firms) || directory.firms.length !== 1 ||
+      !id.test(directory.principal) || !id.test(row?.id) || row.id === PILOT_FIRM || typeof row.name !== "string" ||
+      !row.name.trim()) invalid();
+  const firm = row.id;
+  const generation = ++memberGeneration;
+  disconnectPilotInbox();
+  async function request(op, fields = {}) {
+    const raw = await transport("desk", JSON.stringify({...fields, firm, op: "member-"+op}));
+    const result = JSON.parse(raw);
+    if (!result || result.ended || generation !== memberGeneration ||
+        (result.inboxOwner != null && result.inboxOwner !== directory.principal)) invalid();
+    if (op === "notice-open") {
+      if (result.firm !== firm || result.inboxOwner !== directory.principal || result.opened !== true) invalid();
+      return result;
+    }
+    if (result.changed) {
+      if (op === "setup") throw Error("Setup save conflict");
+      throw Error("This booking or calendar changed. Reopen it before saving.");
+    }
+    if (op === "history") {
+      if (result.firm !== firm || !Array.isArray(result.entries)) invalid();
+      return result;
+    }
+    const s = result.schedule;
+    if (s?.firm_id !== firm || !s.version || !result.setup ||
+        ![s.appointments,s.blocks,result.credits,result.offices].every(list =>
+          Array.isArray(list) && list.every(item => item?.firm_id === firm))) invalid();
+    if (result.setup.completed === true && result.inboxOwner === directory.principal) {
+      updatePilotInbox(firm, result.openedNotices, async fingerprint => {
+        if (generation !== memberGeneration) invalid();
+        await request("notice-open", {fingerprint});
+      });
+    } else disconnectPilotInbox();
+    return result;
+  }
+  async function run(op, d={}) {
+    if (!d || d.firmId != null && d.firmId !== firm) invalid();
+    if (op === "snapshot") return request("read");
+    if (op === "history") return request("history", {before:d.before, date:d.date});
+    if (op === "schedule") {
+      if (!d.version || !d.command || d.command.apply_to_existing) invalid();
+      const {apply_to_existing,...command}=d.command;
+      return (await request("calendar",{version:d.version,command})).schedule;
+    }
+    if (!["setup","alert","slots","move","noshow","review","show","conflict","pack-request"].includes(op)) invalid();
+    const current = await request("read");
+    const s = current.schedule;
+    const version = s.version;
+    if (op === "setup") {
+      const state = {...current,history:[]};
+      const result = setup(state,d);
+      if (!result.changed) return result.data;
+      const calendar = state.setup.completed ? {
+        command:setupCommand(s,state.schedule,state.setup.draft.profile),
+        offices:officesForSetup(state.setup.draft,firm,current.offices),
+        alerts:state.alerts,threshold:state.threshold,
+      } : {};
+      const saved=await request("setup",{version,setup:state.setup,...calendar});
+      return {...saved.setup,calendar:saved.schedule.version};
+    }
+    if (current.setup?.completed !== true) throw Error("Finish firm setup first.");
+    if (op === "pack-request") {
+      if (d.firmId !== firm || !validPackSize(d.quantity) || !id.test(d.requestId)) invalid();
+      const saved=await request(op,{version,quantity:d.quantity,requestId:d.requestId});
+      if (saved.packExists) throw Error("PACK_PENDING");
+      if (!id.test(saved.receipt?.id) || saved.receipt?.quantity!==d.quantity ||
+          saved.receipt.status!=="pending") throw Error("Could not confirm the request.");
+      return saved.receipt;
+    }
+    if (op === "alert") {
+      await request("alert",{version,key:d.key,value:d.value});
+      return {ok:true};
+    }
+    const visit = op === "slots" ? d.ignoreAppointmentId : d.appointmentId;
+    const a = s.appointments.find(item => item.id === visit);
+    if (!id.test(visit) || a?.status !== "booked" || (op !== "review" && a.outcome))
+      throw Error("This booking changed. Open it again.");
+    if (op === "review") {
+      const saved=await request("review",{version,visit,reason:d.reason,acknowledged:d.acknowledged});
+      return saved.receipt ?? null;
+    }
+    if (op !== "slots" && appointmentStamp(a) !== d.expected)
+      throw Error("This booking changed. Open it again.");
+    if (op === "conflict") {
+      const reason = String(d.reason ?? "").trim();
+      if (bookingHasStarted(a) || a.conflict_status !== "pending" || reason.length<5 || reason.length>2000)
+        throw Error("Choose an upcoming booking and describe the conflict in 5 to 2,000 characters.");
+      await request(op,{version,visit,reason});
+      return {ok:true};
+    }
+    if (op === "noshow" || op === "show") {
+      if (!outcomeDue(a)) throw Error("Record attendance after the consultation ends.");
+      await request(op,{version,visit,summary:d.summary,signed:op==="show" && d.signed===true});
+      return {ok:true};
+    }
+    const times = validDate(d.date) && d.date<=addDays(scheduleDate(),365) && (!bookingHasStarted(a)||outcomeDue(a))
+      ? futureScheduleSlots({...s,appointments:s.appointments.filter(r=>r.id!==visit)},d.date,new Date(),a.consultation_duration_minutes)
+      : [];
+    if (op === "slots") return times;
+    if (!times.some(t=>t.available && t.time===d.time)) throw Error("That time is no longer available.");
+    await request("move",{version,visit,date:d.date,time:d.time,locationId:d.locationId});
+    return {ok:true};
+  }
+  let pending=Promise.resolve();
+  const workspace=(op,d)=>{
+    const job=pending.then(()=>run(op,d));
+    pending=job.catch(()=>{});
+    return job;
+  };
+  return {firm,principal:directory.principal,name:row.name,workspace};
+}
+
+// An invited user opens their own firm directly. No owner controls and no
+// practice fixtures. Populate the screen only after a checked initial read.
+function MemberFirm({desk, setupRequired, cache, transport, Setup, presented}) {
+  const [required, setRequired] = useState24(setupRequired);
+  useEffect15(() => { presented(); return () => cache.clear(); }, [cache,presented]);
+  const signOut=()=>transport("signOut");
+  return <QueryClientProvider2 client={cache}>
+    <Toaster2 position="bottom-center"/>
+    {required ? <Setup target={desk.firm} exit={signOut} exitLabel="Sign out" close={()=>setRequired(false)}/> :
+      <MemberAction.Provider value={true}><FirmPortalView firmId={desk.firm} firmName={desk.name}
+        accountId={"member-"+desk.principal+"-"+desk.firm} isAdmin={false} onSignOut={signOut}
+        settingsFooter={<div className="flp-support">
+          <button onClick={()=>transport("help")}>Get help</button>
+          <button onClick={()=>transport("privacy")}>Privacy</button>
+        </div>}/></MemberAction.Provider>}
+  </QueryClientProvider2>;
+}
+
+const memberPresented=()=>{void bridge("ready")};
+window.openMemberWorkspace=async(transport,directory)=>{
+  if(opened||window===window.parent||directory?.role!=="member"||directory?.channel!=="portal")throw Error("Check access");
+  opened=true;
+  bridge=transport;
+  window.desktopSection="Consults";
+  window.desktopProfile=false;
+  window.isInvitedMember=true;
+  const member=createMemberDesk(transport,directory);
+  const initial=await member.workspace("snapshot",{firmId:member.firm});
+  useWorkspace(withHistoryLabels(member.workspace),false,member.firm);
+  createRoot(document.getElementById("root")).render(
+    <WorkspaceBoundary><MemberFirm desk={member} setupRequired={initial.setup.completed!==true}
+      cache={cache} transport={bridge} Setup={Setup} presented={memberPresented}/></WorkspaceBoundary>);
+};
+
 // mobile/ios/AppStore/Partner/embedded.jsx
 var opened = false;
 window.openFirmWorkspace = async (transport, directory, initialFirm, section, showProfile) => {
-  window.prepareFirmDraft = section === "Prepare" && initialFirm === PILOT_FIRM;
+  window.prepareFirmDraft = section === "Prepare";
   window.desktopSection = window.prepareFirmDraft ? "Settings" : section;
   window.desktopProfile = !!showProfile;
   if (opened || directory?.role !== "owner" || window === window.parent) throw Error("Choose a firm again.");
@@ -14500,17 +14663,25 @@ window.openFirmWorkspace = async (transport, directory, initialFirm, section, sh
 // Only the profile preference crosses back to the dashboard. No saved answers,
 // appointments or workspace handle are retained by the invitation form.
 window.prepareFirmInvitation = async (transport, directory, target, preference) => {
-  if (target !== PILOT_FIRM || opened || directory?.role !== "owner" || window === window.parent) return fail2();
+  if (opened || directory?.role !== "owner" || window === window.parent) return fail2();
   opened = true;
   const desk = firmDesk(transport, fail2);
   await desk.directory(directory);
   const access = ownerPortals(transport, fail2);
   const row = (await access.firms()).find(f => f.id === target);
   if (!row) return fail2();
+  const pilot = target === PILOT_FIRM;
   const topics = firmTopics.map((_, i) => ({ id:firstTopic+i, name:stages_default[firstTopic+i] }));
   try {
-    await desk.open(target);
-    const workspace = desk.workspace;
+    let workspace;
+    if (pilot) {
+      await desk.open(target);
+      workspace = desk.workspace;
+    } else {
+      const view = await access.open(target);
+      const grant = await access.open(target, true, view.handle);
+      workspace = grant.workspace;
+    }
     const read = () => workspace("setup", {firmId:target, operation:"read"});
     const describe = data => {
       const supplied = data?.draft?.suppliedTopics ?? [];
@@ -14534,6 +14705,7 @@ window.prepareFirmInvitation = async (transport, directory, target, preference) 
     if (saved.completed || saved.revision !== choice.revision + 1 || !matches(saved)) return fail2();
     return saved;
   } finally {
-    await desk.close();
+    if (pilot) await desk.close();
+    else await access.close();
   }
 };
