@@ -1,3 +1,4 @@
+import { CallGuide } from "./CallGuide";
 import { useState } from "react";
 import { scriptTemplate } from "@/lib/attendance/flow";
 import type { Biz } from "@/lib/attendance/model";
@@ -14,10 +15,12 @@ export function ScriptTab() {
         </div>
       </header>
       <p className="at-muted">For a personalised script, open a booking in Calendar and select <b>Call script</b> above the call button.</p>
-      <div className="at-say">
-        <small>Confirm who answered before naming the consultation. Check the deposit and provider title before using those lines.</small>
-        {scriptTemplate(business).map(line => <p key={line}>{line}</p>)}
-      </div>
+      <CallGuide key={business} business={business}>
+        <div className="at-say">
+          <small>Confirm who answered and that it’s private. Check the pass, fees and provider title first. Pause after each question.</small>
+          {scriptTemplate(business).map(line => <p key={line}>{line}</p>)}
+        </div>
+      </CallGuide>
     </section>
   );
 }

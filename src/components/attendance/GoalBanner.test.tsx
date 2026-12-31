@@ -46,3 +46,19 @@ test("both script templates work without a booking and keep the right fees", () 
     expect(words).not.toContain(business === "hair" ? "$695" : "$395");
   }
 });
+
+test("use the real rate for the zone, even when the progress bar is nearly full", () => {
+  for (const [rates, colour] of [
+    [[0, 68.4, 79.99], "red"], [[80, 85, 89.99], "orange"], [[90, 95, 100], "green"],
+  ] as const) {
+    for (const rate of rates) {
+      const html = banner(rate);
+      expect(html).toContain(`class="at-goal" data-zone="${colour}"`);
+      expect(html).toContain(`data-zone="${colour}" aria-current="true"`);
+      expect(html).toContain(`<strong>${colour[0]!.toUpperCase()}${colour.slice(1)} zone</strong>`);
+      for (const range of ["Under 80%", "80–89.9%", "90–100%"]) expect(html).toContain(range);
+    }
+  }
+  expect(banner(null)).toContain('data-zone="empty"');
+  expect(banner(null)).not.toContain('aria-current="true"');
+});

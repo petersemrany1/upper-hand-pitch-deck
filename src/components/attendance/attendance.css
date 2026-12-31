@@ -16,14 +16,26 @@
 .at-tabs button { min-height: 38px; padding: 0 20px; border-radius: 9px; font-weight: 600; color: var(--soft); }
 .at-tabs button[aria-pressed="true"] { background: #fff; color: var(--ink); box-shadow: 0 1px 3px rgb(20 24 32 / 12%); }
 .at-tabs.small button { min-height: 32px; padding: 0 14px; font-size: 14px; }
-.at-goal { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 14px; margin-top: 18px; padding: 20px 26px 24px; background: #0c3b28; border-radius: 20px; color: white; }
+.at [data-zone="red"] { --rate-ink: #b42318; --rate-light: #ff887e; }
+.at [data-zone="orange"] { --rate-ink: #af4b00; --rate-light: #ffac55; }
+.at [data-zone="green"] { --rate-ink: #087249; --rate-light: #63e4a9; }
+.at-goal { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 14px; margin-top: 18px; padding: 20px 26px; background: #172638; border-radius: 20px; color: white; }
 .at-goal-now, .at-goal-target { display: grid; gap: 5px; line-height: 1.2; }
-.at-goal span { font-size: 15px; font-weight: 550; color: #d2e8dd; }
+.at-goal span { font-size: 15px; font-weight: 550; color: #dce4ef; }
 .at-goal b { font-size: 42px; font-weight: 750; line-height: 1; letter-spacing: -0.04em; }
+.at-goal-value { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; }
+.at-goal-value strong { font-size: 14px; font-weight: 700; border-radius: 99px; background: var(--rate-light); color: #121f30; padding: 5px 12px; }
 .at-goal-target { text-align: right; }
-.at-goal-target b { font-size: 28px; letter-spacing: -0.02em; color: #8cf4bd; }
+.at-goal-target b { font-size: 28px; letter-spacing: -0.02em; color: #95efc6; }
 .at-goal-bar { grid-column: 1 / -1; height: 14px; background: rgb(255 255 255 / 18%); border-radius: 99px; }
-.at-goal-bar i { display: block; height: 100%; border-radius: inherit; background: #7ff0b6; }
+.at-goal-bar i { display: block; height: 100%; border-radius: inherit; background: var(--rate-light,transparent); }
+.at-goal-key { grid-column: 1 / -1; display: flex; align-items: center; flex-wrap: wrap; gap: 6px clamp(12px,3vw,32px); padding: 0; margin: 0; list-style: none; font-size: 14px; color: #d0d9e4; }
+.at-goal-key li { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.at-goal-key li::before { content: ""; background: var(--rate-light); border-radius: 50%; width: 10px; height: 10px; }
+.at-goal-key li[aria-current] { font-weight: 750; color: white; }
+.at-rates [data-zone] b { color: var(--rate-ink); }
+.at-rates [data-zone] .at-rate i { background: var(--rate-ink); }
+.at-chart [data-zone] text.now { fill: var(--rate-ink); }
 .at-notice { margin: 24px 0; padding: 16px 20px; background: #fff; border-radius: 14px; }
 .at-ringing { display: flex; align-items: center; gap: 12px; margin-top: 20px; padding: 14px 20px; background: #fff3cf; border-radius: 14px; }
 
@@ -244,6 +256,11 @@
   .at-goal-now b { font-size: 35px; }
   .at-goal-target b { font-size: 24px; }
   .at-goal-bar { height: 12px; }
+  .at-goal-value { gap: 7px; }
+  .at-goal-value strong { font-size: 12px; padding: 5px 8px; }
+  .at-goal-key { font-size: 12px; gap: 6px 10px; justify-content: space-between; }
+  .at-goal-key li { gap: 4px; }
+  .at-goal-key li::before { width: 8px; height: 8px; }
   .at-tiles { gap: 8px; }
   .at-tiles button { padding: 14px 12px; }
   .at-tiles b { font-size: 32px; }
@@ -327,3 +344,20 @@
 }
 .at-say { gap: 14px; margin-top: 10px; font-size: 17px; }
 .at-say small { font-size: 13px; color: #455c51; border-bottom: 1px solid #c8dfd1; padding-bottom: 10px; }
+
+.at-guide { margin-top: 14px; }
+.at-guide .at-tabs { display: flex; }
+.at-guide .at-tabs button { flex: 1 0 auto; min-height: 40px; padding: 0 7px; }
+.at-guide .at-tabs button[aria-pressed="true"] { color: var(--go-dark); }
+.at-concerns { display: flex; flex-wrap: wrap; gap: 6px; margin: 14px 0; }
+.at-concerns button { background: white; border: 1px solid #d6dce3; border-radius: 20px; padding: 7px 12px; line-height: 1.3; font-weight: 550; font-size: 14px; min-height: 36px; }
+.at-concerns button:hover { background: var(--fill); }
+.at-concerns button[aria-pressed="true"] { color: white; background: #173a31; border-color: #173a31; }
+.at-response { display: grid; justify-items: start; gap: 10px; line-height: 1.45; font-size: 17px; padding: 16px 18px; background: #eef7f2; border-radius: 16px; }
+.at-response .at-btn { gap: 8px; font-size: 15px; }
+.at-response h3 { color: var(--go-dark); font-size: 15px; font-weight: 700; }
+.at-response small, .at-response aside { font-size: 14px; color: #40584d; }
+.at-response aside { border-top: 1px solid #c8dfd1; padding-top: 10px; }
+@media (max-width: 480px) {
+  .at-concerns button { font-size: 13px; padding: 6px 9px; }
+}

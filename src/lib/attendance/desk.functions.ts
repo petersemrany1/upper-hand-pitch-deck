@@ -57,10 +57,10 @@ export const getLegalDays = createServerFn({ method: "POST" }).middleware([requi
   await enter(context);
   return (await import("./actions.server")).legalDays(data.id, data.from);
 });
-export const saveLegalTime = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth]).inputValidator(slot.extend({ id: z.string().uuid(), rebook: z.boolean() })).handler(async ({ data, context }) => {
+export const saveLegalTime = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth]).inputValidator(slot.extend({ id: z.string().uuid(), rebook: z.boolean(), previousDate: day, previousTime: z.string().min(1).max(20) })).handler(async ({ data, context }) => {
   const { actor } = await enter(context);
   const a = await import("./actions.server");
-  return data.rebook ? a.rebookLegal(actor, data.id, data.date, data.time) : a.moveLegal(actor, data.id, data.date, data.time);
+  return data.rebook ? a.rebookLegal(actor, data.id, data.date, data.time) : a.moveLegal(actor, data.id, data.date, data.time, data.previousDate, data.previousTime);
 });
 export const saveHairRebook = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth]).inputValidator(slot.extend({ id: z.string().uuid(), requestId: z.string().uuid(), version: z.string().min(1).max(100), clinicEmail: z.string().max(320) })).handler(async ({ data, context }) => {
   const { actor, c } = await enter(context);

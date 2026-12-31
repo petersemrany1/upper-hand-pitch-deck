@@ -92,6 +92,8 @@ function bookingScript(business: Biz, f: string, caller: string, place: string, 
     `${reminder} Keep in mind you need to present it, otherwise you’ll have to pay ${fee}.`,
     who ? `I can see you’re booked in with our top senior ${who}, so you’re definitely in good hands.`
       : `I can see you’re booked in with ${place}, so you’re definitely in good hands.`,
+    `I’ve got you down for ${when}. How does that fit in with the rest of your day?`,
+    "Does that time work for you, or is there anything we need to sort out first?",
     `Thanks, we look forward to seeing you on ${when}.`,
   ];
 }

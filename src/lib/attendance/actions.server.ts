@@ -12,7 +12,7 @@ import { auMobile, db, phoneKey, type Actor, type Context } from "./desk.server"
 import { addDay, dayIn, listOpens, type Biz } from "./model";
 import type { CallFacts } from "./flow";
 import { isReview, REVIEW_CLEAR, REVIEW_GREEN } from "./readiness";
-import { cancelMessages, rebookEmail } from "./messages";
+import { cancelMessages, rebookEmail, timeWords } from "./messages";
 
 type Row = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 export type Ref = {
@@ -173,22 +173,25 @@ export async function legalDays(id: string, from: string): Promise<Day[]> {
   return Array.from({ length: 14 }, (_, i) => addDay(from < today ? today : from, i)).map((date) => {
     const [y, m, d] = date.split("-").map(Number);
     return { date, slots: generateSlots(new Date(y!, m! - 1, d!), c.tradingHours, c.blockedSlots, c.appts, c.overrides, c.firmState, c.bufferMinutes, c.consultationMinutes)
-      .filter((s) => s.available && (date > today || s.time > clock)).map((s) => ({ time: s.time, label: s.label })) };
+      .filter((s) => s.available && (date > today || s.time > clock) && (date !== b.date || timeWords(s.time) !== timeWords(b.time))).map((s) => ({ time: s.time, label: s.label })) };
   });
 }
 type LegalNotices = import("@/legal/lib/reschedule-notice").RescheduleNotices;
 async function legalNotice(n: LegalNotices | undefined): Promise<Notice> {
-  if (!n) return { ok: true, message: "Saved." };
+  if (!n) return { ok: false, message: "Check the booking. No client text or firm email was recorded for this change." };
   const { noticeSummary } = await import("@/legal/lib/reschedule-notice");
   return noticeSummary(n);
 }
-export async function moveLegal(actor: Actor, id: string, date: string, time: string): Promise<Notice> {
+export async function moveLegal(actor: Actor, id: string, date: string, time: string, previousDate: string, previousTime: string): Promise<Notice> {
   const b = await findBooking("legal", id);
-  if (!b?.active) throw new Error(GONE);
+  if (!b?.active || b.date !== previousDate || b.time !== previousTime) throw new Error(GONE);
+  if (date === b.date && timeWords(time) === timeWords(b.time)) throw new Error("Choose a different date or time.");
   const { rescheduleAppointment } = await import("@/legal/lib/firm-portal.server");
   const done = await rescheduleAppointment(id, date, time, { isAdmin: true, firmId: null });
-  await afterMove(actor, "legal", id);
-  return legalNotice(done.notices);
+  const notice = await legalNotice(done.notices);
+  try { await afterMove(actor, "legal", id); }
+  catch { return { ok: false, message: `${notice.message} Check the call record before doing anything else. The booking has already moved.` }; }
+  return notice;
 }
 export async function rebookLegal(actor: Actor, id: string, date: string, time: string): Promise<Notice> {
   const b = await findBooking("legal", id);

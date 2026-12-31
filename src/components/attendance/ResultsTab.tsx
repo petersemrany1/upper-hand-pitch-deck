@@ -6,6 +6,7 @@ import { getResults } from "@/lib/attendance/desk.functions";
 import { dayWords } from "@/lib/attendance/messages";
 import { GOAL, SAID_LABEL, SAID_ORDER, score, split, tally, weekOf, type Biz, type State, type Tally, type Visit } from "@/lib/attendance/model";
 import { BizChip, errorText, percent, whenWords } from "./bits";
+import { rateZone } from "./rateZones";
 import { RateChart, type Point } from "./RateChart";
 
 const monthWords = (m: string, style: "full" | "long" | "short" = "full") => new Date(`${m}-15T12:00:00Z`).toLocaleDateString("en-AU", { month: style === "short" ? "short" : "long", ...(style === "full" ? { year: "numeric" } : {}), timeZone: "UTC" });
@@ -85,10 +86,10 @@ export function ResultsTab({ today }: { today: string }) {
             <div className="at-tabs small" role="group" aria-label="Split by">{(Object.keys(SPLITS) as SplitId[]).map((id) => <button type="button" key={id} aria-pressed={by === id} onClick={() => setBy(id)}>{SPLITS[id].label}</button>)}</div>
             {!groups.length && <p className="at-muted">No results this month yet.</p>}
             <ul className="at-rates">{groups.map((g) => { const s = score(g.t)!; return (
-              <li key={g.name}>
+              <li key={g.name} data-zone={rateZone(s)}>
                 <span>{g.name}</span>
                 <div className="at-rate" aria-hidden="true"><i style={{ width: `${s}%` }} /><em style={{ left: `${GOAL}%` }} /></div>
-                <b className={s >= GOAL ? "good" : ""}>{percent(s)}</b>
+                <b>{percent(s)}</b>
                 <small>{g.t.showed} of {known(g.t)} showed</small>
               </li>); })}</ul>
             {groups.length > 0 && <p className="at-key"><em /> {GOAL}% goal</p>}

@@ -5,16 +5,17 @@ import { CalendarClock, Check, Clock, Mic, MicOff, Phone, PhoneMissed, PhoneOff,
 import { toast } from "sonner";
 import { BookingRescheduleDialog } from "@/components/BookingRescheduleDialog";
 import type { useTwilioDevice } from "@/hooks/useTwilioDevice";
-import type { CallResult } from "@/lib/attendance/actions.server";
+import type { CallResult, Notice } from "@/lib/attendance/actions.server";
 import type { Desk, DeskRow } from "@/lib/attendance/desk.server";
 import { beginCall, finishMove, getClient, saveCallResult, saveHairRebook, textBooking } from "@/lib/attendance/desk.functions";
 import { answers, brief, callbackChoices, firstName, script, type AnswerId } from "@/lib/attendance/flow";
-import { missedTexts, quickTexts } from "@/lib/attendance/messages";
+import { dayWords, missedTexts, quickTexts, timeWords } from "@/lib/attendance/messages";
 import { localInstant } from "@/legal/lib/appointment-reminders";
 import { APP_TIMEZONE } from "@/lib/timezone";
 import { BizChip, errorText, last9, phoneWords, whenWords } from "./bits";
 import { CancelDialog, LegalTimeDialog } from "./Dialogs";
 import { PhoneMark } from "./Calendar";
+import { CallGuide } from "./CallGuide";
 import { Chat } from "./Chat";
 
 export type Device = ReturnType<typeof useTwilioDevice>;
@@ -52,12 +53,16 @@ export function Person({ row, desk, device, onNext, onChanged }: { row: DeskRow;
     await device.call(phone, leadId ? { leadId } : {});
     onChanged();
   });
-  const finish = (title: string, note: string) => {
+  const finish = (title: string, note: string, notified = false) => {
     setDialog(null);
     // Mid-call they still need to say goodbye. Otherwise straight on to the next person.
     if (live) { setStep({ at: "done", title, note }); onChanged(); return; }
-    toast.success(title, { description: note });
+    if (!notified) toast.success(title, { description: note });
     onNext();
+  };
+  // The dialog has already shown the actual delivery result. Keep that same result in view on a live call.
+  const booked = (notice: Notice, date: string, time: string) => {
+    finish(`Booked for ${dayWords(date)} at ${timeWords(time)}`, notice.message, true);
   };
   const result = (value: CallResult, title: string, note: string, extra: { phoneGreen?: { date: string; time: string }; callbackAt?: string } = {}) => run(async () => {
     await save({ data: { ...ref, result: value, ...extra } });
@@ -87,11 +92,15 @@ export function Person({ row, desk, device, onNext, onChanged }: { row: DeskRow;
   const unmarked = b.kind === "unmarked";
   const upcoming = row.state === "upcoming";
   const current = c?.status === "open" && c.date === row.date && c.time === row.time;
-  const guide = <div className="at-say">
-    {upcoming && <small>Confirm who answered before naming the consultation. Only use the senior title if verified.</small>}
+  const lines = <div className="at-say">
+    {upcoming && <small>Confirm who answered and that it’s private. Check the pass, fees and provider title first. Pause after each question.</small>}
     {upcoming && c && !current ? <p>The booking changed. Refresh before confirming the details.</p>
       : script(row, desk.me.name, current ? c.callFacts : undefined).map(line => <p key={line}>{line}</p>)}
   </div>;
+
+  const guide = upcoming && current
+    ? <CallGuide business={row.business} when={whenWords(row, desk.today)} onTimes={() => setDialog("move")}>{lines}</CallGuide>
+    : lines;
 
   return (
     <div className="at-two">
@@ -117,7 +126,7 @@ export function Person({ row, desk, device, onNext, onChanged }: { row: DeskRow;
           <h3>What did they say?</h3>
           {answers(row).map(({ id, label }) => {
             if (id === "confirmed" && !live && !rang) return <PhoneMark key={id} row={row} />;
-            const Icon = ICON[id]; return <button type="button" key={id} className={id} disabled={busy || ((id === "move" || id === "cancel") && !c)} onClick={() => answer(id)}><Icon size={18} />{id === "confirmed" ? "Spoke by phone · Mark green" : label}</button>; })}
+            const Icon = ICON[id]; return <button type="button" key={id} className={id} disabled={busy || ((id === "move" || id === "cancel") && (!c || (upcoming && !current)))} onClick={() => answer(id)}><Icon size={18} />{id === "confirmed" ? "Spoke by phone · Mark green" : label}</button>; })}
         </div>}
         {c && c.notes.length > 0 && <details className="at-notes"><summary>Notes</summary>{c.notes.map((n) => <div key={n.label}><h3>{n.label}</h3><p>{n.text}</p></div>)}{c.place.address && <div><h3>Address</h3><p>{c.place.address}</p></div>}{row.rep && <div><h3>Booked by</h3><p>{row.rep}</p></div>}</details>}
         {!row.wrongNumber && !unmarked && <button type="button" className="at-quiet" disabled={busy} onClick={() => void result("wrong_number", "Wrong number saved", `Ask ${row.rep ?? "the sales team"} for ${f}'s right number.`)}>Wrong number?</button>}
@@ -153,13 +162,13 @@ export function Person({ row, desk, device, onNext, onChanged }: { row: DeskRow;
 
       {dialog === "move" && c && (row.business === "hair"
         ? <BookingRescheduleDialog appointmentId={row.appointmentId} onClose={() => setDialog(null)} rebook={noshow ? (input) => rebook({ data: input }) : undefined}
-            onSaved={() => {
-              const done = () => finish("New time booked", `${f} gets a text and the clinic gets an email.`);
+            onSaved={(notice, date, time) => {
+              const done = () => booked(notice, date, time);
               if (noshow) return done();
               void moved({ data: ref }).catch((e) => toast.warning(`Moved, but not marked as coming: ${errorText(e)}`)).finally(done);
             }} />
-        : <LegalTimeDialog row={row} today={desk.today} rebook={noshow} onClose={() => setDialog(null)} onSaved={() => finish("New time booked", `${f} gets a text and the firm gets an email.`)} />)}
-      {dialog === "cancel" && <CancelDialog row={row} today={desk.today} onClose={() => setDialog(null)} onSaved={() => finish("Visit cancelled", `${f} gets a text and the ${side} gets an email.`)} />}
+        : <LegalTimeDialog row={row} today={desk.today} rebook={noshow} onClose={() => setDialog(null)} onSaved={booked} />)}
+      {dialog === "cancel" && <CancelDialog row={row} today={desk.today} onClose={() => setDialog(null)} onSaved={(notice) => finish("Visit cancelled", notice.message, true)} />}
     </article>
     <Chat row={row} today={desk.today} client={c} error={client.isError ? client.error : null} busy={busy} canText={!noLine} quick={texts} onRetry={() => void client.refetch()} onText={(words, sent) => void text(words, sent)} />
     </div>
