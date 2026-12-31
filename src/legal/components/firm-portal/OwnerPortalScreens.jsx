@@ -8494,7 +8494,7 @@ function WorkspaceSections({
       {
         id: kind + ":" + a.id + ":" + appointmentStamp(a) +
             (kind === "due" ? ":" + bookingAlertTitle({appointment_date:a.appointment_date,appointment_time:a.appointment_time,client_name:null}, kind, now)
-              : memberInbox && saved?.kind === "moved" ? ":" + saved.at : ""),
+              : saved?.kind === "moved" ? ":" + saved.at : ""),
         booking: a.id,
         title: bookingAlertTitle(a, kind, now),
         kind,
