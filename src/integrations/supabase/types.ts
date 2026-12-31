@@ -793,6 +793,71 @@ export type Database = {
         }
         Relationships: []
       }
+      booking_pass_dispatches: {
+        Row: {
+          appointment_id: string
+          created_at: string
+          expires_at: string | null
+          image_hash: string | null
+          lead_id: string
+          media_hash: string | null
+          message_sid: string | null
+          revision: string
+          sent_by: string | null
+          serial_no: number
+          service: string
+          snapshot_hash: string
+        }
+        ComputedFields: never
+        Insert: {
+          appointment_id: string
+          created_at?: string
+          expires_at?: string | null
+          image_hash?: string | null
+          lead_id: string
+          media_hash?: string | null
+          message_sid?: string | null
+          revision: string
+          sent_by?: string | null
+          serial_no?: never
+          service: string
+          snapshot_hash: string
+        }
+        Update: {
+          appointment_id?: string
+          created_at?: string
+          expires_at?: string | null
+          image_hash?: string | null
+          lead_id?: string
+          media_hash?: string | null
+          message_sid?: string | null
+          revision?: string
+          sent_by?: string | null
+          serial_no?: never
+          service?: string
+          snapshot_hash?: string
+        }
+        Relationships: []
+      }
+      booking_pass_test_recipients: {
+        Row: {
+          lead_id: string
+          phone_hash: string
+          service: string
+        }
+        ComputedFields: never
+        Insert: {
+          lead_id: string
+          phone_hash: string
+          service: string
+        }
+        Update: {
+          lead_id?: string
+          phone_hash?: string
+          service?: string
+        }
+        Relationships: []
+      }
       calendar_history_start: {
         Row: {
           singleton: boolean
@@ -12253,12 +12318,30 @@ export type Database = {
       }
       flp_ack_test_alert: { Args: { p_lease: string }; Returns: undefined }
       flp_claim_test_alert: { Args: Record<PropertyKey, never>; Returns: Json }
+      flp_member_device: {
+        Args: { p_channel: string; p_firm: string; p_token: string }
+        Returns: boolean
+      }
+      flp_member_finish: {
+        Args: { p_delivery: string; p_status: string }
+        Returns: boolean
+      }
+      flp_member_invite_enabled: { Args: { p_firm: string }; Returns: boolean }
+      flp_member_take: { Args: { p_channel: string }; Returns: Json }
+      flp_notification_options: {
+        Args: { p_change?: Json; p_firm: string; p_scope: string }
+        Returns: Json
+      }
       flp_pilot_device: {
         Args: { p_channel: string; p_token: string }
         Returns: undefined
       }
       flp_pilot_pickup: {
         Args: { p_step: string; p_ticket: string }
+        Returns: Json
+      }
+      flp_take_member_action: {
+        Args: { p_result: boolean; p_ticket: string }
         Returns: Json
       }
       flp_test_device: { Args: { p_token: string }; Returns: undefined }
@@ -13154,6 +13237,7 @@ export type Database = {
         Returns: Json
       }
       prominent_firm_desk: { Args: { p_request: Json }; Returns: Json }
+      prominent_member_portal: { Args: { p_request: Json }; Returns: Json }
       prominent_owner_portals: { Args: { p_request: Json }; Returns: Json }
       prominent_trial_sync: { Args: { p_next?: Json }; Returns: Json }
       queue_crm_call_push: {
