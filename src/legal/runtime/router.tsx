@@ -46,8 +46,7 @@ export function legalTarget(to: unknown, search?: unknown): LegalTarget {
   const trial = legalTrialOn();
   // Admins open a firm's portal from the portal's Partner Portal page: stay there.
   if (path === "/firm-portal" && typeof window !== "undefined" && window.location.pathname.startsWith("/partner-clinics")) {
-    if (params.toString()) params.set("biz", "legal");
-    else params.set("biz", "both");
+    params.set("biz", "legal");
     return { href: `/partner-clinics?${params.toString()}`, external: false };
   }
   // While trying screens on copied records, training modules and Legal-only

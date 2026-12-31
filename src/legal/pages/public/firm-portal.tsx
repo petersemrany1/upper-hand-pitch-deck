@@ -5,7 +5,7 @@ import { ArrowLeft, LayoutDashboard, Loader2, LogOut } from "lucide-react";
 
 import { StaffFirmPortal } from "@/legal/components/firm-portal/StaffFirmPortal";
 import { BoldBrand } from "@/legal/components/firm-portal/BoldBrand";
-import { FirmAdminList } from "@/legal/components/firm-portal/FirmAdminList";
+import { FirmAdminList, FirmManagement } from "@/legal/components/firm-portal/FirmAdminList";
 import { OwnerFirmWorkspace } from "@/legal/components/firm-portal/OwnerFirmWorkspace";
 import { FirmPortalView } from "@/legal/components/firm-portal/FirmPortalView";
 import { supabase } from "@/legal/integrations/supabase/client";
@@ -67,7 +67,9 @@ function FirmPortalPage() {
   // A work account may be linked to a firm instead of a dashboard staff role.
   // Only the server's app owner grant can replace its normal page.
   if (role.isAdmin) return page;
-  return <OwnerFirmWorkspace key={user?.id} checkOnly>{() => page}</OwnerFirmWorkspace>;
+  return <OwnerFirmWorkspace key={user?.id}>{tools => tools
+    ? <FirmManagement owner={tools} onOpenPortal={tools.open} directoryOnly />
+    : page}</OwnerFirmWorkspace>;
 }
 
 function ManagedFirmPortalPage() {
@@ -232,7 +234,7 @@ function ManagedFirmPortalPage() {
     </div>
   );
   return (
-    <OwnerFirmWorkspace direct={{ firmId: state.firmId, navigation }}>
+    <OwnerFirmWorkspace direct={{ firmId: state.firmId, navigation, back: () => void navigate({ to: "/firm-portal", search: {}, replace: true }) }}>
       {() => portal}
     </OwnerFirmWorkspace>
   );

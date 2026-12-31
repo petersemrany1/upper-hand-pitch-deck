@@ -23,6 +23,7 @@ import { useLegalMayOpen } from "@/legal/runtime/legal-menu";
 export function useBusinessView(section: SwitchableSection | null): [BusinessView, (next: BusinessView) => void] {
   const location = useLocation();
   const navigate = useNavigate();
+  const { user } = useAuth();
   const fromUrl = parseBusinessView(new URLSearchParams(location.searchStr).get("biz"), !!section?.both);
   // The dashboard always opens on Both (Peter, 2026-12-21); a pick made on
   // another page only carries to the other switchable pages.
@@ -31,7 +32,7 @@ export function useBusinessView(section: SwitchableSection | null): [BusinessVie
   const legalHost = typeof window !== "undefined" && /(^|\.)boldfamilylaw\.com\.au$/.test(window.location.hostname);
   const view: BusinessView =
     fromUrl ??
-    (legalHost
+    (legalHost || (section?.path === "/partner-clinics" && isOwnerEmail(user?.email))
       ? "legal"
       : remembered
         ? remembered

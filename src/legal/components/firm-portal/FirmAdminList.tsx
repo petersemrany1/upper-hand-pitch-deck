@@ -1,5 +1,5 @@
 // Ported from the Legal app (family-law-floater/src/components/firm-portal/FirmAdminList.tsx). Re-run the port script to refresh.
-import { OwnerFirmWorkspace } from "./OwnerFirmWorkspace";
+import { OwnerFirmWorkspace, type OwnerTools } from "./OwnerFirmWorkspace";
 import { HandoverRecipients } from "./HandoverRecipients";
 import { FirmReminderSettings } from "@/legal/components/appointments/reminder-settings";
 import { FirmOffices, useFirmOffices } from "./FirmOffices";
@@ -29,7 +29,7 @@ import {
   DialogTitle,
   DialogDescription,
 } from "@/legal/components/ui/dialog";
-import { Search, Plus, Building2, ArrowUpRight, Settings2 } from "lucide-react";
+import { Search, Plus, Building2, ArrowRight, Settings2 } from "lucide-react";
 import "./firm-portal.css";
 import { Switch } from "@/legal/components/ui/switch";
 import { Textarea } from "@/legal/components/ui/textarea";
@@ -758,11 +758,14 @@ function FirmPortalUsers({ firmId }: { firmId: string }) {
 
 export function FirmAdminList({ onOpenPortal }: { onOpenPortal: (firmId: string) => void }) {
   return <OwnerFirmWorkspace>{tools =>
-    <FirmManagement onOpenPortal={tools?.open ?? onOpenPortal} testId={tools?.testId} />
+    <FirmManagement onOpenPortal={tools?.open ?? onOpenPortal} owner={tools} />
   }</OwnerFirmWorkspace>;
 }
 
-function FirmManagement({ onOpenPortal, testId }: { onOpenPortal: (firmId: string) => void; testId?: string }) {
+export function FirmManagement({ onOpenPortal, owner, directoryOnly = false }: {
+  onOpenPortal: (firmId: string) => void; owner?: OwnerTools; directoryOnly?: boolean;
+}) {
+  const testId = owner?.testId;
   const queryClient = useQueryClient();
   const [openId, setOpenId] = useState<string | null>(null);
   const [newFirmName, setNewFirmName] = useState("");
@@ -771,9 +774,15 @@ function FirmManagement({ onOpenPortal, testId }: { onOpenPortal: (firmId: strin
   const [status, setStatus] = useState(testId ? "all" : "active");
   const [page, setPage] = useState(0);
 
-  const firms = useQuery({ queryKey: ["firms"], queryFn: fetchFirms });
-  const packs = useQuery({ queryKey: ["firm-packs"], queryFn: fetchPacks });
-  const packUsage = useQuery({ queryKey: ["firm-pack-usage"], queryFn: fetchPackUsage });
+  const firms = useQuery({ queryKey: ["firms"], queryFn: fetchFirms, enabled: !directoryOnly });
+  const directory = useQuery({
+    queryKey: ["firms", "verified-directory", testId],
+    queryFn: async () => owner!.list(),
+    enabled: !!owner, staleTime: 0, gcTime: 0, retry: 1, refetchInterval: 30000,
+  });
+  const source = owner ? directory : firms;
+  const packs = useQuery({ queryKey: ["firm-packs"], queryFn: fetchPacks, enabled: !directoryOnly });
+  const packUsage = useQuery({ queryKey: ["firm-pack-usage"], queryFn: fetchPackUsage, enabled: !directoryOnly });
 
   const createFirm = useMutation({
     mutationFn: async () => {
@@ -802,7 +811,13 @@ function FirmManagement({ onOpenPortal, testId }: { onOpenPortal: (firmId: strin
 
   const openFirm = (firms.data ?? []).find((f) => f.id === openId) ?? null;
 
-  const allFirms = firms.data ?? [];
+  // Match the app by immutable ID. Management information is optional and
+  // must neither remove a firm nor add an unapproved row to this directory.
+  const records = new Map((directoryOnly ? [] : firms.data ?? []).map(f => [f.id, f]));
+  const allFirms = owner ? (directory.data ?? []).map(row => ({
+    id: row.id, firm_name: row.name.replace(/^Prominent · /,""), is_active: row.active,
+    city: records.get(row.id)?.city, state: records.get(row.id)?.state, email: records.get(row.id)?.email,
+  })) : (firms.data ?? []);
   const filtered = allFirms
     .filter(
       (firm) =>
@@ -822,17 +837,17 @@ function FirmManagement({ onOpenPortal, testId }: { onOpenPortal: (firmId: strin
       <div className="mb-7 flex flex-wrap items-start justify-between gap-4">
         <div>
           <p className="mb-2 text-xs font-semibold uppercase tracking-widest text-muted-foreground">
-            Firm management
+            {directoryOnly ? "Family law" : "Firm management"}
           </p>
           <h1 className="text-3xl font-bold tracking-tight">Partner firms</h1>
           <p className="mt-2 max-w-xl text-sm leading-6 text-muted-foreground">
-            Find a firm, manage its details or open its appointment portal.
+            {directoryOnly ? "Choose a firm to view its consultations and calendar." : "Find a firm, manage its details or open its portal."}
           </p>
         </div>
-        <Button onClick={() => setShowCreate(true)}>
+        {!directoryOnly && <Button onClick={() => setShowCreate(true)}>
           <Plus className="mr-2 h-4 w-4" />
           Add firm
-        </Button>
+        </Button>}
       </div>
       <div className="mb-5 flex flex-col gap-3 rounded-xl border bg-card p-3 sm:flex-row sm:items-center">
         <div className="relative min-w-0 flex-1">
@@ -842,7 +857,7 @@ function FirmManagement({ onOpenPortal, testId }: { onOpenPortal: (firmId: strin
           />
           <Input
             aria-label="Search firms"
-            placeholder="Search firms, location or email…"
+            placeholder="Search firms…"
             value={search}
             onChange={(e) => {
               setSearch(e.target.value);
@@ -867,17 +882,17 @@ function FirmManagement({ onOpenPortal, testId }: { onOpenPortal: (firmId: strin
           ))}
         </div>
       </div>
-      {firms.isPending ? (
+      {source.isPending ? (
         <div
           role="status"
           className="rounded-xl border bg-card p-10 text-center text-muted-foreground"
         >
           Loading firms…
         </div>
-      ) : firms.isError ? (
+      ) : source.isError ? (
         <div role="alert" className="rounded-xl border bg-card p-8">
           <p className="mb-4 text-destructive">Could not load firms. Please try again.</p>
-          <Button variant="outline" onClick={() => void firms.refetch()}>
+          <Button variant="outline" onClick={() => void source.refetch()}>
             Try again
           </Button>
         </div>
@@ -888,19 +903,22 @@ function FirmManagement({ onOpenPortal, testId }: { onOpenPortal: (firmId: strin
             {search.trim() ? ` matching “${search.trim()}”` : ""}
           </p>
           <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-            {visible.map((firm) => {
-              // The owner's test credits and clients live in the shared test calendar.
-              if (testId && firm.id === testId) return (
-                <article key={firm.id} className="flex min-w-0 flex-col rounded-xl border bg-card p-5 shadow-sm">
+            {visible.map((row) => {
+              const record = records.get(row.id);
+              // Test balances live in the same calendar as the app.
+              if (!record || row.id === testId) return (
+                <article key={row.id} className="flex min-w-0 flex-col rounded-xl border bg-card p-5 shadow-sm">
                   <div className="mb-4 flex items-center justify-between">
                     <Building2 className="h-5 w-5 text-primary" />
-                    <Badge variant="secondary">{firm.is_active ? "Active" : "Inactive"}</Badge>
+                    <Badge variant="secondary">{row.is_active ? "Active" : "Inactive"}</Badge>
                   </div>
-                  <h2 className="text-base font-semibold">Peter Test</h2>
-                  <p className="mb-4 text-sm text-muted-foreground">Fictional clients · Shared with your iPhone</p>
-                  <Button className="mt-auto" onClick={() => onOpenPortal(firm.id)}>Open Peter Test</Button>
+                  <h2 className="break-words text-base font-semibold">{row.id === testId ? "Peter Test" : row.firm_name}</h2>
+                  <p className="mb-4 text-sm text-muted-foreground">{row.id === testId ? "Fictional clients" : "Family law"}</p>
+                  <Button className="mt-auto" aria-label={`Open portal for ${row.id === testId ? "Peter Test" : row.firm_name}`}
+                    onClick={() => onOpenPortal(row.id)}>Open portal</Button>
                 </article>
               );
+              const firm = { ...record, is_active: row.is_active, firm_name: row.firm_name };
               const capacity = (packs.data ?? [])
                 .filter((p) => p.firm_id === firm.id && p.status === "active")
                 .reduce((sum, p) => sum + p.pack_size, 0);
@@ -951,7 +969,7 @@ function FirmManagement({ onOpenPortal, testId }: { onOpenPortal: (firmId: strin
                       aria-label={`Open portal for ${firm.firm_name}`}
                     >
                       Open portal
-                      <ArrowUpRight className="ml-1.5 h-4 w-4" />
+                      <ArrowRight className="ml-1.5 h-4 w-4" />
                     </Button>
                   </div>
                 </article>

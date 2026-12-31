@@ -8750,7 +8750,7 @@ function PhoneScreen({
               </button>}
           </>}
       </div>;
-  return <div className="partner-phone" data-practice={practice || void 0}>
+  return <div className="partner-phone" data-section={tab} data-practice={practice || void 0}>
       {practice && <PartnerGuide guide={guide} calendar={tab === "Calendar"} />}
       {step === 6 || step === 7 ? <PracticeFile guide={guide} /> : <>
           {ownerBar || leavePreview && <aside className="pp-viewing">
@@ -8771,10 +8771,10 @@ function PhoneScreen({
     type="button"
     className="pp-identity pp-switch-firm"
     onClick={switchFirm}
-    aria-label={"Switch firm, currently " + firmName}
+    aria-label={"All firms, currently " + firmName}
   >
                 <b className="pp-name" title={firmName}>{firmName}</b>
-                <span>Switch firm <ChevronRight5 size={14} /></span>
+                <span>All firms <ChevronRight5 size={14} /></span>
               </button> : showBalance || tab === "Reports" ? <b className="pp-name" title={firmName}>{firmName}</b> : <button className="pp-identity" onClick={() => go("Reports")}>
                 <b className="pp-name" title={firmName}>{firmName}</b>
                 <span>{Math.abs(left)} {Math.abs(left) === 1 ? "credit" : "credits"} {left < 0 ? "owing" : "available"} <ChevronRight5 size={13} /></span>
@@ -8847,6 +8847,25 @@ function PhoneScreen({
                   {pendingRequests > 9 ? "9+" : pendingRequests}
                 </i>}
             </button>
+          </div>
+          <div className="pp-nav" role="navigation" aria-label="Firm sections">
+            {tabs.map(([t, Icon]) => <button
+    key={t}
+    data-nav={t}
+    aria-description={t === "Consults" && !practice && due.length ? due.length + (due.length === 1 ? " outcome due" : " outcomes due") : void 0}
+    aria-current={tab === t ? "page" : void 0}
+    onClick={() => {
+      if (t === "Consults" && tab !== "Consults") {
+        limit("Upcoming");
+        find("");
+      }
+      go(t);
+    }}
+  >
+                <Icon size={22} />
+                {t === "Consults" && !practice && due.length > 0 && <span aria-hidden="true" className="pp-due-count">{due.length > 9 ? "9+" : due.length}</span>}
+                {t}
+              </button>)}
           </div>
           {header && <div className="pp-account">
               <span>Private</span><b className="pp-name" title={firmName}>{firmName}</b>
@@ -8921,7 +8940,7 @@ function PhoneScreen({
   })}
                 </div>
               </section>
-              <div className="pp-day">
+              <div className="desktop-agenda"><div className="pp-day">
                 <div aria-live="polite">
                   <h2>
                     {date === today ? "Today · " : ""}
@@ -8956,7 +8975,7 @@ function PhoneScreen({
                   </span>
                   <ChevronRight5 size={18} />
                 </button>}
-              {(!dayOff || dayItems.length > 0) && list(dayItems, false)}
+              {(!dayOff || dayItems.length > 0) && list(dayItems, false)}</div>
             </div>}
           {tab === "Consults" && <div className="pp-page">
               <h1>Consultations</h1>
@@ -8989,6 +9008,9 @@ function PhoneScreen({
               </div>
               {filter === "Due" && visible.length > 0 && <p className="pp-filter-note">Select a consult to record attendance or reschedule.</p>}
               {filter === "Past" && visible.length > 0 && <p className="pp-filter-note">Consults with a recorded outcome. Unmarked consults are in Due.</p>}
+              {visible.length > 0 && !practice && <div className="firm-columns" aria-hidden="true">
+                <span>Client</span><span>Date</span><span>Time and location</span><span>Status</span><span />
+              </div>}
               {list(visible)}
             </div>}
           {tab === "Reports" && <PartnerReport
@@ -9073,35 +9095,15 @@ function PhoneScreen({
               {ownerBar ? null : leavePreview ? <button className="pp-link" onClick={leavePreview}>
                   Return to admin
                 </button> : signOut ? <button className="pp-link" onClick={signOut}>
-                  Sign out
-                </button> : <button className="pp-link" onClick={exit}>
-                  Open full portal <ChevronRight5 size={17} />
-                </button>}
+                  All firms
+                </button> : null}
               {settingsFooter}
               <img className="pp-prominent" src={wordmark} alt="Prominent" />
             </div>}
           {tab !== "Settings" && <button className="pp-refresh" onClick={refresh2}>
             <RefreshCw size={15} /> Refresh {tab === "Consults" ? "consultations" : tab.toLowerCase()}
           </button>}
-          <div className="pp-nav" role="navigation" aria-label="Main">
-            {tabs.map(([t, Icon]) => <button
-    key={t}
-    data-nav={t}
-    aria-description={t === "Consults" && !practice && due.length ? due.length + (due.length === 1 ? " outcome due" : " outcomes due") : void 0}
-    aria-current={tab === t ? "page" : void 0}
-    onClick={() => {
-      if (t === "Consults" && tab !== "Consults") {
-        limit("Upcoming");
-        find("");
-      }
-      go(t);
-    }}
-  >
-                <Icon size={22} />
-                {t === "Consults" && !practice && due.length > 0 && <span aria-hidden="true" className="pp-due-count">{due.length > 9 ? "9+" : due.length}</span>}
-                {t}
-              </button>)}
-          </div>
+
         </>}
     </div>;
 }
@@ -13826,56 +13828,28 @@ function Audit({ access, back }) {
   {more && !rows.length && !failed ? <p role="status">Loading activity…</p> : more && <button disabled={busy} onClick={load}>{busy ? "Loading…" : failed ? "Retry" : "Load more"}</button>}
  </div>;
 }
-function FirmList({ access, initial, enter, busy, search, find, signOut }) {
-  const [firms, set] = useState23(initial), [loading, wait] = useState23(true), [failed, error] = useState23(false);
-  async function refresh2() {
-    wait(true);
-    error(false);
-    try {
-      const next = await access.firms();
-      set(next);
-      if (window.initialOwnerFirm) {
-        const chosen = next.find((row) => row.id === window.initialOwnerFirm);
-        delete window.initialOwnerFirm;
-        if (chosen) await enter(chosen.id, chosen.id === PILOT_FIRM ? "firm" : "live", chosen.active);
-      }
-    } catch {
-      error(true);
-    } finally {
-      wait(false);
-    }
-  }
+// The native dashboard owns search, filters and selection. Check the
+// requested ID against the current grant again before opening its diary.
+function DesktopFirm({access, enter, busy, issue}) {
+  const [failed, setFailed] = useState23(false);
   useEffect14(() => {
-    void refresh2();
+    const requested = window.initialOwnerFirm;
+    if (!requested) return;
+    delete window.initialOwnerFirm;
+    let live = true;
+    void access.firms().then(rows => {
+      if (!live) return;
+      const row = rows.find(f => f.id === requested);
+      if (!row) { setFailed(true); return; }
+      return enter(row.id, row.id === PILOT_FIRM ? "firm" : "live", row.active);
+    }).catch(() => { if (live) setFailed(true); });
+    return () => { live = false; };
   }, []);
-  const [filter, setFilter] = useState23("All");
-  const rows = [...new Map([...initial, ...firms].map((f) => [f.id, f])).values()].filter((f) => filter === "All" || (filter === "Active" ? f.active === true : f.active === false)).filter((f) => f.name.toLowerCase().includes(search.trim().toLowerCase())).sort((a, b) => Number(b.id === PILOT_FIRM) - Number(a.id === PILOT_FIRM) || a.name.localeCompare(b.name, "en-AU"));
-  return <>
-  <div className="flp-title"><h1>Choose a firm</h1>
-   <button aria-label="Sign out" disabled={busy} onClick={signOut}><LogOut size={20} /></button></div>
-  <label className="flp-search"><Search2 size={18} /><input type="search" aria-label="Find a firm" placeholder="Search firms" value={search} onChange={(e) => find(e.target.value)} />
-   {search && <button aria-label="Clear search" onClick={() => find("")}><X8 size={17} /></button>}</label>
-  <div className="flp-status-filter" role="group" aria-label="Firm status">
-    {["Active", "Inactive", "All"].map((status) => <button
-    key={status}
-    aria-pressed={status === filter}
-    onClick={() => setFilter(status)}
-  >{status}</button>)}
-  </div>
-  {failed && <p role="alert">Couldn’t refresh the firm list. <button onClick={refresh2}>Retry</button></p>}
-  <div className="flp-firm-list" aria-busy={busy}>
-   {rows.map((f) => <button
-    key={f.id}
-    disabled={busy}
-    onClick={() => f.id === PILOT_FIRM ? enter(f.id, "firm") : enter(f.id, "live", f.active === true)}
-  >
-    <Building23 size={20} /><span>{f.name.replace(/^Prominent · /, "")}
-       {f.id === PILOT_FIRM ? <small>Fictional clients{f.active === false ? " · Inactive" : ""}</small> : f.active === false && <small>Inactive</small>}</span>
-    <ChevronRight10 size={18} />
-   </button>)}
-  </div>
-  {busy ? <p role="status">Opening firm…</p> : loading ? <p role="status">Loading firms…</p> : !failed && !rows.length && <p>No firms match your search.</p>}
- </>;
+  if (failed || issue) return <div className="desktop-retry">
+    {failed && <p role="alert">This firm is no longer available.</p>}
+    <button disabled={busy} onClick={()=>bridge("directory")}>All firms</button>
+  </div>;
+  return <p role="status">Opening firm…</p>;
 }
 function SelectedFirm({ selection, leave, change, bridge: bridge2, Setup: Setup2, ReminderSettings: ReminderSettings2 }) {
   const [client] = useState23(() => new QueryClient({ defaultOptions: { queries: { retry: 1 } } }));
@@ -14224,7 +14198,7 @@ function App({ owner = false, workspace, synced, connected = false, leave, manag
       window.removeEventListener("pack-requests-changed", update2);
     };
   }, [attempt, setup2, preview, owner, synced]);
-  const signOut = () => bridge("signOut");
+  const signOut = () => leave?.();
   const home = () => enter("home");
   const settings = <>
       {connected ? <><section aria-label="Firm settings">
@@ -14308,7 +14282,7 @@ function App({ owner = false, workspace, synced, connected = false, leave, manag
                 reset.
               </p>
               <button onClick={home}>Retry</button>
-              <button onClick={signOut}>Sign out</button>
+              <button onClick={signOut}>All firms</button>
             </> : "Loading consultations…"}
         </div>}
     </QueryClientProvider2>;
@@ -14322,10 +14296,14 @@ function FirmEntry({ directory, desk, workspace, access, resume }) {
   const [search, find] = useState24("");
   const { enter, leave: choose, selection } = useOwnerSelection(access, desk, workspace, staff, setMode, cache, report, wait);
   const remember = (value) => false;
-  const leave = () => {
-    remember("no");
-    return choose();
+  const leave = async () => {
+    await choose();
+    await bridge("directory");
   };
+  useEffect15(() => {
+    window.leaveFirmWorkspace = leave;
+    return () => { delete window.leaveFirmWorkspace; };
+  });
   useEffect15(() => {
     if (!staff || true) return;
     if (mode === "firm") remember("yes");
@@ -14351,11 +14329,7 @@ function FirmEntry({ directory, desk, workspace, access, resume }) {
   <main className="flp-directory">
 
    {mode === "choose" ? <>
-    <FirmList signOut={() => bridge("signOut")} access={access} initial={directory.firms} enter={(...args) => {
-    find("");
-    setTitle("");
-    return enter(...args);
-  }} busy={busy} search={search} find={find} />
+    <DesktopFirm access={access} enter={enter} busy={busy} issue={issue} />
    </> : mode === "audit" ? <Audit access={access} back={leave} /> : <>
     <h1>Peter Test</h1>
     <p>Add a fictional booking to Peter Test. Only your test phone gets booking alerts. No client messages or payments.</p>
