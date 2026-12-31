@@ -9,7 +9,6 @@ import { loadPatientConfirmation } from "@/utils/patient-confirmation.server";
 import { normalizeSmsPhone } from "@/utils/sms-phone";
 import { buildConfirmationSms } from "@/legal/lib/booking.server";
 import {
-  claimClientCallerId,
   publicBaseUrl,
   twilioEnv,
   ensureThread,
@@ -116,6 +115,34 @@ export async function confirmation(b: Booking) {
   return { sid: m.twilio_sid, from: m.from_number };
 }
 
+// Bind the preview to both the confirmation receipt and the actual sending number.
+function receiptKey(receipt: { sid: string; from: string }) {
+  return JSON.stringify([receipt.sid, receipt.from]);
+}
+
+async function requireConfirmationLine(
+  service: Service,
+  from: string,
+  hairAuth?: SupabaseClient<Database>,
+) {
+  const unavailable =
+    "The confirmation number is unavailable for this pass. Check the sending line with an admin. No pass was sent.";
+  if (service === "hair") {
+    // Still respect personal-line permissions and retirement. A replacement is not the same conversation.
+    if (!hairAuth || (await getUserSmsSender(hairAuth, from, true)) !== from)
+      throw Error(unavailable);
+    return;
+  }
+  // The client's current call route may have changed since the text. Do not allocate a new number.
+  const { data, error } = await db
+    .from("legal_phone_numbers")
+    .select("number")
+    .eq("number", from)
+    .eq("status", "active")
+    .maybeSingle();
+  if (error || data?.number !== from) throw Error(unavailable);
+}
+
 export async function passAction(
   service: Service,
   actor: string,
@@ -134,20 +161,16 @@ export async function passAction(
     service,
     actor,
     leadId,
-    confirmation: async (b: Booking) => (await checkedConfirmation(b)).sid,
+    confirmation: async (b: Booking) =>
+      receiptKey(await checkedConfirmation(b)),
   };
   try {
     if (data.action === "review")
       return { state: "review", draft: await reviewPass(db, input) };
     const booking = await readBooking(db, service, leadId);
     const receipt = await checkedConfirmation(booking);
-    const from =
-      hair && hairAuth
-        ? await getUserSmsSender(hairAuth, receipt.from, true)
-        : !hair
-          ? await claimClientCallerId(booking.phone, { isCall: false })
-          : null;
-    if (!from) throw Error("No active number is available.");
+    const { from } = receipt;
+    await requireConfirmationLine(service, from, hairAuth);
     const auth = hair
       ? {
           accountSid: process.env.TWILIO_ACCOUNT_SID,
@@ -167,9 +190,13 @@ export async function passAction(
       proof: data.proof,
       confirmation: async (b) => {
         const checked = await checkedConfirmation(b);
-        if (checked.sid !== receipt.sid || b.phone !== booking.phone)
+        if (
+          checked.sid !== receipt.sid ||
+          checked.from !== from ||
+          b.phone !== booking.phone
+        )
           throw Error(missing);
-        return checked.sid;
+        return receiptKey(checked);
       },
     });
     if (!result.ok || !result.sid)

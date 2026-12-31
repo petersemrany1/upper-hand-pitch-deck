@@ -1389,7 +1389,6 @@ export const sendBookingConfirmationSms = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const accountSid = process.env.TWILIO_ACCOUNT_SID;
     const authToken = process.env.TWILIO_AUTH_TOKEN;
-    const TWILIO_FROM = await getUserSmsSender(context.supabase, PATIENT_SMS_FROM);
 
     if (!accountSid || !authToken) {
       return { success: false as const, error: "Twilio credentials not configured" };
@@ -1401,6 +1400,13 @@ export const sendBookingConfirmationSms = createServerFn({ method: "POST" })
         return { success: false as const, error: "The booking changed. Review the updated text.", draft };
       }
       const { body: message, phone: formatted } = draft;
+      // Select a picture-capable sender before the SMS so the reviewed pass can use it too.
+      // An SMS-only account can still confirm the booking. The pass never changes lines.
+      const TWILIO_FROM = await getUserSmsSender(context.supabase, PATIENT_SMS_FROM, true)
+        .catch((error: unknown) => {
+          if (!(error instanceof Error) || !/does not support images|No active SMS sender is available/.test(error.message)) throw error;
+          return getUserSmsSender(context.supabase, PATIENT_SMS_FROM);
+        });
       const response = await fetch(
         `https://api.twilio.com/2010-04-01/Accounts/${accountSid}/Messages.json`,
         {

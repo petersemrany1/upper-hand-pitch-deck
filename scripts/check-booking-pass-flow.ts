@@ -82,9 +82,24 @@ let stored: unknown,
 let dispatch: Record<string, unknown> | undefined;
 let optOut = false;
 const requests: URLSearchParams[] = [];
+const texts: URLSearchParams[] = [];
+const alternate = "+61491570008";
+let lineRetired = false;
+let legalRoutes = 0;
 globalThis.fetch = async (input, init) => {
   const url = new URL(String(input));
   if (url.hostname === "api.twilio.com") {
+    if (url.pathname.endsWith("/Messages.json")) {
+      const params = new URLSearchParams(init?.body as URLSearchParams);
+      if (!params.has("MediaUrl")) {
+        texts.push(params);
+        return Response.json({
+          sid: "SMconfirm",
+          from: params.get("From"),
+          to,
+        });
+      }
+    }
     assert.equal(init?.redirect, "manual");
     if (url.pathname.endsWith("/IncomingPhoneNumbers.json"))
       return Response.json({
@@ -98,6 +113,26 @@ globalThis.fetch = async (input, init) => {
   }
   assert.equal(url.hostname, "fixture.invalid");
   const t = url.pathname.split("/").at(-1)!;
+  if (t === "my_personal_sms_sender") return Response.json(null);
+  if (t === "select_sms_sender") {
+    const { p_mms } = JSON.parse(String(init?.body));
+    // The ordinary SMS default cannot send pictures.
+    return Response.json(p_mms && !lineRetired ? from : alternate);
+  }
+  if (t === "ensure_sms_thread") return Response.json("thread");
+  if (t === "sms_threads") return Response.json([]);
+  if (t === "legal_caller_id_for") {
+    // Re-selecting the call route after the confirmation would switch the number.
+    return Response.json(++legalRoutes === 1 ? from : alternate);
+  }
+  if (t === "legal_phone_numbers") {
+    assert.equal(url.searchParams.get("status"), "eq.active");
+    return Response.json(
+      lineRetired ? [] : [{ number: url.searchParams.get("number")?.slice(3) }],
+    );
+  }
+  if (t === "legal_sms_threads")
+    return Response.json([{ id: "thread", phone: to }]);
   if (t === "booking_sales_actor")
     return Response.json([{ id: "rep", role: "admin" }]);
   if (t === "legal_queue_support_copy") {
@@ -134,7 +169,13 @@ globalThis.fetch = async (input, init) => {
   }
   if (t.endsWith("sms_messages")) {
     if (init?.method === "POST") {
-      logged++;
+      const message = JSON.parse(String(init.body));
+      if ((message.twilio_sid ?? message.twilio_message_sid) === "SMconfirm") {
+        rows[t] = message;
+      } else {
+        assert.equal(message.from_number, from);
+        logged++;
+      }
       return new Response(null, { status: 201 });
     }
     return Response.json(rows[t] ? [rows[t]] : []);
@@ -157,28 +198,24 @@ const portal = createClient("https://fixture.invalid", "no-real-key", {
 mock.module("@/integrations/supabase/client.server", () => ({
   supabaseAdmin: portal,
 }));
-mock.module("@/utils/sms-sender.server", () => ({
-  getUserSmsSender: async () => from,
-  ensureSmsConversation: async () => "thread",
-}));
-mock.module("@/legal/lib/twilio.server", () => ({
-  ensureThread: async () => "thread",
-  toAuE164: (s: string) => s,
-  claimClientCallerId: async () => from,
-  twilioEnv: () => ({ accountSid: "fake", authToken: "fake" }),
-  publicBaseUrl: () => "https://fixture.invalid",
-  sendSmsToLead: async (_lead: string, phone: string, body: string) => {
-    assert.equal(phone, to);
-    rows.legal_sms_messages = {
-      phone,
-      body,
-      twilio_sid: "SMconfirm",
-      from_number: from,
-      delivery_status: "queued",
+mock.module("@tanstack/react-start", () => ({
+  createServerFn: () => {
+    const chain = {
+      middleware: () => chain,
+      inputValidator: () => chain,
+      handler: (fn: unknown) => fn,
     };
-    return { ok: true, sid: "SMconfirm", from };
+    return chain;
   },
 }));
+mock.module("@/integrations/supabase/auth-middleware", () => ({
+  requireSupabaseAuth: {},
+}));
+mock.module("@/utils/error-logger.functions", () => ({
+  logError: async () => {},
+}));
+const { sendBookingConfirmationSms: sendHair } =
+  await import("../src/utils/resend.functions");
 const { loadPatientConfirmation } =
   await import("../src/utils/patient-confirmation.server");
 const { buildConfirmationSms, sendBookingConfirmationSms } =
@@ -188,6 +225,9 @@ const { serveMedia } = await import("../src/lib/booking-pass/delivery.server");
 const { passRequest } = await import("../src/lib/booking-pass/request");
 Object.assign(process.env, {
   LEGAL_LIVE: "true",
+  LEGAL_TWILIO_ACCOUNT_SID: "fixture",
+  LEGAL_TWILIO_AUTH_TOKEN: "fixture",
+  SUPABASE_URL: "https://fixture.invalid",
   TWILIO_ACCOUNT_SID: "fixture",
   TWILIO_AUTH_TOKEN: "fixture",
   SUPABASE_SERVICE_ROLE_KEY: "fixture",
@@ -227,13 +267,15 @@ for (const service of ["hair", "legal"] as const) {
     );
   assert.equal((await review()).state, "error");
   if (service === "hair") {
-    rows.sms_messages = {
-      body: hair.body,
-      to_number: to,
-      twilio_message_sid: "SMconfirm",
-      status: "sent",
-      from_number: from,
-    };
+    const invoke = sendHair as unknown as (args: {
+      data: { leadId: string; expected: typeof hair };
+      context: { supabase: typeof portal; userId: string };
+    }) => Promise<{ success: boolean; error?: string }>;
+    const result = await invoke({
+      data: { leadId: "fixture", expected: hair },
+      context: { supabase: portal, userId: "rep" },
+    });
+    assert(result.success, result.error);
   } else {
     const submit = () =>
       sendBookingConfirmationSms(
@@ -244,6 +286,9 @@ for (const service of ["hair", "legal"] as const) {
     assert.equal((await submit()).ok, true);
     assert.equal((await submit()).skipped, true);
   }
+  const confirmation = texts.at(-1)!;
+  assert.equal(confirmation.get("From"), from);
+  assert.equal(confirmation.get("To"), to);
   const preview = await review();
   assert(preview.state === "review", JSON.stringify(preview).slice(0, 120));
   assert.equal(preview.draft.phone, to);
@@ -252,11 +297,21 @@ for (const service of ["hair", "legal"] as const) {
   optOut = true;
   assert.equal((await send(proof)).state, "error");
   optOut = false;
+  lineRetired = true;
+  assert.equal((await send(proof)).state, "error");
+  lineRetired = false;
+  const saved = rows[
+    service === "hair" ? "sms_messages" : "legal_sms_messages"
+  ] as { from_number: string };
+  saved.from_number = alternate;
+  assert.equal((await send(proof)).state, "error");
+  saved.from_number = from;
   assert.equal(requests.length, before);
   const result = await send(proof);
   assert(result.state === "sent" && !result.warning, JSON.stringify(result));
   assert.equal((await send(proof)).state, "error");
   const post = requests.at(-1)!;
+  assert.equal(post.get("From"), confirmation.get("From"));
   assert.equal(post.get("To"), to);
   assert.equal(post.get("Body"), preview.draft.body);
   assert.equal(post.getAll("MediaUrl").length, 1);
@@ -267,7 +322,12 @@ for (const service of ["hair", "legal"] as const) {
   );
   assert.equal(requests.length, before + 1);
 }
+assert.equal(texts.length, 2);
+assert.equal(legalRoutes, 1);
 assert.equal(logged, 2);
+console.log(
+  "Both confirmations and passes used the same number. Retired or replaced senders blocked.",
+);
 assert.equal(copied, 1);
 console.log(
   "Passed both separate confirmation, preview, recipient, opt-out, office, support copy, duplicate send, exact photo and inbox checks.",
