@@ -7,13 +7,14 @@ import { score } from "@/lib/attendance/model";
 import { reliableRead } from "@/lib/reliable-read";
 import { CallsTab } from "@/components/attendance/CallsTab";
 import { GoalBanner } from "@/components/attendance/GoalBanner";
+import { ScriptTab } from "@/components/attendance/ScriptTab";
 import { ResultsTab } from "@/components/attendance/ResultsTab";
 import { errorText } from "@/components/attendance/bits";
 import "@/components/attendance/attendance.css";
 
 export const Route = createFileRoute("/_dashboard/attendance-manager")({ component: AttendanceManager });
 
-const TABS = [["calendar", "Calendar"], ["calls", "Calls"], ["results", "Results"]] as const;
+const TABS = [["calendar", "Calendar"], ["calls", "Calls"], ["results", "Results"], ["script", "Call script"]] as const;
 function AttendanceManager() {
   const load = useServerFn(getDesk);
   const [tab, setTab] = useState<(typeof TABS)[number][0]>("calendar");
@@ -29,7 +30,8 @@ function AttendanceManager() {
       {desk.data && <GoalBanner now={score(desk.data.month.both)} />}
       {desk.isError && <div className="at-notice" role="alert">{desk.data ? "The list couldn't refresh, so it may be out of date. " : `${errorText(desk.error)} `}<button type="button" className="at-link" onClick={() => void desk.refetch()}>Try again</button></div>}
       {!desk.data ? !desk.isError && <div className="at-notice at-muted" role="status">Getting your list ready…</div> : <>
-        <CallsTab desk={desk.data} loadedAt={desk.dataUpdatedAt} hidden={tab === "results"} calendar={tab === "calendar"} onShow={() => setTab("calls")} />
+        <CallsTab desk={desk.data} loadedAt={desk.dataUpdatedAt} hidden={tab === "results" || tab === "script"} calendar={tab === "calendar"} onShow={() => setTab("calls")} />
+        {tab === "script" && <ScriptTab />}
         {tab === "results" && <ResultsTab today={desk.data.today} />}
       </>}
     </div>

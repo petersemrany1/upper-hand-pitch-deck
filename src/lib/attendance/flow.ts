@@ -4,7 +4,7 @@ import { APP_TIMEZONE } from "@/lib/timezone";
 import type { DeskRow } from "./desk.server";
 import { readiness } from "./readiness";
 import { dayWords, timeWords } from "./messages";
-import { addDay, dayIn, daysBetween } from "./model";
+import { addDay, dayIn, daysBetween, type Biz } from "./model";
 
 export const firstName = (name: string) => name.trim().split(/\s+/)[0] || "them";
 
@@ -69,6 +69,18 @@ export function script(r: DeskRow, me: string, facts?: CallFacts): string[] {
   const open = `Hi, is that ${f}?`;
   if (r.list === "wrote_back") return [open, `It's ${caller}. You got in touch about your ${visit} with ${r.place}. How can I help?`];
   if (r.state === "noshow") return [open, `It's ${caller}. Sorry we missed you for your ${visit} with ${r.place}. Would you like to book a new time?`];
+  return bookingScript(r.business, f, caller, r.place, `${dayWords(r.date)} at ${timeWords(r.time)}`, facts);
+}
+
+/** Same wording as the personalised guide, without loading a booking or placing a call. */
+export function scriptTemplate(business: Biz): string[] {
+  return bookingScript(business, "[client name]", "[your name]", "[practice]", "[day] at [time]", {
+    depositPaid: true, provider: business === "hair" ? "doctor" : "lawyer",
+  });
+}
+
+function bookingScript(business: Biz, f: string, caller: string, place: string, when: string, facts?: CallFacts) {
+  const hair = business === "hair";
   const fee = hair ? "$395" : "$695";
   const reminder = facts?.depositPaid
     ? "Make sure you have it because you paid a $75 deposit and we don’t want you to lose that."
@@ -79,8 +91,8 @@ export function script(r: DeskRow, me: string, facts?: CallFacts): string[] {
     "Good, thanks. I just wanted to make sure you received your booking pass.",
     `${reminder} Keep in mind you need to present it, otherwise you’ll have to pay ${fee}.`,
     who ? `I can see you’re booked in with our top senior ${who}, so you’re definitely in good hands.`
-      : `I can see you’re booked in with ${r.place}, so you’re definitely in good hands.`,
-    `Thanks, we look forward to seeing you on ${dayWords(r.date)} at ${timeWords(r.time)}.`,
+      : `I can see you’re booked in with ${place}, so you’re definitely in good hands.`,
+    `Thanks, we look forward to seeing you on ${when}.`,
   ];
 }
 
