@@ -265,9 +265,20 @@ function fixture() {
     },
   });
   const posts: URLSearchParams[] = [];
-  const config = { mms: true, reject: false, timeout: false, move: false };
+  const config = {
+    mms: true,
+    reject: false,
+    timeout: false,
+    move: false,
+    redirect: "",
+    offline: false,
+  };
   const transport = async (_: unknown, init?: RequestInit) => {
-    if (!init?.method) {
+    if (init?.redirect !== "manual") throw Error("Unsupported redirect mode");
+    if (!init.method) {
+      if (config.offline) throw Error("internal provider detail");
+      if (config.redirect === "GET")
+        return Response.redirect("https://other.invalid", 302);
       if (config.move) tables.clinic_appointments.appointment_time = "15:00";
       return Response.json({
         incoming_phone_numbers: [
@@ -276,6 +287,8 @@ function fixture() {
       });
     }
     posts.push(init.body as URLSearchParams);
+    if (config.redirect === "POST")
+      return Response.redirect("https://other.invalid", 307);
     if (config.timeout) throw Error("timeout");
     if (config.reject) return Response.json({ code: 111 }, { status: 400 });
     return Response.json({ sid: "SMTest", to: phone, from, num_media: "1" });
@@ -376,6 +389,28 @@ test("no send if disabled, MMS unavailable, moved while sending, wrong phone or 
     expect((await send()).ok).toBe(false);
     expect(f.posts).toHaveLength(0);
   }
+});
+test("a failed or redirected line check submits nothing and permits retry", async () => {
+  const f = fixture();
+  const { send } = await f.draft("hair");
+  f.config.offline = true;
+  expect((await send()).error).toContain("No pass was sent");
+  f.config.offline = false;
+  f.config.redirect = "GET";
+  expect((await send()).ok).toBe(false);
+  expect(f.posts).toHaveLength(0);
+  f.config.redirect = "";
+  expect((await send()).ok).toBe(true);
+  expect(f.posts).toHaveLength(1);
+});
+test("a redirected submission never forwards the pass or allows a duplicate", async () => {
+  const f = fixture();
+  const { send } = await f.draft("legal");
+  f.config.redirect = "POST";
+  expect((await send()).uncertain).toBe(true);
+  f.config.redirect = "";
+  expect((await send()).ok).toBe(false);
+  expect(f.posts).toHaveLength(1);
 });
 test("an ambiguous provider response never results in a second message", async () => {
   const f = fixture();

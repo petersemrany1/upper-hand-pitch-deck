@@ -85,6 +85,7 @@ const requests: URLSearchParams[] = [];
 globalThis.fetch = async (input, init) => {
   const url = new URL(String(input));
   if (url.hostname === "api.twilio.com") {
+    assert.equal(init?.redirect, "manual");
     if (url.pathname.endsWith("/IncomingPhoneNumbers.json"))
       return Response.json({
         incoming_phone_numbers: [

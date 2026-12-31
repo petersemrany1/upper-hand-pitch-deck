@@ -54,14 +54,19 @@ async function checkLine(from: string, auth: Auth, request: typeof fetch) {
       "/IncomingPhoneNumbers.json",
   );
   url.searchParams.set("PhoneNumber", from);
+  // Workers support manual redirects. Never forward credentials or MMS data to another URL.
   const response = await request(url, {
     headers: {
       Authorization:
         "Basic " +
         Buffer.from(auth.accountSid + ":" + auth.authToken).toString("base64"),
     },
-    redirect: "error",
+    redirect: "manual",
     signal: AbortSignal.timeout(5000),
+  }).catch(() => {
+    throw Error(
+      "Could not check the sending number. No pass was sent. Reopen the pass and try again.",
+    );
   });
   const lines = response.ok
     ? (
@@ -297,7 +302,7 @@ export async function sendPass(
         },
         body: params,
         signal: AbortSignal.timeout(12000),
-        redirect: "error",
+        redirect: "manual",
       },
     );
     if (!response.ok) {
