@@ -4138,7 +4138,7 @@ function Onboarding({
   const step = d.step;
   const Icon = symbols[step];
   const allTopics = availableTopics(d.profile);
-  const supplied = allTopics.filter((i) => d.suppliedTopics?.includes(i));
+  const supplied = desk?.preparing ? [] : allTopics.filter((i) => d.suppliedTopics?.includes(i));
   const topics = allTopics.filter((i) => !supplied.includes(i));
   const steps = [0, 1, 2, 3, 4, 5, 6, ...topics, reviewStep];
   const position = steps.indexOf(step);
@@ -4283,6 +4283,13 @@ function Onboarding({
     }
     setError("");
     setSaving(true);
+    if (desk?.preparing) {
+      void desk.save(d, true).catch(e => {
+        setSaving(false);
+        fail3(e.message);
+      });
+      return;
+    }
     try {
       const next = confirmSetup(latest.current, d.profile.contact.trim(), n);
       void (desk ? desk.save(d, true, () => markSaved(state.version)) : persistPractice(next, latest.current.version)).then(() => onComplete(next)).catch((e) => {
@@ -4294,7 +4301,7 @@ function Onboarding({
       fail3(e.message);
     }
   }
-  const actionLabel = saving ? "Saving…" : step === reviewStep ? desk ? "Complete firm setup" : "Confirm availability" : d.returnToReview ? "Back to review" : steps[position + 1] === reviewStep ? "Review setup" : step === 6 ? "Set up firm profile" : step === 5 ? "Next" : "Continue";
+  const actionLabel = saving ? "Saving…" : step === reviewStep ? desk?.preparing ? "Save draft and return" : desk ? "Complete firm setup" : "Confirm availability" : d.returnToReview ? "Back to review" : steps[position + 1] === reviewStep ? "Review setup" : step === 6 ? "Set up firm profile" : step === 5 ? "Next" : "Continue";
   const validReview = step === reviewStep && !reviewProblem(state, d, now);
   const address = d.profile.mode === "Video" ? "" : d.profile.offices.map(officeText).join("\n");
   const duration = Number(d.duration), gap = Number(d.gap);
@@ -4320,6 +4327,7 @@ function Onboarding({
           {desk.exitPartner ? <button className="ob-exit" disabled={saving} onClick={desk.exitPartner}>
               <ChevronLeft6 aria-hidden="true" /> {desk.exitLabel || "Exit setup"}
             </button> : <strong>{desk.sample ? "Sample firm · Desktop" : "Set up for a firm"}</strong>}
+          {desk.preparing && <p>Enter answers from the firm’s email. Saving a draft leaves weekly hours for the firm to confirm. No invitation will be sent.</p>}
           {!desk.exitPartner && <p>
             {desk.testFirm || desk.sample ? "Use fictional answers only." : "Use the answers from the firm’s email."}{" "}
             No invitation will be sent.
@@ -4991,7 +4999,15 @@ function PartnerSetup({
       disposed = true;
     };
   }, [firmId, attempt, request]);
+  const preparing = !!window.prepareFirmDraft;
   async function save(d2, complete, draftSaved) {
+    const returnAfterDraft = preparing && complete;
+    if (preparing) {
+      // Only the firm can finish this flow. Its first login must start at
+      // firm details and include calendar confirmation, even after prefill.
+      d2 = { ...d2, step:0, returnToReview:false };
+      complete = false;
+    }
     const write = (source2, finish2) => saveAndCheck(source2, d2, finish2, () => request({
       data: {
         firmId,
@@ -5016,6 +5032,10 @@ function PartnerSetup({
       throw new Error(reason + " Your answers are saved as a draft.");
     }
     setRecord(result);
+    if (returnAfterDraft) {
+      await window.leaveFirmWorkspace?.();
+      return;
+    }
     if (complete) {
       for (const key2 of ["firm-offices", "firm-schedule"])
         void cache2.invalidateQueries({ queryKey: [key2, firmId] });
@@ -5054,7 +5074,7 @@ function PartnerSetup({
         </section> : host && createPortal(
     <>
             <style>
-              {styles_default.replaceAll(":root", ":host") + setup_default + desk_default + (exitPartner ? `
+              {styles_default.replaceAll(":root", ":host") + setup_default + desk_default + (exitPartner && !preparing ? `
                  .setup-desk{height:100dvh;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);padding:0;gap:0}
                  .setup-desk .desk-side{display:flex!important;flex-direction:row;align-items:center;justify-content:space-between;padding:4px 16px;border:0;border-radius:0}
                  .setup-desk .desk-actions button.primary{min-height:44px;font-size:15px;background:none;box-shadow:none;color:#104bdf;padding:0 4px}
@@ -5073,7 +5093,7 @@ function PartnerSetup({
             <div className="setup-desk">
               <Onboarding
       initial={setupState(record2, firstDate)}
-      desk={{ save, canRecordEmail: canRecordEmail && !exitPartner, sample: false, testFirm: isTrialFirm(firmId), onDirty, exitPartner, exitLabel }}
+      desk={{ save, preparing, canRecordEmail: canRecordEmail && !exitPartner, sample: false, testFirm: isTrialFirm(firmId), onDirty, exitPartner, exitLabel }}
       onComplete={() => {
       }}
     />
@@ -13371,7 +13391,7 @@ function officesForSetup(draft, target, existing = []) {
     return row ? { ...out, id: row.id, name: row.name, address: row.address } : out;
   });
 }
-function setup(state, d) {
+function setup(state, d, ownerInvite = false) {
   const current = state.setup ?? {
     name: "Peter Test",
     contact: "Peter Test",
@@ -13391,6 +13411,24 @@ function setup(state, d) {
         threshold: state.threshold
       }
     } : {} } };
+  // This is a separate owner-only operation. A partner's regular draft
+  // save can never change which questions are already on file.
+  if (ownerInvite && d.operation === "invite") {
+    if (current.completed || d.revision !== current.revision || d.calendar !== schedule.version)
+      return conflict();
+    const topics = firmTopics.map((_, i) => firstTopic + i);
+    if (!Array.isArray(d.supplied) || d.supplied.some(id => !topics.includes(id)))
+      return reject();
+    const read = setup(state, {operation:"read"}).data;
+    const draft = setupState(read, scheduleDate()).intake;
+    draft.suppliedTopics = topics.filter(id => d.supplied.includes(id));
+    // Keep every saved answer, including a partially completed profile. If the
+    // previous step was just hidden, resume with the calendar, never on review.
+    draft.step = 0;
+    draft.returnToReview = false;
+    state.setup = { ...current, completed:false, revision:current.revision + 1, draft };
+    return { changed:true, data:state.setup };
+  }
   if (current.completed || !["draft", "complete"].includes(d.operation))
     return reject();
   if (d.revision !== current.revision || d.calendar !== schedule.version)
@@ -13625,7 +13663,7 @@ function firmDesk(bridge2, onEnd) {
       if (saved.schedule?.firm_id !== PILOT_FIRM || !saved.details?.reviews?.some((row) => row.appointment_id === appointmentId && row.status === decision && row.created_at === submitted)) return fail();
       return;
     }
-    const result = op === "setup" ? setup(state, d) : op === "conflict" ? { changed: true, data: { ok: true } } : transact(state, op, d);
+    const result = op === "setup" ? setup(state, d, role === "owner") : op === "conflict" ? { changed: true, data: { ok: true } } : transact(state, op, d);
     if (op === "snapshot") result.data.schedule.appointments = result.data.schedule.appointments.map(pilotClient);
     if (!result.changed) return result.data;
     const { schedule, history, created, ...details } = state;
@@ -13643,7 +13681,8 @@ function firmDesk(bridge2, onEnd) {
       signed: d.signed,
       reason: d.reason,
       acknowledged: d.acknowledged,
-      details: ["setup", "alert", "review", "pack-request", "pack-review"].includes(op) ? details : void 0
+      details: op === "setup" && d.operation === "invite" ? { setup:details.setup } :
+        ["setup", "alert", "review", "pack-request", "pack-review"].includes(op) ? details : void 0
     });
     if (next.schedule?.firm_id !== PILOT_FIRM || !next.schedule.version) return fail();
     if (op === "setup") return { ...next.details?.setup, calendar: next.schedule.version };
@@ -14445,10 +14484,53 @@ async function start2(transport, checkedDirectory) {
 // mobile/ios/AppStore/Partner/embedded.jsx
 var opened = false;
 window.openFirmWorkspace = async (transport, directory, initialFirm, section, showProfile) => {
-  window.desktopSection = section;
+  window.prepareFirmDraft = section === "Prepare" && initialFirm === PILOT_FIRM;
+  window.desktopSection = window.prepareFirmDraft ? "Settings" : section;
   window.desktopProfile = !!showProfile;
   if (opened || directory?.role !== "owner" || window === window.parent) throw Error("Choose a firm again.");
   opened = true;
   if (initialFirm) window.initialOwnerFirm = initialFirm;
   await start2(transport, directory);
+};
+
+// Manage → Access uses the same isolated adapter and defaults as the calendar.
+// Only the profile preference crosses back to the dashboard. No saved answers,
+// appointments or workspace handle are retained by the invitation form.
+window.prepareFirmInvitation = async (transport, directory, target, preference) => {
+  if (target !== PILOT_FIRM || opened || directory?.role !== "owner" || window === window.parent) return fail2();
+  opened = true;
+  const desk = firmDesk(transport, fail2);
+  await desk.directory(directory);
+  const access = ownerPortals(transport, fail2);
+  const row = (await access.firms()).find(f => f.id === target);
+  if (!row) return fail2();
+  const topics = firmTopics.map((_, i) => ({ id:firstTopic+i, name:stages_default[firstTopic+i] }));
+  try {
+    await desk.open(target);
+    const workspace = desk.workspace;
+    const read = () => workspace("setup", {firmId:target, operation:"read"});
+    const describe = data => {
+      const supplied = data?.draft?.suppliedTopics ?? [];
+      if (!Number.isSafeInteger(data?.revision) || data.revision < 0 || !data.calendar ||
+          !Array.isArray(supplied) || !supplied.every(id => topics.some(t => t.id === id))) return fail2();
+      return {firm:target, revision:data.revision, completed:!!data.completed, topics,
+        supplied:topics.filter(t => supplied.includes(t.id)).map(t => t.id)};
+    };
+    const latest = await read();
+    const choice = describe(latest);
+    if (!preference) return choice;
+    if (preference.firm !== target || preference.revision !== choice.revision ||
+        preference.completed !== choice.completed || !Array.isArray(preference.supplied)) return fail2();
+    const matches = next => JSON.stringify(next.supplied) === JSON.stringify(preference.supplied);
+    if (matches(choice)) return choice;
+    if (choice.completed) return fail2();
+    const saved = describe(await workspace("setup", {
+      firmId:target, operation:"invite", revision:choice.revision,
+      calendar:latest.calendar, supplied:preference.supplied
+    }));
+    if (saved.completed || saved.revision !== choice.revision + 1 || !matches(saved)) return fail2();
+    return saved;
+  } finally {
+    await desk.close();
+  }
 };

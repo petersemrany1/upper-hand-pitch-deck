@@ -1,9 +1,9 @@
 // Ported from the Legal app (family-law-floater/src/components/firm-portal/FirmAdminList.tsx). Re-run the port script to refresh.
-import { OwnerFirmWorkspace, type OwnerTools } from "./OwnerFirmWorkspace";
+import { OwnerFirmWorkspace, type OwnerTools, type InviteChoice } from "./OwnerFirmWorkspace";
 import { HandoverRecipients } from "./HandoverRecipients";
 import { FirmReminderSettings } from "@/legal/components/appointments/reminder-settings";
 import { FirmOffices, useFirmOffices } from "./FirmOffices";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Link } from "@/legal/runtime/router";
 import { useServerFn } from "@tanstack/react-start";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -105,7 +105,8 @@ function Field({
   );
 }
 
-function FirmDrawer({ firm, onClose, testPortal }: {
+function FirmDrawer({ firm, onClose, testPortal, owner }: {
+  owner?: OwnerTools;
   firm: Firm; onClose: () => void;
   testPortal?: (view: "Availability" | "Settings" | "Reports") => void;
 }) {
@@ -570,7 +571,9 @@ function FirmDrawer({ firm, onClose, testPortal }: {
 
             <TabsContent value="reminders">{testPortal ? <section className="space-y-3 py-3"><p className="text-sm text-muted-foreground">Manage alerts for your test calendar.</p><Button variant="outline" onClick={() => testPortal("Settings")}>Edit notification preferences</Button></section> : (<FirmReminderSettings firmId={firm.id} />)}</TabsContent>
 
-            <TabsContent value="access">{testPortal ? <section className="space-y-3 py-3"><p className="text-sm text-muted-foreground">Only your linked owner accounts can use this test workspace. Invitations are off.</p></section> : (<FirmPortalUsers firmId={firm.id} />)}</TabsContent>
+            <TabsContent value="access">
+              {testPortal ? (owner && <FirmInvitation firmId={firm.id} owner={owner} closeDrawer={onClose} />) : <FirmPortalUsers firmId={firm.id} />}
+            </TabsContent>
 
             <TabsContent value="packs">{testPortal ? <section className="space-y-3 py-3"><p className="text-sm text-muted-foreground">Peter Test uses fictional credits. Request a test pack from Reports.</p><Button variant="outline" onClick={() => testPortal("Reports")}>View test credits</Button></section> : (<section className="space-y-3">
                 <h3 className="text-sm font-semibold">Add pack capacity</h3>
@@ -629,6 +632,114 @@ function FirmDrawer({ firm, onClose, testPortal }: {
       </SheetContent>
     </Sheet>
   );
+}
+
+function FirmInvitation({ firmId, owner, closeDrawer }: {
+  firmId: string; owner?: OwnerTools; closeDrawer: () => void;
+}) {
+  const test = owner?.testId === firmId;
+  if (!test) owner = undefined;
+  const [saved, remember] = useState<InviteChoice>();
+  const [choice, choose] = useState<InviteChoice>();
+  const [retry, reload] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(false);
+  const [notice, setNotice] = useState("");
+  const request = useRef<AbortController | null>(null);
+  const saving = useRef(false);
+  // The directory refreshes in the background. Only a new firm or an explicit
+  // refresh should replace an owner's unsaved choice.
+  const tools = useRef(owner);
+  tools.current = owner;
+  useEffect(() => {
+    if (!tools.current) return;
+    const controller = new AbortController();
+    request.current = controller;
+    setError(false);
+    choose(undefined);
+    remember(undefined);
+    setNotice("");
+    void tools.current.onboarding(firmId, controller.signal).then(value => {
+      if (controller.signal.aborted) return;
+      remember(value);
+      choose(value);
+    }).catch(() => { if (!controller.signal.aborted) setError(true); });
+    return () => { controller.abort(); };
+  }, [firmId, owner?.testId, retry]);
+
+  const dirty = JSON.stringify(saved?.supplied) !== JSON.stringify(choice?.supplied);
+  const locked = !!owner && (!choice || error || busy);
+  async function prepare() {
+    if (!owner) return;
+    const signal = request.current?.signal;
+    if (locked || !signal || signal.aborted || !choice || saving.current)
+      throw Error("Check the first sign-in options before sending.");
+    saving.current = true;
+    setBusy(true);
+    try {
+      const verified = await owner.onboarding(firmId, signal, choice);
+      if (signal.aborted) throw Error();
+      remember(verified);
+      choose(verified);
+      if (dirty) setNotice("Saved for this firm.");
+    } catch {
+      if (!signal.aborted) setError(true);
+      throw Error("Couldn’t confirm the setup choice. No invitation sent.");
+    } finally {
+      saving.current = false;
+      if (!signal.aborted) setBusy(false);
+    }
+  }
+
+  function setQuestions(ids: number[]) {
+    if (!choice || locked || choice.completed) return;
+    choose({...choice, supplied:choice.topics.filter(topic => !ids.includes(topic.id)).map(topic => topic.id)});
+    setNotice("");
+  }
+  const questions = choice?.topics.filter(t => !choice.supplied.includes(t.id)).map(t => t.id) ?? [];
+  const options = owner && <div className="space-y-3 rounded-xl border bg-card p-4 text-sm">
+    <h4 className="font-semibold">First sign-in</h4>
+    {error ? <div role="alert">
+      Couldn’t confirm this firm’s setup. <button type="button" className="font-semibold underline"
+        onClick={() => reload(n => n + 1)}>Reload settings</button>
+    </div> : !choice ? <p role="status">Checking setup…</p> : choice.completed ?
+      <p>This firm has completed setup. New users go straight to the portal.</p> : <>
+        <label className="flex cursor-pointer items-start gap-2 font-medium">
+          <Checkbox disabled={busy} checked={questions.length > 0}
+            onCheckedChange={ask => setQuestions(ask ? choice.topics.map(t => t.id) : [])} />
+          Ask the firm to complete its profile
+        </label>
+        <p className="leading-5 text-muted-foreground">{questions.length
+          ? "Untick any questions the firm has already answered."
+          : "You’ve got the profile on file. The firm will skip the profile questions."}
+          {" "}They still confirm their details and set their weekly hours. This applies to everyone at this firm.</p>
+        <details>
+          <summary className="cursor-pointer font-medium text-primary">Choose questions ({questions.length} of {choice.topics.length})</summary>
+          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            {choice.topics.map(t => <label key={t.id} className="flex cursor-pointer items-center gap-2">
+              <Checkbox disabled={busy} checked={questions.includes(t.id)} onCheckedChange={ask =>
+                setQuestions(ask ? [...questions, t.id] : questions.filter(id => id !== t.id))} />
+              {t.name}
+            </label>)}
+          </div>
+        </details>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button type="button" size="sm" variant="outline" disabled={!dirty || busy}
+            onClick={() => void prepare().catch(() => {})}>{busy ? "Checking…" : "Save choice"}</Button>
+          <Button type="button" size="sm" variant="ghost" disabled={busy || dirty} onClick={() => {
+            closeDrawer();
+            owner.open(firmId, "Prepare");
+          }}>Enter answers for the firm</Button>
+        </div>
+        {dirty && <p className="text-xs text-muted-foreground">Save before entering answers.</p>}
+        {notice && <p role="status" className="text-xs text-muted-foreground">{notice}</p>}
+      </>}
+  </div>;
+  if (test) return <section className="space-y-3 py-3">
+    <p className="text-sm text-muted-foreground">Only your linked owner accounts can use this test workspace. Invitations are off.</p>
+    {options}
+  </section>;
+  return null;
 }
 
 function FirmPortalUsers({ firmId }: { firmId: string }) {
@@ -819,6 +930,8 @@ export function FirmManagement({ onOpenPortal, owner, directoryOnly = false }: {
     id: row.id, firm_name: row.id === testId ? "Peter Test" : row.name.replace(/^Prominent · /,""), is_active: row.active,
     city: records.get(row.id)?.city, state: records.get(row.id)?.state, email: records.get(row.id)?.email,
   })) : (firms.data ?? []);
+  const setupOnly = owner && openId === testId && !openFirm && !directory.isError
+    ? allFirms.find(f => f.id === openId) : undefined;
   const filtered = allFirms
     .filter(
       (firm) =>
@@ -951,7 +1064,7 @@ export function FirmManagement({ onOpenPortal, owner, directoryOnly = false }: {
                     <Button
                       variant="outline"
                       disabled={!canManage && (!owner || (!directoryOnly && firms.isPending))}
-                      onClick={() => canManage ? setOpenId(firm.id) : owner?.open(firm.id, "Settings")}
+                      onClick={() => canManage || isTest ? setOpenId(firm.id) : owner?.open(firm.id, "Settings")}
                       aria-label={`Manage ${firm.firm_name}`}
                     >
                       <Settings2 className="mr-1.5 h-4 w-4" />
@@ -1011,11 +1124,24 @@ export function FirmManagement({ onOpenPortal, owner, directoryOnly = false }: {
           )}
         </>
       )}
-      {openFirm && <FirmDrawer key={openFirm.id} firm={openFirm} onClose={() => setOpenId(null)}
+      {openFirm && <FirmDrawer key={openFirm.id} firm={openFirm} owner={openFirm.id === testId ? owner : undefined} onClose={() => setOpenId(null)}
         testPortal={owner && openFirm.id === testId ? (view) => {
           setOpenId(null);
           owner.open(openFirm.id, view);
         } : undefined} />}
+      {owner && setupOnly && <Sheet open onOpenChange={open => { if (!open) setOpenId(null); }}>
+        <SheetContent className="firm-portal-ui space-y-4 overflow-y-auto sm:max-w-lg">
+          <SheetHeader>
+            <SheetTitle>{setupOnly.firm_name}</SheetTitle>
+            <SheetDescription>Manage what the firm sees at first sign-in.</SheetDescription>
+          </SheetHeader>
+          <FirmInvitation key={setupOnly.id} owner={owner} firmId={setupOnly.id} closeDrawer={() => setOpenId(null)} />
+          <Button type="button" variant="outline" onClick={() => {
+            setOpenId(null);
+            owner.open(setupOnly.id, "Settings");
+          }}>Open firm settings</Button>
+        </SheetContent>
+      </Sheet>}
       <Dialog open={showCreate} onOpenChange={setShowCreate}>
         <DialogContent className="firm-portal-ui portal-dialog">
           <DialogHeader>

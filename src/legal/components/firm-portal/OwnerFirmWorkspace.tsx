@@ -9,6 +9,8 @@ type Request = { op: string; [key: string]: unknown };
 type Transport = (op: string, data?: string) => Promise<string | boolean>;
 type Screen = Window & {
   leaveFirmWorkspace?: () => Promise<void>;
+  prepareFirmInvitation?: (send: Transport, directory: Directory, firm: string,
+    choice?: InviteChoice) => Promise<InviteChoice>;
   openFirmWorkspace?: (send: Transport, directory: Directory, initialFirm?: string, section?: string, profile?: boolean) => Promise<void>;
 };
 // These two RPCs validate the user and scope every operation to the selected
@@ -30,8 +32,49 @@ async function request(server: Server, q: Request) {
 type Row = { id: string; name: string; active: boolean };
 const validId = (id: unknown): id is string =>
   typeof id === "string" && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(id);
-type Section = "Consults" | "Settings" | "Availability" | "Reports";
-export type OwnerTools = { testId: string; open: (id: string, view?: Section) => void; list: () => Promise<Row[]> };
+type Section = "Prepare" | "Consults" | "Settings" | "Availability" | "Reports";
+export type InviteChoice = {
+  firm: string; revision: number; completed: boolean;
+  topics: {id: number; name: string}[]; supplied: number[];
+};
+export type OwnerTools = {
+  testId: string; open: (id: string, view?: Section) => void; list: () => Promise<Row[]>;
+  onboarding: (firm: string, signal: AbortSignal, choice?: InviteChoice) => Promise<InviteChoice>;
+};
+
+// Keep the setup model in the existing workspace, including its field defaults,
+// first-login rules and migrations. Do not load the dashboard's full-page UI.
+async function inviteAdapter(directory: Directory, firm: string, send: Transport, signal: AbortSignal, choice?: InviteChoice) {
+  const entry = await import("./OwnerPortalScreens.jsx?worker&url");
+  const url = new URL(entry.default, window.location.origin);
+  if (url.origin !== window.location.origin || signal.aborted) throw Error();
+  const adapter = document.createElement("iframe");
+  adapter.hidden = true;
+  adapter.title = "Firm invitation settings";
+  adapter.srcdoc = `<!doctype html><html data-workspace="${directory.firms[0].id}"><head>
+    <meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+    </head><body><script type="module" src="${url.href}"></script></body></html>`;
+  let timer = 0;
+  try {
+    const child = await new Promise<Screen>((resolve, reject) => {
+      timer = window.setTimeout(() => reject(Error()), 15000);
+      adapter.onload = () => {
+        const frame = adapter.contentWindow as Screen | null;
+        if (!frame || frame.location.href !== "about:srcdoc" || !frame.prepareFirmInvitation) reject(Error());
+        else resolve(frame);
+      };
+      adapter.onerror = () => reject(Error());
+      document.body.appendChild(adapter);
+    });
+    if (signal.aborted) throw Error();
+    const result = await child.prepareFirmInvitation!(send, directory, firm, choice);
+    if (result.firm !== firm || signal.aborted) throw Error();
+    return result;
+  } finally {
+    window.clearTimeout(timer);
+    adapter.remove();
+  }
+}
 type WorkspaceProps = {
   directoryOnly?: boolean;
   children: (tools?: OwnerTools) => ReactNode;
@@ -143,6 +186,27 @@ export function OwnerFirmWorkspace({ children, direct, directoryOnly = false }: 
       throw Error("Couldn’t verify the firm directory.");
     return rows;
   }
+  async function onboarding(firm: string, signal: AbortSignal, choice?: InviteChoice) {
+    const rev = generation.current;
+    if (firm !== testId || typeof screen === "string" || !validId(firm) || selected || signal.aborted ||
+        (choice && choice.firm !== firm)) throw Error();
+    const send: Transport = async (op, payload = "") => {
+      const q: Request = JSON.parse(payload);
+      const allowed = ["view", "manage", "read", "close", ...(choice ? ["setup"] : [])];
+      const closing = q.op === "close";
+      if (op !== "desk" || rev !== generation.current || (signal.aborted && !closing) ||
+          (q.op !== "owner-list" && (q.firm !== firm || !allowed.some(name => name === q.op)))) throw Error();
+      // A preference write must never complete a profile or change the calendar.
+      if (q.op === "setup") {
+        const setup = (q.details as Request)?.setup as Request;
+        if (q.command || setup?.completed !== false || setup.revision !== (choice?.revision ?? -1) + 1) throw Error();
+      }
+      const response = await request(server, q);
+      if (rev !== generation.current) throw Error();
+      return JSON.stringify(response);
+    };
+    return inviteAdapter(screen, firm, send, signal, choice);
+  }
   function back() {
     setProfileSlot(null); setSection("Consults"); setHtml(""); choose(""); setClosing(false);
     direct?.back();
@@ -187,8 +251,8 @@ export function OwnerFirmWorkspace({ children, direct, directoryOnly = false }: 
   }
   return <>
     {!direct && <div hidden={!!selected}>
-      {children({testId, list, open(id, view = "Consults") {
-        if (!validId(id)) return;
+      {children({testId, list, onboarding, open(id, view = "Consults") {
+        if (!validId(id) || (view === "Prepare" && id !== testId)) return;
         setSection(view); choose(id);
       }})}
     </div>}
