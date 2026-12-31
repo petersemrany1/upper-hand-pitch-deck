@@ -11922,6 +11922,15 @@ export type Database = {
         Returns: boolean
       }
       can_manage_booking: { Args: { p_id: string }; Returns: boolean }
+      can_send_staff_sms: {
+        Args: {
+          p_callback: boolean
+          p_paths: string[]
+          p_phone: string
+          p_thread_id: string
+        }
+        Returns: boolean
+      }
       can_view_booking: { Args: Record<PropertyKey, never>; Returns: boolean }
       claim_ai_confirmation_call: {
         Args: {
@@ -13425,6 +13434,19 @@ export type Database = {
           shows: number
         }[]
       }
+      sales_booking_decision_v1: {
+        Args: {
+          p_action: string
+          p_actor: string
+          p_appointment: string
+          p_date: string
+          p_lead: string
+          p_owner: string
+          p_reminder: string
+          p_time: string
+        }
+        Returns: boolean
+      }
       sales_capacity_snapshot: {
         Args: Record<PropertyKey, never>
         Returns: Json
@@ -13567,6 +13589,9 @@ export type Database = {
         }
         Returns: Json
       }
+      training_knowledge_quiz: { Args: { p_answers?: Json }; Returns: Json }
+      training_module_open: { Args: { p_slug: string }; Returns: boolean }
+      training_staff_role: { Args: Record<PropertyKey, never>; Returns: string }
       untouched_sales_leads: {
         Args: { p_before: string; p_session: string }
         Returns: {
