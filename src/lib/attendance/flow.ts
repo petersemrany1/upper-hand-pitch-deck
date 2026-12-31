@@ -58,13 +58,30 @@ export function brief(r: DeskRow, now = Date.now()): Brief {
   return call("They haven't said yes yet. Check they're coming.");
 }
 
-/** Word for word, so nobody needs training. Never says what kind of law. */
-export function script(r: DeskRow, me: string): string[] {
-  const f = firstName(r.name), visit = r.business === "hair" ? "hair transplant consultation" : "consultation";
-  const open = `Hi, is that ${f}?`, when = `${dayWords(r.date)} at ${timeWords(r.time)}`;
-  if (r.list === "wrote_back") return [open, `It's ${firstName(me)}. You got in touch about your ${visit} with ${r.place}. How can I help?`];
-  if (r.state === "noshow") return [open, `It's ${firstName(me)}. Sorry we missed you for your ${visit} with ${r.place}. Would you like to book a new time?`];
-  return [open, `It's ${firstName(me)}. I'm calling about your ${visit} with ${r.place} on ${when}. Are you still right to come?`];
+export type CallFacts = { depositPaid: boolean; provider: "doctor" | "lawyer" | "consultant" | null };
+
+/** For the member of staff on the phone, after verifying the person who answered. */
+export function script(r: DeskRow, me: string, facts?: CallFacts): string[] {
+  const f = r.name && r.name !== "Name missing" ? firstName(r.name) : "there";
+  const caller = !me.trim() || me === "Attendance" ? "[your name]" : firstName(me);
+  const hair = r.business === "hair";
+  const visit = hair ? "hair transplant consultation" : "consultation";
+  const open = `Hi, is that ${f}?`;
+  if (r.list === "wrote_back") return [open, `It's ${caller}. You got in touch about your ${visit} with ${r.place}. How can I help?`];
+  if (r.state === "noshow") return [open, `It's ${caller}. Sorry we missed you for your ${visit} with ${r.place}. Would you like to book a new time?`];
+  const fee = hair ? "$395" : "$695";
+  const reminder = facts?.depositPaid
+    ? "Make sure you have it because you paid a $75 deposit and we don’t want you to lose that."
+    : "Make sure you have your booking pass with you.";
+  const who = facts?.provider;
+  return [
+    `Hi ${f}, it’s ${caller} calling in connection with your ${hair ? "hair transplant" : "family law"} consultation. How are you?`,
+    "Good, thanks. I just wanted to make sure you received your booking pass.",
+    `${reminder} Keep in mind you need to present it, otherwise you’ll have to pay ${fee}.`,
+    who ? `I can see you’re booked in with our top senior ${who}, so you’re definitely in good hands.`
+      : `I can see you’re booked in with ${r.place}, so you’re definitely in good hands.`,
+    `Thanks, we look forward to seeing you on ${dayWords(r.date)} at ${timeWords(r.time)}.`,
+  ];
 }
 
 export type AnswerId = "confirmed" | "move" | "cancel" | "callback" | "no_answer" | "declined" | "again";

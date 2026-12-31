@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import type { DeskRow } from "./desk.server";
 import { answers, brief, callbackChoices, callTime, script, yesWords } from "./flow";
+import { callFacts } from "./actions.server";
 import { groupRows, nextUp } from "@/components/attendance/CallsTab";
 
 const row = (o: Partial<DeskRow> = {}) => ({
@@ -21,9 +22,27 @@ test("each person comes with one task and a plain reason", () => {
   expect(brief(row({ wrongNumber: true, call: because("due", false) })).why).toContain("Nina");
   expect(brief(row({ call: because("waiting", false) })).kind).toBe("idle");
 });
-test("the script is word for word and never says what kind of law", () => {
-  expect(script(row(), "Mia Cruz")).toEqual(["Hi, is that Sam?", "It's Mia. I'm calling about your hair transplant consultation with Clinic on Wednesday 3 March at 10:00am. Are you still right to come?"]);
-  for (const r of [row({ business: "legal" }), row({ business: "legal", state: "noshow", list: "noshow" }), row({ business: "legal", state: "cancelled", list: "wrote_back" })]) expect(script(r, "Mia").join(" ")).not.toMatch(/hair|family|divorce|undefined/i);
+test("booking pass script personalises each business and keeps sensitive details out of recovery calls", () => {
+  const hair = script(row(), "Mia Cruz", { depositPaid: true, provider: "doctor" }).join(" ");
+  expect(hair).toContain("Hi Sam, it’s Mia calling in connection with your hair transplant consultation. How are you?");
+  for (const phrase of ["booking pass", "$75 deposit", "pay $395", "top senior doctor", "Wednesday 3 March at 10:00am"]) expect(hair).toContain(phrase);
+  expect(hair).not.toContain("$695");
+  const law = script(row({ business: "legal" }), "Mia Cruz", { depositPaid: true, provider: "lawyer" }).join(" ");
+  for (const phrase of ["family law consultation", "$75 deposit", "pay $695", "top senior lawyer"]) expect(law).toContain(phrase);
+  expect(law).not.toContain("$395");
+  expect(script(row(), "Mia").join(" ")).not.toMatch(/\$75|senior doctor|undefined/);
+  for (const r of [row({ business: "legal", state: "noshow", list: "noshow" }), row({ business: "legal", state: "cancelled", list: "wrote_back" })])
+    expect(script(r, "Mia").join(" ")).not.toMatch(/family|divorce|hair|undefined|booking pass|\$/i);
+});
+test("only a recorded and unrefunded $75 payment is described as paid", () => {
+  const paid = { deposit_amount: 75, square_payment_id: "example", doctor_name: "Dr Example" };
+  expect(callFacts("hair", paid, {})).toEqual({ depositPaid: true, provider: "doctor" });
+  for (const change of [{ square_payment_id: null }, { refund_processed_at: "2027-03-02" }, { deposit_amount: 25 }, { refund_status: "pending" }])
+    expect(callFacts("hair", { ...paid, ...change }, {}).depositPaid).toBe(false);
+  const lead = { deposit_amount: 75, deposit_paid_at: "2027-03-02" };
+  expect(callFacts("legal", { lawyer_id: "1" }, lead)).toEqual({ depositPaid: true, provider: "lawyer" });
+  expect(callFacts("legal", { rebooked_from: "old" }, lead).depositPaid).toBe(false);
+  expect(callFacts("legal", {}, {})).toEqual({ depositPaid: false, provider: null });
 });
 test("only answers that fit are offered", () => {
   expect(answers(row()).map((a) => a.id)).toEqual(["confirmed", "move", "cancel", "callback", "no_answer"]);

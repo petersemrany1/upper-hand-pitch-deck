@@ -10,6 +10,7 @@ import { ensureSmsConversation, getUserSmsSender } from "@/utils/sms-sender.serv
 import { sendSms } from "../../../supabase/functions/send-appointment-reminders/twilio";
 import { auMobile, db, phoneKey, type Actor, type Context } from "./desk.server";
 import { addDay, dayIn, listOpens, type Biz } from "./model";
+import type { CallFacts } from "./flow";
 import { isReview, REVIEW_CLEAR, REVIEW_GREEN } from "./readiness";
 import { cancelMessages, rebookEmail } from "./messages";
 
@@ -303,7 +304,24 @@ export async function cancelVisit(context: Context, actor: Actor, input: { busin
 export type Item = { id: string; at: string; type: "text" | "call" | "ruby" | "note"; out: boolean; title: string; body: string | null;
   /** Which call log holds the audio, or a direct link for Ruby's calls. */
   recording: string | null; seconds: number | null };
+// Only send the script the facts it needs, never payment identifiers.
+export function callFacts(business: Biz, booking: Row, lead: Row): CallFacts {
+  const hair = business === "hair";
+  const paid = hair
+    ? Number(booking.deposit_amount) === 75 && !!(booking.square_payment_id || booking.stripe_payment_intent_id)
+    : !booking.rebooked_from && Number(lead.deposit_amount) === 75 && !!lead.deposit_paid_at;
+  const provider = booking.doctor_name?.trim();
+  return {
+    depositPaid: paid && !booking.refund_processed_at && !booking.square_refund_id && !booking.stripe_refund_id
+      && (!booking.refund_status || booking.refund_status === "none"),
+    provider: hair
+      ? !provider ? null : /^(?:dr\.?\s|doctor\s)|\b(?:doctor|surgeon)\b/i.test(provider) ? "doctor" : "consultant"
+      : booking.lawyer_id ? "lawyer" : null,
+  };
+}
+
 export type Client = {
+  callFacts: CallFacts;
   business: Biz; id: string; name: string; phone: string | null; email: string | null; date: string; time: string; status: "open" | "showed" | "noshow" | "cancelled" | "other"; refunded: boolean;
   place: { name: string; phone: string | null; address: string | null; who: string | null; zoom: boolean };
   rep: string | null; notes: { label: string; text: string }[]; noTexts: boolean; items: Item[];
@@ -358,6 +376,7 @@ export async function loadClient(business: Biz, id: string): Promise<Client> {
     { label: hair ? "What the clinic was told" : "What the firm was told", text: b.row.intel_notes },
   ].filter((n): n is { label: string; text: string } => typeof n.text === "string" && !!n.text.trim());
   return {
+    callFacts: callFacts(business, b.row, l),
     business, id, name: b.name, phone, email: b.row.patient_email ?? b.row.client_email ?? l.email ?? null, date: b.date, time: b.time,
     status: b.active ? "open" : b.outcome === "noshow" || (b.status === "no_show" && !b.outcome) ? "noshow" : b.status === "cancelled" ? "cancelled" : ["show", "proceeded", "signed"].includes(b.outcome ?? "") ? "showed" : "other",
     refunded: !!b.row.refund_processed_at,

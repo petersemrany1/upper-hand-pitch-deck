@@ -315,3 +315,7 @@
 }
 @media (max-width: 400px) { .at-top .at-tabs button { padding: 0 10px; } }
 .at-urgent-count { display: inline-block; border-radius: 20px; padding: 1px 6px; color: white; background: var(--bad); font-size: 12px; margin-left: 5px; }
+.at-script { margin-top: 14px; }
+.at-script summary { color: var(--go-dark); cursor: pointer; font-weight: 650; padding: 7px 0; }
+.at-say { gap: 14px; margin-top: 10px; font-size: 17px; }
+.at-say small { font-size: 13px; color: #455c51; border-bottom: 1px solid #c8dfd1; padding-bottom: 10px; }

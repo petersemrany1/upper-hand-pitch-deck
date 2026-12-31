@@ -85,6 +85,13 @@ export function Person({ row, desk, device, onNext, onChanged }: { row: DeskRow;
   const ready = device.status === "ready";
   const status = cantCall ?? (ready || live ? null : device.status === "ringing-incoming" ? "Someone is ringing you. Answer at the top." : <>Getting your phone ready. <button type="button" className="at-link" onClick={() => device.retry()}>Try again</button></>);
   const unmarked = b.kind === "unmarked";
+  const upcoming = row.state === "upcoming";
+  const current = c?.status === "open" && c.date === row.date && c.time === row.time;
+  const guide = <div className="at-say">
+    {upcoming && <small>Confirm who answered before naming the consultation. Only use the senior title if verified.</small>}
+    {upcoming && c && !current ? <p>The booking changed. Refresh before confirming the details.</p>
+      : script(row, desk.me.name, current ? c.callFacts : undefined).map(line => <p key={line}>{line}</p>)}
+  </div>;
 
   return (
     <div className="at-two">
@@ -96,9 +103,10 @@ export function Person({ row, desk, device, onNext, onChanged }: { row: DeskRow;
           <h2>{row.name}</h2><BizChip business={row.business} />
           <p>{whenWords(row, desk.today)}, {row.place}</p>
         </header>
-        {live ? <div className="at-say"><h3>Say this</h3>{script(row, desk.me.name).map((line) => <p key={line}>{line}</p>)}</div> : <>
+        {live ? guide : <>
           <p className="at-why">{b.kind !== "call" && <b>{b.title}{/[?!.]$/.test(b.title) ? "" : "."} </b>}{b.why}</p>
           {b.quote && <blockquote className="at-bubble">{b.quote}</blockquote>}
+          {upcoming && <details className="at-script"><summary>Call script</summary>{guide}</details>}
           {unmarked
             ? <button type="button" className="at-big go" disabled={!c?.place.phone || !!cantCall || !ready || onCall(device)} onClick={() => void run(() => device.call(c!.place.phone!, {}))}><Phone size={19} /> Call the {side}</button>
             : <button type="button" className="at-big go" disabled={busy || row.wrongNumber || !row.phone || !!cantCall || !ready} onClick={() => void call()}><Phone size={19} /> Call {f}</button>}
