@@ -1,12 +1,22 @@
-import { useState, useRef } from "react";
+import { useCallback, useEffect, useState, useRef } from "react";
 import { createPortal } from "react-dom";
 import { useServerFn } from "@tanstack/react-start";
 import { hairPassFn } from "@/lib/booking-pass/hair.functions";
 import { legalPassFn } from "@/legal/lib/booking.functions";
 import type { PassResponse } from "@/lib/booking-pass/request";
 
-type Props = { service: "hair" | "legal"; leadId: string };
-export function BookingPassButton({ service, leadId }: Props) {
+type Props = {
+  service: "hair" | "legal";
+  leadId: string;
+  autoOpen?: boolean;
+  onAutoOpened?: () => void;
+};
+export function BookingPassButton({
+  service,
+  leadId,
+  autoOpen = false,
+  onAutoOpened,
+}: Props) {
   const hair = useServerFn(hairPassFn);
   const legal = useServerFn(legalPassFn);
   const call = service === "hair" ? hair : legal;
@@ -24,7 +34,8 @@ export function BookingPassButton({ service, leadId }: Props) {
     setView(null);
     setLoaded(false);
   }
-  async function open() {
+  const open = useCallback(async () => {
+    if (modal.current?.open || lock.current) return;
     const id = ++generation.current;
     setView(null);
     setLoaded(false);
@@ -42,7 +53,20 @@ export function BookingPassButton({ service, leadId }: Props) {
             "Unable to load this booking. Check your access and reopen it.",
         });
     }
-  }
+  }, [call, leadId]);
+  // Only the confirmation submit handler can request a popup. Opening an existing
+  // booking or refetching its status must never send or restart the review.
+  const opened = useRef(false);
+  useEffect(() => {
+    if (!autoOpen) {
+      opened.current = false;
+      return;
+    }
+    if (opened.current || !modal.current) return;
+    opened.current = true;
+    void open();
+    onAutoOpened?.();
+  }, [autoOpen, open, onAutoOpened]);
   async function send() {
     if (
       lock.current ||
@@ -103,6 +127,11 @@ export function BookingPassButton({ service, leadId }: Props) {
               )}
               {view?.state === "review" && (
                 <>
+                  {view.draft.sandbox && (
+                    <p className="text-xs font-semibold text-amber-800">
+                      Test booking · Sending will text the test mobile.
+                    </p>
+                  )}
                   <p className="text-sm">
                     To{" "}
                     <strong className="tabular-nums">{view.draft.phone}</strong>

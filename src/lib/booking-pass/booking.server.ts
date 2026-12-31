@@ -37,6 +37,7 @@ export type Booking = {
   provider: string;
   zone: string;
   paidAt: string;
+  sandbox?: true;
 };
 export const fingerprint = (booking: Booking) =>
   digest(JSON.stringify(booking));
@@ -78,25 +79,37 @@ export function validated(
     revision: string;
     zone: string | null;
     payment: string | null;
+    sandbox?: boolean;
   },
   now = new Date(),
 ): Booking {
   const { service, siteId, provider, address, zone, revision, payment } =
     snapshot;
   const paidAt = lead.deposit_paid_at;
+  if (a.refund_status || a.refund_processed_at || a.stripe_refund_id) {
+    throw Error(
+      "This appointment has a refund record. Check the payment before sending a pass.",
+    );
+  }
   if (
     !paidAt ||
     !(Date.parse(paidAt) <= now.valueOf()) ||
-    !(Number(lead.deposit_amount) > 0) ||
-    !payment?.trim() ||
-    /(^|_)(test|sim|fake|sandbox)(_|$)/i.test(payment) ||
-    lead.stripe_checkout_session_id?.startsWith("cs_test_") ||
-    a.refund_status ||
-    a.refund_processed_at ||
-    a.stripe_refund_id
+    !(Number(lead.deposit_amount) > 0)
   ) {
     throw Error(
-      "A confirmed, unrefunded deposit is required for this pass. Check the payment record.",
+      "No paid deposit is recorded for this booking. Confirm the payment first.",
+    );
+  }
+  if (snapshot.sandbox) {
+    if (Number(lead.deposit_amount) !== 75)
+      throw Error("Check the test deposit amount.");
+  } else if (
+    !payment?.trim() ||
+    /(^|_)(test|sim|fake|sandbox)(_|$)/i.test(payment) ||
+    lead.stripe_checkout_session_id?.startsWith("cs_test_")
+  ) {
+    throw Error(
+      "Payment marked paid, but the transaction could not be verified. Check the payment record.",
     );
   }
   const date = a.appointment_date;
@@ -156,7 +169,40 @@ export function validated(
     provider,
     zone,
     paidAt,
+    ...(snapshot.sandbox ? { sandbox: true as const } : {}),
   };
+}
+
+// Test deposits are restricted to a server-approved record AND its original mobile.
+// Never infer test access from a name, a browser flag or a "paid" status.
+async function approvedSandbox(
+  db: SupabaseClient<Database>,
+  service: Service,
+  lead: Lead,
+) {
+  const phone = normalizeSmsPhone(lead.phone);
+  if (!phone || !lead.deposit_paid_at || Number(lead.deposit_amount) !== 75)
+    return false;
+  const simulatedHair =
+    service === "hair" &&
+    /^pi_test_sim_\d+$/.test(lead.stripe_payment_intent_id ?? "") &&
+    /^cs_test_sim_\d+$/.test(lead.stripe_checkout_session_id ?? "");
+  const forcedLegal =
+    service === "legal" &&
+    !lead.stripe_payment_intent_id &&
+    !lead.stripe_checkout_session_id;
+  if (!simulatedHair && !forcedLegal) return false;
+  const { data, error } = await (db as SupabaseClient)
+    .from("booking_pass_test_recipients")
+    .select("phone_hash")
+    .eq("service", service)
+    .eq("lead_id", lead.id)
+    .maybeSingle();
+  if (error || !data || data.phone_hash !== digest(phone))
+    throw Error(
+      "Test payments are limited to approved test records and mobiles. Check the payment or test account.",
+    );
+  return true;
 }
 
 // Only called after the normal sales authorisation, or for a time-limited, server-issued media token.
@@ -244,24 +290,25 @@ export async function readBooking(
       revision: r.confirmation_revision,
       zone: settings.data?.timezone ?? timezoneForState(c.state),
       payment: l.square_payment_id ?? l.stripe_payment_intent_id,
+      sandbox: await approvedSandbox(db, service, l),
     });
   }
-  const [lead, appt] = await Promise.all([
-    db
-      .from("legal_client_leads")
-      .select(`${leadFields},firm_id,lawyer_id`)
-      .eq("id", leadId)
-      .single(),
-    db
-      .from("legal_firm_appointments")
-      .select(
-        `${common},client_phone,client_name,firm_id,lawyer_id,consult_mode,status,conflict_status,location_id,location_name,location_address,rebooked_from`,
-      )
-      .eq("lead_id", leadId)
-      .eq("status", "booked")
-      .is("outcome", null)
-      .single(),
-  ]);
+  const lead = await db
+    .from("legal_client_leads")
+    .select(`${leadFields},firm_id,lawyer_id`)
+    .eq("id", leadId)
+    .single();
+  if (!lead.data?.booking_date) throw Error(changed);
+  const appt = await db
+    .from("legal_firm_appointments")
+    .select(
+      `${common},client_phone,client_name,firm_id,lawyer_id,consult_mode,status,conflict_status,location_id,location_name,location_address,rebooked_from`,
+    )
+    .eq("lead_id", leadId)
+    .eq("appointment_date", lead.data.booking_date)
+    .eq("status", "booked")
+    .is("outcome", null)
+    .single();
   const l = lead.data,
     a = appt.data;
   if (
@@ -346,5 +393,6 @@ export async function readBooking(
     revision: status.data.booking_version,
     zone: settings.data?.timezone ?? timezoneForState(f.state),
     payment: l.stripe_payment_intent_id,
+    sandbox: await approvedSandbox(db, service, l),
   });
 }

@@ -14,6 +14,23 @@ try {
   );
   await db.exec(migration);
   await db.exec(migration);
+  const sandbox = readFileSync(
+    "supabase/migrations/20261231120000_pass_sandbox.sql",
+    "utf8",
+  );
+  await db.exec(sandbox);
+  await db.exec(sandbox);
+  await db.exec(
+    "set role service_role;select phone_hash from public.booking_pass_test_recipients",
+  );
+  await assert.rejects(
+    () =>
+      db.query(
+        "insert into public.booking_pass_test_recipients values ('hair',gen_random_uuid(),repeat('0',64))",
+      ),
+    { code: "42501" },
+  );
+  await db.exec("reset role");
   const query = `insert into public.booking_pass_dispatches
    (service,appointment_id,lead_id,revision,snapshot_hash) values
    ($1,'00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000002','00000000-0000-4000-8000-000000000003',$2)
@@ -46,6 +63,10 @@ try {
   );
   for (const role of ["anon", "authenticated"]) {
     await db.exec("reset role;set role " + role);
+    await assert.rejects(
+      () => db.query("select * from public.booking_pass_test_recipients"),
+      { code: "42501" },
+    );
     await assert.rejects(
       () => db.query("select * from public.booking_pass_dispatches"),
       { code: "42501" },

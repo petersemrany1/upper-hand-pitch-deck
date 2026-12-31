@@ -200,6 +200,7 @@ function SalesCallWorkspace() {
   const [booking, setBooking] = useState(false);
   const [sendingLink, setSendingLink] = useState(false);
   const [depositLinkLeadId, setDepositLinkLeadId] = useState<string | null>(null);
+  const [passAfterText, setPassAfterText] = useState<string | null>(null);
   const [smsDialogOpen, setSmsDialogOpen] = useState(false);
   const [smsPreview, setSmsPreview] = useState<SmsPreview | null>(null);
   const [smsLoading, setSmsLoading] = useState(false);
@@ -506,6 +507,7 @@ function SalesCallWorkspace() {
     setReturningOpen(false);
     setDepositLinkLeadId(null);
     setSmsDialogOpen(false);
+    setPassAfterText(null);
     smsAttempt.current++;
     setSmsPreview(null);
     setHandoverDialogOpen(false);
@@ -945,14 +947,19 @@ function SalesCallWorkspace() {
   };
 
   const handleSendConfirmation = (body: string) => {
-    if (!lead) return;
+    if (!lead || sendingConfirmation) return;
+    const attempt = smsAttempt.current;
     setSendingConfirmation(true);
     void confirmationSendFn({ data: { leadId: lead.id, body, bookingKey: smsPreview?.bookingKey } })
       .then((result) => {
         if (!result.ok) toast.error(result.error ?? "Could not send the confirmation");
         else if (result.skipped) toast.info("Confirmation was already sent for this appointment");
         else toast.success("Confirmation texted to the client");
-        if (result.ok) setSmsDialogOpen(false);
+        if (result.ok && attempt === smsAttempt.current) {
+          setSmsDialogOpen(false);
+          queryClient.setQueryData(["confirmation-sms", lead.id], { sent: true });
+          if (!result.skipped && consultMode === "in_person") setPassAfterText(lead.id);
+        }
         void queryClient.invalidateQueries({ queryKey: ["confirmation-sms", lead.id] });
       })
       .catch((e: unknown) => toast.error((e as Error).message))
@@ -1071,6 +1078,7 @@ function SalesCallWorkspace() {
         setDepositLinkLeadId(null);
         queryClient.removeQueries({ queryKey: ["square-deposit-check", lead.id] });
         depositSeen.current = null;
+        setPassAfterText(null);
         toast.success("Payment, confirmation text and handover reset");
         refreshLead();
         queryClient.setQueryData(["confirmation-sms", lead.id], { sent: false });
@@ -1182,6 +1190,8 @@ function SalesCallWorkspace() {
         packBalances: balancesQuery.data ?? {},
         confirmationSent: Boolean(confirmationQuery.data?.sent),
         allowBookingPass: true,
+        openPassAfterText: passAfterText === lead.id,
+        onPassOpened: () => setPassAfterText(null),
         sendingConfirmation,
         onSendConfirmation: openSmsDialog,
         handoverReady: Boolean(handoverQuery.data?.ready),

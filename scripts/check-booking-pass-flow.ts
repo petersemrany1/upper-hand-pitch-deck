@@ -111,6 +111,13 @@ globalThis.fetch = async (input, init) => {
   }
   if (t.endsWith("_sms_opt_outs"))
     return Response.json(optOut ? [{ phone: to }] : []);
+  if (t === "booking_pass_test_recipients") {
+    assert.equal(url.searchParams.get("lead_id"), "eq.fixture");
+    assert(
+      ["eq.hair", "eq.legal"].includes(url.searchParams.get("service") ?? ""),
+    );
+    return Response.json(rows[t] ? [rows[t]] : []);
+  }
   if (t === "booking_pass_dispatches") {
     if (init?.method === "POST")
       dispatch = { ...JSON.parse(String(init.body)), serial_no: 4023 };
@@ -131,6 +138,11 @@ globalThis.fetch = async (input, init) => {
     }
     return Response.json(rows[t] ? [rows[t]] : []);
   }
+  if (t === "legal_firm_appointments" && url.searchParams.has("outcome"))
+    assert.equal(
+      url.searchParams.get("appointment_date"),
+      "eq." + lead.booking_date,
+    );
   if (!rows[t]) throw Error("Unknown fixture " + t);
   const obj = rows[t];
   const single = new Headers(init?.headers)
@@ -259,3 +271,66 @@ assert.equal(copied, 1);
 console.log(
   "Passed both separate confirmation, preview, recipient, opt-out, office, support copy, duplicate send, exact photo and inbox checks.",
 );
+
+const { digest } = await import("../src/lib/booking-pass/booking.server");
+for (const service of ["hair", "legal"] as const) {
+  dispatch = undefined;
+  const before = requests.length;
+  if (service === "hair") {
+    Object.assign(rows.meta_leads as object, {
+      square_payment_id: "old-square",
+      stripe_payment_intent_id: "pi_test_sim_123",
+      stripe_checkout_session_id: "cs_test_sim_123",
+    });
+    Object.assign(rows.clinic_appointments as object, {
+      square_payment_id: "old-square",
+      stripe_payment_intent_id: null,
+    });
+  } else
+    Object.assign(rows.legal_client_leads as object, {
+      stripe_payment_intent_id: null,
+      stripe_checkout_session_id: null,
+    });
+  const act = (admin: boolean, proof?: string) =>
+    passAction(
+      service,
+      "rep",
+      proof
+        ? { action: "send", leadId: "fixture", proof }
+        : { action: "review", leadId: "fixture" },
+      portal,
+      admin,
+    );
+  delete rows.booking_pass_test_recipients;
+  assert.equal((await act(true)).state, "error");
+  rows.booking_pass_test_recipients = { phone_hash: digest("different") };
+  assert.equal((await act(true)).state, "error");
+  rows.booking_pass_test_recipients = { phone_hash: digest(to) };
+  assert.equal((await act(false)).state, "error");
+  const preview = await act(true);
+  assert(
+    preview.state === "review" && preview.draft.sandbox,
+    JSON.stringify(preview).slice(0, 120),
+  );
+  assert.equal((await act(false, preview.draft.proof)).state, "error");
+  assert.equal(requests.length, before);
+  assert.equal((await act(true, preview.draft.proof)).state, "sent");
+  const url = requests.at(-1)!.get("MediaUrl")!;
+  const photo = await serveMedia(new Request(url), portal);
+  assert.equal(
+    Buffer.from(await photo.arrayBuffer()).toString("base64"),
+    preview.draft.image.split(",")[1],
+  );
+  assert.equal((await act(true, preview.draft.proof)).state, "error");
+  const appointment = rows[
+    service === "hair" ? "clinic_appointments" : "legal_firm_appointments"
+  ] as Record<string, unknown>;
+  appointment.refund_status = "refund_pending";
+  assert.equal((await act(true)).state, "error");
+  assert.equal((await serveMedia(new Request(url), portal)).status, 404);
+  assert.equal(requests.length, before + 1);
+  console.log(
+    service,
+    "approved test payment passed. Wrong phone, missing approval, non-admin, double send and refunds blocked.",
+  );
+}

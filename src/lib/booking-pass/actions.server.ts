@@ -121,20 +121,26 @@ export async function passAction(
   actor: string,
   data: PassAction,
   hairAuth?: SupabaseClient<Database>,
+  admin = false,
 ): Promise<PassResponse> {
   const hair = service === "hair",
     leadId = data.leadId;
+  const checkedConfirmation = (booking: Booking) => {
+    if (booking.sandbox && !admin)
+      throw Error("Only an administrator can review or send a test pass.");
+    return confirmation(booking);
+  };
   const input = {
     service,
     actor,
     leadId,
-    confirmation: async (b: Booking) => (await confirmation(b)).sid,
+    confirmation: async (b: Booking) => (await checkedConfirmation(b)).sid,
   };
   try {
     if (data.action === "review")
       return { state: "review", draft: await reviewPass(db, input) };
     const booking = await readBooking(db, service, leadId);
-    const receipt = await confirmation(booking);
+    const receipt = await checkedConfirmation(booking);
     const from =
       hair && hairAuth
         ? await getUserSmsSender(hairAuth, receipt.from, true)
@@ -160,7 +166,7 @@ export async function passAction(
       callback,
       proof: data.proof,
       confirmation: async (b) => {
-        const checked = await confirmation(b);
+        const checked = await checkedConfirmation(b);
         if (checked.sid !== receipt.sid || b.phone !== booking.phone)
           throw Error(missing);
         return checked.sid;
@@ -184,23 +190,19 @@ export async function passAction(
         body: instruction,
       };
       const logged = hair
-        ? await db
-            .from("sms_messages")
-            .insert({
-              ...log,
-              to_number: to,
-              twilio_message_sid: result.sid,
-              status: "queued",
-              sent_at: new Date().toISOString(),
-              media_urls: [],
-            })
-        : await db
-            .from("legal_sms_messages")
-            .insert({
-              ...log,
-              twilio_sid: result.sid,
-              delivery_status: "queued",
-            });
+        ? await db.from("sms_messages").insert({
+            ...log,
+            to_number: to,
+            twilio_message_sid: result.sid,
+            status: "queued",
+            sent_at: new Date().toISOString(),
+            media_urls: [],
+          })
+        : await db.from("legal_sms_messages").insert({
+            ...log,
+            twilio_sid: result.sid,
+            delivery_status: "queued",
+          });
       if (logged.error) throw Error();
       return { state: "sent" };
     } catch {

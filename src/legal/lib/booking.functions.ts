@@ -18,10 +18,10 @@ type BookingPayload = {
 async function assertLeadAccess(
   supabase: { rpc: (fn: string, args?: Record<string, unknown>) => Promise<{ data: unknown }> },
   leadId: string,
-): Promise<void> {
+): Promise<boolean> {
   const { supabaseAdmin } = await import("@/legal/integrations/supabase/client.server");
   const { data: isAdmin } = await supabase.rpc("is_admin_user");
-  if (isAdmin === true) return;
+  if (isAdmin === true) return true;
   const { data: repId } = await supabase.rpc("current_sales_rep_id");
   const { data: lead } = await supabaseAdmin
     .from("client_leads")
@@ -29,6 +29,7 @@ async function assertLeadAccess(
     .eq("id", leadId)
     .maybeSingle();
   if (!repId || !lead || lead.rep_id !== repId) throw new Error("You cannot act on this lead");
+  return false;
 }
 
 export const confirmBookingFn = createServerFn({ method: "POST" })
@@ -225,7 +226,7 @@ export const legalPassFn = createServerFn({ method: "POST" })
   .middleware([requireSalesAccess])
   .inputValidator(passRequest)
   .handler(async ({ context, data }) => {
-    await assertLeadAccess(context.supabase as never, data.leadId);
+    const admin = await assertLeadAccess(context.supabase as never, data.leadId);
     const { passAction } = await import("@/lib/booking-pass/actions.server");
-    return passAction("legal", context.userId, data);
+    return passAction("legal", context.userId, data, undefined, admin);
   });

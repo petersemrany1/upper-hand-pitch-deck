@@ -102,6 +102,7 @@ export type Review = {
   body: string;
   proof: string;
   sent: boolean;
+  sandbox: boolean;
 };
 type Result = {
   ok: boolean;
@@ -145,6 +146,10 @@ function sign(
   );
 }
 
+// A new simulated payment after resetting a sandbox session starts a separate rehearsal.
+const revisionFor = (b: Booking) =>
+  b.sandbox ? b.revision + ":test:" + digest(b.paidAt) : b.revision;
+
 type Reservation = Pick<
   Dispatch,
   | "serial_no"
@@ -160,7 +165,7 @@ async function find(db: Db, b: Booking): Promise<Reservation | null> {
     .select("serial_no,lead_id,media_hash,message_sid,snapshot_hash,image_hash")
     .eq("service", b.service)
     .eq("appointment_id", b.id)
-    .eq("revision", b.revision)
+    .eq("revision", revisionFor(b))
     .maybeSingle();
   if (error || (data && data.lead_id !== b.leadId)) throw Error(unavailable);
   return data;
@@ -177,7 +182,7 @@ export async function reviewPass(db: Db, input: Context): Promise<Review> {
       service: b.service,
       lead_id: b.leadId,
       appointment_id: b.id,
-      revision: b.revision,
+      revision: revisionFor(b),
       snapshot_hash: stamp,
     });
     if (error && error.code !== "23505") throw Error(unavailable);
@@ -202,6 +207,7 @@ export async function reviewPass(db: Db, input: Context): Promise<Review> {
       ? ""
       : sign(input.actor, stamp, number, hash, receipt, Date.now() + 600000),
     sent: !!row.message_sid,
+    sandbox: !!b.sandbox,
   };
 }
 
@@ -381,7 +387,7 @@ export async function serveMedia(request: Request, db: Db, now = Date.now()) {
     const booking: Booking = await readBooking(db, row.service, row.lead_id);
     if (
       row.appointment_id !== booking.id ||
-      row.revision !== booking.revision ||
+      row.revision !== revisionFor(booking) ||
       row.snapshot_hash !== fingerprint(booking)
     )
       return missing();

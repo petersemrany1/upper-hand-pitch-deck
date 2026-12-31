@@ -3810,9 +3810,8 @@ function BookingStep({ lead, discoveryNotes, onBooked, onDepositPaid, onBookedSa
   const [confirmationSent, setConfirmationSent] = useState(false);
   const [loadingConfirmation, setLoadingConfirmation] = useState(false);
   const [patientSmsDraft, setPatientSmsDraft] = useState<{ body: string; phone: string; leadId: string } | null>(null);
-  const [patientSmsCountdown, setPatientSmsCountdown] = useState<number | null>(null);
-  const [patientSmsSentPopup, setPatientSmsSentPopup] = useState<{ phone: string } | null>(null);
-  const [patientSmsSentPopupDismissed, setPatientSmsSentPopupDismissed] = useState(false);
+  const [reviewPassNow, setReviewPassNow] = useState(false);
+  const confirmationLock = useRef(false);
   const [patientSmsSending, setPatientSmsSending] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
   const [previewIntel, setPreviewIntel] = useState("");
@@ -3909,32 +3908,9 @@ function BookingStep({ lead, discoveryNotes, onBooked, onDepositPaid, onBookedSa
     };
   }, [lead.id]);
 
-  // --- Auto patient-confirmation SMS with 10-second cancel window ---------
-  // Trigger: deposit_paid_at is set AND we have a booking (date + time).
-  // Fires exactly once per lead per browser session. Idempotency across page
-  // refresh is enforced by (a) checking sms_messages on mount for a prior
-  // confirmation and (b) checking again just before opening the modal.
+  // Show a draft once for the current paid booking. Older test runs keep their
+  // inbox history and must not count as a new confirmation.
   const autoConfirmTriggeredRef = useRef(false);
-
-  // On mount, check if a confirmation SMS was already sent for this lead so
-  // we don't fire a second one after a page refresh.
-  useEffect(() => {
-    autoConfirmTriggeredRef.current = false;
-    void (async () => {
-      const { data: prior } = await supabase
-        .from("sms_messages")
-        .select("id")
-        .eq("lead_id", lead.id)
-        .eq("direction", "outbound")
-        .ilike("body", "%consultation is confirmed for%")
-        .limit(1);
-      if (prior && prior.length > 0) {
-        setConfirmationSent(true);
-        setPatientSmsSentPopupDismissed(true); // don't re-show success modal on remount
-        autoConfirmTriggeredRef.current = true;
-      }
-    })();
-  }, [lead.id]);
 
   const activeDraftLead = useRef(lead.id);
   useEffect(() => {
@@ -3942,12 +3918,11 @@ function BookingStep({ lead, discoveryNotes, onBooked, onDepositPaid, onBookedSa
     return () => { activeDraftLead.current = ""; };
   }, [lead.id]);
 
-  const loadConfirmationDraft = useCallback(async (countdown: number | null) => {
+  const loadConfirmationDraft = useCallback(async () => {
     setLoadingConfirmation(true);
     try {
       const draft = await getBookingConfirmationDraft({ data: { leadId: lead.id } });
       if (activeDraftLead.current !== lead.id) return;
-      setPatientSmsCountdown(countdown);
       setPatientSmsDraft({ ...draft, leadId: lead.id });
     } catch (error) {
       if (activeDraftLead.current === lead.id) toast.error(error instanceof Error ? error.message : "Could not load the booking.");
@@ -3957,30 +3932,28 @@ function BookingStep({ lead, discoveryNotes, onBooked, onDepositPaid, onBookedSa
   }, [lead.id]);
 
   const openPatientConfirmationDraft = useCallback(async () => {
-    if (autoConfirmTriggeredRef.current) return;
+    if (autoConfirmTriggeredRef.current || !paymentReceivedAt) return;
     autoConfirmTriggeredRef.current = true;
-    const { data: prior } = await supabase
+    const { data: prior, error } = await supabase
       .from("sms_messages")
       .select("id")
       .eq("lead_id", lead.id)
       .eq("direction", "outbound")
+      .gte("sent_at", paymentReceivedAt)
       .ilike("body", "%consultation is confirmed for%")
       .limit(1);
     if (activeDraftLead.current !== lead.id) return;
-    if (prior && prior.length > 0) {
-      setConfirmationSent(true);
-      setPatientSmsSentPopupDismissed(true); // already sent previously; skip success modal
-      autoConfirmTriggeredRef.current = true;
+    if (error) {
+      toast.error("Could not check the confirmation history. Check the inbox before sending.");
       return;
     }
+    if (prior?.length) {
+      setConfirmationSent(true);
+      return;
+    }
+    await loadConfirmationDraft();
+  }, [lead.id, paymentReceivedAt, loadConfirmationDraft]);
 
-    await loadConfirmationDraft(10);
-  }, [lead.id, loadConfirmationDraft]);
-
-  // Trigger the countdown modal as soon as deposit is paid AND we have a
-  // booking date/time. Works whether the deposit arrives while the rep is on
-  // this lead's screen, or the rep opens this lead after the deposit was
-  // already paid.
   useEffect(() => {
     if (!paymentReceivedAt || !booked) return;
     if (confirmationSent) return;
@@ -4438,13 +4411,7 @@ function BookingStep({ lead, discoveryNotes, onBooked, onDepositPaid, onBookedSa
       };
 
 
-      // NOTE: patient confirmation SMS is NOT fired here anymore. It is fired
-      // automatically as soon as deposit_paid_at is set (with a 10-second
-      // cancel window). See the auto-confirm effect below. If the rep clicks
-      // Book AFTER the deposit was already paid, that same effect will trigger
-      // the countdown modal because `booked` just flipped true.
-
-
+      // Payment and a saved appointment open the text for manual review.
       bookedThisSession.add(lead.id);
       onBookedSaved?.(lead.id, bookingPatch);
       onBooked();
@@ -4636,12 +4603,12 @@ function BookingStep({ lead, discoveryNotes, onBooked, onDepositPaid, onBookedSa
     }
   };
 
-  // Send the patient confirmation SMS (called by countdown timeout OR Send button)
+  // Both the text and the pass require a deliberate Send click.
   const firePatientSms = useCallback(async () => {
-    if (!patientSmsDraft || patientSmsSending) return;
+    if (!paymentReceivedAt || !patientSmsDraft || patientSmsSending || confirmationLock.current) return;
+    confirmationLock.current = true;
     setPatientSmsSending(true);
     const { body, phone, leadId } = patientSmsDraft;
-    setPatientSmsCountdown(null);
     try {
       const result = await sendBookingConfirmationSms({ data: { leadId, expected: { body, phone } } });
       if (activeDraftLead.current !== leadId) return;
@@ -4653,70 +4620,16 @@ function BookingStep({ lead, discoveryNotes, onBooked, onDepositPaid, onBookedSa
       }
       setPatientSmsDraft(null);
       setConfirmationSent(true);
-      setPatientSmsSentPopup({ phone });
-      setPatientSmsSentPopupDismissed(false);
+      setReviewPassNow(true);
       toast.success("Patient SMS sent ✓");
     } catch {
       setPatientSmsDraft(null);
       toast.error("Could not verify SMS delivery. Check the inbox before retrying.");
     } finally {
+      confirmationLock.current = false;
       setPatientSmsSending(false);
     }
-  }, [patientSmsDraft, patientSmsSending]);
-
-  // 10-second countdown that auto-fires the SMS when modal is open
-  useEffect(() => {
-    if (!patientSmsDraft || patientSmsCountdown === null) return;
-    if (patientSmsCountdown <= 0) {
-      firePatientSms();
-      return;
-    }
-    const t = setTimeout(() => setPatientSmsCountdown(patientSmsCountdown - 1), 1000);
-    return () => clearTimeout(t);
-  }, [patientSmsDraft, patientSmsCountdown, firePatientSms]);
-
-  const patientSmsSentPopupNode = confirmationSent && !patientSmsSentPopupDismissed ? (
-    <div
-      style={{
-        position: "fixed", inset: 0, background: "rgba(17,17,17,0.55)",
-        display: "flex", alignItems: "center", justifyContent: "center",
-        zIndex: 10001, padding: 16, backdropFilter: "blur(4px)",
-      }}
-      onClick={() => setPatientSmsSentPopupDismissed(true)}
-    >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        style={{
-          background: "#fff", borderRadius: 14, maxWidth: 400, width: "100%",
-          padding: 28, boxShadow: "0 20px 60px rgba(0,0,0,0.25)", textAlign: "center",
-        }}
-      >
-        <div style={{
-          width: 56, height: 56, borderRadius: "50%", background: "#10b981",
-          color: "#fff", fontSize: 28, fontWeight: 700,
-          display: "flex", alignItems: "center", justifyContent: "center",
-          margin: "0 auto 16px",
-        }}>✓</div>
-        <div style={{ fontSize: 18, fontWeight: 600, color: "#111", marginBottom: 6 }}>
-          Patient SMS sent
-        </div>
-        <div style={{ fontSize: 13, color: "#666", marginBottom: 20 }}>
-          Confirmation text sent to {patientSmsSentPopup?.phone ?? lead.phone ?? "the patient"}
-        </div>
-        {paymentReceivedAt && <div style={{ marginBottom: 10 }}><BookingPassButton key={lead.id} service="hair" leadId={lead.id} /></div>}
-        <button
-          onClick={() => setPatientSmsSentPopupDismissed(true)}
-          style={{
-            background: "#111", color: "#fff", border: "none",
-            borderRadius: 8, padding: "10px 24px", fontSize: 13, fontWeight: 600,
-            cursor: "pointer",
-          }}
-        >
-          Got it
-        </button>
-      </div>
-    </div>
-  ) : null;
+  }, [patientSmsDraft, patientSmsSending, paymentReceivedAt]);
 
   const patientSmsDraftPopupNode = patientSmsDraft ? (
     <div
@@ -4733,13 +4646,13 @@ function BookingStep({ lead, discoveryNotes, onBooked, onDepositPaid, onBookedSa
         }}
       >
         <div style={{ fontSize: 11, fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase", color: "#ea580c", marginBottom: 8 }}>
-          {patientSmsCountdown === null ? "Review confirmation" : `Sending in ${patientSmsCountdown}s…`}
+          Review confirmation
         </div>
         <div style={{ fontSize: 18, fontWeight: 600, color: "#111", marginBottom: 4 }}>
           Confirmation text to {patientSmsDraft.phone}
         </div>
         <div style={{ fontSize: 12, color: "#666", marginBottom: 14 }}>
-          {patientSmsCountdown === null ? "Check the appointment details before sending." : "The patient will receive this SMS automatically when the timer hits 0."}
+          Check the appointment details before sending. You’ll review the booking pass next.
         </div>
         <div
           style={{
@@ -4961,8 +4874,8 @@ function BookingStep({ lead, discoveryNotes, onBooked, onDepositPaid, onBookedSa
       setDepositPaid(false);
       setSendingHandover(false);
       setConfirmationSent(false);
-      setPatientSmsSentPopup(null);
-      setPatientSmsSentPopupDismissed(false);
+      setReviewPassNow(false);
+      autoConfirmTriggeredRef.current = false;
       setSendingDeposit(false);
       lastCondensedKeyRef.current = "";
 
@@ -5010,11 +4923,11 @@ function BookingStep({ lead, discoveryNotes, onBooked, onDepositPaid, onBookedSa
             border: `0.5px solid ${confirmationSent ? COLORS.green : COLORS.amber}`,
           }}>
             <span>{confirmationSent ? "✓" : "📱"}</span>
-            <span>{confirmationSent ? "Patient SMS sent" : "Patient SMS queued (5s)"}</span>
+            <span>{confirmationSent ? "Patient SMS sent" : "Confirmation text not sent"}</span>
           </div>
-          {confirmationSent && paymentReceivedAt && patientSmsSentPopupDismissed && (
+          {confirmationSent && paymentReceivedAt && (
             <div style={{ marginTop: 14 }}>
-              <BookingPassButton key={lead.id} service="hair" leadId={lead.id} />
+              <BookingPassButton key={lead.id} service="hair" leadId={lead.id} autoOpen={reviewPassNow} onAutoOpened={() => setReviewPassNow(false)} />
             </div>
           )}
         </div>
@@ -5121,14 +5034,13 @@ function BookingStep({ lead, discoveryNotes, onBooked, onDepositPaid, onBookedSa
             </button>
           )}
 
-          {/* Patient confirmation SMS auto-fires on Book appointment (with 5s Undo).
-              Status is shown as a pill in the confirmation card above. */}
-          {confirmationSent === false && handoverGate.ready && lead.phone && (
+          {/* Reopen the text review if the rep cancelled it. */}
+          {confirmationSent === false && paymentReceivedAt && lead.phone && (
 
             <button
               onClick={() => {
                 if (!lead.phone) return;
-                void loadConfirmationDraft(null);
+                void loadConfirmationDraft();
               }}
               disabled={loadingConfirmation}
               style={{
@@ -5138,7 +5050,7 @@ function BookingStep({ lead, discoveryNotes, onBooked, onDepositPaid, onBookedSa
                 cursor: loadingConfirmation ? "wait" : "pointer",
               }}
             >
-              Resend patient SMS manually
+              Review confirmation text
             </button>
           )}
 
@@ -5373,7 +5285,6 @@ function BookingStep({ lead, discoveryNotes, onBooked, onDepositPaid, onBookedSa
           </div>
         )}
 
-        {patientSmsSentPopupNode}
         {patientSmsDraftPopupNode}
       </div>
     );
@@ -5690,10 +5601,9 @@ function BookingStep({ lead, discoveryNotes, onBooked, onDepositPaid, onBookedSa
         </div>
       </div>
 
-      {/* Patient confirmation SMS — 5s countdown popup */}
+      {/* Confirmation text review */}
       {patientSmsDraftPopupNode}
 
-      {patientSmsSentPopupNode}
     </div>
   );
 }

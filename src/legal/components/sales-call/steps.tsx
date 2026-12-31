@@ -98,6 +98,8 @@ export type StepContext = {
   packBalances: Record<string, number | null>;
   confirmationSent: boolean;
   allowBookingPass?: boolean;
+  openPassAfterText?: boolean;
+  onPassOpened?: () => void;
   sendingConfirmation: boolean;
   onSendConfirmation: () => void;
   handoverReady: boolean;
@@ -1031,7 +1033,7 @@ function StandardBookStep({ ctx }: { ctx: StepContext }) {
           )}
 
           {ctx.allowBookingPass && !scheduleChanged && ctx.confirmationSent && ctx.lead.booking_date && depositPaid && ctx.consultMode === "in_person" && (
-            <BookingPassButton key={[ctx.lead.id, ctx.bookingDate, ctx.bookingTime, locationId].join("-")} service="legal" leadId={ctx.lead.id} />
+            <BookingPassButton key={[ctx.lead.id, ctx.bookingDate, ctx.bookingTime, locationId].join("-")} service="legal" leadId={ctx.lead.id} autoOpen={ctx.openPassAfterText} onAutoOpened={ctx.onPassOpened} />
           )}
           {scheduleChanged ? (
             <div className="space-y-2">
