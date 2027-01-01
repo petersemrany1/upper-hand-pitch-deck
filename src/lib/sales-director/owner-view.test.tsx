@@ -20,7 +20,7 @@ for (const [k, value] of Object.entries(globals))
     writable: true,
     value,
   });
-let id = "other";
+let user = { id: "other" };
 const requests: string[] = [];
 let plays = 0;
 const at = Date.parse("2026-12-21T02:00:00Z");
@@ -55,7 +55,7 @@ const entries = ["Sam B", "Taylor C", "Lee A"].map((name, i) => ({
   signals: callSignals(i === 0 ? "I need to think about it." : "", null, 300),
 }));
 mock.module("@/hooks/useAuth", () => ({
-  useAuth: () => ({ user: { id }, role: "admin", ready: true }),
+  useAuth: () => ({ user, role: "admin", ready: true }),
 }));
 mock.module("@tanstack/react-router", () => ({
   createFileRoute:
@@ -71,6 +71,12 @@ mock.module("@/components/ui/sheet", () => ({
   SheetDescription: "p",
 }));
 mock.module("@/lib/sales-director/director.functions", () => ({
+  managerDates: async () => {
+    throw Error("Unexpected date");
+  },
+  refreshManagerBoard: async () => {
+    throw Error("Unexpected refresh");
+  },
   managerBoard: async () => {
     requests.push("private-manager");
     throw Error("No private snapshot in this test");
@@ -81,9 +87,9 @@ mock.module("@/lib/sales-director/director.functions", () => ({
   directorReport: async ({
     data,
   }: {
-    data: { biz: string; yesterday: boolean; target: string };
+    data: { biz: string; days: number; target: string };
   }) => {
-    requests.push([data.biz, data.yesterday, data.target].join("/"));
+    requests.push([data.biz, data.days, data.target].join("/"));
     return ["Bec", "Nina", "Peter"].map((rep) => ({
       rep,
       queue: rep === "Bec" && data.biz === "hair" ? entries : [],
@@ -147,7 +153,7 @@ afterAll(() => {
     else Reflect.deleteProperty(globalThis, k);
   }
 });
-test("private owner sees manager and existing dashboard together, history starts on yesterday, includes closed calls, filters, and only plays on request", async () => {
+test("owner sees one report, loads individual calls only on demand for the same dates and can play audio", async () => {
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
@@ -166,14 +172,19 @@ test("private owner sees manager and existing dashboard together, history starts
   try {
     await render();
     expect(requests).toHaveLength(0);
-    id = OWNER;
+    user = { id: OWNER };
     await render();
-    expect(host.textContent).toContain("AI Sales Director");
+    expect(host.querySelector("h1")?.textContent).toBe("Sales Manager");
+    expect(requests).toEqual(["private-manager"]);
+    expect(
+      host.querySelectorAll("select[aria-label='Sydney date range']"),
+    ).toHaveLength(1);
+    await click(".sd-reviews-toggle");
     expect(host.textContent).toContain("Sales Manager");
     expect(host.querySelector(".sm-history")).toBeNull();
-    expect(requests).toEqual(["private-manager", "hair/true/paid"]);
+    expect(requests).toEqual(["private-manager", "hair/90/paid"]);
     expect(rows()).toHaveLength(0);
-    expect(host.querySelectorAll(".sd-results button")).toHaveLength(3);
+    expect(host.querySelectorAll(".sd-results, .sd-stats")).toHaveLength(0);
     expect(host.querySelector(".sd-equation")).toBeNull();
     expect(host.querySelector(".sd-message")).toBeNull();
     await click(".sd-note-action");
@@ -214,8 +225,8 @@ test("private owner sees manager and existing dashboard together, history starts
     expect(host.textContent).not.toContain("Sam B");
     expect(requests).toEqual([
       "private-manager",
-      "hair/true/paid",
-      "legal/true/paid",
+      "hair/90/paid",
+      "legal/90/paid",
     ]);
   } finally {
     await act(async () => root.unmount());
@@ -341,7 +352,7 @@ test("script drill-down separates the earlier exchange from the final decision",
   }
 });
 
-test("the owner can change the six-sale scenario, open a specific pause and see a bulleted draft", async () => {
+test("the owner can change the seven-sale scenario, open a specific pause and see a bulleted draft", async () => {
   const { DailyCoach } = await import("../../components/DirectorScript");
   const host = document.createElement("div");
   document.body.append(host);
@@ -425,7 +436,7 @@ test("the owner can change the six-sale scenario, open a specific pause and see 
     );
     expect(host.querySelectorAll(".sd-message li")).toHaveLength(2);
     await show(true);
-    expect(host.textContent).toContain("6 more paid bookings");
+    expect(host.textContent).toContain("7 more paid bookings");
     expect(host.querySelector(".sd-plan .sd-reason")).toBeNull();
     expect(host.querySelector(".sd-equation strong")?.textContent).toBe(
       "3 of 4",
@@ -436,14 +447,14 @@ test("the owner can change the six-sale scenario, open a specific pause and see 
       selector.dispatchEvent(new window.Event("change", { bubbles: true }));
     });
     expect(host.querySelector(".sd-equation strong")?.textContent).toBe(
-      "2 of 4",
+      "3 of 4",
     );
     await act(async () => {
       selector.value = "0";
       selector.dispatchEvent(new window.Event("change", { bubbles: true }));
     });
     expect(host.querySelector(".sd-equation")?.textContent).toContain(
-      "2 still short",
+      "3 still short",
     );
   } finally {
     await act(async () => root.unmount());

@@ -52,7 +52,7 @@ export function interpret(card: Card, text: string, at: number): Correction {
   };
 }
 export function working(t: Totals) {
-  const held = t.held + (t.uncertain ? "–" + (t.held + t.uncertain) : "");
+  const held = String(t.held);
   return {
     held,
     conversion: t.held
@@ -171,7 +171,7 @@ export function answerLocal(
   }
   if (/qualification|disqualif|qualif(y|ied)/.test(q)) {
     const flagged = c.alerts.filter((a) =>
-      /booking|disqualification/i.test(a.title),
+      /booking|disqualification|rejected lead/i.test(a.title),
     );
     return flagged.length
       ? flagged.length +
@@ -297,9 +297,9 @@ export function answerLocal(
       math.hold +
       "." +
       (t.uncertain
-        ? " We don’t know exactly when " +
+        ? " Recorded duration was used for " +
           t.uncertain +
-          " screened calls reached a person."
+          " screened calls without a pickup time."
         : "")
     );
   if (/why|evidence|what.*(fix|do|say|change)|how|recommend|focus/.test(q))

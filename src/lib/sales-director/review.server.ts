@@ -50,6 +50,7 @@ export type Filter = {
   days: number;
   target: Target;
   yesterday?: boolean;
+  through?: string;
   day?: string;
 };
 export type Note = {
@@ -292,10 +293,25 @@ async function memory(biz: Business, id: string) {
   );
 }
 export function reportingWindow(
-  filter: Pick<Filter, "yesterday" | "days" | "day">,
+  filter: Pick<Filter, "yesterday" | "days" | "day" | "through">,
   now: Date,
 ) {
   const today = sydneyTodayISO(now);
+  if (filter.through) {
+    const date = filter.through;
+    if (
+      !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
+      date > today ||
+      addDays(date, 0) !== date ||
+      filter.days < 1 ||
+      filter.days > 366
+    )
+      throw Error("Invalid range.");
+    return {
+      from: sydneyMidnight(addDays(date, 1 - filter.days)),
+      end: date === today ? +now : Date.parse(sydneyMidnight(addDays(date, 1))),
+    };
+  }
   if (
     filter.day &&
     (!/^\d{4}-\d{2}-\d{2}$/.test(filter.day) ||
@@ -537,22 +553,23 @@ export async function report(filter: Filter, asOf = new Date()) {
     id,
     rows.flatMap((row) => row.conversations.map((c) => c.id)),
   );
-  const assessments =
-    biz === "hair"
-      ? await (await import("./diagnosis.server"))
-          .readReviews(id, snippets)
-          .catch(() => null)
-      : null;
-  const scripts =
-    biz === "hair"
-      ? await (await import("./scripts.server"))
-          .summaries(
-            id,
-            snippets,
-            new Map(rows.map(({ l }) => [l.id, l.name ?? ""])),
-          )
-          .catch(() => null)
-      : null;
+  const [assessments, scripts] =
+    biz === "hair" && snippets.size
+      ? await Promise.all([
+          import("./diagnosis.server")
+            .then((m) => m.readReviews(id, snippets))
+            .catch(() => null),
+          import("./scripts.server")
+            .then((m) =>
+              m.summaries(
+                id,
+                snippets,
+                new Map(rows.map(({ l }) => [l.id, l.name ?? ""])),
+              ),
+            )
+            .catch(() => null),
+        ])
+      : ([null, null] as const);
   // Only read delivered outgoing messages for the interrupted Hair enquiries.
   // Optional SMS evidence must never hide the call history or delay other businesses.
   const flags = new Map<string, MessageFlag[]>();

@@ -3,12 +3,19 @@ import { useAuth } from "@/hooks/useAuth";
 import { canReview, type Rep } from "@/lib/sales-director/evidence";
 import {
   managerBoard,
+  managerDates,
+  refreshManagerBoard,
   managerAsk,
   directorAudio,
 } from "@/lib/sales-director/director.functions";
 import { SalesManager } from "./SalesManager";
 
-const loadManager = () => managerBoard();
+import type { Span } from "@/lib/sales-manager/period";
+import { sessionReader } from "@/lib/sales-manager/reader";
+const forOwner = sessionReader(
+  () => managerBoard(),
+  () => refreshManagerBoard(),
+);
 // A failed private report must never prevent the existing dashboard loading.
 class ReportBoundary extends Component<
   { children: ReactNode },
@@ -30,17 +37,32 @@ class ReportBoundary extends Component<
   }
 }
 
-export function OwnerSalesManager() {
-  const { ready, user, role } = useAuth();
-  if (!ready || !canReview(user?.id, role)) return null;
+export function OwnerSalesManager({
+  pageTitle = false,
+  reviews,
+}: { pageTitle?: boolean; reviews?: (dates: Span) => ReactNode } = {}) {
+  const { ready, user, role, session } = useAuth();
+  if (!ready || !user || !canReview(user.id, role)) return null;
+  const reader = forOwner(session ?? user);
   return (
     <ReportBoundary>
       <SalesManager
         embedded
-        load={loadManager}
+        pageTitle={pageTitle}
+        recent={reader.peek()}
+        reviews={reviews}
+        dates={(span) => managerDates({ data: span })}
+        load={reader.load}
+        update={reader.update}
         ask={(card, question, asOf) =>
           managerAsk({
-            data: { biz: card.biz, days: card.days, question, asOf },
+            data: {
+              biz: card.biz,
+              days: card.days,
+              span: { from: card.from, through: card.through },
+              question,
+              asOf,
+            },
           })
         }
         audio={async (biz, sound) => {

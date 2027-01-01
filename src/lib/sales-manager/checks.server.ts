@@ -131,7 +131,7 @@ export function checkReport(live: Card) {
       conversion(result) === "50%" &&
       holdRate(result) === "100%" &&
       live.won <= live.held &&
-      live.held + live.uncertain <= live.answers,
+      live.uncertain <= live.held && live.held <= live.answers,
     diagnosis: result.reasons?.some(
       (x) => x.label === "Timing" && x.count === 15,
     ),
@@ -161,7 +161,7 @@ export function checkReport(live: Card) {
     !canReview("another-user", "rep") &&
     !canReview(null, null);
   return [
-    teamName(biz) + " · 90 days",
+    teamName(biz) + " · " + live.days + " days",
     "Live report · " +
       live.paid +
       " paid, " +
@@ -170,7 +170,7 @@ export function checkReport(live: Card) {
       live.held +
       " held, " +
       live.uncertain +
-      " unclear, " +
+      " timed by duration, " +
       live.answers +
       " answers. " +
       (live.coverage?.readable ?? 0) +

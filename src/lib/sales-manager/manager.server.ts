@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { createHash, randomUUID } from "node:crypto";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { addDays, sydneyMidnight } from "../reporting-period";
+import { lengthInDays, validSpan, type Span } from "./period";
 import { sydneyTodayISO } from "../timezone";
 import { clean } from "../sales-director/evidence";
 import type { Line } from "../sales-director/script";
@@ -11,6 +12,7 @@ import { enrich, checkEligibility } from "./process.server";
 import { answerLocal, interpret, namedReps } from "./conversation";
 import {
   teams,
+  refreshAge,
   goal,
   conversion,
   holdRate,
@@ -99,6 +101,7 @@ async function analyse(
   memory: Correction[],
   old: Cache,
   updated: Cache,
+  selected?: number,
 ) {
   const source = unpack(packets, biz, from, asOf);
   const initial = score(biz, source),
@@ -199,7 +202,8 @@ async function analyse(
     skill: r.skill,
     action: r.action as Review["action"],
   }));
-  return buildReport(history, asOf, memory);
+  if (selected) history.reviews = history.reviews.filter((r) => r.at <= asOf);
+  return buildReport(history, asOf, memory, selected);
 }
 async function readMemory(biz: Team) {
   const { data, error } = await feedback()
@@ -225,33 +229,39 @@ function metrics(card: Card) {
     focus: card.priority.key,
   };
 }
-async function calculate(asOf: number, updated: Cache): Promise<Board> {
-  const cache = await report()
-    .select("features")
-    .eq("singleton", true)
-    .single();
+async function calculate(
+  asOf: number,
+  updated: Cache,
+  selected?: number,
+): Promise<Board> {
+  const through = sydneyTodayISO(new Date(asOf));
+  const from = Date.parse(
+    sydneyMidnight(addDays(through, -Math.max(119, (selected ?? 90) + 29))),
+  );
+  const [cache, { data, error }] = await Promise.all([
+    report().select("features").eq("singleton", true).single(),
+    db.rpc("sales_manager_snapshot", { p_from: iso(from), p_until: iso(asOf) }),
+  ]);
   assertion(!cache.error && !!cache.data);
   const old: Cache = cache.data!.features ?? {};
-  const through = sydneyTodayISO(new Date(asOf));
-  const from = Date.parse(sydneyMidnight(addDays(through, -119)));
-  const { data, error } = await db.rpc("sales_manager_snapshot", {
-    p_from: iso(from),
-    p_until: iso(asOf),
-  });
   assertion(!error && Array.isArray(data));
   const reports = {} as Board["reports"];
-  for (const biz of teams) {
-    const memory = await readMemory(biz);
-    reports[biz] = await analyse(
-      data as Packet[],
-      biz,
-      from,
-      asOf,
-      memory.map((m) => m.decision),
-      old,
-      updated,
-    );
-  }
+  await Promise.all(
+    teams.map(async (biz) => {
+      const memory = await readMemory(biz);
+      reports[biz] = await analyse(
+        data as Packet[],
+        biz,
+        from,
+        asOf,
+        memory.map((m) => m.decision),
+        old,
+        updated,
+        selected,
+      );
+    }),
+  );
+  if (selected) return { asOf, reports, version: 3 };
   // Keep the first observation of each complete Sydney week. The next
   // snapshot may have more information about late deposits.
   const complete = reports.hair[7].weeks![0];
@@ -263,7 +273,7 @@ async function calculate(asOf: number, updated: Cache): Promise<Board> {
     { onConflict: "week", ignoreDuplicates: true },
   );
   assertion(!saved.error);
-  return { asOf, reports, version: 2 };
+  return { asOf, reports, version: 3 };
 }
 
 async function state(activate = false) {
@@ -281,10 +291,17 @@ async function state(activate = false) {
   }
   return { board: (data?.report ?? null) as Board | null };
 }
-async function refresh(owner: boolean) {
+async function refresh(owner: boolean, savedFirst = false) {
   const { board } = await state(owner),
     now = Date.now();
-  if (owner && board?.version === 2 && now - board.asOf < 900000) return board;
+  // An owner page can render the latest completed snapshot immediately.
+  // A separate guarded call handles stale snapshots. Scheduled jobs always refresh.
+  if (
+    owner &&
+    board?.version === 3 &&
+    (savedFirst || now - board.asOf < refreshAge)
+  )
+    return board;
   const lease = randomUUID();
   const claim = await report()
     .update({ lease, leased_at: iso(now) })
@@ -294,7 +311,7 @@ async function refresh(owner: boolean) {
     .maybeSingle();
   assertion(!claim.error);
   if (!claim.data) {
-    if (board?.version === 2 && now - board.asOf < 600000) return board;
+    if (board?.version === 3) return board;
     throw Error("Refresh already running");
   }
   try {
@@ -319,7 +336,66 @@ async function refresh(owner: boolean) {
   }
 }
 export async function managerBoard() {
-  return refresh(true);
+  const board = await refresh(true, true);
+  return { ...board, notices: attentionKeys(board) };
+}
+export async function refreshManagerBoard() {
+  const board = await refresh(true);
+  return { ...board, notices: attentionKeys(board) };
+}
+// Calendar requests never replace the current report, its lease or weekly checkpoints.
+// Only authorised requests reach this cache. A new live snapshot invalidates all dates.
+const dated = new Map<string, Promise<Board>>();
+async function forDates(board: Board, span: Span) {
+  const today = sydneyTodayISO(new Date(board.asOf));
+  if (!validSpan(span, today)) throw Error("Invalid dates.");
+  const days = lengthInDays(span);
+  if (span.through === today && board.reports.hair[days]) return board;
+  const key = board.asOf + ":" + span.from + ":" + span.through;
+  const prior = dated.get(key);
+  if (prior) return prior;
+  const end = Math.min(
+    board.asOf,
+    Date.parse(sydneyMidnight(addDays(span.through, 1))) - 1,
+  );
+  const request = calculate(end, {}, days).catch((e) => {
+    dated.delete(key);
+    throw e;
+  });
+  if (dated.size >= 4) dated.delete(dated.keys().next().value!);
+  dated.set(key, request);
+  return request;
+}
+export async function managerDates(span: Span) {
+  const board = await managerBoard();
+  const result = await forDates(board, span);
+  const n = lengthInDays(span);
+  return {
+    hair: result.reports.hair[n],
+    legal: result.reports.legal[n],
+    asOf: board.asOf,
+  };
+}
+function attentionKeys(board: Board) {
+  // The owner sees alerts and missed calls. A past sales objection alone doesn't warrant a notification.
+  return teams.flatMap((biz) => {
+    const c = board.reports[biz][90];
+    return [
+      ...c.alerts.map((a) => [a.title, a.detail]),
+      ...c.recover
+        .filter((r) => r.reason === "Missed callback")
+        .map((r) => [r.caseId, r.due, String(r.at)]),
+    ].map((items) =>
+      createHash("sha256")
+        .update(JSON.stringify([biz, ...items]))
+        .digest("hex"),
+    );
+  });
+}
+export async function managerAttention() {
+  const { board } = await state();
+  if (board?.version !== 3) return { asOf: 0, keys: [] as string[] };
+  return { asOf: board.asOf, keys: attentionKeys(board) };
 }
 export async function runTicket(ticket: string) {
   const claim = await db
@@ -337,12 +413,15 @@ export async function askManager(
   days: Days,
   question: string,
   asOf: number,
+  span?: Span,
 ): Promise<Message> {
   const { board } = await state();
   if (!board || board.asOf !== asOf)
     throw Error("Refresh the private report first.");
-  const c = board.reports[biz][days],
-    memory = await readMemory(biz);
+  const view = span ? await forDates(board, span) : board;
+  const c = view.reports[biz][days];
+  if (!c || (span && (c.from !== span.from || c.through !== span.through)))
+    throw Error("Refresh the selected dates.");
   const text = clean(question).trim();
   assertion(!!text);
   if (text.toLowerCase() === "run private checks") {
@@ -350,16 +429,24 @@ export async function askManager(
     return {
       text,
       at: Date.now(),
-      answer: checkReport(board.reports[biz][90]),
+      answer: checkReport(c),
       focus: c.priority.key,
     };
   }
   const at = Date.now(),
     decision = interpret(c, text, at);
+  // A rate, call reason or simple correction does not need the chat archive.
+  let memory = /remember|my feedback|my correction|what did i/i.test(text)
+    ? await readMemory(biz)
+    : [];
   const history = memory.map((m) => m.message);
   let answer = answerLocal(c, text, history, decision, false);
   if (!answer) {
-    const { privateReply } = await import("../sales-director/coach.server");
+    const [{ privateReply }, context] = await Promise.all([
+      import("../sales-director/coach.server"),
+      readMemory(biz),
+    ]);
+    memory = context;
     const input = {
       business: biz,
       period: [c.from, c.through],
@@ -393,7 +480,7 @@ export async function askManager(
         .filter((m) => m.decision.scope !== "question")
         .slice(-6)
         .map((m) => m.message.text),
-      recentOwnerQuestions: history.slice(-3).map((m) => m.text),
+      recentOwnerQuestions: memory.slice(-3).map((m) => m.message.text),
       question: text,
     };
     answer = clean(

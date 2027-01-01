@@ -149,7 +149,7 @@ mock.module("@/integrations/supabase/client.server", () => ({
   supabaseAdmin: db,
 }));
 test("private refresh persists corrections, isolates teams, rejects a replayed ticket and discards incomplete reports", async () => {
-  const { managerBoard, askManager, runTicket } =
+  const { managerBoard, refreshManagerBoard, askManager, runTicket } =
     await import("./manager.server");
   await runTicket("wrong");
   expect(reads).toBe(0);
@@ -179,4 +179,67 @@ test("private refresh persists corrections, isolates teams, rejects a replayed t
   expect(store.lease).toBeNull();
   store.started_at = new Date(now - 31 * 86400000).toISOString();
   expect((await managerBoard()).asOf).toBe(saved?.asOf);
+  const stale = { ...saved!, asOf: now - 3600000 };
+  store.report = stale;
+  const before = reads;
+  expect((await managerBoard()).asOf).toBe(stale.asOf);
+  expect(reads).toBe(before);
+  partial = false;
+  expect((await refreshManagerBoard()).asOf).toBeGreaterThan(stale.asOf);
+  expect(reads).toBe(before + 1);
+  await refreshManagerBoard();
+  expect(reads).toBe(before + 1);
+});
+
+test("dated reports share one read across teams and never replace the live report or generate alerts to others", async () => {
+  const { managerDates, managerBoard, managerAttention, askManager } =
+    await import("./manager.server");
+  const { addDays } = await import("../reporting-period");
+  const live = await managerBoard();
+  const through = live.reports.hair[90].through;
+  const span = { from: addDays(through, -364), through };
+  const initialReads = reads;
+  const dated = await managerDates(span);
+  expect(dated.hair.days).toBe(365);
+  expect(dated.legal.from).toBe(span.from);
+  expect(dated.hair.through).toBe(through);
+  expect(dated.hair.answers).toBe(1);
+  expect((await managerDates(span)).legal.answers).toBe(1);
+  expect(reads).toBe(initialReads + 1);
+  const checks = await askManager(
+    "legal",
+    365,
+    "Run private checks",
+    live.asOf,
+    span,
+  );
+  expect(checks.answer).toContain("365 days");
+  expect(checks.answer).toContain("8/8 passed");
+  expect(store.report?.reports).toBe(live.reports);
+  const alerts = live.reports.hair[90].alerts,
+    old = alerts.splice(0);
+  const recover = live.reports.hair[90].recover,
+    oldRecovery = recover.splice(0);
+  const legal = live.reports.legal[90],
+    savedAlerts = legal.alerts.splice(0),
+    savedRecovery = legal.recover.splice(0);
+  expect((await managerAttention()).keys).toHaveLength(0);
+  alerts.push({ title: "Booking", detail: "Review", serious: true });
+  const current = await managerAttention();
+  expect(current.keys).toHaveLength(1);
+  expect(JSON.stringify(current)).not.toContain("Booking");
+  const { hasNew } = await import("./attention");
+  expect(hasNew(current, { asOf: 0, keys: [] })).toBe(true);
+  expect(hasNew(current, current)).toBe(false);
+  expect(hasNew({ ...current, keys: [] }, current)).toBe(false);
+  expect(
+    hasNew({ ...current, keys: [...current.keys, "another"] }, current),
+  ).toBe(true);
+  alerts.splice(0, 1, ...old);
+  recover.push(...oldRecovery);
+  legal.alerts.push(...savedAlerts);
+  legal.recover.push(...savedRecovery);
+  await expect(
+    managerDates({ ...span, through: addDays(through, 1) }),
+  ).rejects.toThrow();
 });

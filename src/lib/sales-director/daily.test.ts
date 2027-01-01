@@ -58,7 +58,7 @@ function call(i: number, bucket: Bucket = "timing", full = true) {
     paid: false,
   };
 }
-test("each enquiry has one disposition, repeats keep their original opener and 50% rounds up", () => {
+test("each enquiry has one disposition, repeats keep their original opener and 56% rounds up", () => {
   const calls = (
     [
       "price",
@@ -85,7 +85,7 @@ test("each enquiry has one disposition, repeats keep their original opener and 5
   const [d] = coachingDays([...calls, again]);
   expect(d.message).toContain("13 calls with 12 people. 0/12");
   expect(d.groups.map((g) => g.people.length)).toEqual([2, 2, 1, 4, 1, 2]);
-  expect(d.goal).toBe(6);
+  expect(d.goal).toBe(7);
   expect(d.opportunities.length).toBe(5);
   expect(d.scores[0].done.length).toBe(12);
   expect(d.scores[4].total).toBe(5);
@@ -427,15 +427,15 @@ test("a paid return from a meeting stays visible once and reduces the scenario g
   expect(d.recovered.length).toBe(1);
   expect(d.pauses.length).toBe(3);
   expect(d.paid.length).toBe(1);
-  expect(d.remaining).toBe(5);
+  expect(d.remaining).toBe(6);
   expect(d.practiceOnly).toBe(4);
   expect(d.scheduled).toBe(1);
   expect(d.stillOpen).toBe(4);
-  expect(d.reality).toContain("1 short");
+  expect(d.reality).toContain("2 short");
   expect(d.message).toContain("1 of 4 interrupted");
   expect(
     scenario(d.remaining, d.nQuestions, d.pauses.length, 3).fromInterruptions,
-  ).toBe(2);
+  ).toBe(3);
 });
 
 test("the coach replays an evidenced exchange even when the most common script miss was on another call", () => {

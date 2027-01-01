@@ -11,6 +11,7 @@ import {
 import {
   conversion,
   goal,
+  refreshAge,
   holdRate,
   pct,
   shortDate,
@@ -20,7 +21,6 @@ import {
   windows,
   type Board,
   type Card,
-  type Days,
   type Message,
   type Sound,
   type Team,
@@ -30,12 +30,28 @@ import {
   interpret,
   working,
 } from "../lib/sales-manager/conversation";
-import { practice } from "../lib/sales-manager/practice";
+import {
+  selectedDates,
+  validSpan,
+  choices,
+  type Span,
+  dateLabel,
+  type Choice,
+  lengthInDays,
+} from "../lib/sales-manager/period";
+import { markSeen } from "../lib/sales-manager/attention";
+import { sydneyTodayISO } from "../lib/timezone";
+import { practice, focusTitle } from "../lib/sales-manager/practice";
 import "./sales-manager.css";
 
 type Props = {
   embedded?: boolean;
+  pageTitle?: boolean;
   initial?: Board;
+  dates?: (span: Span) => Promise<{ hair: Card; legal: Card; asOf: number }>;
+  reviews?: (span: Span) => ReactNode;
+  recent?: Board;
+  update?: (board: Board) => Promise<Board>;
   load?: () => Promise<Board>;
   history?: () => void;
   ask?: (card: Card, text: string, asOf: number) => Promise<Message>;
@@ -143,7 +159,7 @@ function Details({
       <div>
         <div className="sm-row">
           <h2>
-            {teamName(c.biz)} · {c.days} days
+            {teamName(c.biz)} · {dateLabel(c)}
           </h2>
           <button aria-label="Close" onClick={close}>
             <X size={21} />
@@ -209,26 +225,6 @@ function Details({
                 Qualification evidence · {c.quality.checked} checked,{" "}
                 {c.quality.unverified} unverified.
               </p>
-            )}
-          </details>
-        )}
-        {c.verifiedQueue && (
-          <details>
-            <summary>Recoverable sales ({c.recover.length})</summary>
-            {c.recover.length === 0 ? (
-              <p>No supported follow-ups for these dates.</p>
-            ) : (
-              c.recover.map((r) => (
-                <div key={r.caseId} className="sm-follow">
-                  <b>
-                    {r.name} · {r.rep}
-                  </b>
-                  <p>
-                    {r.reason} {r.due && " · " + shortDate(r.due)}
-                  </p>
-                  <p>{r.action}</p>
-                </div>
-              ))
             )}
           </details>
         )}
@@ -425,13 +421,17 @@ function Business({
     topic && p.action && topic !== p.key && (preview || (last?.at ?? 0) > asOf)
       ? {
           ...p,
-          headline: "Check " + stages[topic].toLowerCase(),
+          headline: focusTitle[topic],
           action: practice[topic],
           match: undefined,
           support: "Based on your feedback.",
         }
       : p;
-  const alert = c.alerts.find((a) => a.serious) ?? c.alerts[0];
+  const alerts = [...c.alerts].sort(
+    (a, b) => Number(b.serious) - Number(a.serious),
+  );
+  const missed = c.recover.filter((r) => r.reason === "Missed callback").length;
+  const historical = c.through < sydneyTodayISO();
   async function send() {
     const text = draft.trim();
     if (busy || !text) return;
@@ -476,25 +476,20 @@ function Business({
           Details <ChevronRight size={16} />
         </button>
       </div>
-      {alert && (
-        <button className="sm-alert" onClick={() => show(true)}>
-          {alert.title} <ChevronRight size={16} />
-        </button>
+      {alerts.length > 0 && (
+        <details className="sm-issue">
+          <summary>
+            {alerts[0].title}
+            {alerts.length > 1 ? " + " + (alerts.length - 1) + " more" : ""}
+          </summary>
+          {alerts.map((a, i) => (
+            <div key={i}>
+              {i > 0 && <strong>{a.title}</strong>}
+              <p>{a.detail}</p>
+            </div>
+          ))}
+        </details>
       )}
-      <div className="sm-metrics">
-        {[
-          ["Paid bookings", c.paid],
-          ["Conversion", conversion(c)],
-          ["Hold", holdRate(c)],
-        ].map(([label, value]) => (
-          <div key={label}>
-            <span>{label}</span>
-            <b className={String(value).includes("–") ? "sm-range" : ""}>
-              {value}
-            </b>
-          </div>
-        ))}
-      </div>
       <div className="sm-focus">
         <strong>{focus.headline}</strong>
         <p>{focus.detail}</p>
@@ -504,9 +499,36 @@ function Business({
         )}
       </div>
       {!!c.recover.length && (
-        <button className="sm-more" onClick={() => show(true)}>
-          Recoverable sales ({c.recover.length}) <ChevronRight size={15} />
-        </button>
+        <details className="sm-issue sm-followups">
+          <summary>
+            {c.recover.length} {c.recover.length === 1 ? "lead" : "leads"}{" "}
+            {historical ? "needed a follow-up" : "to follow up"}
+            {missed
+              ? " · " +
+                missed +
+                " missed " +
+                (missed === 1 ? "callback" : "callbacks")
+              : ""}
+          </summary>
+          {historical && (
+            <p>
+              As of {dateLabel({ from: c.through, through: c.through })}. Check
+              the latest activity before calling.
+            </p>
+          )}
+          {c.recover.map((r) => (
+            <div className="sm-follow" key={r.caseId}>
+              <strong>
+                {r.name} · {r.rep}
+              </strong>
+              <p>
+                {r.reason}
+                {r.due && " · " + shortDate(r.due)}
+              </p>
+              <p>{r.action}</p>
+            </div>
+          ))}
+        </details>
       )}
       <div className="sm-chat" aria-live="polite">
         {last && !hidden && (
@@ -563,16 +585,129 @@ function Business({
     </article>
   );
 }
+function Summary({ cards }: { cards: Record<Team, Card> }) {
+  return (
+    <div className="sm-summary">
+      <table aria-label="Sales performance">
+        <thead>
+          <tr>
+            <th scope="col">Team</th>
+            <th scope="col">Conversations</th>
+            <th scope="col">Paid bookings</th>
+            <th scope="col">Conversion</th>
+            <th scope="col">Hold rate</th>
+          </tr>
+        </thead>
+        <tbody>
+          {teams.map((b) => {
+            const c = cards[b];
+            return (
+              <tr key={b} className={"sm-" + b}>
+                <th scope="row">{teamName(b)}</th>
+                <td data-label="Conversations">{c.held}</td>
+                <td data-label="Paid bookings">{c.paid}</td>
+                <td
+                  data-label="Conversion"
+                  title={c.won + " converted from " + c.held + " conversations"}
+                >
+                  {conversion(c)}
+                </td>
+                <td
+                  data-label="Hold rate"
+                  title={
+                    c.held + " conversations from " + c.answers + " answers"
+                  }
+                >
+                  {holdRate(c)}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      <p>
+        Goals · {goal.conversion}% conversion · {goal.hold}% hold · 1 in 3 leads
+        booked
+      </p>
+    </div>
+  );
+}
 export function SalesManager({
   initial,
   load,
+  recent,
+  update,
   history,
   ask,
   audio,
   embedded,
+  pageTitle,
+  dates,
+  reviews,
 }: Props) {
-  const [days, choose] = useState<Days>(90),
-    [data, set] = useState(initial);
+  const [choice, choose] = useState<Choice>("Last 90 days"),
+    [data, set] = useState(initial ?? recent);
+  const today = sydneyTodayISO(new Date(data?.asOf ?? Date.now()));
+  const [custom, setCustom] = useState<Span>(() =>
+    selectedDates("Last 7 days", today),
+  );
+  const [editing, editDates] = useState(false);
+  const [draft, edit] = useState(custom);
+  const span = selectedDates(choice, today, custom);
+  const days = lengthInDays(span);
+  const current =
+    data && span.through === today && data.reports.hair[days]
+      ? data
+      : undefined;
+  const [chosen, save] = useState<{
+    key: string;
+    hair: Card;
+    legal: Card;
+    asOf: number;
+  }>();
+  const [dateError, setDateError] = useState("");
+  const stamp = data?.asOf;
+  const id = stamp + ":" + span.from + ":" + span.through;
+  const { from, through } = span;
+  const [attempt, again] = useState(0);
+  const request = useRef(dates);
+  request.current = dates;
+  useEffect(() => {
+    if (!stamp || current || !request.current) return;
+    let live = true;
+    setDateError("");
+    request
+      .current({ from, through })
+      .then((result) => {
+        if (live) save({ ...result, key: id });
+      })
+      .catch(() => {
+        if (live) setDateError(id);
+      });
+    return () => {
+      live = false;
+    };
+  }, [id, stamp, current, from, through, attempt]);
+  const cards = current
+    ? {
+        hair: current.reports.hair[days],
+        legal: current.reports.legal[days],
+        asOf: current.asOf,
+      }
+    : chosen?.key === id
+      ? chosen
+      : undefined;
+  useEffect(() => {
+    if (!pageTitle || !current?.notices || days !== 90) return;
+    const viewed = () => {
+      if (!document.hidden)
+        markSeen({ asOf: current.asOf, keys: current.notices! });
+    };
+    viewed();
+    document.addEventListener("visibilitychange", viewed);
+    return () => document.removeEventListener("visibilitychange", viewed);
+  }, [pageTitle, current, days]);
+  const [checking, updating] = useState(false);
   const [error, fail] = useState(false),
     [reload, retry] = useState(0);
   useEffect(() => {
@@ -584,9 +719,13 @@ export function SalesManager({
       pending = true;
       try {
         const result = await load();
-        if (live) {
-          set(result);
-          fail(false);
+        if (!live) return;
+        set(result);
+        fail(false);
+        if (update && Date.now() - result.asOf >= refreshAge) {
+          updating(true);
+          const updated = await update(result);
+          if (live) set(updated);
         }
       } catch {
         if (live) {
@@ -594,6 +733,7 @@ export function SalesManager({
           fail(true);
         }
       } finally {
+        if (live) updating(false);
         pending = false;
       }
     };
@@ -608,102 +748,174 @@ export function SalesManager({
       clearInterval(id);
       document.removeEventListener("visibilitychange", foreground);
     };
-  }, [load, reload]);
-  const period = data?.reports.hair[days];
+  }, [load, update, reload]);
+
   return (
-    <section
-      className={embedded ? "smgr sm-embedded" : "smgr"}
-      aria-label="Private Sales Manager"
-    >
-      <div className="sm-wrap">
-        <div className="sm-header">
-          <div>
-            <div className="sm-private">
-              <LockKeyhole size={13} />
-              {initial ? "Private preview" : "Peter only"}
+    <>
+      <section
+        className={embedded ? "smgr sm-embedded" : "smgr"}
+        aria-label="Private Sales Manager"
+      >
+        <div className="sm-wrap">
+          <div className="sm-header">
+            <div>
+              <div className="sm-private">
+                <LockKeyhole size={13} />
+                {initial ? "Private preview" : "Peter only"}
+              </div>
+              {embedded && !pageTitle ? (
+                <h2 className="sm-title">Sales Manager</h2>
+              ) : (
+                <h1 className="sm-title">Sales Manager</h1>
+              )}
             </div>
-            {embedded ? (
-              <h2 className="sm-title">Sales Manager</h2>
-            ) : (
-              <h1>Sales Manager</h1>
-            )}
-          </div>
-          <div className="sm-period">
-            <div role="group" aria-label="Period">
-              {windows.map((n) => (
+            <div className="sm-period">
+              <select
+                aria-label="Sydney date range"
+                value={editing ? "Custom dates" : choice}
+                onChange={(e) => {
+                  const next = e.target.value as Choice;
+                  editDates(next === "Custom dates");
+                  if (next !== "Custom dates") choose(next);
+                  else edit(span);
+                }}
+              >
+                {(dates
+                  ? choices
+                  : windows.map((n) => "Last " + n + " days")
+                ).map((label) => (
+                  <option key={label}>{label}</option>
+                ))}
+              </select>
+              {choice === "Custom dates" && !editing && (
                 <button
-                  key={n}
-                  aria-pressed={n === days}
-                  onClick={() => choose(n)}
+                  onClick={() => {
+                    edit(span);
+                    editDates(true);
+                  }}
                 >
-                  {n} days
+                  Edit dates
                 </button>
-              ))}
+              )}
             </div>
           </div>
-        </div>
-        {period && (
-          <p className="sm-date">
-            {shortDate(period.from)} – {shortDate(period.through)}{" "}
-            {period.through.slice(0, 4)}
-            {!initial &&
-              data &&
-              " · Updated " +
-                new Date(data.asOf).toLocaleString("en-AU", {
-                  timeZone: "Australia/Sydney",
-                  day: "numeric",
-                  month: "short",
-                  hour: "numeric",
-                  minute: "2-digit",
-                })}
-          </p>
-        )}
-        {error ? (
-          <p role="alert">
-            {data
-              ? "Showing the last saved numbers."
-              : "Couldn’t load the private report."}{" "}
-            <button
-              onClick={() => {
-                fail(false);
-                retry((n) => n + 1);
+          {editing && (
+            <form
+              className="sm-custom"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (validSpan(draft, today)) {
+                  setCustom(draft);
+                  choose("Custom dates");
+                  editDates(false);
+                }
               }}
             >
-              Try again
-            </button>
-          </p>
-        ) : (
-          !data && <p role="status">Checking bookings and calls…</p>
-        )}
-        {data && (
-          <>
-            <div className="sm-pair">
-              {teams.map((b) => (
-                <Business
-                  key={b}
-                  c={data.reports[b][days]}
-                  asOf={data.asOf}
-                  initial={initial}
-                  ask={ask}
-                  audio={audio}
+              <label>
+                From
+                <input
+                  required
+                  type="date"
+                  max={today}
+                  value={draft.from}
+                  onChange={(e) => edit({ ...draft, from: e.target.value })}
                 />
-              ))}
-            </div>
-            <div className="sm-foot">
-              <span>
-                Targets · {goal.conversion}% conversion · {goal.hold}% hold · 1
-                in 3 leads booked
-              </span>
-              {initial && <span>Saved data · Replies stay in this tab</span>}
-            </div>
-          </>
-        )}
-        {history && (
-          <button className="sm-history" onClick={history}>
-            <Headphones size={15} /> Call history
-          </button>
-        )}
-      </div>
-    </section>
+              </label>
+              <label>
+                To
+                <input
+                  required
+                  type="date"
+                  min={draft.from}
+                  max={today}
+                  value={draft.through}
+                  onChange={(e) => edit({ ...draft, through: e.target.value })}
+                />
+              </label>
+              <button disabled={!validSpan(draft, today)}>Apply</button>
+              <button type="button" onClick={() => editDates(false)}>
+                Cancel
+              </button>
+              {!validSpan(draft, today) && (
+                <span>Choose up to 366 days ending today or earlier.</span>
+              )}
+            </form>
+          )}
+          {data && (
+            <p className="sm-date">
+              {dateLabel(span)}
+              {checking
+                ? " · Updating…"
+                : !initial && Date.now() - data.asOf >= refreshAge
+                  ? " · Last updated " +
+                    new Date(data.asOf).toLocaleString("en-AU", {
+                      day: "numeric",
+                      month: "short",
+                      hour: "numeric",
+                      minute: "2-digit",
+                      timeZone: "Australia/Sydney",
+                    })
+                  : null}
+            </p>
+          )}
+          {error ? (
+            <p role="alert">
+              {data
+                ? "Showing the last saved numbers."
+                : "Couldn’t load the private report."}{" "}
+              <button
+                onClick={() => {
+                  fail(false);
+                  retry((n) => n + 1);
+                }}
+              >
+                Try again
+              </button>
+            </p>
+          ) : (
+            !data && <p role="status">Checking bookings and calls…</p>
+          )}
+          {data &&
+            !cards &&
+            (dateError === id ? (
+              <p role="alert">
+                Couldn’t verify these dates.{" "}
+                <button onClick={() => again((n) => n + 1)}>Try again</button>
+              </p>
+            ) : (
+              <p role="status">Checking calls and bookings for these dates…</p>
+            ))}
+          {data && cards && (
+            <>
+              <Summary cards={cards} />
+              <h3 className="sm-subtitle">What needs attention</h3>
+              <div className="sm-pair">
+                {teams.map((b) => (
+                  <Business
+                    key={b}
+                    c={cards[b]}
+                    asOf={cards.asOf}
+                    initial={initial}
+                    ask={ask}
+                    audio={audio}
+                  />
+                ))}
+              </div>
+              {initial && (
+                <div className="sm-foot">
+                  Saved data · Replies stay in this tab
+                </div>
+              )}
+            </>
+          )}
+          {history && (
+            <button className="sm-history" onClick={history}>
+              <Headphones size={15} /> Call history
+            </button>
+          )}
+        </div>
+      </section>
+      {reviews && <div key={span.from + span.through}>{reviews(span)}</div>}
+    </>
   );
 }

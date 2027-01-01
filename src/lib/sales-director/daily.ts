@@ -1,3 +1,4 @@
+import { goal as salesTarget, targetBookings } from "../sales-manager/model";
 import { interruption, type FollowThrough, type Recovered } from "./recovery";
 import type { ScriptBrief } from "./script";
 import type { Rep } from "./evidence";
@@ -207,7 +208,7 @@ export function coachingDays<T extends DailyCall>(calls: T[]) {
       const missed = eligible.filter((c) => !done.includes(c));
       return { name, done, missed, total: eligible.length };
     });
-    const goal = Math.ceil(people.length / 2);
+    const goal = targetBookings(people.length);
     const gap = goal - paid.length;
     const stats =
       rep +
@@ -224,7 +225,7 @@ export function coachingDays<T extends DailyCall>(calls: T[]) {
       ". " +
       (gap > 0
         ? "Target " + goal + ". " + gap + " short."
-        : "You hit the 50% target.");
+        : "You hit the " + salesTarget.conversion + "% target.");
     const questions = groups.filter((g) => coachable.has(g.id));
     const nQuestions = questions.reduce((n, g) => n + g.people.length, 0);
     const pauses =

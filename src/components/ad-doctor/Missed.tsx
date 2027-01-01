@@ -100,7 +100,7 @@ export function Missed({
       .catch(() => {
         if (current)
           fail(
-            "Couldn’t load the private call review. Check Sales Director access or try again.",
+            "Couldn’t load the private call review. Check Sales Manager access or try again.",
           );
       });
     return () => {

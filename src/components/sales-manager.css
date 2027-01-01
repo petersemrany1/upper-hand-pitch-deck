@@ -79,13 +79,6 @@
   color: var(--muted);
   font-size: 14px;
 }
-.sm-period > div {
-  display: flex;
-  gap: 2px;
-  border-radius: 12px;
-  background: #e8edf2;
-  padding: 4px;
-}
 .sm-period button {
   padding: 7px 14px;
   font-size: 14px;
@@ -93,11 +86,6 @@
   border-radius: 9px;
   color: var(--muted);
   font-weight: 550;
-}
-.sm-period [aria-pressed="true"] {
-  background: white;
-  color: #132b43;
-  box-shadow: 0 1px 4px #152b4318;
 }
 .sm-pair {
   display: grid;
@@ -139,34 +127,6 @@
   border-radius: 13px;
   color: var(--accent);
   background: var(--tone);
-}
-.sm-metrics {
-  display: grid;
-  grid-template-columns: 0.78fr 1.1fr 1fr;
-  align-items: start;
-  gap: 6px;
-  margin: 27px 0 24px;
-}
-.sm-metrics span {
-  display: block;
-  font-size: clamp(12px, 3.4cqw, 14px);
-  color: var(--muted);
-  white-space: nowrap;
-}
-.sm-metrics b {
-  display: flex;
-  align-items: center;
-  font-size: clamp(20px, 7cqw, 35px);
-  height: 1.35em;
-  letter-spacing: -0.045em;
-  font-weight: 620;
-  white-space: nowrap;
-  margin-top: 4px;
-}
-.sm-metrics b.sm-range {
-  font-size: clamp(14px, 4.84cqw, 25px);
-  height: 1.95em;
-  letter-spacing: -0.025em;
 }
 .sm-focus {
   border-radius: 15px;
@@ -256,11 +216,6 @@
 .sm-card > .sm-more {
   margin: 10px 0 18px;
   color: var(--accent);
-}
-.smgr .sm-alert {
-  color: #92441b;
-  font-weight: 600;
-  margin-top: 18px;
 }
 .sm-listen {
   display: flex;
@@ -377,15 +332,6 @@
   .sm-card input::placeholder {
     font-size: 13px;
   }
-  .sm-metrics {
-    grid-template-columns: 0.85fr 1fr 1fr;
-  }
-  .sm-metrics b.sm-range {
-    font-size: 4.8cqw;
-  }
-  .sm-metrics span {
-    font-size: 11px;
-  }
 }
 
 /* The existing dashboard follows immediately below the manager. */
@@ -448,23 +394,6 @@
 .sm-embedded .sm-icon svg {
   height: 17px;
 }
-.sm-embedded .sm-metrics {
-  margin: 12px 0;
-  grid-template-columns: 0.86fr 1.02fr 1fr;
-}
-.sm-embedded .sm-metrics b {
-  font-size: clamp(17px, 5.6cqw, 25px);
-  line-height: 1.25;
-  height: auto;
-  margin-top: 1px;
-}
-.sm-embedded .sm-metrics b.sm-range {
-  font-size: clamp(13px, 4.7cqw, 23px);
-  line-height: 1.4;
-}
-.sm-embedded .sm-metrics span {
-  font-size: clamp(11px, 3.3cqw, 13px);
-}
 .sm-embedded .sm-focus {
   padding: 11px 13px;
   min-height: 0;
@@ -499,10 +428,6 @@
 }
 .sm-embedded .sm-history {
   margin: 0;
-}
-.sm-embedded .sm-alert {
-  margin-top: 10px;
-  font-size: 14px;
 }
 .sm-embedded .sm-card .sm-detail {
   max-width: 95vw;
@@ -540,4 +465,165 @@
   margin-bottom: 0;
   min-width: 0;
   background: transparent;
+}
+.sm-period,
+.sm-custom {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.sm-period select,
+.sm-custom input {
+  background: white;
+  color: var(--ink);
+  border: 1px solid #cdd7e0;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 550;
+  border-radius: 9px;
+  padding: 8px 12px;
+}
+.sm-period select {
+  min-width: 165px;
+  flex: 1;
+}
+.sm-custom {
+  justify-content: flex-end;
+  font-size: 13px;
+  margin: 10px 0;
+}
+.sm-custom input {
+  margin-left: 6px;
+}
+.sm-custom button {
+  padding: 8px 12px;
+  border-radius: 8px;
+}
+.sm-custom button:first-of-type {
+  background: #116859;
+  color: white;
+}
+.sm-custom button:disabled {
+  opacity: 0.45;
+}
+.sm-summary {
+  overflow: hidden;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+.sm-summary table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: right;
+}
+.sm-summary th,
+.sm-summary td {
+  padding: 12px clamp(10px, 2.3cqw, 32px);
+}
+.sm-summary thead th {
+  font-size: 13px;
+  color: var(--muted);
+  font-weight: 550;
+  background: #f9fbfc;
+}
+.sm-summary tbody tr {
+  border-top: 1px solid #edf1f4;
+}
+.sm-summary tbody th {
+  font-size: 17px;
+  color: var(--accent);
+}
+.sm-summary th:first-child {
+  text-align: left;
+}
+.sm-summary td {
+  font-size: clamp(18px, 2.2cqw, 26px);
+  letter-spacing: -0.03em;
+  font-weight: 630;
+}
+.sm-summary p {
+  padding: 9px clamp(10px, 2.3cqw, 32px);
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 13px;
+}
+.smgr .sm-subtitle {
+  font-size: 16px;
+  margin: 22px 0 10px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+.sm-card > .sm-row {
+  margin-bottom: 12px;
+}
+.sm-issue {
+  margin: 10px 0;
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: #fff5e8;
+  font-size: 14px;
+  color: #863b11;
+}
+.sm-issue summary {
+  cursor: pointer;
+  font-weight: 620;
+}
+.sm-issue > div {
+  padding: 8px 0 2px;
+  color: var(--ink);
+}
+.sm-issue[open] {
+  max-height: 290px;
+  overflow: auto;
+}
+.sm-followups {
+  background: #f4f6f9;
+  color: var(--ink);
+}
+@container (max-width:650px) {
+  .sm-summary thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .sm-summary :is(table, tbody) {
+    display: block;
+  }
+  .sm-summary tr {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr 1fr;
+    text-align: left;
+    gap: 8px;
+    padding: 12px;
+  }
+  .sm-summary th:first-child {
+    grid-column: 1/-1;
+  }
+  .sm-summary td,
+  .sm-summary th {
+    padding: 0;
+  }
+  .sm-summary td:before {
+    content: attr(data-label);
+    display: block;
+    font-size: 11px;
+    font-weight: 500;
+    letter-spacing: 0;
+    color: var(--muted);
+  }
+  .sm-summary p {
+    font-size: 12px;
+  }
+}
+@container (max-width:420px) {
+  .sm-summary tr {
+    grid-template-columns: 1fr 1fr;
+  }
+  .sm-summary td:before {
+    font-size: 12px;
+  }
 }

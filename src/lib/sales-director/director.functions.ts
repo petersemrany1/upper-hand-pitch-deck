@@ -21,7 +21,8 @@ const base = z.object({
 });
 const one = base.extend({ callId: z.guid() });
 const filter = base.extend({
-  days: z.number().int().min(1).max(60),
+  days: z.number().int().min(1).max(366),
+  through: z.iso.date().optional(),
   yesterday: z.boolean().optional(),
   day: z.string().length(10).optional(),
   target: z.enum(["paid", "booked", "attended"]),
@@ -119,13 +120,34 @@ export const managerBoard = createServerFn({ method: "POST" })
     (await import("../sales-manager/manager.server")).managerBoard(),
   );
 
+export const refreshManagerBoard = createServerFn({ method: "POST" })
+  .middleware([privateOnly])
+  .handler(async () =>
+    (await import("../sales-manager/manager.server")).refreshManagerBoard(),
+  );
+
+const managerSpan = z
+  .object({ from: z.iso.date(), through: z.iso.date() })
+  .strict();
+export const managerDates = createServerFn({ method: "POST" })
+  .middleware([privateOnly])
+  .validator((v: unknown) => managerSpan.parse(v))
+  .handler(async ({ data }) =>
+    (await import("../sales-manager/manager.server")).managerDates(data),
+  );
+export const managerAttention = createServerFn({ method: "POST" })
+  .middleware([privateOnly])
+  .handler(async () =>
+    (await import("../sales-manager/manager.server")).managerAttention(),
+  );
 export const managerAsk = createServerFn({ method: "POST" })
   .middleware([privateOnly])
   .validator((input: unknown) =>
     z
       .object({
         biz: z.enum(["hair", "legal"]),
-        days: z.union([z.literal(7), z.literal(30), z.literal(90)]),
+        days: z.number().int().min(1).max(366),
+        span: managerSpan.optional(),
         question: z.string().trim().min(1).max(550),
         asOf: z.number().int().positive(),
       })
@@ -138,5 +160,6 @@ export const managerAsk = createServerFn({ method: "POST" })
       data.days,
       data.question,
       data.asOf,
+      data.span,
     ),
   );

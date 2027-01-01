@@ -17,3 +17,18 @@ export const practice: Record<Stage, string> = {
     "Confirm the appointment details and explain when the deposit is refunded.",
   callback: "Agree on a specific time and check who will make the call.",
 };
+
+// Name the behaviour directly so a manager can act without learning the stage labels.
+export const focusTitle: Record<Stage,string> = {
+  opening: "Give the caller room to talk",
+  discovery: "Find out why they enquired now",
+  depth: "Dig deeper into what’s bothering them",
+  reflection: "Confirm you’ve understood the problem",
+  education: "Explain the options in their words",
+  future: "Help them picture the result they want",
+  commitment:"Find out if they’re ready to book",
+  consult: "Explain what the consultation will answer",
+  funding:"Ask what they can afford",
+  booking:"Explain the deposit before booking",
+  callback:"Agree on an exact callback time",
+};

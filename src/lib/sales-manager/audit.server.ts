@@ -107,19 +107,25 @@ export function score(biz: Team, data: Data): BusinessHistory {
     const fallback =
       kind === "fallback" &&
       !(during && c.seconds < 15 && c.outcome !== "connected");
-    const held =
-      !answered || c.seconds < 120
-        ? false
-        : kind !== "handover"
-          ? true
-          : c.humanStart != null &&
-              c.humanStart > 0 &&
-              c.humanStart <= c.seconds
-            ? c.seconds - c.humanStart >= 120
-            : c.seconds === 120
-              ? false
-              : null;
-    const record = { ...c, answered, fallback, held, won: false };
+    // A screening system alone is not an answer. After a verified handover,
+    // prefer the actual pickup time. Use recorded duration if it is absent.
+    const start =
+      kind === "handover" &&
+      c.humanStart != null &&
+      c.humanStart > 0 &&
+      c.humanStart <= c.seconds
+        ? c.humanStart
+        : 0;
+    const held = answered && c.seconds - start >= 120;
+    const timedByDuration = held && kind === "handover" && start === 0;
+    const record = {
+      ...c,
+      answered,
+      fallback,
+      held,
+      timedByDuration,
+      won: false,
+    };
     rows.push(record);
     if (answered) {
       if (!talks.has(c.lead)) talks.set(c.lead, []);
@@ -145,6 +151,7 @@ export function score(biz: Team, data: Data): BusinessHistory {
     if (winner) {
       winner.won = true;
       winner.held = true;
+      winner.timedByDuration = false;
     }
   }
   const warnings = [...data.warnings];

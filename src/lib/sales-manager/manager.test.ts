@@ -79,8 +79,8 @@ test("voicemail, uncertain handovers, short and exact two-minute answers", () =>
     call(4, { cue: "voicemail", machine: true }),
     call(5, { status: "busy" }),
   ])[7];
-  expect([data.answers, data.held, data.uncertain]).toEqual([3, 1, 1]);
-  expect(holdRate(data)).toBe("33.3%–66.7%");
+  expect([data.answers, data.held, data.uncertain]).toEqual([3, 2, 1]);
+  expect(holdRate(data)).toBe("66.7%");
   enrich(screen, "stay on the line", [
     { at: 0, who: "caller", source: "channel", text: "Stay on the line" },
     { at: 8, who: "caller", source: "channel", text: "Hello" },
@@ -501,5 +501,42 @@ for (const biz of ["hair", "legal"] as const)
       }
       const correction = "No because she should have gone deeper in discovery";
       expect(interpret(c, correction, now).target).toBe("depth");
+    },
+  );
+for (const biz of ["hair", "legal"] as const)
+  test(
+    biz +
+      " calendar view uses exact handover first and displays one rate per metric",
+    () => {
+      const calls = [
+        call(1, {
+          screen: true,
+          cue: "stay on the line hello hi",
+          seconds: 120,
+        }),
+        call(2, {
+          screen: true,
+          cue: "stay on the line hello hi",
+          seconds: 125,
+          humanStart: 8,
+        }),
+        call(3),
+        call(4, { ts: now - 20 * day }),
+        call(5, {
+          machine: true,
+          cue: "voicemail please leave",
+          dialogue: false,
+          seconds: 180,
+        }),
+      ];
+      const leads = [lead(1), lead(2), sale(3), lead(4), lead(5)];
+      const h = score(biz, { leads, calls, warnings: [], queue: true });
+      const card = buildReport(h, now, [], 5)[5];
+      expect(card.from).toBe("2026-12-27");
+      expect([card.answers, card.held, card.uncertain, card.won]).toEqual([
+        3, 2, 1, 1,
+      ]);
+      expect(holdRate(card)).toBe("66.7%");
+      expect(conversion(card)).toBe("50%");
     },
   );

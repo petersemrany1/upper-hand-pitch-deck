@@ -210,7 +210,7 @@ export function CoachingCard({ call }: { call: Entry }) {
   return (
     <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-4">
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-medium text-slate-500">
-        <span>Astra · {stages[d.stage]}</span>
+        <span>Sales Manager · {stages[d.stage]}</span>
         <a
           className="inline-flex items-center gap-1 text-teal-800"
           target="_blank"
@@ -225,7 +225,7 @@ export function CoachingCard({ call }: { call: Entry }) {
       <div>
         <h3 className="text-base font-semibold">{d.issue}</h3>
         <p className="mt-1">
-          <span className="text-slate-500">Astra’s read · </span>
+          <span className="text-slate-500">Sales Manager’s read · </span>
           {d.observed}
         </p>
       </div>

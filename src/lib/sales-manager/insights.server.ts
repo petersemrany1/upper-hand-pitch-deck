@@ -4,7 +4,7 @@ import {
   obstacles,
   checkProcessQuality,
 } from "./coaching.server";
-import { practice } from "./practice";
+import { practice, focusTitle } from "./practice";
 import { addDays, sydneyMidnight } from "../reporting-period";
 import { sydneyTodayISO } from "../timezone";
 import { sold } from "./audit.server";
@@ -43,7 +43,7 @@ export function totals(rows: Scored[], paid: number): Totals {
     won: num(live, (c) => c.won),
     answers: live.length,
     held: num(live, (c) => c.held === true),
-    uncertain: num(live, (c) => c.held == null),
+    uncertain: num(live, (c) => c.timedByDuration),
     dials: dials.length,
     reached: pickup.length,
     dialled: called.size,
@@ -309,30 +309,23 @@ function drop(now: Totals, prior: Totals) {
   const change = (a: number, b: number, c: number, d: number) =>
     b && d ? Math.max(0, c / d - a / b) : 0;
   return {
-    hold: change(
-      now.held + now.uncertain,
-      now.answers,
-      prior.held,
-      prior.answers,
-    ),
-    conversion: change(
-      now.won,
-      now.held,
-      prior.won,
-      prior.held + prior.uncertain,
-    ),
+    hold: change(now.held, now.answers, prior.held, prior.answers),
+    conversion: change(now.won, now.held, prior.won, prior.held),
   };
 }
 export function buildReport(
   h: BusinessHistory,
   asOf: number,
   corrections: Correction[] = [],
+  selected?: number,
 ) {
   checkProcessQuality(h);
   const through = today(asOf),
     since = (n: number) => mid(addDays(through, 1 - n)),
     cases = journeys(h);
-  const rolling = windows.map((days) => {
+  const rolling = Array.from(
+    new Set<number>(selected ? [...windows, selected] : windows),
+  ).map((days) => {
     const from = since(days),
       rows = h.rows.filter((c) => c.ts >= from && c.ts <= asOf),
       booked = h.leads.filter(
@@ -361,11 +354,18 @@ export function buildReport(
         0,
       ),
     ).conversion > 0;
-  const alerts: Card["alerts"] = [];
+  const alerts: (Card["alerts"][number] & { event?: number })[] = [];
+  const lastCall = new Map<number, number>();
+  for (const row of h.rows)
+    if (row.answered)
+      lastCall.set(row.lead, Math.max(row.ts, lastCall.get(row.lead) ?? 0));
+  const eventTime = (l: (typeof h.leads)[number]) =>
+    sold(l) ? l.paid! : (lastCall.get(l.key) ?? l.created);
   for (const l of h.leads) {
     if (l.fit === "failed" && sold(l) && l.paid! >= since(30))
       alerts.push({
-        title: "Check a paid booking",
+        title: "A paid booking may not meet the criteria",
+        event: eventTime(l),
         detail:
           (l.name || "Enquiry") +
           " · " +
@@ -375,7 +375,8 @@ export function buildReport(
       });
     if (l.fit === "passed" && rejected.test(l.status) && !sold(l))
       alerts.push({
-        title: "Recheck disqualification",
+        title: "A rejected lead may qualify",
+        event: eventTime(l),
         detail:
           (l.name || "Enquiry") +
           " · " +
@@ -420,7 +421,10 @@ export function buildReport(
       (sold(l) ? l.paid! >= since(30) : rejected.test(l.status))
     ) {
       alerts.push({
-        title: sold(l) ? "Check a paid booking" : "Recheck disqualification",
+        title: sold(l)
+          ? "A paid booking may not meet the criteria"
+          : "A rejected lead may qualify",
+        event: eventTime(l),
         detail: (l.name || "Enquiry") + " · " + l.qualityNote,
         serious: sold(l),
       });
@@ -435,6 +439,7 @@ export function buildReport(
   }
   const result = {} as Record<Days, Card>;
   for (const { days, from, rows, booked, total } of rolling) {
+    if (selected && days !== selected) continue;
     const incoming = h.leads.filter(
         (l) => l.created >= from && l.created <= asOf,
       ),
@@ -516,7 +521,7 @@ export function buildReport(
       })
       .sort((a, b) => b.paid - a.paid || b.won - a.won);
     const warnings = [...h.warnings];
-    // The source covers 120 days, but the warning belongs to the selected window.
+    // Only warn about records in the selected window.
     const excluded = num(
       h.leads,
       (l) => !!l.blocked && l.paid != null && l.paid >= from && l.paid <= asOf,
@@ -586,7 +591,7 @@ export function buildReport(
     if (total.uncertain)
       warnings.push(
         total.uncertain +
-          " screened calls lack an exact pickup time. The rates show the possible range.",
+          " screened calls used recorded duration because pickup time was unavailable.",
       );
     const completed = rows.filter((c) => c.status === "completed");
     const outage =
@@ -598,10 +603,7 @@ export function buildReport(
         ? Math.max(0, goal.conversion / 100 - total.won / total.held)
         : 0,
       hold: total.answers
-        ? Math.max(
-            0,
-            goal.hold / 100 - (total.held + total.uncertain) / total.answers,
-          )
+        ? Math.max(0, goal.hold / 100 - total.held / total.answers)
         : 0,
     };
     const vote = (a: number, b: number) => (a > b ? 1 : a < b ? -1 : 0);
@@ -649,7 +651,7 @@ export function buildReport(
       const s = learned.sets[1];
       priority = {
         key: learned.stage,
-        headline: "Check " + stages[learned.stage].toLowerCase(),
+        headline: focusTitle[learned.stage],
         detail: context,
         action: practice[learned.stage],
         support:
@@ -681,7 +683,7 @@ export function buildReport(
       priority = {
         ...priority,
         key: revision.target,
-        headline: "Check " + stages[revision.target].toLowerCase(),
+        headline: focusTitle[revision.target],
         action: practice[revision.target],
         support:
           "Based on your earlier feedback. Check the full enquiry history before drawing conclusions.",
@@ -770,7 +772,15 @@ export function buildReport(
       priority,
       recover: items,
       verifiedQueue: h.queue,
-      alerts: [...alerts, ...attention],
+      alerts: [
+        ...alerts
+          .filter(
+            (a) =>
+              a.event === undefined || (a.event >= from && a.event <= asOf),
+          )
+          .map(({ title, detail, serious }) => ({ title, detail, serious })),
+        ...attention,
+      ],
     };
   }
   return result;

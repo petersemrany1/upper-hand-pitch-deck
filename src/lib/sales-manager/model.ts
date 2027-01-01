@@ -1,7 +1,7 @@
 export const teams = ["hair", "legal"] as const;
 export type Team = (typeof teams)[number];
 export const windows = [7, 30, 90] as const;
-export type Days = (typeof windows)[number];
+export type Days = number;
 export type Stage =
   | "opening"
   | "discovery"
@@ -20,8 +20,8 @@ export const stages: Record<Stage, string> = {
   depth: "Deeper discovery",
   reflection: "Summarising",
   education: "Explaining options",
-  future: "Audiobook",
-  commitment: "Commitment",
+  future: "What the caller wants to change",
+  commitment: "Readiness to book",
   consult: "Consultation value",
   funding: "Funding",
   booking: "Booking",
@@ -151,6 +151,7 @@ export type Card = Totals & {
   alerts: { title: string; detail: string; serious: boolean }[];
 };
 export type Board = {
+  notices?: string[];
   version?: number;
   asOf: number;
   reports: Record<Team, Record<Days, Card>>;
@@ -165,20 +166,10 @@ export const teamName = (b: Team) => (b === "hair" ? "Hair" : "Legal");
 export function pct(n: number, d: number) {
   return d ? ((n * 100) / d).toFixed(1).replace(/\.0$/, "") + "%" : "—";
 }
-export function range(
-  n: number,
-  d: number,
-  delta: number,
-  denominator: boolean,
-) {
-  const low = pct(n, denominator ? d + delta : d),
-    high = pct(denominator ? n : n + delta, d);
-  return low === high ? low : low + "–" + high;
-}
-export const conversion = (t: Pick<Totals, "won" | "held" | "uncertain">) =>
-  range(t.won, t.held, t.uncertain, true);
-export const holdRate = (t: Pick<Totals, "held" | "answers" | "uncertain">) =>
-  range(t.held, t.answers, t.uncertain, false);
+export const conversion = (t: Pick<Totals, "won" | "held">) =>
+  pct(t.won, t.held);
+export const holdRate = (t: Pick<Totals, "held" | "answers">) =>
+  pct(t.held, t.answers);
 export function shortDate(day: string) {
   return new Date(day + "T12:00Z").toLocaleDateString("en-AU", {
     day: "numeric",
@@ -187,6 +178,9 @@ export function shortDate(day: string) {
   });
 }
 export const goal = { hold: 85, conversion: 56 } as const;
+export const targetBookings = (conversations: number) =>
+  Math.ceil((conversations * goal.conversion) / 100);
+export const refreshAge = 15 * 60_000;
 export type Turn = {
   who: "rep" | "caller";
   at: number;
@@ -253,7 +247,8 @@ export type Data = {
 export type Scored = Call & {
   answered: boolean;
   fallback: boolean;
-  held: boolean | null;
+  held: boolean;
+  timedByDuration: boolean;
   won: boolean;
 };
 export type BusinessHistory = {

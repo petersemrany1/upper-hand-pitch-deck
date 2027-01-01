@@ -143,7 +143,7 @@ test("draft uses one vote per lead, separates reps and Sydney dates, and splits 
   expect(days[0].people).toHaveLength(4);
   expect(days[0].groups.flatMap((g) => g.people)).toHaveLength(3);
   expect(days[0]).toMatchObject({
-    goal: 2,
+    goal: 3,
     total: 5,
     reviewed: 5,
   });

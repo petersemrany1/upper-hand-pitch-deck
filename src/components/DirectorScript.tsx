@@ -1,3 +1,4 @@
+import { goal } from "@/lib/sales-manager/model";
 import { useState } from "react";
 import { Copy, Check, Play, ChevronDown, ChevronRight } from "lucide-react";
 import { passage, type Script } from "@/lib/sales-director/script";
@@ -450,13 +451,15 @@ export function DailyCoach({
             ? remaining +
               " more paid " +
               (remaining === 1 ? "booking" : "bookings") +
-              " to reach 50%"
-            : "50% target reached"}
+              " to reach " +
+              goal.conversion +
+              "%"
+            : goal.conversion + "% target reached"}
         </h2>
         {switcher || <span>{day.label}</span>}
         <span className="sd-formula">
-          {day.people.length} × 50% {day.people.length % 2 ? "→" : "="}{" "}
-          {day.goal} needed · {day.paid.length} paid
+          {day.people.length} × {goal.conversion}% → {day.goal} needed ·{" "}
+          {day.paid.length} paid
           {day.other ? " · " + day.other + " paid elsewhere" : ""}
         </span>
       </div>

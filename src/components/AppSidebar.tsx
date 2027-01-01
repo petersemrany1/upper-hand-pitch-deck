@@ -16,6 +16,8 @@ import {
   useSidebar,
 } from "@/components/ui/sidebar";
 
+import { readEvent, lastSeen, hasNew, type Notices } from "@/lib/sales-manager/attention";
+import { managerAttention } from "@/lib/sales-director/director.functions";
 import { canReview } from "@/lib/sales-director/evidence";
 import { useAuth } from "@/hooks/useAuth";
 import { PORTAL_BRAND } from "@/lib/legal-host";
@@ -100,6 +102,41 @@ export function AppSidebar() {
   const { signOut, role, user, allowedTabs } = useAuth();
   const { unreadSmsCount } = useNotifications();
   const unreadSms = unreadSmsCount;
+  const owner = canReview(user?.id, role);
+  const [attention, setAttention] = useState(false);
+  useEffect(() => {
+    if (!owner) return;
+    let active = true, pending = false, seen=lastSeen();
+    const read = (event: Event) => {
+      seen = (event as CustomEvent<Notices>).detail;
+      setAttention(false);
+    };
+    window.addEventListener(readEvent, read);
+    const check = async () => {
+      if (!active || pending || document.hidden) return;
+      pending = true;
+      try {
+        const current = await managerAttention();
+        if (lastSeen().asOf>seen.asOf) seen=lastSeen();
+        if (active) setAttention(hasNew(current,seen));
+      } catch {
+        if (active) setAttention(false);
+      } finally { pending = false; }
+    };
+    void check();
+    const timer = window.setInterval(check, 60000);
+    document.addEventListener("visibilitychange", check);
+    return () => {
+      active = false;
+      window.removeEventListener(readEvent, read);
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", check);
+    };
+  }, [owner]);
+  const managerDot = owner && attention ? (
+    <span role="status" aria-label="Sales Manager needs attention" title="Sales Manager needs attention"
+      className="ml-auto mr-1 inline-block size-2.5 shrink-0 rounded-full bg-orange-600 ring-2 ring-orange-100" />
+  ) : null;
   const [repName, setRepName] = useState<string | null>(null);
   const meta = (user?.user_metadata ?? {}) as Record<string, unknown>;
   const metadataName = [
@@ -150,7 +187,7 @@ export function AppSidebar() {
 
   if (canReview(user?.id, role)) {
     folders.find(folder => folder.title === "Sales Team")?.items.unshift({
-      title: "AI Sales Director", url: "/sales-director", icon: Headphones, tab: "recordings",
+      title: "Sales Manager", url: "/sales-director", icon: Headphones, tab: "recordings",
     });
   }
 
@@ -200,6 +237,7 @@ export function AppSidebar() {
         >
           <Link
             to={item.url}
+            preload="intent"
             className="relative"
             aria-current={active ? "page" : undefined}
             onClick={() => { if (isMobile) setOpenMobile(false); }}
@@ -213,6 +251,7 @@ export function AppSidebar() {
           >
             <item.icon className="h-4 w-4" style={{ color: active ? "#f4522d" : "#111111" }} />
             <span className="flex-1">{item.title}</span>
+            {(item.url === "/sales-director" || item.title === "Sales Team") && managerDot}
             {item.tab === "phone" && unreadSms > 0 && (
               <>
                 <span
@@ -281,6 +320,7 @@ export function AppSidebar() {
                     style={{ color: "#777777", fontSize: 10, fontWeight: 600, letterSpacing: "0.12em", textTransform: "uppercase" }}
                   >
                     <span className="flex-1 text-left">{folder.title}</span>
+                    {!open && folder.title === "Sales Team" && managerDot}
                     <ChevronDown
                       aria-hidden="true"
                       style={{ width: 13, height: 13, transition: "transform 0.15s ease", transform: open ? "rotate(0deg)" : "rotate(-90deg)" }}
@@ -307,6 +347,7 @@ export function AppSidebar() {
             return (
               <Link
                 to={settingsItem.url}
+                preload="intent"
                 onClick={() => { if (isMobile) setOpenMobile(false); }}
                 aria-label="Settings"
                 title="Settings"

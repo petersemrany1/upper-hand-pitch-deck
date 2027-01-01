@@ -2,6 +2,7 @@ import { OwnerSalesManager } from "@/components/OwnerSalesManager";
 import { CallScript, DailyCoach } from "@/components/DirectorScript";
 import { CoachingCard } from "@/components/DirectorPractice";
 import { coachingFocus } from "@/lib/sales-director/diagnosis";
+import { goal as salesTarget } from "@/lib/sales-manager/model";
 import { useState, useEffect, useRef } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useAuth } from "@/hooks/useAuth";
@@ -30,7 +31,6 @@ import type {
   Filter,
 } from "@/lib/sales-director/review.server";
 import {
-  LockKeyhole,
   Headphones,
   AlarmClock,
   ChevronRight,
@@ -39,8 +39,8 @@ import {
   FileText,
   RefreshCw,
 } from "lucide-react";
-import { APP_TIMEZONE, sydneyTodayISO } from "@/lib/timezone";
-import { addDays } from "@/lib/reporting-period";
+import { APP_TIMEZONE } from "@/lib/timezone";
+import { lengthInDays, type Span } from "@/lib/sales-manager/period";
 import {
   summarise,
   reasonFor,
@@ -87,118 +87,93 @@ const pct = (v: number | null) =>
   v === null ? "—" : (100 * v).toFixed(1) + "%";
 const fractions = (r: Report["stats"]["all"]) =>
   r.n + " / " + r.d + " · " + pct(r.value);
-const periods = [
-  "Today",
-  "Yesterday",
-  "7 days",
-  "28 days",
-  "60 days",
-  "Pick a date",
-];
 const clock = new Intl.DateTimeFormat("en-AU", {
   timeZone: APP_TIMEZONE,
   hour: "numeric",
   minute: "2-digit",
 });
-const dayLabel = new Intl.DateTimeFormat("en-AU", {
-  timeZone: APP_TIMEZONE,
-  day: "numeric",
-  month: "short",
-  weekday: "short",
-});
 type TeamFilter = Omit<Filter, "rep">;
 function Director() {
+  return (
+    <div className="director">
+      <div className="sd-shell">
+        <OwnerSalesManager
+          pageTitle
+          reviews={(span) => <CallReviews span={span} />}
+        />
+      </div>
+    </div>
+  );
+}
+function CallReviews({ span }: { span: Span }) {
   const [biz, business] = useState<Business>("hair");
-  const [period, range] = useState(1);
-  const today = sydneyTodayISO();
-  const [day, setDay] = useState(addDays(today, -1));
+  const [expanded, expand] = useState(false);
   const [scope, setScope] = useState<Scope>("Team");
   const [refresh, reload] = useState(0);
   const filter: TeamFilter = {
     biz,
-    days: [1, 1, 7, 28, 60, 1][period],
+    days: lengthInDays(span),
+    through: span.through,
     target: "paid",
-    yesterday: period === 1,
-    day: period === 5 ? day : undefined,
   };
   return (
-    <div className="director">
-      <div className={"sd-shell" + (biz === "hair" ? " sd-hair" : "")}>
-        <OwnerSalesManager />
-        <header className="sd-heading">
-          <div>
-            <h1>AI Sales Director</h1>
-            <div className="sd-private">
-              <LockKeyhole size={13} /> Peter only · No messages sent
-            </div>
-          </div>
-          <div className="sd-controls">
-            <div className="sd-toggle" role="group" aria-label="Business">
-              {(["hair", "legal"] as const).map((b) => (
-                <button
-                  key={b}
-                  aria-pressed={biz === b}
-                  onClick={() => business(b)}
-                >
-                  {b === "hair" ? "Hair" : "Family Law"}
-                </button>
-              ))}
-            </div>
-            {biz === "hair" && (
-              <select
-                className="sd-owner-rep"
-                aria-label="Sales rep"
-                value={scope}
-                onChange={(e) => setScope(e.target.value as Scope)}
-              >
-                {(["Team", "Bec", "Nina", "Peter"] as const).map((rep) => (
-                  <option key={rep} value={rep}>
-                    {rep === "Team" ? "All reps" : rep}
-                  </option>
+    <div className={biz === "hair" ? "sd-hair" : ""}>
+      <button
+        className="sd-reviews-toggle"
+        aria-expanded={expanded}
+        onClick={() => expand((v) => !v)}
+      >
+        <Headphones size={16} />
+        {expanded ? "Hide call reviews" : "Review individual calls"}
+        <ChevronRight size={16} />
+      </button>
+      {expanded && (
+        <>
+          <div className="sd-heading">
+            <div className="sd-controls">
+              <div className="sd-toggle" role="group" aria-label="Business">
+                {(["hair", "legal"] as const).map((b) => (
+                  <button
+                    key={b}
+                    aria-pressed={biz === b}
+                    onClick={() => business(b)}
+                  >
+                    {b === "hair" ? "Hair" : "Legal"}
+                  </button>
                 ))}
-              </select>
-            )}
-            <select
-              aria-label="Sydney date range"
-              value={period}
-              onChange={(e) => range(Number(e.target.value))}
-            >
-              {periods.map((p, i) => (
-                <option key={p} value={i}>
-                  {p}
-                </option>
-              ))}
-            </select>
-            {period === 5 && (
-              <input
-                type="date"
-                value={day}
-                min={addDays(today, -59)}
-                max={today}
-                aria-label="Sydney day"
-                onChange={(e) => {
-                  if (e.target.validity.valid && e.target.value)
-                    setDay(e.target.value);
-                }}
-              />
-            )}
-            <button
-              aria-label="Refresh"
-              title="Refresh"
-              className="sd-refresh"
-              onClick={() => reload((r) => r + 1)}
-            >
-              <RefreshCw size={15} />
-            </button>
+              </div>
+              {biz === "hair" && (
+                <select
+                  className="sd-owner-rep"
+                  aria-label="Sales rep"
+                  value={scope}
+                  onChange={(e) => setScope(e.target.value as Scope)}
+                >
+                  {(["Team", "Bec", "Nina", "Peter"] as const).map((rep) => (
+                    <option key={rep} value={rep}>
+                      {rep === "Team" ? "All reps" : rep}
+                    </option>
+                  ))}
+                </select>
+              )}
+              <button
+                aria-label="Refresh"
+                title="Refresh"
+                className="sd-refresh"
+                onClick={() => reload((r) => r + 1)}
+              >
+                <RefreshCw size={15} />
+              </button>
+            </div>
           </div>
-        </header>
-        <Brief
-          key={JSON.stringify(filter) + refresh}
-          filter={filter}
-          scope={scope}
-          setScope={setScope}
-        />
-      </div>
+          <Brief
+            key={JSON.stringify(filter) + refresh}
+            filter={filter}
+            scope={biz === "hair" ? scope : "Team"}
+            setScope={setScope}
+          />
+        </>
+      )}
     </div>
   );
 }
@@ -214,10 +189,10 @@ function Brief({
   const [reports, show] = useState<Report[]>(),
     [error, fail] = useState(false),
     [revision, saved] = useState(0);
-  const { biz, days, day, yesterday, target } = filter;
+  const { biz, days, through, target } = filter;
   useEffect(() => {
     let live = true;
-    directorReport({ data: { biz, days, day, yesterday, target } })
+    directorReport({ data: { biz, days, through, target } })
       .then((data) => {
         if (live) {
           show(data);
@@ -230,7 +205,7 @@ function Brief({
     return () => {
       live = false;
     };
-  }, [biz, days, day, yesterday, target, revision]);
+  }, [biz, days, through, target, revision]);
   useEffect(() => {
     if (
       biz !== "hair" ||
@@ -252,7 +227,7 @@ function Brief({
   if (error && !reports)
     return (
       <div role="alert" className="sd-empty">
-        Couldn’t verify the team figures.{" "}
+        Couldn’t load the calls.{" "}
         <button
           onClick={() => {
             fail(false);
@@ -266,13 +241,9 @@ function Brief({
   if (!reports)
     return (
       <div className="sd-empty" role="status">
-        <RefreshCw size={16} className="animate-spin" /> Matching conversations
-        to bookings and deposits…
+        <RefreshCw size={16} className="animate-spin" /> Loading call reviews…
       </div>
     );
-  const first = reports[0];
-  const start = dayLabel.format(new Date(first.from)),
-    end = dayLabel.format(first.end - 1);
   return (
     <>
       {error && (
@@ -281,13 +252,6 @@ function Brief({
           successful update.
         </div>
       )}
-      <div className="sd-subhead">
-        <span>
-          {start}
-          {start !== end ? " – " + end : ""} <span>· Sydney</span>
-        </span>
-        <div>Updated {clock.format(first.asOf)}</div>
-      </div>
       <Board
         key={scope}
         {...{ reports, scope, setScope, filter }}
@@ -319,7 +283,7 @@ function Board({
   const overview = hair && page === "Overview";
   const details = !hair || page === "Details";
   const callList = !hair || page === "Calls";
-  const goal = Math.ceil(s.conversations / 2);
+
   const [view, select] = useState<View>("No sale"),
     [category, choose] = useState(""),
     [active, open] = useState<string>(),
@@ -354,11 +318,11 @@ function Board({
     open(id);
     if (panel.current) panel.current.scrollTop = 0;
   }
-  const low = s.rate.value !== null && s.rate.value < 0.5;
+
   return (
     <>
       {hair && (
-        <nav className="sd-nav" aria-label="Sales director view">
+        <nav className="sd-nav" aria-label="Sales Manager call reviews">
           {(["Overview", "Calls", "Details"] as const).map((tab) => (
             <button
               key={tab}
@@ -368,7 +332,11 @@ function Board({
                 else showPage(tab);
               }}
             >
-              {tab}
+              {tab === "Overview"
+                ? "Coaching"
+                : tab === "Details"
+                  ? "Call details"
+                  : tab}
               {tab === "Calls" && <span>{s.calls.length}</span>}
             </button>
           ))}
@@ -383,143 +351,9 @@ function Board({
           )}
         </nav>
       )}
-      {overview && (
-        <section className="sd-panel sd-results" aria-label="Sales performance">
-          <button onClick={() => showList("All calls")}>
-            <span>Conversations</span>
-            <strong>{s.conversations}</strong>
-            <small>
-              {s.calls.length} {s.calls.length === 1 ? "call" : "calls"} over 2
-              min
-            </small>
-          </button>
-          <button onClick={() => showList("Paid")}>
-            <span>Paid bookings</span>
-            <strong>
-              {s.paid}
-              {goal > 0 && <i> / {goal} goal</i>}
-            </strong>
-            <small>
-              {goal
-                ? s.paid >= goal
-                  ? "Target reached"
-                  : goal - s.paid + " short"
-                : "No conversations"}
-              {s.later
-                ? " · " + s.later + " paid later"
-                : s.other
-                  ? " · " + s.other + " paid elsewhere"
-                  : ""}
-            </small>
-          </button>
-          <button onClick={() => showPage("Details")}>
-            <span>Conversion</span>
-            <strong
-              className={
-                low ? "sd-low" : s.rate.value !== null ? "sd-good" : ""
-              }
-            >
-              {pct(s.rate.value)}
-            </strong>
-            <small>50% target</small>
-          </button>
-        </section>
-      )}
       {overview && !s.calls.length && (
-        <div className="sd-empty">No sales conversations over two minutes.</div>
+        <div className="sd-empty">No calls to review for these dates.</div>
       )}
-      {details && (
-        <section className="sd-panel" aria-label="Sales performance">
-          <div className="sd-stats">
-            <button onClick={() => showList("All calls")}>
-              <span>Conversations</span>
-              <strong>{s.conversations}</strong>
-              <small>
-                {s.calls.length} {s.calls.length === 1 ? "call" : "calls"}{" "}
-                {filter.biz === "hair" ? "over 2 min" : "of 2 min or more"}
-              </small>
-            </button>
-            <button onClick={() => showList("Paid")}>
-              <span>Paid bookings</span>
-              <strong>{s.paid}</strong>
-              <small>
-                {s.booked} booked · {s.attended} attended
-              </small>
-            </button>
-            <button onClick={() => showList("No sale")}>
-              <span>Without a sale</span>
-              <strong>{s.without}</strong>
-              <small>
-                {s.views["No sale"].length}{" "}
-                {s.views["No sale"].length === 1 ? "call" : "calls"} to review
-              </small>
-            </button>
-            <div>
-              <span>Conversion</span>
-              <strong
-                className={
-                  low ? "sd-low" : s.rate.value !== null ? "sd-good" : ""
-                }
-              >
-                {pct(s.rate.value)}
-              </strong>
-              <small>
-                {s.rate.n} / {s.rate.d} · 50% target
-              </small>
-            </div>
-            <div>
-              <span>Est. pickup</span>
-              <strong>{pct(s.pickup.value)}</strong>
-              <small>
-                {s.pickup.n} / {s.pickup.d} outbound dials
-              </small>
-            </div>
-          </div>
-          <div
-            className="sd-reps"
-            role="group"
-            aria-label="Paid bookings by rep"
-          >
-            {(["Team", ...reports.map((r) => r.rep)] as const).map((rep) => {
-              const rate =
-                rep === "Team"
-                  ? summarise(reports, "Team").rate
-                  : reports.find((r) => r.rep === rep)!.stats.all;
-              return (
-                <button
-                  key={rep}
-                  aria-pressed={scope === rep}
-                  onClick={() => setScope(rep)}
-                >
-                  {rep}{" "}
-                  <span>
-                    {rate.n}/{rate.d}
-                  </span>
-                </button>
-              );
-            })}
-            <div className="sd-qual">
-              {s.qualified.d ? (
-                <>
-                  Qualified conversion <b>{fractions(s.qualified)}</b>
-                </>
-              ) : null}
-            </div>
-          </div>
-          {(s.later > 0 || s.other > 0) && (
-            <p className="sd-adjustment">
-              {s.paid - s.later} paid by the end of the period + {s.later} paid
-              afterwards = {s.paid} paid to date.
-              {s.other > 0
-                ? " " +
-                  s.other +
-                  " more paid with another or unidentified booker."
-                : ""}
-            </p>
-          )}
-        </section>
-      )}
-
       {callList && s.without > 0 && (
         <div className="sd-priorities">
           {s.overdue.length > 0 && (
@@ -716,12 +550,13 @@ function Board({
             A machine can still answer. AI reviews use redacted Hair transcripts
             over two minutes. Speaker labels marked * are inferred. A coach’s
             read is an interpretation. Check the recording for exact words. Each
-            daily draft counts each enquiry once per skill. The 50% goal rounds
-            up. Scenarios describe what it would have taken that day. They
-            include closed enquiries for coaching only. Current contact
-            preferences and agreed times take priority. Follow-up counts include
-            short calls by any rep. Only recognised delivered text templates
-            linked to the enquiry are flagged.
+            daily draft counts each enquiry once per skill. The{" "}
+            {salesTarget.conversion}% goal rounds up. Scenarios describe what it
+            would have taken that day. They include closed enquiries for
+            coaching only. Current contact preferences and agreed times take
+            priority. Follow-up counts include short calls by any rep. Only
+            recognised delivered text templates linked to the enquiry are
+            flagged.
           </p>
           {selected.map((r) => (
             <details key={r.rep}>
@@ -1016,7 +851,7 @@ function Review({
       ask("");
     } catch {
       fail(
-        "Astra could not finish this review. Check model access and try again.",
+        "Sales Manager could not finish this review. Check model access and try again.",
       );
     } finally {
       wait(false);
@@ -1221,13 +1056,13 @@ function Review({
           ))}
           <p className={small}>
             {report.enabled
-              ? "Astra uses rep first names, signals, saved analysis, comparisons and recent chat turns. Leave out client details. API usage may incur charges."
-              : "Astra is not connected for this business. The evidence review still works."}
+              ? "Sales Manager uses rep first names, signals, saved analysis, comparisons and recent chat turns. Leave out client details. API usage may incur charges."
+              : "Sales Manager is not connected for this business. The evidence review still works."}
           </p>
           {report.enabled && (
             <>
               <textarea
-                aria-label="Ask Astra"
+                aria-label="Ask Sales Manager"
                 className={control + " w-full"}
                 value={question}
                 onChange={(e) => ask(e.target.value)}
@@ -1235,7 +1070,7 @@ function Review({
                 placeholder="Why didn’t this convert? What would you change?"
               />
               <button disabled={busy} className={primary} onClick={review}>
-                {busy ? "Working…" : "Ask Astra privately"}
+                {busy ? "Working…" : "Ask Sales Manager privately"}
               </button>
             </>
           )}

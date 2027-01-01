@@ -64,7 +64,7 @@
   flex-wrap: wrap;
   padding-right: 38px;
 }
-.sd-heading h1 {
+.sd-heading h2 {
   font-size: 30px;
   line-height: 1.2;
   letter-spacing: -0.045em;
@@ -567,7 +567,7 @@
   .sd-heading {
     padding-right: 0;
   }
-  .sd-heading h1 {
+  .sd-heading h2 {
     font-size: 26px;
   }
   .sd-controls {
@@ -1634,4 +1634,20 @@
   .sd-summary .sd-focus h2 {
     font-size: 19px;
   }
+}
+.sd-reviews-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 14px;
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font-weight: 600;
+  font-size: 14px;
+  color: var(--teal);
+  margin-bottom: 14px;
+}
+.sd-reviews-toggle[aria-expanded="true"] svg:last-child {
+  transform: rotate(90deg);
 }

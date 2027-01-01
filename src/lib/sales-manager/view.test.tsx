@@ -56,9 +56,9 @@ test("one focus per business, inline correction, simple details, 7/30/90 days", 
       expect(host.querySelectorAll(".sm-card")).toHaveLength(2);
       expect(host.querySelectorAll(".sm-focus")).toHaveLength(2);
       expect(host.querySelector("dialog")).toBeNull();
-      expect(host.querySelector(".sm-hair .sm-metrics b")?.textContent).toBe(
-        "15",
-      );
+      expect(
+        host.querySelector(".sm-summary .sm-hair td:nth-child(3)")?.textContent,
+      ).toBe("15");
       const input = host.querySelector<HTMLInputElement>(".sm-hair input")!;
       await act(async () => {
         Object.getOwnPropertyDescriptor(
@@ -74,7 +74,7 @@ test("one focus per business, inline correction, simple details, 7/30/90 days", 
       ).toBe(false);
       await click(".sm-hair form button");
       expect(host.querySelector(".sm-hair .sm-focus")?.textContent).toContain(
-        "deeper discovery",
+        "Dig deeper",
       );
       expect(host.querySelector(".sm-legal .sm-focus")?.textContent).toContain(
         "Check legal",
@@ -86,21 +86,76 @@ test("one focus per business, inline correction, simple details, 7/30/90 days", 
       );
       await click('dialog button[aria-label="Close"]');
       expect(host.querySelector("dialog")).toBeNull();
-      await click(".sm-period button:first-child");
-      expect(host.querySelector(".sm-hair .sm-metrics b")?.textContent).toBe(
-        "0",
-      );
+      const period = host.querySelector("select")!;
+      const select = (n: number) =>
+        act(async () => {
+          period.value = "Last " + n + " days";
+          period.dispatchEvent(
+            new win.Event("change", { bubbles: true }) as unknown as Event,
+          );
+        });
+      await select(7);
+      expect(
+        host.querySelector(".sm-summary .sm-hair td:nth-child(3)")?.textContent,
+      ).toBe("0");
       expect(host.querySelector(".sm-hair .sm-focus")?.textContent).toContain(
         "No conversations",
       );
-      await click(".sm-period button:nth-child(2)");
-      expect(
-        host.querySelector(".sm-period [aria-pressed=true]")?.textContent,
-      ).toBe("30 days");
-      await click(".sm-period button:last-child");
+      await select(30);
+      expect(period.value).toBe("Last 30 days");
+      await select(90);
       expect(host.querySelector(".sm-hair .sm-focus")?.textContent).toContain(
-        "deeper discovery",
+        "Dig deeper",
       );
+      // The initial report has no server dependency. A real owner can select
+      // calendar dates, with no chance of a slow earlier response overwriting them.
+      const calls: string[] = [];
+      const mockPeriod = (from: string, through: string) => ({
+        asOf,
+        hair: { ...data.reports.hair[30], from, through, paid: 8 },
+        legal: { ...data.reports.legal[30], from, through, paid: 4 },
+      });
+      let release: () => void = () => {};
+      await act(async () =>
+        root.render(
+          <SalesManager
+            initial={data}
+            pageTitle
+            dates={async ({ from, through }) => {
+              calls.push(from + "/" + through);
+              if (through === "2025-12-31")
+                await new Promise<void>((resolve) => {
+                  release = resolve;
+                });
+              return mockPeriod(from, through);
+            }}
+          />,
+        ),
+      );
+      const change = (label: string) =>
+        act(async () => {
+          period.value = label;
+          period.dispatchEvent(
+            new win.Event("change", { bubbles: true }) as unknown as Event,
+          );
+        });
+      await change("Last year");
+      expect(host.querySelector(".sm-summary")).toBeNull();
+      await change("Last month");
+      await act(async () => release());
+      expect(calls).toEqual(["2025-01-01/2025-12-31", "2026-11-01/2026-11-30"]);
+      expect(host.querySelector(".sm-date")?.textContent).toContain("Nov 2026");
+      expect(
+        host.querySelectorAll('table[aria-label="Sales performance"]'),
+      ).toHaveLength(1);
+      expect(
+        host.querySelector(".sm-summary .sm-legal td:nth-child(3)")
+          ?.textContent,
+      ).toBe("4");
+      await change("Custom dates");
+      expect(host.querySelectorAll(".sm-custom input")).toHaveLength(2);
+      await click('.sm-custom button[type="button"]');
+      expect(period.value).toBe("Last month");
     } finally {
       await act(async () => root.unmount());
     }
