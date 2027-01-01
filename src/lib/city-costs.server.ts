@@ -18,6 +18,7 @@ import { hairCitySpend } from "./ad-doctor/meta.server";
 import {
   activeCall,
   cityReport,
+  reportSummary,
   reps,
   cityOf,
   leadPlaces,
@@ -32,8 +33,6 @@ import {
 import type { Feed } from "./ad-doctor/engine";
 
 const ledger = db as unknown as SupabaseClient;
-const cash = (v: number | null | undefined) =>
-  v == null ? null : Math.round(v * 100);
 const signature = (values: string[]) => [...values].sort().join(",");
 async function marketing(
   biz: Area,
@@ -189,13 +188,6 @@ async function bookingRows(biz: Area) {
       !legalTest(r.client_name ?? ""),
   );
 }
-type Rate = {
-  rep_id: string;
-  hourly_rate: number | null;
-  booking_bonus: number | null;
-  effective_from?: string;
-  effective_to?: string | null;
-};
 async function shifts(
   biz: Area,
   from: string,
@@ -233,7 +225,7 @@ async function shifts(
   );
   const since = sydneyMidnight(first),
     until = sydneyMidnight(addDays(last, 1));
-  const [selected, others, corrections, rates, bookings] = await Promise.all([
+  const [selected, others, corrections, bookings] = await Promise.all([
     calls(biz, members, since, until),
     calls(biz === "hair" ? "legal" : "hair", otherTeam, since, until),
     pages((a, b) =>
@@ -251,44 +243,15 @@ async function shifts(
         .order("rep_id")
         .range(a, b),
     ),
-    biz === "hair"
-      ? pages((a, b) =>
-          db
-            .from("rep_rates")
-            .select(
-              "rep_id,hourly_rate,booking_bonus,effective_from,effective_to",
-            )
-            .in("rep_id", ids)
-            .order("effective_from", { ascending: false })
-            .order("id")
-            .range(a, b),
-        )
-      : pages((a, b) =>
-          db
-            .from("legal_reporting_rep_rates")
-            .select("rep_id,hourly_rate,booking_bonus")
-            .in("rep_id", ids)
-            .order("rep_id")
-            .range(a, b),
-        ),
     bookingRows(biz),
   ]);
-  const result = new Map<string, Day>(),
-    unassigned: string[] = [];
+  const result = new Map<string, Day>();
   const get = (rep: Rep, date: string) => {
     const key = rep + date;
     if (!result.has(key)) {
-      const rate = (rates as Rate[]).find(
-        (r) =>
-          members.get(r.rep_id) === rep &&
-          (!r.effective_from || r.effective_from <= date) &&
-          (!r.effective_to || r.effective_to >= date),
-      );
       result.set(key, {
         rep,
         date,
-        rate: cash(rate?.hourly_rate),
-        bonus: cash(rate?.booking_bonus),
         hours: 0,
         bookings: [],
         parts: [],
@@ -339,10 +302,7 @@ async function shifts(
     seen.add(identity);
     if (date < first || date > last || Date.parse(b.booked_at) > Date.now())
       continue;
-    if (!b.booking_rep_id) {
-      unassigned.push(basis === "leads" ? (lead?.cohort ?? date) : date);
-      continue;
-    }
+    if (!b.booking_rep_id) continue;
     const owner = members.get(b.booking_rep_id);
     if (owner)
       get(owner, date).bookings.push(lead ?? { city: other, cohort: date });
@@ -350,7 +310,6 @@ async function shifts(
   return {
     days: [...result.values()].sort((a, b) => a.date.localeCompare(b.date)),
     periods: invoices,
-    unassigned,
   };
 }
 
@@ -376,7 +335,7 @@ export async function readCityReport(
     marketing(biz, from, to, feed),
     shifts(biz, from, to, feed, basis),
   ]);
-  return cityReport({ feed, ads, ...pay, from, to, basis });
+  return reportSummary(cityReport({ feed, ads, ...pay, from, to, basis }));
 }
 
 export async function recordPay(

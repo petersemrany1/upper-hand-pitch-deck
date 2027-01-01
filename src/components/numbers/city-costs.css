@@ -2,31 +2,18 @@
   font-variant-numeric: tabular-nums;
   min-width: 0;
 }
-.city-costs .cc-bar,
-.city-costs .cc-reps article :is(header, div) {
+.city-costs .cc-bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
   flex-wrap: wrap;
-}
-.city-costs .cc-bar {
   margin-top: 14px;
 }
-.city-costs .cc-note {
-  font-size: 13px;
-  color: var(--muted);
-  line-height: 1.55;
-  margin: 12px 0;
-}
-.city-costs .cc-alert {
-  font-size: 13px;
-  line-height: 1.45;
+.city-costs > small {
+  display: block;
   margin: 8px 0;
-  padding: 9px 12px;
-  background: #fff7e5;
-  color: #784208;
-  border-radius: 8px;
+  color: var(--muted);
 }
 .city-costs .cc-loading {
   display: flex;
@@ -34,40 +21,14 @@
   gap: 12px;
   padding: 36px 8px;
 }
-.city-costs .cc-stats > div:first-child strong {
-  color: var(--green);
+.city-costs .cc-table td:nth-child(4) {
+  font-weight: 650;
 }
-.city-costs .cc-stats > div > strong {
-  font-size: clamp(19px, 2.1vw, 30px);
-}
-.city-costs .cc-reps {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 14px;
-}
-.city-costs .cc-reps article {
-  background: white;
-  border: 1px solid var(--line);
-  padding: 18px 22px;
-  border-radius: 14px;
-}
-.city-costs .cc-reps article header {
-  font-size: 18px;
-  line-height: 1.4;
-  padding: 0 0 12px;
-  border-bottom: 1px solid var(--line);
-  margin: 0 0 10px;
-}
-.city-costs .cc-reps article div {
-  font-size: 14px;
-  padding: 5px 0;
-}
-.city-costs .cc-reps article small {
-  display: block;
-  color: var(--muted);
-  margin-top: 12px;
+.city-costs.numbers-summary .cc-stats > div > strong {
+  font-size: clamp(20px, 2.1vw, 30px);
 }
 .city-costs .cc-table {
+  margin-top: 20px;
   max-width: 100%;
   overflow-x: auto;
 }
@@ -84,12 +45,6 @@
   position: sticky;
   left: 0;
   background: white;
-}
-.city-costs .cc-table tr:last-child td {
-  font-weight: 650;
-}
-.city-costs .cc-table tr[data-current="true"] :is(th, td) {
-  background: var(--soft);
 }
 .city-costs .cc-entry {
   display: grid;
@@ -113,13 +68,7 @@
   max-width: 100%;
 }
 @media (max-width: 900px) {
-  .city-costs .cc-reps {
-    grid-template-columns: 1fr;
-  }
-  .city-costs .cc-reps article {
-    padding: 16px;
-  }
-  .city-costs .cc-stats > div > strong {
+  .city-costs.numbers-summary .cc-stats > div > strong {
     font-size: 19px;
   }
 }

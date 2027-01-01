@@ -4,15 +4,9 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronRight, LoaderCircle } from "lucide-react";
 import { getCityCosts, recordReportPay } from "@/lib/city-costs.functions";
 import {
-  cost,
-  labour,
-  perShow,
   reps,
-  validPay,
-  wages,
   type Area,
   type Basis,
-  type City,
   type Report,
   type Rep,
 } from "@/lib/city-costs";
@@ -25,7 +19,6 @@ const aud = new Intl.NumberFormat("en-AU", {
   currency: "AUD",
 });
 const money = (c: number | null) => (c === null ? "—" : aud.format(c / 100));
-const hours = (h: number) => (h / 100).toFixed(2) + " h";
 const date = (s: string) =>
   new Date(s + "T12:00Z").toLocaleDateString("en-AU", {
     day: "numeric",
@@ -33,8 +26,6 @@ const date = (s: string) =>
     year: "numeric",
     timeZone: "UTC",
   });
-const estimate = (row: City) =>
-  reps.some((r) => row[r].estimated || row[r].allocated);
 type Props = {
   business: Area;
   owner: string;
@@ -89,12 +80,9 @@ export default function CityCosts({
           <ChevronRight size={14} />
         </button>
       </div>
-      <p className="cc-note">
-        {basis === "work"
-          ? "Ads run, hours worked, bonuses earned and visits attended during these dates."
-          : "Ads run and leads received during these dates. Includes later work and confirmed visits for those leads."}{" "}
-        {to === sydneyTodayISO() && "Today is still in progress."}
-      </p>
+      {basis === "leads" && (
+        <small>Includes later visits for leads received in these dates.</small>
+      )}
       {query.isError ? (
         <p role="alert">
           Couldn’t verify this range.{" "}
@@ -102,14 +90,35 @@ export default function CityCosts({
         </p>
       ) : !data || query.isFetching ? (
         <p role="status" className="cc-loading">
-          <LoaderCircle size={17} className="dd-spin" /> Checking spend, paid
-          hours and visits…
+          <LoaderCircle size={17} className="dd-spin" /> Loading costs and show
+          rates…
         </p>
       ) : (
         <Results data={data} city={city} pick={pick} business={business} />
       )}
     </section>
   );
+}
+const labels = [
+  "Marketing per show",
+  "Labour per show",
+  "Total per show",
+  "Show rate",
+];
+const percent = new Intl.NumberFormat("en-AU", {
+  style: "percent",
+  minimumFractionDigits: 1,
+  maximumFractionDigits: 1,
+});
+function values(row: Report["all"]) {
+  const amount = (n: number | null) =>
+    n === null && row.hasShows ? "Pending" : money(n);
+  return [
+    amount(row.marketing),
+    amount(row.labour),
+    amount(row.total),
+    row.showRate === null ? "—" : percent.format(row.showRate),
+  ];
 }
 export function Results({
   data,
@@ -123,32 +132,12 @@ export function Results({
   business: Area;
 }) {
   const row = city ? data.rows.find((r) => r.city === city) : data.all;
-  const adsOk = data.source !== "Unavailable",
-    complete = adsOk && data.source !== "Recorded only";
-  const total = (r: City) =>
-    complete && validPay(r) && !data.unknown ? cost(r) : null;
-  const unit = (r: City) =>
-    total(r) === null ? null : perShow(cost(r), r.shows);
-  const wage = (r: City) => (validPay(r) ? wages(r) : null);
-  const notes = [...data.notices];
-  if (data.used.some((i) => i.period_from < data.from || i.period_to > data.to))
-    notes.push(
-      "Part of an invoice falls outside these dates. Hours are allocated by daily phone shifts.",
-    );
-  if (!complete)
-    notes.unshift(
-      adsOk
-        ? "Ad spend could not be fully checked. Only recorded spend is shown."
-        : "Ad spend is unavailable. Combined costs are hidden.",
-    );
-  if (data.rows.some((r) => r.city === "Unassigned"))
-    notes.push(
-      "Unassigned costs stay in All cities. They are excluded from named cities.",
-    );
   return (
     <>
       <div className="num-heading">
-        <h2>Cost per show · {business === "hair" ? "Hair" : "Legal"}</h2>
+        <h2>
+          {business === "hair" ? "Hair" : "Legal"} · {city || "All cities"}
+        </h2>
         <select
           aria-label="Select city"
           value={city}
@@ -167,196 +156,57 @@ export function Results({
           <button onClick={() => pick("")}>All cities</button>
         </p>
       ) : (
-        <>
-          <div className="num-kpi cc-stats">
-            <div>
-              <span>
-                {estimate(row) ? "Estimated cost / show" : "Cost / show"}
-              </span>
-              <strong>{money(unit(row))}</strong>
-              <small>
-                {row.shows
-                  ? money(total(row)) + " ÷ " + row.shows + " shows"
-                  : "No confirmed shows"}
-              </small>
+        <div className="num-kpi cc-stats">
+          {values(row).map((value, i) => (
+            <div key={labels[i]}>
+              <span>{labels[i]}</span>
+              <strong>{value}</strong>
             </div>
-            <div>
-              <span>Marketing</span>
-              <strong>{money(adsOk ? row.ads : null)}</strong>
-              <small>
-                {data.source === "Meta" ? "Meta account checked" : data.source}{" "}
-                · {money(complete ? perShow(row.ads, row.shows) : null)} / show
-              </small>
-            </div>
-            <div>
-              <span>Labour</span>
-              <strong>{money(wage(row))}</strong>
-              <small>
-                {validPay(row)
-                  ? money(perShow(wages(row), row.shows)) + " / show"
-                  : "Check rates"}{" "}
-                ·{" "}
-                {row.Nina.estimated || row.Bec.estimated
-                  ? "Includes estimates"
-                  : row.Nina.allocated || row.Bec.allocated
-                    ? "Allocated"
-                    : wages(row)
-                      ? "Invoice basis"
-                      : "No recorded cost"}
-              </small>
-            </div>
-            <div>
-              <span>Confirmed shows</span>
-              <strong>{row.shows}</strong>
-              <small>
-                {row.open} unconfirmed · {row.leads} leads
-              </small>
-            </div>
-          </div>
-          {notes.map((n) => (
-            <p key={n} className="cc-alert">
-              {n}
-            </p>
           ))}
-          <div className="num-heading">
-            <h2>Labour · {row.city}</h2>
-            <small>Australian dollars</small>
-          </div>
-          <div className="cc-reps">
-            {reps.map((name) => {
-              const p = row[name];
-              return (
-                <article key={name}>
-                  <header>
-                    <b>{name}</b>
-                    <strong>{money(p.missing ? null : labour(p))}</strong>
-                  </header>
-                  <div>
-                    <span>
-                      Work · {hours(p.worked)}{" "}
-                      {p.rateList.length === 1 &&
-                        " · " + money(p.rateList[0]) + "/h"}
-                    </span>
-                    <b>{money(p.missing ? null : p.wages)}</b>
-                  </div>
-                  <div>
-                    <span>Training · {hours(p.training)}</span>
-                    <b>{money(p.trainingCost)}</b>
-                  </div>
-                  <div>
-                    <span>Booking bonuses · {p.bookings} booked</span>
-                    <b>{money(p.missing ? null : p.bonuses)}</b>
-                  </div>
-                  <small>
-                    {Math.floor(p.talk / 3600)}h {Math.floor(p.talk / 60) % 60}m{" "}
-                    {p.talk % 60}s on calls ·{" "}
-                    {p.missing
-                      ? "Rate missing"
-                      : p.estimated
-                        ? "Includes call-based estimates"
-                        : !labour(p)
-                          ? "No recorded cost"
-                          : p.allocated
-                            ? "Invoice share"
-                            : "Invoiced"}
-                  </small>
-                </article>
-              );
-            })}
-          </div>
-        </>
+        </div>
       )}
-      <div className="num-heading">
-        <h2>Compare cities</h2>
-        <small>Select a city for its breakdown</small>
-      </div>
-      <div className="num-table cc-table">
-        <table>
-          <thead>
-            <tr>
-              {[
-                "City",
-                "Shows",
-                "Ads",
-                "Nina",
-                "Bec",
-                "Labour",
-                "Total",
-                "Cost / show",
-              ].map((t) => (
-                <th key={t}>{t}</th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {[...data.rows, data.all].map((r) => (
-              <tr key={r.city} data-current={row === r}>
-                <th scope="row">
-                  <button onClick={() => pick(r === data.all ? "" : r.city)}>
-                    {r.city}
-                    <ChevronRight size={13} />
-                  </button>
-                </th>
-                <td>{r.shows}</td>
-                <td>{money(adsOk ? r.ads : null)}</td>
-                {reps.map((rep) => (
-                  <td key={rep}>
-                    {money(r[rep].missing ? null : labour(r[rep]))}
-                  </td>
+      {row && !row.hasShows && <small>No confirmed shows</small>}
+      {row?.hasShows && row.labour === null && <small>Awaiting invoices</small>}
+      {row?.hasShows && row.marketing === null && (
+        <small>Awaiting verified ad spend</small>
+      )}
+      {row?.hasShows && row.allocated && (
+        <small>Labour allocated from invoices</small>
+      )}
+      {data.rows.length > 0 && (
+        <div className="num-table cc-table">
+          <table aria-label="Compare cities">
+            <thead>
+              <tr>
+                <th scope="col">City</th>
+                {labels.map((label) => (
+                  <th key={label} scope="col">
+                    {label}
+                  </th>
                 ))}
-                <td>{money(wage(r))}</td>
-                <td>{money(total(r))}</td>
-                <td>
-                  <b>{money(unit(r))}</b>
-                </td>
               </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      <p className="cc-note">
-        City costs are allocations. Ad spend follows the campaign city. Hours
-        and training follow each rep’s workdays, then their share of talk time
-        in each city. Bonuses follow bookings. All cities uses total costs ÷
-        total confirmed shows.
-      </p>
-      <details className="num-about">
-        <summary>Check the invoices and calculation</summary>
-        <p>
-          Work hours include time between calls. Without an invoice, the report
-          uses corrected hours or estimates shifts from call activity, with a
-          five-minute minimum and a new shift after a gap over 45 minutes. The
-          first booking per lead counts once. The invoice replaces estimated
-          hours and bonuses for the dates it covers.
-        </p>
-        <p>
-          Below are full invoice amounts before splitting by date or city.
-          Numbers records costs only. It does not verify bank transfers or make
-          payments.
-        </p>
-        {data.used.length === 0 && <p>No invoices matched this selection.</p>}
-        {data.used.map((i) => (
-          <p key={i.rep + i.period_from}>
-            <b>
-              {i.rep} · {date(i.period_from)} – {date(i.period_to)}
-            </b>
-            <br />({i.sales_hours} h + {i.training_hours} h training) ×{" "}
-            {money(i.hourly_cents)} + {money(i.bonus_cents)} for{" "}
-            {i.booking_count} bookings ={" "}
-            {money(
-              Math.round((i.sales_hours + i.training_hours) * i.hourly_cents) +
-                i.bonus_cents,
-            )}
-            {i.special_date &&
-              " · Includes " +
-                money(i.special_cents) +
-                " for " +
-                i.special_count +
-                " on " +
-                date(i.special_date)}
-          </p>
-        ))}
-      </details>
+            </thead>
+            <tbody>
+              {[
+                ...data.rows.filter((r) => r.city !== city),
+                ...(city ? [data.all] : []),
+              ].map((r) => (
+                <tr key={r.city}>
+                  <th scope="row">
+                    <button onClick={() => pick(r === data.all ? "" : r.city)}>
+                      {r.city}
+                      <ChevronRight size={13} />
+                    </button>
+                  </th>
+                  {values(r).map((value, i) => (
+                    <td key={labels[i]}>{value}</td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
       <Entry business={business} />
     </>
   );

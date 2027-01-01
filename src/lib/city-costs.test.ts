@@ -2,6 +2,7 @@ import { test, expect } from "bun:test";
 import {
   activeCall,
   cityReport,
+  reportSummary,
   split,
   cost,
   labour,
@@ -57,8 +58,6 @@ const days: Day[] = [
   {
     rep: "Nina",
     date: first,
-    rate: 3000,
-    bonus: 2500,
     hours: 2,
     parts: [{ ...a, seconds: 100, calls: 1 }],
     bookings: [a, a],
@@ -66,8 +65,6 @@ const days: Day[] = [
   {
     rep: "Nina",
     date: second,
-    rate: 3000,
-    bonus: 2500,
     hours: 4,
     parts: [
       { ...a, seconds: 90, calls: 2 },
@@ -78,8 +75,6 @@ const days: Day[] = [
   {
     rep: "Bec",
     date: second,
-    rate: 4000,
-    bonus: 2500,
     hours: 1,
     parts: [],
     bookings: [a],
@@ -99,20 +94,19 @@ const base: Parameters<typeof cityReport>[0] = {
       { city: "Sydney", cents: 100 },
     ],
   },
-  unassigned: [],
 };
-test("one invoice replaces the estimate, including training and the special rate only once", () => {
+test("invoices include training and the special bonus once and exclude uninvoiced work", () => {
   const { all, rows, used } = cityReport(base);
   expect(all.Nina.wages).toBe(18000);
   expect(all.Nina.trainingCost).toBe(3000);
   expect(all.Nina.bonuses).toBe(10000);
-  expect(all.Nina.estimated).toBeFalse();
-  expect(labour(all.Bec)).toBe(6500);
-  expect(all.Bec.estimated).toBeTrue();
+  expect(all.Nina.pending).toBeFalse();
+  expect(labour(all.Bec)).toBe(0);
+  expect(all.Bec.pending).toBeTrue();
   expect(all.ads).toBe(12445);
-  expect(cost(all)).toBe(49945);
+  expect(cost(all)).toBe(43445);
   expect(used).toEqual([period]);
-  expect(rows.find((x) => x.city === "Unassigned")?.Bec.wages).toBe(4000);
+  expect(rows.find((x) => x.city === "Unassigned")?.Bec.pending).toBeTrue();
   expect(rows.find((x) => x.city === "Sydney")?.Nina.bonuses).toBe(5000);
   expect(rows.reduce((s, r) => s + cost(r), 0)).toBe(cost(all));
   expect(all.shows).toBe(1);
@@ -136,37 +130,110 @@ test("lead-date mode includes later work and visits but excludes a different coh
   expect(r.Nina.bonuses).toBe(5000);
   expect(r.leads).toBe(1);
 });
-test("no invoice or rate does not fabricate actual pay", () => {
-  const r = cityReport({
-    ...base,
-    days: [{ ...days[2], rate: null }],
-    periods: [],
-  });
+test("pending invoice never adds a default wage or bonus to the cost per show", () => {
+  const r = cityReport({ ...base, days: [days[2]], periods: [] });
   expect(validPay(r.all)).toBeFalse();
-  expect(r.notices.length).toBeGreaterThan(0);
+  expect(wages(r.all)).toBe(0);
+  expect(reportSummary(r).all).toMatchObject({
+    marketing: 12445,
+    labour: null,
+    total: null,
+    showRate: 0.5,
+  });
+  expect(reportSummary(cityReport(base)).all.total).toBeNull();
 });
-test("zero talk uses call counts, unowned bookings are flagged and missing data is never silently allocated", () => {
+test("no talk time divides the invoice across actual call counts", () => {
   const d = {
     ...days[1],
     parts: days[1].parts.map((p) => ({ ...p, seconds: 0 })),
   };
+  const r = cityReport({ ...base, days: [d] });
+  expect(r.rows.find((x) => x.city === "Perth")?.Nina.wages).toBe(12000);
+  expect(r.rows.find((x) => x.city === "Sydney")?.Nina.wages).toBe(6000);
+});
+test("the invoice wins when booked counts differ and no payroll details get sent", () => {
   const r = cityReport({
     ...base,
-    days: [d],
-    periods: [],
-    unassigned: [first],
+    days: days.slice(0, 2),
+    periods: [{ ...period, booking_count: 4 }],
   });
-  expect(r.rows.find((x) => x.city === "Perth")?.Nina.wages).toBe(8000);
-  expect(r.unknown).toBe(1);
-  expect(r.notices.join()).toContain("call count");
-});
-test("mismatched invoice and bookings preserve invoice totals", () => {
-  const r = cityReport({ ...base, periods: [{ ...period, booking_count: 4 }] });
   expect(r.all.Nina.bonuses).toBe(10000);
-  expect(r.notices.join()).toContain("3 bonuses invoiced for 2");
+  const result = reportSummary(r);
+  expect(result.all).toMatchObject({
+    marketing: 12445,
+    labour: 31000,
+    total: 43445,
+    showRate: 0.5,
+  });
+  for (const hidden of [
+    "Nina",
+    "Bec",
+    "notices",
+    "used",
+    "training_hours",
+    "bonus_cents",
+  ])
+    expect(JSON.stringify(result)).not.toContain(hidden);
   expect(() => cityReport({ ...base, periods: [period, period] })).toThrow(
     "Overlapping",
   );
+});
+test("show rates count only resolved appointments for the chosen dates and city", () => {
+  const firstDay = reportSummary(cityReport({ ...base, to: first }));
+  expect(firstDay.all.showRate).toBeNull();
+  const right = reportSummary(cityReport({ ...base, from: second }));
+  expect(right.all.showRate).toBe(0.5);
+  expect(right.rows.find((r) => r.city === "Perth")?.showRate).toBe(1);
+  expect(right.rows.find((r) => r.city === "Sydney")).toMatchObject({
+    showRate: 0,
+    marketing: null,
+    labour: null,
+    total: null,
+  });
+  expect(
+    reportSummary(cityReport({ ...base, to: first, basis: "leads" })).all
+      .showRate,
+  ).toBe(1);
+  expect(
+    reportSummary(cityReport({ ...base, from: second, basis: "leads" })).all
+      .showRate,
+  ).toBe(0);
+});
+test("all cities uses total outcomes and unrounded costs before dividing", () => {
+  const feedWithVisits = {
+    ...feed,
+    appointments: [
+      ...feed.appointments!,
+      { lead: "1", state: "attended" as const, day: second, booked: first },
+    ],
+  };
+  const r = reportSummary(
+    cityReport({
+      ...base,
+      feed: feedWithVisits,
+      days: days.slice(0, 2),
+      periods: [{ ...period, bonus_cents: 10001 }],
+    }),
+  );
+  expect(r.all).toMatchObject({
+    marketing: 6223,
+    labour: 15501,
+    total: 21723,
+    showRate: 2 / 3,
+  });
+  const unverified = reportSummary(
+    cityReport({
+      ...base,
+      ads: { ...base.ads, source: "Recorded only" },
+      days: days.slice(0, 2),
+    }),
+  );
+  expect(unverified.all).toMatchObject({
+    marketing: null,
+    labour: 31000,
+    total: null,
+    showRate: 0.5,
+  });
 });
 test("no inbound missed call minimum, outbound activity retained", () => {
   expect(

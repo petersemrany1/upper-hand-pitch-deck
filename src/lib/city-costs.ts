@@ -39,8 +39,6 @@ export type Day = {
   rep: Rep;
   date: string;
   hours: number;
-  rate: number | null;
-  bonus: number | null;
   parts: Work[];
   bookings: Place[];
 };
@@ -93,10 +91,8 @@ const emptyPay = () => ({
   trainingCost: 0,
   bonuses: 0,
   bookings: 0,
-  estimated: false,
-  missing: false,
+  pending: false,
   allocated: false,
-  rateList: [] as number[],
 });
 type Pay = ReturnType<typeof emptyPay>;
 export const labour = (p: Pay) => p.wages + p.trainingCost + p.bonuses;
@@ -104,6 +100,7 @@ const empty = (city: string) => ({
   city,
   ads: 0,
   shows: 0,
+  missed: 0,
   open: 0,
   leads: 0,
   Nina: emptyPay(),
@@ -112,7 +109,7 @@ const empty = (city: string) => ({
 export type City = ReturnType<typeof empty>;
 export const wages = (row: City) => labour(row.Nina) + labour(row.Bec);
 export const cost = (row: City) => row.ads + wages(row);
-export const validPay = (row: City) => !row.Nina.missing && !row.Bec.missing;
+export const validPay = (row: City) => !row.Nina.pending && !row.Bec.pending;
 export const perShow = (amount: number, shows: number) =>
   shows > 0 ? Math.round(amount / shows) : null;
 type Input = {
@@ -123,7 +120,6 @@ type Input = {
   from: string;
   to: string;
   basis: Basis;
-  unassigned: string[];
 };
 const hundred = (n: number) => Math.round(n * 100);
 export function cityReport({
@@ -134,7 +130,6 @@ export function cityReport({
   from,
   to,
   basis,
-  unassigned,
 }: Input) {
   const all = empty("All cities"),
     cities = new Map<string, City>();
@@ -156,10 +151,11 @@ export function cityReport({
     if (!inRange(basis === "leads" ? lead?.cohort : v.day)) continue;
     if (v.state === "attended" && v.day <= feed.today)
       apply(lead?.city ?? other, (c) => c.shows++);
+    else if (v.state === "missed" && v.day <= feed.today)
+      apply(lead?.city ?? other, (c) => c.missed++);
     else if (v.state === "open" || v.day > feed.today)
       apply(lead?.city ?? other, (c) => c.open++);
   }
-  const notices = new Set<string>();
   const paid = new Set<Day>();
   const used: PayPeriod[] = [];
   function hours(
@@ -168,8 +164,6 @@ export function cityReport({
     training: number,
     amount: number,
     trainingCost: number,
-    rate: number | null,
-    invoice: boolean,
     partial: boolean,
   ) {
     const grouped = new Map<string, Work>();
@@ -195,10 +189,6 @@ export function cityReport({
     parts.forEach((part, i) => {
       if (!inRange(basis === "leads" ? part.cohort : d.date)) return;
       included = true;
-      if (!byTalk && (worked || training) && d.parts.length)
-        notices.add(
-          "Where talk time was zero, hours were split by call count.",
-        );
       apply(part.city, (c) => {
         const p = c[d.rep];
         p.talk += part.seconds;
@@ -206,12 +196,8 @@ export function cityReport({
         p.training += train[i];
         p.wages += wage[i];
         p.trainingCost += extra[i];
-        p.estimated ||= !invoice && worked > 0;
-        p.missing ||= rate === null && worked > 0;
         p.allocated ||=
           partial || basis === "leads" || (c !== all && grouped.size > 1);
-        if (rate !== null && (worked || training) && !p.rateList.includes(rate))
-          p.rateList.push(rate);
       });
     });
     return included;
@@ -220,8 +206,7 @@ export function cityReport({
   function bonuses(
     rep: Rep,
     bookings: Booking[],
-    amount: number | null,
-    invoice: boolean,
+    amount: number,
     expected: number,
     date: string,
   ) {
@@ -230,7 +215,7 @@ export function cityReport({
       ? bookings
       : [{ city: other, cohort: date, date }];
     const values = split(
-      amount ?? 0,
+      amount,
       items.map(() => 1),
     );
     let included = false;
@@ -241,25 +226,9 @@ export function cityReport({
         const p = c[rep];
         p.bonuses += values[i];
         p.bookings += Number(!!bookings.length);
-        p.estimated ||= !invoice;
-        p.missing ||= amount === null;
         p.allocated ||= expected !== bookings.length;
       });
     });
-    if (included && expected !== bookings.length)
-      notices.add(
-        rep +
-          " · " +
-          date +
-          " · " +
-          expected +
-          " bonuses invoiced for " +
-          bookings.length +
-          " recorded bookings. " +
-          (bookings.length
-            ? "The invoiced bonus is allocated across them."
-            : "The bonus stays unassigned."),
-      );
     return included;
   }
   const booked = (d: Day) => d.bookings.map((b) => ({ ...b, date: d.date }));
@@ -279,8 +248,6 @@ export function cityReport({
         rep,
         date: last,
         hours: 0,
-        rate,
-        bonus: null,
         bookings: [],
         parts: [],
       });
@@ -303,8 +270,6 @@ export function cityReport({
         train[i],
         wage[i],
         extra[i],
-        rate,
-        true,
         first < from || last > to,
       );
       included ||= hit;
@@ -315,7 +280,6 @@ export function cityReport({
       rep,
       list.filter((b) => b.date !== special),
       invoice.bonus_cents - invoice.special_cents,
-      true,
       invoice.booking_count - invoice.special_count,
       first,
     );
@@ -325,40 +289,27 @@ export function cityReport({
         rep,
         list.filter((b) => b.date === special),
         invoice.special_cents,
-        true,
         invoice.special_count,
         special,
       );
     if (included || regular || exceptional) used.push(invoice);
   }
+  // Only invoices create dollars. Work without an invoice can never turn
+  // into a fabricated wage or bonus, even if the CRM has a default rate.
   for (const d of days) {
     if (paid.has(d)) continue;
-    hours(
-      d,
-      hundred(d.hours),
-      0,
-      Math.round((hundred(d.hours) * (d.rate ?? 0)) / 100),
-      0,
-      d.rate,
-      false,
-      false,
-    );
-    bonuses(
-      d.rep,
-      booked(d),
-      d.bonus === null ? null : d.bonus * d.bookings.length,
-      false,
-      d.bookings.length,
-      d.date,
-    );
+    const places = [...d.bookings];
+    if (d.hours > 0) {
+      if (d.parts.length) places.push(...d.parts);
+      else places.push({ city: other, cohort: d.date });
+    }
+    for (const place of places) {
+      if (inRange(basis === "leads" ? place.cohort : d.date))
+        apply(place.city, (c) => {
+          c[d.rep].pending = true;
+        });
+    }
   }
-  const unknown = unassigned.filter(inRange).length;
-  if (unknown)
-    notices.add(
-      unknown + " bookings have no confirmed rep. Their bonuses are excluded.",
-    );
-  if (!validPay(all))
-    notices.add("Missing pay rates. Combined costs are unavailable.");
   const rows = [...cities.values()].sort(
     (a, b) =>
       b.shows - a.shows || cost(b) - cost(a) || a.city.localeCompare(b.city),
@@ -366,13 +317,34 @@ export function cityReport({
   return {
     all,
     rows,
-    notices: [...notices],
     used,
     source: ads.source,
-    unknown,
     from,
     to,
     basis,
   };
 }
-export type Report = ReturnType<typeof cityReport>;
+// Keep invoice lines, phone activity and individual pay off the client.
+export function reportSummary(data: ReturnType<typeof cityReport>) {
+  const verified = data.source === "Meta" || data.source === "Verified import";
+  const row = (c: City) => {
+    const resolved = c.shows + c.missed;
+    const invoiced = data.used.length > 0 && validPay(c);
+    return {
+      city: c.city,
+      marketing: verified ? perShow(c.ads, c.shows) : null,
+      labour: invoiced ? perShow(wages(c), c.shows) : null,
+      total: verified && invoiced ? perShow(cost(c), c.shows) : null,
+      showRate: resolved ? c.shows / resolved : null,
+      hasShows: c.shows > 0,
+      allocated: invoiced && (c.Nina.allocated || c.Bec.allocated),
+    };
+  };
+  return {
+    all: row(data.all),
+    rows: data.rows
+      .filter((c) => c.city !== other || c.shows || c.missed)
+      .map(row),
+  };
+}
+export type Report = ReturnType<typeof reportSummary>;

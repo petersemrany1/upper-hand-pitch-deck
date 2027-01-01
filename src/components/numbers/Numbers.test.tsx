@@ -97,17 +97,47 @@ mock.module("@/lib/city-costs.functions", () => ({
       basis: "work" | "leads";
     };
   }) => {
-    const { cityReport } = await import("@/lib/city-costs");
-    return cityReport({
-      feed: (await report({ data })) as Feed,
-      days: [],
-      periods: [],
-      unassigned: [],
-      ads: { source: "Meta", rows: [{ city: "Townsville", cents: 7099 }] },
-      from: data.from || today,
-      to: data.to,
-      basis: data.basis,
-    });
+    const { cityReport, reportSummary } = await import("@/lib/city-costs");
+    const feed = (await report({ data })) as Feed;
+    feed.appointments = [
+      { lead: "1", state: "attended", day: today, booked: today },
+      { lead: "1", state: "missed", day: today, booked: today },
+      { lead: "1", state: "open", day: today, booked: today },
+    ];
+    const part = { city: "Townsville", cohort: today, calls: 1, seconds: 900 };
+    return reportSummary(
+      cityReport({
+        feed,
+        days: [
+          {
+            rep: "Nina",
+            date: today,
+            hours: 1,
+            parts: [part],
+            bookings: [part],
+          },
+        ],
+        periods: [
+          {
+            rep: "Nina",
+            period_from: today,
+            period_to: today,
+            sales_hours: 2,
+            training_hours: 1,
+            hourly_cents: 3000,
+            booking_count: 3,
+            bonus_cents: 7500,
+            special_date: null,
+            special_count: 0,
+            special_cents: 0,
+          },
+        ],
+        ads: { source: "Meta", rows: [{ city: "Townsville", cents: 7099 }] },
+        from: data.from || today,
+        to: data.to,
+        basis: data.basis,
+      }),
+    );
   },
   recordReportPay: unused,
 }));
@@ -186,14 +216,35 @@ test("Numbers shares cached data across tabs, loads expensive reads only on dema
       attempt++
     )
       await settle();
-    expect(host.textContent).toContain("Compare cities");
-    expect(host.textContent).toContain("$70.99");
-    expect(host.textContent).toContain("No confirmed shows");
+    expect(
+      Array.from(host.querySelectorAll(".cc-stats span"), (e) => e.textContent),
+    ).toEqual([
+      "Marketing per show",
+      "Labour per show",
+      "Total per show",
+      "Show rate",
+    ]);
+    expect(
+      Array.from(
+        host.querySelectorAll(".cc-stats strong"),
+        (e) => e.textContent,
+      ),
+    ).toEqual(["$70.99", "$165.00", "$235.99", "50.0%"]);
+    expect(
+      Array.from(host.querySelectorAll(".cc-table td"), (e) => e.textContent),
+    ).toEqual(["$70.99", "$165.00", "$235.99", "50.0%"]);
+    expect(host.querySelector(".cc-alert,.cc-reps")).toBeNull();
+    expect(host.textContent).not.toContain("bonuses invoiced");
+    expect(host.textContent).not.toContain(
+      "Check the invoices and calculation",
+    );
+    await click("All cities");
+    expect(host.textContent).toContain("Legal · All cities");
     await click("Townsville");
-    expect(host.textContent).toContain("Labour · Townsville");
+    expect(host.textContent).toContain("Legal · Townsville");
     await click("All cities");
     await click("Leads received");
-    expect(host.textContent).toContain("Includes later work");
+    expect(host.textContent).toContain("Includes later visits");
     expect(
       host.querySelector<HTMLSelectElement>('select[aria-label="Select city"]')
         ?.value,
