@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, useMemo } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import {
   analyseDoctorVideo,
+  reviewAdSamples,
   askDoctor,
   creativeData,
   getDoctorVideo,
@@ -11,6 +12,7 @@ import { compare, money, type Row } from "@/lib/ad-doctor/engine";
 import type { Brand } from "../../../supabase/functions/_shared/meta-ads/plan";
 import {
   biggestDrop,
+  sampleTimes,
   callThemes,
   metrics,
   type Stats,
@@ -35,6 +37,65 @@ const rate = (v: number | null) =>
   v === null ? "—" : (100 * v).toFixed(1) + "%";
 const message = (e: unknown) =>
   e instanceof Error ? e.message : "Unable to complete that review.";
+async function sampleFrames(
+  url: string,
+  duration: number,
+  signal: AbortSignal,
+  dip?: number,
+) {
+  const v = document.createElement("video"),
+    canvas = document.createElement("canvas");
+  v.preload = "auto";
+  v.muted = true;
+  v.playsInline = true;
+  function wait(event: string, begin: () => void) {
+    signal.throwIfAborted();
+    return new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(failed, 12000);
+      function clean() {
+        clearTimeout(timer);
+        v.removeEventListener(event, done);
+        v.removeEventListener("error", failed);
+        signal.removeEventListener("abort", failed);
+      }
+      function failed() {
+        clean();
+        reject(Error("Could not sample frames. Try an H.264 MP4 file."));
+      }
+      function done() {
+        clean();
+        resolve();
+      }
+      v.addEventListener(event, done);
+      v.addEventListener("error", failed);
+      signal.addEventListener("abort", failed);
+      begin();
+    });
+  }
+  try {
+    await wait("loadeddata", () => {
+      v.src = url;
+    });
+    const scale = Math.min(1, 480 / Math.max(v.videoWidth, v.videoHeight));
+    canvas.width = Math.max(1, Math.round(v.videoWidth * scale));
+    canvas.height = Math.max(1, Math.round(v.videoHeight * scale));
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw Error("Cannot read video frames.");
+    const frames = [];
+    for (const time of sampleTimes(duration, dip)) {
+      if (v.currentTime !== time)
+        await wait("seeked", () => {
+          v.currentTime = time;
+        });
+      ctx.drawImage(v, 0, 0, canvas.width, canvas.height);
+      frames.push({ time, jpeg: canvas.toDataURL("image/jpeg", 0.7) });
+    }
+    return frames;
+  } finally {
+    v.removeAttribute("src");
+    v.load();
+  }
+}
 export function Intelligence({
   business,
   sample,
@@ -133,7 +194,8 @@ function Findings({
   business: Brand;
   demo: boolean;
 }) {
-  const { feed, video, curves } = data;
+  const { feed, video, curves, sampledReview } = data;
+  const canReview = feed.features?.video || sampledReview;
   const [city, market] = useState(""),
     [order, sort] = useState("shows"),
     [choice, choose] = useState(""),
@@ -146,7 +208,8 @@ function Findings({
     [question, ask] = useState(""),
     [assess, setAssess] = useState<Record<string, string>>({});
   const stop = useRef(new AbortController());
-  const analyse = useServerFn(analyseDoctorVideo),
+  const sampleVideo = useServerFn(reviewAdSamples),
+    analyse = useServerFn(analyseDoctorVideo),
     source = useServerFn(getDoctorVideo),
     write = useServerFn(askDoctor),
     call = useServerFn(reviewDoctorCall);
@@ -229,7 +292,7 @@ function Findings({
   }
   async function watchOne(r: Row, file?: File) {
     const signal = stop.current.signal;
-    if (!feed.features?.video)
+    if (!canReview)
       throw Error("Video review is unavailable. Check the media connection.");
     if (!file && (!r.video || r.changed))
       throw Error(
@@ -255,6 +318,7 @@ function Findings({
       const duration = await metadata(local);
       if (
         blob.size > 13000000 ||
+        (sampledReview && blob.type === "video/quicktime") ||
         !["video/mp4", "video/webm", "video/quicktime"].includes(blob.type)
       )
         blob = await render(
@@ -272,14 +336,32 @@ function Findings({
         f.readAsDataURL(blob);
       });
       signal.throwIfAborted();
-      const obs = await analyse({
-        data: {
-          business,
-          content,
-          duration,
-          mime: blob.type as "video/mp4" | "video/webm" | "video/quicktime",
-        },
-      });
+      const dip = file
+        ? undefined
+        : biggestDrop(
+            all.find((x) => x.row.key === r.key)?.stats?.curve || [],
+            duration,
+          )?.to;
+      const obs = sampledReview
+        ? await sampleVideo({
+            data: {
+              business,
+              content,
+              duration,
+              mime: blob.type.startsWith("video/webm")
+                ? "video/webm"
+                : "video/mp4",
+              frames: await sampleFrames(local, duration, signal, dip),
+            },
+          })
+        : await analyse({
+            data: {
+              business,
+              content,
+              duration,
+              mime: blob.type as "video/mp4" | "video/webm" | "video/quicktime",
+            },
+          });
       save((m) => ({ ...m, [r.key]: { ...obs, duration, manual: !!file } }));
       issues((m) => ({ ...m, [r.key]: "" }));
     } finally {
@@ -391,8 +473,15 @@ function Findings({
             opening: v.hook,
             middle: v.body,
             end: v.cta,
+            source: sampledReview
+              ? "Sampled stills and automatic transcript only"
+              : "Video review",
             delivery: v.delivery,
             words: v.captions.slice(0, 6),
+            atDrop:
+              !v.manual && d
+                ? v.captions.filter((t) => t.start < d.to && t.end > d.from)
+                : undefined,
           }
         : "No footage reviewed",
     }).slice(0, 2150);
@@ -614,9 +703,7 @@ function Findings({
           <div className="mb-line">
             <button
               className="ma-btn"
-              disabled={
-                disabled || !feed.features?.video || !r.video || r.changed
-              }
+              disabled={disabled || !canReview || !r.video || r.changed}
               onClick={() => void task("Watching this ad…", () => watchOne(r))}
             >
               <CirclePlay size={16} />
@@ -624,7 +711,7 @@ function Findings({
             </button>
             <button
               className="ma-btn"
-              disabled={disabled || !feed.features?.video || !eligible.length}
+              disabled={disabled || !canReview || !eligible.length}
               onClick={() =>
                 void task("Reviewing footage…", async () => {
                   for (const [i, x] of eligible.entries()) {
@@ -642,10 +729,17 @@ function Findings({
               Analyse all {eligible.length} available
             </button>
           </div>
-          {!feed.features?.video && !demo && (
+          {sampledReview && !demo && (
+            <small>
+              On request, OpenAI reviews the ad’s spoken words and sampled
+              frames. Transcripts and timings can contain errors. Reviewing
+              multiple ads uses the AI account for each video.
+            </small>
+          )}
+          {!canReview && !demo && (
             <p>Video AI isn’t configured for this account.</p>
           )}
-          {feed.features?.video && !demo && (
+          {canReview && !demo && (
             <Field label="Or review an original file separately">
               <input
                 type="file"

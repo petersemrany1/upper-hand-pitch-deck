@@ -188,3 +188,33 @@ test("repeat calls cannot inflate count of people mentioning a topic", () => {
     [{ theme: "Cost", leads: 1, shows: 1, missed: 0 }],
   );
 });
+
+import { sampleTimes, spokenLines } from "./insights.ts";
+test("frame samples bound every timestamp and include both sides of the loss", () => {
+  const t = sampleTimes(40, 6);
+  assert.ok(t.includes(5.7) && t.includes(6.3) && t.includes(39.2));
+  assert.deepEqual(
+    t,
+    [...new Set(t)].sort((a, b) => a - b),
+  );
+  assert.ok(sampleTimes(0.5).every((n) => n >= 0 && n < 0.5));
+  assert.deepEqual(sampleTimes(NaN), []);
+});
+test("spoken lines preserve the actual seconds and exclude invalid evidence", () => {
+  assert.deepEqual(
+    spokenLines(
+      [
+        { start: 0.1, end: 0.3, word: "First" },
+        { start: 0.3, end: 0.7, word: "sentence" },
+        { start: 1, end: 1.6, word: "Next" },
+        { start: 2, end: 1, word: "inverted" },
+        { start: 7, end: 8, word: "outside" },
+      ],
+      3,
+    ),
+    [
+      { start: 0.1, end: 0.7, text: "First sentence" },
+      { start: 1, end: 1.6, text: "Next" },
+    ],
+  );
+});

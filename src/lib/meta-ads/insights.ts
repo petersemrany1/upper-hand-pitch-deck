@@ -92,3 +92,56 @@ export function callThemes(events: Row["events"]) {
   }
   return [...themes.values()].sort((a, b) => b.leads - a.leads);
 }
+
+// Include the opening, the largest measured drop, and checkpoints across the body.
+// Do not interpolate the retention series or treat sampled frames as continuous footage.
+export function sampleTimes(duration: number, dip?: number) {
+  if (!Number.isFinite(duration) || duration <= 0) return [];
+  return [
+    ...new Set(
+      [
+        0.03,
+        1,
+        2,
+        3,
+        5,
+        8,
+        ...(dip === undefined ? [] : [dip - 0.3, dip + 0.3]),
+        ...[0.25, 0.45, 0.6, 0.75, 0.9, 0.98].map((f) => duration * f),
+      ]
+        .map((n) => Math.max(0, Math.floor(n * 100) / 100))
+        .filter((n) => n < duration),
+    ),
+  ].sort((a, b) => a - b);
+}
+type Word = { word: string; start: number; end: number };
+export function spokenLines(words: Word[], duration: number) {
+  const lines: { start: number; end: number; text: string }[] = [];
+  for (const { word, start, end } of words) {
+    if (
+      !word.trim() ||
+      !Number.isFinite(start) ||
+      !Number.isFinite(end) ||
+      start < 0 ||
+      end <= start ||
+      start >= duration ||
+      end > duration + 0.25 ||
+      word.length > 140
+    )
+      continue;
+    const last = lines.at(-1);
+    if (
+      last &&
+      start >= last.start &&
+      start - last.end < 0.5 &&
+      end - last.start <= 1.25 &&
+      Math.floor(start) === Math.floor(last.start) &&
+      last.text.length + word.length < 155
+    ) {
+      last.text += " " + word.trim();
+      last.end = Math.min(duration, Math.max(last.end, end));
+    } else
+      lines.push({ text: word.trim(), start, end: Math.min(end, duration) });
+  }
+  return lines;
+}
