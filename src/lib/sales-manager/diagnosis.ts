@@ -126,7 +126,73 @@ export type Sample = {
 };
 const unique = (sample: Sample[]) =>
   new Set(sample.map((s) => s.call.lead)).size;
-function breakdown(sample: Sample[]) {
+// Filter actual calls before ranking. Never pad an age-specific sample with
+// examples from another age group, even if those have richer transcripts.
+export function ageFilter(q: string, thread: ChatTurn[] = []) {
+  const questions = [q, ...thread.map((t) => t.text).reverse()];
+  for (const text of questions) {
+    if (
+      /\b(all leads|all ages|any age|all calls|regardless of age)\b/i.test(text)
+    )
+      return;
+    const bounds = text.match(
+      /\b(at least|older than|over|more than|younger than|less than|under|within)\s+(\d{1,3})\s*(hours?|days?|weeks?)\b/i,
+    );
+    const plus = text.match(
+      /\b(\d{1,3})\s*(?:\+\s*(days?|hours?|weeks?)|(days?|hours?|weeks?)\s*(?:\+|or older|and older|old\b))/i,
+    );
+    const old =
+      /\b(old|older|stale|aged|cold|recycled)\s+(?:leads?|enquir(?:y|ies)|calls?)\b|\bleads? (?:that |who )?(?:were |are )?(?:old|older|stale)\b|\bolder ones\b/i.test(
+        text,
+      );
+    const fresh =
+      /\b(fresh|new|newer)\s+(leads?|ones|enquir(?:y|ies)|calls?)\b/i.test(
+        text,
+      );
+    if (old && fresh) return;
+    if (
+      (bounds || plus) &&
+      /\b(leads?|ages?|aged|old|older|fresh|enquir(?:y|ies))\b/i.test(text)
+    ) {
+      const units = (
+        bounds?.[3] ||
+        plus?.[2] ||
+        plus?.[3] ||
+        "days"
+      ).toLowerCase();
+      const n = Number(bounds?.[2] || plus?.[1]),
+        hours =
+          n *
+          (units.startsWith("day") ? 24 : units.startsWith("week") ? 168 : 1);
+      const cmp = bounds?.[1]?.toLowerCase();
+      const under = /under|less than|younger than|within/.test(cmp || "");
+      const strict = /older than|more than|over/.test(cmp || "");
+      return {
+        label:
+          (under ? "Under " : strict ? "Over " : "At least ") + n + " " + units,
+        matches: (s: Sample) =>
+          Number.isFinite(s.age) &&
+          s.age >= 0 &&
+          (under ? s.age < hours : strict ? s.age > hours : s.age >= hours),
+      };
+    }
+    if (old || fresh) {
+      const band = old ? 2 : 0;
+      return {
+        label: bands[band],
+        matches: (s: Sample) => ageGroup(s.age) === band,
+      };
+    }
+    if (
+      !/\b(those|these|them|that|more|examples?|follow.up|transcripts?|evidence|proof|the calls|what about|same|call \d|their|they|she|he)\b/i.test(
+        text,
+      )
+    )
+      return;
+  }
+}
+
+export function breakdown(sample: Sample[]) {
   const dials = sample.filter((s) => s.call.out);
   const answers = sample.filter((s) => s.call.answered);
   const held = answers.filter((s) => s.call.held);
@@ -191,7 +257,7 @@ export function diagnose(
         const share = pct(group.held, held);
         if (group.answers || group.dials)
           math.push(
-            `${age} · ${group.dials} dials · ${group.held} of ${held} conversations (${share}) · ${group.held ? group.won + " ÷ " + group.held + " = " + group.conversion : "No full conversations"}`,
+            `${age} · ${group.dials} dials · ${group.answers} answers · Hold ${group.held} of ${group.answers} (${group.hold}) · ${share} of conversations · Conversion · ${group.held ? group.won + " ÷ " + group.held + " = " + group.conversion : "No full conversations"}`,
           );
         return { age, ...group, share };
       })

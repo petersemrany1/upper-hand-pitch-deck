@@ -119,3 +119,36 @@ test("retrieve the same calls in order, redact extracts and exclude unverified r
   expect(clip.excerpt).toContain("consultation");
   expect(clip.excerpt).not.toMatch(/testclient|0412345678|@/i);
 });
+
+test("Nina follow-ups only retrieve calls in the requested age group, with no backfill", () => {
+  const groups = [sample(12, 3, 6, 1)];
+  const q =
+    "Only show me Nina’s calls from last month where the leads were at least 7 days old. How many answered and booked?";
+  const matches = selectCalls(groups, q, []);
+  expect(matches.length).toBe(3);
+  expect(matches.every((m) => m.age >= 168)).toBe(true);
+  expect(matches.filter((m) => m.call.won).length).toBe(1);
+  const follow = [{ text: q, answer: "", refs: matches.map((m) => m.call.id) }];
+  expect(
+    selectCalls(
+      groups,
+      "Show me those calls. Compare wins and losses.",
+      follow,
+    ),
+  ).toEqual(matches);
+  expect(
+    selectCalls(groups, "Show me leads older than 30 days", follow),
+  ).toEqual([]);
+  expect(
+    selectCalls(groups, "What about fresh leads?", follow).every(
+      (m) => m.age < 24,
+    ),
+  ).toBe(true);
+  expect(
+    selectCalls(
+      groups,
+      "Why is Nina not converting compared to last week or last month? Was she calling old leads?",
+      [],
+    ),
+  ).toEqual(matches);
+});

@@ -7,7 +7,14 @@ import { lengthInDays, validSpan, spanKey, type Span } from "./period";
 import { sydneyTodayISO } from "../timezone";
 import { clean } from "../sales-director/evidence";
 import { consult, selectCalls, example } from "./analyst.server";
-import { questionScope, diagnose, ageEffect, type Sample } from "./diagnosis";
+import {
+  ageFilter,
+  breakdown,
+  questionScope,
+  diagnose,
+  ageEffect,
+  type Sample,
+} from "./diagnosis";
 import type { Line } from "../sales-director/script";
 import { linkReviewNames, score, unpack, type Packet } from "./audit.server";
 import { buildReport } from "./insights.server";
@@ -631,7 +638,35 @@ export async function askManager(
   const comparisons = pairs.flatMap(([a, b]) =>
     subjects.map((_, i) => ageEffect(groups[a][i].facts, groups[b][i].facts)),
   );
+  const filter = ageFilter(text, thread);
+  const matchedAge = filter
+    ? diagnoses
+        .filter((d) => d.facts.ageVerified)
+        .map((d) => ({
+          label: d.facts.label + " · " + filter.label,
+          ...breakdown(d.rows.filter(filter.matches)),
+        }))
+    : undefined;
   const math = [
+    ...(matchedAge ?? []).map(
+      (m) =>
+        m.label +
+        " · " +
+        m.dials +
+        " dials · Hold " +
+        m.held +
+        " of " +
+        m.answers +
+        " (" +
+        m.hold +
+        ") · Conversion " +
+        m.won +
+        " of " +
+        m.held +
+        " (" +
+        m.conversion +
+        ")",
+    ),
     ...diagnoses.flatMap((d) => d.math),
     ...comparisons.map((x) =>
       x.calculation
@@ -647,6 +682,7 @@ export async function askManager(
   ];
   const examples = selectCalls(diagnoses, text, thread);
   const evidence = await evidenceFor(biz, examples, text);
+  assertion(!filter || examples.every(filter.matches));
   const corrections = memory
     .filter(
       (m) =>
@@ -659,6 +695,7 @@ export async function askManager(
     asOfSydney: sydneyTodayISO(new Date(asOf)),
     filteredRep: selectedRep,
     reports: diagnoses.map((d) => d.facts),
+    matchedAge,
     comparisons,
     corrections,
     thread: thread.map((t) => ({
