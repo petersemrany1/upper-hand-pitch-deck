@@ -45,23 +45,15 @@ export const Route = createFileRoute("/lovable/email/transactional/send")({
           )
         }
 
-        // Verify caller. Accepts either a valid Supabase user JWT, or the
-        // service role key for trusted server-to-server callers (e.g. our own
-        // /api/public/* webhooks running in the same app).
+        // Only our server-side workflows choose recipients and enqueue mail.
         const authHeader = request.headers.get('Authorization')
         if (!authHeader?.startsWith('Bearer ')) {
           return Response.json({ error: 'Unauthorized' }, { status: 401 })
         }
-
-        const token = authHeader.slice('Bearer '.length).trim()
-        const supabase = createClient(supabaseUrl, supabaseServiceKey)
-
-        if (token !== supabaseServiceKey) {
-          const { data: { user }, error: authError } = await supabase.auth.getUser(token)
-          if (authError || !user) {
-            return Response.json({ error: 'Unauthorized' }, { status: 401 })
-          }
+        if (authHeader.slice('Bearer '.length).trim() !== supabaseServiceKey) {
+          return Response.json({ error: 'Forbidden' }, { status: 403 })
         }
+        const supabase = createClient(supabaseUrl, supabaseServiceKey)
 
         // Parse request body
         let templateName: string
@@ -108,7 +100,6 @@ export const Route = createFileRoute("/lovable/email/transactional/send")({
         // Owner payment receipts are server-only and share a stable message ID
         // across browser fulfilment, webhook retries and duplicate queue entries.
         if (templateName === 'deposit-received') {
-          if (token !== supabaseServiceKey) return Response.json({ error: 'Forbidden' }, { status: 403 })
           if (!/^deposit-received-(stripe|square)-.+$/.test(idempotencyKey)) {
             return Response.json({ error: 'Payment reference required' }, { status: 400 })
           }

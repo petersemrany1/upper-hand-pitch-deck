@@ -60,7 +60,6 @@ import { ChargeCardOverPhoneModal } from "@/components/ChargeCardOverPhoneModal"
 import { openMessenger, setMessengerThread } from "@/hooks/useMessenger";
 import { useConversation } from "@elevenlabs/react";
 import { savePracticeCallRecording, enqueuePracticeCallSave, issuePracticeCallToken } from "@/lib/practice-recordings.functions";
-import { useCurrentRepId } from "@/hooks/useCurrentRepId";
 import NorwoodPricingCalculator from "@/components/NorwoodPricingCalculator";
 import { GRO_SYDNEY_SELLING_POINTS, isGroSydney } from "@/lib/gro-sydney";
 import { getClinicBookingWindow } from "@/utils/clinic-booking-window.functions";
@@ -6942,6 +6941,8 @@ function RightPanel({
   const handoverBlocksNextLead = Boolean(active.deposit_paid_at && !active.handover_sent_at);
 
   // ElevenLabs practice conversation (only used in practiceMode)
+  const { session: practiceSession } = useAuth();
+  const practiceActorRef = useRef<string | null>(null);
   const practiceConvIdRef = useRef<string | null>(null);
   const practiceStartedAtRef = useRef<number | null>(null);
   const [practiceConnecting, setPracticeConnecting] = useState(false);
@@ -6995,6 +6996,7 @@ function RightPanel({
     setPracticeConnecting(true);
     try {
       await navigator.mediaDevices.getUserMedia({ audio: true });
+      practiceActorRef.current = practiceSession?.user.id ?? null;
       const { token } = await issuePracticeCallToken();
       const convId = await practiceConversation.startSession({
         conversationToken: token,
@@ -7448,31 +7450,33 @@ function RightPanel({
     return () => clearInterval(i);
   }, [practiceMode, practiceStatus]);
 
-  // Practice mode: pagehide / visibilitychange backup. If the rep closes the
-  // tab while a practice call is mid-save, sendBeacon enqueues a pending row
-  // to the public endpoint so the cron picks it up. Browsers guarantee
-  // sendBeacon delivery even during unload, unlike fetch.
-  const currentRepIdForBeacon = useCurrentRepId();
+  // Best-effort backup when the browser hides a live practice call. Keep the
+  // normal authenticated save on disconnect. The queue deduplicates by call.
   useEffect(() => {
-    if (!practiceMode) return;
+    if (!practiceMode || !practiceSession?.access_token) return;
     const sendBackup = () => {
-      const convId = practiceConvIdRef.current;
-      if (!convId) return;
+      const conversationId = practiceConvIdRef.current;
+      if (!conversationId || practiceActorRef.current !== practiceSession.user.id) return;
       const startedAt = practiceStartedAtRef.current;
       const durationSeconds = startedAt
         ? Math.max(0, Math.round((Date.now() - startedAt) / 1000))
         : undefined;
-      try {
-        const payload = JSON.stringify({
-          conversationId: convId,
-          durationSeconds,
-          repId: currentRepIdForBeacon ?? undefined,
-        });
-        const blob = new Blob([payload], { type: "application/json" });
-        navigator.sendBeacon("/api/public/hooks/enqueue-practice-recording", blob);
-      } catch (e) {
-        console.error("[practice] sendBeacon backup failed", e);
-      }
+      // sendBeacon cannot supply an Authorization header. Start the request
+      // synchronously, without awaiting another auth lookup during unload.
+      void fetch("/api/public/hooks/enqueue-practice-recording", {
+        method: "POST",
+        mode: "same-origin",
+        redirect: "error",
+        credentials: "omit",
+        keepalive: true,
+        headers: {
+          Authorization: `Bearer ${practiceSession.access_token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ conversationId, durationSeconds }),
+      }).then((response) => {
+        if (!response.ok) console.warn("[practice] backup declined", response.status);
+      }).catch(() => console.warn("[practice] backup unavailable"));
     };
     const onPageHide = () => sendBackup();
     const onVisibility = () => {
@@ -7484,7 +7488,7 @@ function RightPanel({
       window.removeEventListener("pagehide", onPageHide);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [practiceMode, currentRepIdForBeacon]);
+  }, [practiceMode, practiceSession]);
 
   // Reset open objection when switching leads
   useEffect(() => { setOpenObjection(null); }, [active.id]);

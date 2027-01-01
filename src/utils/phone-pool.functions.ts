@@ -265,32 +265,40 @@ export const provisionDirectLine = createServerFn({ method: "POST" })
 // the WHOLE pool. Do NOT filter by mms_enabled here — caller-ID rotation is
 // for voice, not SMS/MMS. Filtering by MMS concentrates all voice traffic
 // on the single MMS-enabled DID, which gets it spam-flagged fast.
-export const getNextNumber = createServerFn({ method: "POST" }).handler(async () => {
-  const { data, error } = await supabaseAdmin
-    .from("phone_numbers")
-    .select("id, number, call_count")
-    .eq("status", "active")
-    .order("last_used_at", { ascending: true, nullsFirst: true })
-    .limit(1)
-    .maybeSingle();
+export const getNextNumber = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { requireStaffPage } = await import("./staff-page.server");
+    await requireStaffPage(context, "phone");
+    const { data, error } = await supabaseAdmin
+      .from("phone_numbers")
+      .select("id, number, call_count")
+      .eq("status", "active")
+      .order("last_used_at", { ascending: true, nullsFirst: true })
+      .limit(1)
+      .maybeSingle();
 
-  if (error || !data) {
-    throw new Error("No active outbound number is available");
-  }
+    if (error || !data) {
+      throw new Error("No active outbound number is available");
+    }
 
-  await supabaseAdmin
-    .from("phone_numbers")
-    .update({ last_used_at: new Date().toISOString(), call_count: (data.call_count ?? 0) + 1 })
-    .eq("id", data.id);
+    await supabaseAdmin
+      .from("phone_numbers")
+      .update({ last_used_at: new Date().toISOString(), call_count: (data.call_count ?? 0) + 1 })
+      .eq("id", data.id);
 
-  return { number: data.number };
-});
+    return { number: data.number };
+  });
 
 // SMS/MMS sender selection: needs MMS capability (e.g. patient confirmation
 // SMS that may include media). Only active owned numbers are eligible.
-export const getNextMmsNumber = createServerFn({ method: "POST" }).handler(async () => {
-  return { number: await getSmsSender(process.env.TWILIO_FROM_NUMBER ?? null, true) };
-});
+export const getNextMmsNumber = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { requireStaffPage } = await import("./staff-page.server");
+    await requireStaffPage(context, "phone");
+    return { number: await getSmsSender(process.env.TWILIO_FROM_NUMBER ?? null, true) };
+  });
 
 export const listPhoneNumbers = createServerFn({ method: "GET" }).middleware([requireSupabaseAuth]).handler(async ({context}) => {
   if (!await requireNumberAdmin(context.supabase)) return { success: false as const, error: "Administrator required", numbers: [] };

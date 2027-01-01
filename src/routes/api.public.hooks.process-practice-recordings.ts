@@ -4,8 +4,24 @@
 // If ElevenLabs isn't ready yet, bumps attempts and schedules a retry.
 // Gives up after MAX_ATTEMPTS and marks failed.
 
+import { timingSafeEqual } from "node:crypto";
+import { authenticateCronRequest } from "@/integrations/supabase/cron-auth";
 import { createFileRoute } from "@tanstack/react-router";
 import { createClient } from "@supabase/supabase-js";
+
+// Standard Lovable scheduler calls and the existing BOLD database scheduler
+// use separate credentials. Reject ambiguous requests before opening the queue.
+async function verifySchedule(request: Request): Promise<Response | null> {
+  const internal = request.headers.get("x-internal-secret");
+  if (internal === null) return authenticateCronRequest(request);
+  const expected = process.env.INTERNAL_FUNCTION_SECRET;
+  if (expected && internal && !request.headers.has("authorization")) {
+    const fromJob = new TextEncoder().encode(internal);
+    const fromServer = new TextEncoder().encode(expected);
+    if (fromJob.length === fromServer.length && timingSafeEqual(fromJob, fromServer)) return null;
+  }
+  return new Response("Unauthorized", { status: 401 });
+}
 
 const MAX_ATTEMPTS = 10;
 const BATCH_SIZE = 5;
@@ -13,7 +29,10 @@ const BATCH_SIZE = 5;
 export const Route = createFileRoute("/api/public/hooks/process-practice-recordings")({
   server: {
     handlers: {
-      POST: async () => {
+      POST: async ({ request }) => {
+        const rejection = await verifySchedule(request);
+        if (rejection) return rejection;
+
         const supabaseUrl = process.env.SUPABASE_URL;
         const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
         const apiKey = process.env.ELEVENLABS_API_KEY;

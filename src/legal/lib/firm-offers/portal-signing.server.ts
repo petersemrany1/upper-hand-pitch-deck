@@ -536,59 +536,20 @@ export async function askQuestion(ref: string, message: string | undefined) {
   return { sent: true };
 }
 
-/** "Send to someone else to sign": they get their own link, the old one stops working. */
-export async function forwardSigning(ref: string, to: { name: string; email: string } | undefined, message: string | undefined) {
-  const o = await firmOnly(ref);
+// The named person is a suggestion for BOLD to review, never a mail recipient.
+// Keep the current signing link active until staff verify the change.
+export async function requestSignerChange(ref: string, to: { name: string; email: string } | undefined, message: string | undefined) {
   const name = cleanText(to?.name, 120).replace(/\s+/g, " ");
   const email = cleanText(to?.email, 180).toLowerCase();
-  if (name.length < 2) throw new Error("Enter the name of the person who'll sign.");
+  if (name.length < 2) throw new Error("Enter the proposed signer's name.");
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("Enter a valid email address.");
-  const forwards = o.portalSigning!.forwards ?? [];
-  if (forwards.length >= 3) throw new Error("This has been passed on a few times already. Ask Peter to send it to the right person.");
-  const by = firmSigner(o);
-  if (email === by.email.toLowerCase()) throw new Error("That's your own email. Enter the email of the person who'll sign.");
   const note = cleanText(message, 600);
-  const at = new Date().toISOString();
-  const next: Offer = {
-    ...o,
-    portalSigning: { ...o.portalSigning!, forwards: [...forwards, { name, email, byName: by.name, byEmail: by.email, at, ...(note ? { note } : {}) }] },
-  };
-  const url = signingUrl(next, "firm");
-  const first = firstName(name);
-  const intro = `${by.name} asked you to review and sign the BOLD proposal for ${o.draft.firmName}.`;
-  const after = "Any questions, just reply to this email.";
-  const result = await sendFirmHandover({
-    to: [email],
-    from: peterFrom(),
-    replyTo: o.company.email,
-    subject: `Please sign: BOLD proposal for ${o.draft.firmName}`,
-    text: [`Hi ${first},`, intro, ...(note ? [`Their note: "${note}"`] : []), url, after, "Peter\nBOLD"].join("\n\n"),
-    html: `<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.55;color:#1a1a1a;max-width:560px">
-<p>Hi ${esc(first)},</p>
-<p>${esc(intro)}</p>
-${note ? `<p style="border-left:3px solid #d6d9e6;padding:4px 0 4px 12px;color:#444">${esc(note)}<br><span style="color:#888;font-size:13px">— ${esc(by.name)}</span></p>` : ""}
-<p style="margin:22px 0"><a href="${esc(url)}" style="background:#1d33ff;color:#fff;text-decoration:none;padding:13px 24px;border-radius:6px;font-weight:bold;display:inline-block">Review and sign</a></p>
-<p>${esc(after)}</p>
-<p>Peter<br>BOLD</p>
-</div>`,
-    idempotencyKey: `portal-forward:${o.id}:${o.revision}:${forwards.length}:${email}`,
-  });
-  if (!result.ok) throw new Error("The email didn't send. Check the address and try again.");
-  const latest = await loadOffer(o.id);
-  if ((latest.portalSigning?.forwards ?? []).length !== forwards.length) return { sentTo: email };
-  await saveOffer(
-    { ...latest, annatureEmailedAt: at, firmDelivery: { status: "sent", sentAt: at, checkedAt: at }, portalSigning: { ...latest.portalSigning!, forwards: next.portalSigning!.forwards } },
-    "Sent on to someone else to sign",
-    `${by.name} sent it to ${name} (${email}).${note ? ` Note: ${note}` : ""}`,
-  );
-  await sendFirmHandover({
-    to: [o.company.email],
-    from: peterFrom(),
-    subject: `${o.draft.firmName}: proposal sent on to ${name}`,
-    text: `${by.name} sent the ${o.draft.firmName} proposal on to ${name} (${email}) to sign.${note ? `\n\nTheir note: ${note}` : ""}\n\nThey have their own signing link now; the one you sent ${firstName(by.name)} no longer works.`,
-    idempotencyKey: `portal-forward-note:${o.id}:${o.revision}:${forwards.length}`,
-  }).catch(() => undefined);
-  return { sentTo: email };
+  const text = [
+    "Please review this request to change the signer. Verify their authority before issuing a new link.",
+    `Proposed name ${name}`, `Proposed email ${email}`,
+    ...(note ? [`Note from the requester\n${note}`] : []),
+  ].join("\n");
+  return askQuestion(ref, text);
 }
 
 /** "Decline to sign": closes this version and tells Peter why. */
