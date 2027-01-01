@@ -12,6 +12,7 @@ import {
 } from "@/lib/city-costs";
 import type { View } from "@/lib/ad-doctor/workspace";
 import { sydneyTodayISO } from "@/legal/lib/timezone";
+import type { cityMonths } from "./city-periods";
 import "./city-costs.css";
 
 const aud = new Intl.NumberFormat("en-AU", {
@@ -35,7 +36,9 @@ type Props = {
   basis: Basis;
   move: (p: View) => void;
   refresh: number;
-  editDates: () => void;
+  months: ReturnType<typeof cityMonths>;
+  activePeriod: string;
+  pickPeriod: (selection: string) => void;
 };
 export default function CityCosts({
   business,
@@ -46,7 +49,9 @@ export default function CityCosts({
   basis,
   move,
   refresh,
-  editDates,
+  months,
+  activePeriod,
+  pickPeriod,
 }: Props) {
   const load = useServerFn(getCityCosts);
   const query = useQuery({
@@ -60,6 +65,23 @@ export default function CityCosts({
   const pick = (market: string) => move({ market: market || undefined });
   return (
     <section className="city-costs numbers-summary">
+      <div className="cc-periods" role="group" aria-label="Quick date ranges">
+        {[
+          { key: "7", label: "1 week" },
+          { key: "14", label: "2 weeks" },
+          ...months,
+        ].map(({ key, label }) => (
+          <button
+            type="button"
+            key={key}
+            className={activePeriod === key ? "dd-main" : undefined}
+            aria-pressed={activePeriod === key}
+            onClick={() => pickPeriod(key)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
       <div className="cc-bar">
         <div className="dd-segments" aria-label="Count results by">
           <button
@@ -75,7 +97,7 @@ export default function CityCosts({
             Leads received
           </button>
         </div>
-        <button className="cc-date" onClick={editDates}>
+        <button className="cc-date" onClick={() => pickPeriod("custom")}>
           {from ? date(from) : "All history"} – {date(to)} · Sydney{" "}
           <ChevronRight size={14} />
         </button>

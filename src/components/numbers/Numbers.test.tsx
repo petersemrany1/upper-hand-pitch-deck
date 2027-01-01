@@ -1,4 +1,7 @@
 import { afterAll, expect, mock, test } from "bun:test";
+import { sydneyTodayISO } from "@/legal/lib/timezone";
+import { addDays } from "@/legal/lib/reporting-period";
+import { cityMonths } from "./city-periods";
 import { Window } from "happy-dom";
 import { act, useState } from "react";
 import { OWNER } from "@/lib/sales-director/evidence";
@@ -86,6 +89,12 @@ mock.module("@/lib/ad-doctor/doctor.functions", () => ({
   getAdPreview: unused,
   getCovers: unused,
 }));
+const cityRequests: {
+  business: string;
+  from: string;
+  to: string;
+  basis: string;
+}[] = [];
 mock.module("@/lib/city-costs.functions", () => ({
   getCityCosts: async ({
     data,
@@ -97,6 +106,7 @@ mock.module("@/lib/city-costs.functions", () => ({
       basis: "work" | "leads";
     };
   }) => {
+    cityRequests.push(data);
     const { cityReport, reportSummary } = await import("@/lib/city-costs");
     const feed = (await report({ data })) as Feed;
     feed.appointments = [
@@ -258,6 +268,63 @@ test("Numbers shares cached data across tabs, loads expensive reads only on dema
     await click("Ads");
     expect(host.textContent).toContain("Sample ad");
     expect(loads).toBe(4);
+    expect(host.querySelector(".cc-periods")).toBeNull();
+
+    await render(OWNER, "hair");
+    await click("Cities & costs");
+    const selector = host.querySelector<HTMLSelectElement>(
+      'select[aria-label="Analysis period"]',
+    )!;
+    expect(selector.value).toBe("last");
+    await click("Townsville");
+    await click("Leads received");
+    const now = sydneyTodayISO();
+    const choices = [
+      { key: "7", label: "1 week", start: addDays(now, -6) },
+      { key: "14", label: "2 weeks", start: addDays(now, -13) },
+      ...cityMonths(now),
+    ];
+    for (const { key, label, start } of choices) {
+      await click(label);
+      expect(selector.value).toBe(key);
+      expect(
+        host.querySelector('.cc-periods [aria-pressed="true"]')?.textContent,
+      ).toBe(label);
+      expect(cityRequests.at(-1)).toEqual({
+        business: "hair",
+        from: start,
+        to: now,
+        basis: "leads",
+      });
+      expect(
+        host.querySelector<HTMLSelectElement>(
+          'select[aria-label="Select city"]',
+        )?.value,
+      ).toBe("Townsville");
+    }
+    await click("1 week");
+    await act(async () =>
+      host.querySelector<HTMLButtonElement>(".cc-date")!.click(),
+    );
+    expect(
+      host.querySelector<HTMLInputElement>('input[aria-label="Start date"]')
+        ?.value,
+    ).toBe(addDays(now, -6));
+    expect(
+      host.querySelector<HTMLInputElement>('input[aria-label="End date"]')
+        ?.value,
+    ).toBe(now);
+    await click("6 months");
+    expect(host.querySelector(".num-range")).toBeNull();
+    await render(OWNER, "legal");
+    await click("Cities & costs");
+    await click("3 months");
+    expect(cityRequests.at(-1)).toEqual({
+      business: "legal",
+      from: choices[3].start,
+      to: now,
+      basis: "work",
+    });
   } finally {
     await act(async () => root.unmount());
     client.clear();

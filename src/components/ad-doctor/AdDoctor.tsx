@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { cityMonths } from "@/components/numbers/city-periods";
 import CityCosts from "@/components/numbers/CityCosts";
 import { Overview } from "@/components/numbers/Overview";
 import { withinDates, missingDays } from "@/lib/ad-doctor/overview";
@@ -280,10 +281,24 @@ function Area({
     move({ range, from: undefined, to: undefined, group: undefined }, true);
   const setDates = (from: string, to: string) =>
     move({ from, to, range: undefined, group: undefined }, true);
+  const months = cityTab ? cityMonths(today) : [];
+  const activePeriod = !valid
+    ? String(days)
+    : through === today
+      ? (months.find((p) => p.start === dates.start)?.key ??
+        (dates.start === month ? "month" : "custom"))
+      : dates.start === previousEnd.slice(0, 7) + "-01" &&
+          through === previousEnd
+        ? "last"
+        : "custom";
   const pickPeriod = (selection: string) => {
     setCustom(false);
-    if (selection === "custom") {
-      setStart(dates?.start || month);
+    const preset = months.find((p) => p.key === selection);
+    if (preset) setDates(preset.start, today);
+    else if (selection === "custom") {
+      setStart(
+        dates?.start || (cityTab && days ? addDays(through, 1 - days) : month),
+      );
       setEnd(dates?.end || today);
       setCustom(true);
     } else if (selection === "month") setDates(month, today);
@@ -359,22 +374,16 @@ function Area({
               <CalendarDays size={16} />
               <select
                 aria-label="Analysis period"
-                value={
-                  custom
-                    ? "custom"
-                    : valid
-                      ? dates.start === month && through === today
-                        ? "month"
-                        : dates.start === previousEnd.slice(0, 7) + "-01" &&
-                            through === previousEnd
-                          ? "last"
-                          : "custom"
-                      : String(days)
-                }
+                value={custom ? "custom" : activePeriod}
                 onChange={(e) => pickPeriod(e.target.value)}
               >
                 <option value="month">This month</option>
                 <option value="last">Last month</option>
+                {months.map(({ key, label }) => (
+                  <option value={key} key={key}>
+                    Past {label}
+                  </option>
+                ))}
                 {windows.map((d) => (
                   <option value={d} key={d}>
                     {periodName(d)}
@@ -586,7 +595,9 @@ function Area({
           basis={state.basis ?? "work"}
           move={move}
           refresh={refresh}
-          editDates={() => pickPeriod("custom")}
+          months={months}
+          activePeriod={activePeriod}
+          pickPeriod={pickPeriod}
         />
       )}
       {cityTab && !canReview(owner, "admin") && (
