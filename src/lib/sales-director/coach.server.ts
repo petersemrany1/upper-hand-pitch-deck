@@ -108,7 +108,24 @@ export async function coach(
       : null,
     questions: questions.map(clean),
   });
-  if (sel.biz === "hair" && process.env.ANTHROPIC_API_KEY) {
+  return {
+    answer: await privateReply(
+      sel.biz,
+      guidance + "\n" + processGuidance,
+      input,
+    ),
+    roles,
+  };
+}
+export async function privateReply(
+  biz: Selection["biz"],
+  system: string,
+  input: string,
+) {
+  const key = (biz === "hair" ? process.env : legalEnv).OPENAI_API_KEY;
+  if (!key && !(biz === "hair" && process.env.ANTHROPIC_API_KEY))
+    throw new Error("Astra is not connected for this business");
+  if (biz === "hair" && process.env.ANTHROPIC_API_KEY) {
     const response = await fetch("https://api.anthropic.com/v1/messages", {
       method: "POST",
       headers: {
@@ -119,7 +136,7 @@ export async function coach(
       body: JSON.stringify({
         model: "claude-haiku-4-5-20251001",
         max_tokens: 900,
-        system: guidance + "\n" + processGuidance,
+        system: system,
         messages: [{ role: "user", content: input }],
       }),
       signal: AbortSignal.timeout(40000),
@@ -130,7 +147,7 @@ export async function coach(
     };
     const answer = p.content?.find((c) => c.type === "text")?.text;
     if (!answer) throw Error("No answer");
-    return { answer: answer.slice(0, 3500), roles };
+    return answer.slice(0, 3500);
   }
   const res = await fetch("https://api.openai.com/v1/responses", {
     method: "POST",
@@ -139,11 +156,11 @@ export async function coach(
       Authorization: "Bearer " + key,
     },
     body: JSON.stringify({
-      model: sel.biz === "hair" ? "gpt-5-mini" : "gpt-6.3-astra",
-      ...(sel.biz === "hair" ? { reasoning: { effort: "minimal" } } : {}),
+      model: biz === "hair" ? "gpt-5-mini" : "gpt-6.3-astra",
+      ...(biz === "hair" ? { reasoning: { effort: "minimal" } } : {}),
       store: false,
       max_output_tokens: 1600,
-      instructions: guidance + "\n" + processGuidance,
+      instructions: system,
       input,
     }),
     signal: AbortSignal.timeout(50000),
@@ -162,5 +179,5 @@ export async function coach(
     .trim();
   if (payload.status !== "completed" || !answer)
     throw new Error("Astra did not finish. No advice was saved.");
-  return { answer: answer.slice(0, 3500), roles };
+  return answer.slice(0, 3500);
 }

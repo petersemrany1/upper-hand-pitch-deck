@@ -112,3 +112,31 @@ export const directorDiagnose = createServerFn({ method: "POST" })
   .handler(async ({ data }) =>
     (await import("./diagnosis.server")).diagnose(data.rep, data.callId),
   );
+
+export const managerBoard = createServerFn({ method: "POST" })
+  .middleware([privateOnly])
+  .handler(async () =>
+    (await import("../sales-manager/manager.server")).managerBoard(),
+  );
+
+export const managerAsk = createServerFn({ method: "POST" })
+  .middleware([privateOnly])
+  .validator((input: unknown) =>
+    z
+      .object({
+        biz: z.enum(["hair", "legal"]),
+        days: z.union([z.literal(7), z.literal(30), z.literal(90)]),
+        question: z.string().trim().min(1).max(550),
+        asOf: z.number().int().positive(),
+      })
+      .strict()
+      .parse(input),
+  )
+  .handler(async ({ data }) =>
+    (await import("../sales-manager/manager.server")).askManager(
+      data.biz,
+      data.days,
+      data.question,
+      data.asOf,
+    ),
+  );

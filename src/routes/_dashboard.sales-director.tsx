@@ -1,3 +1,4 @@
+import { OwnerSalesManager } from "@/components/OwnerSalesManager";
 import { CallScript, DailyCoach } from "@/components/DirectorScript";
 import { CoachingCard } from "@/components/DirectorPractice";
 import { coachingFocus } from "@/lib/sales-director/diagnosis";
@@ -123,6 +124,7 @@ function Director() {
   return (
     <div className="director">
       <div className={"sd-shell" + (biz === "hair" ? " sd-hair" : "")}>
+        <OwnerSalesManager />
         <header className="sd-heading">
           <div>
             <h1>AI Sales Director</h1>

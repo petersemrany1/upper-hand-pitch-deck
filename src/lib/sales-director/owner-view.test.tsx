@@ -71,6 +71,13 @@ mock.module("@/components/ui/sheet", () => ({
   SheetDescription: "p",
 }));
 mock.module("@/lib/sales-director/director.functions", () => ({
+  managerBoard: async () => {
+    requests.push("private-manager");
+    throw Error("No private snapshot in this test");
+  },
+  managerAsk: async () => {
+    throw Error("Unexpected question");
+  },
   directorReport: async ({
     data,
   }: {
@@ -140,7 +147,7 @@ afterAll(() => {
     else Reflect.deleteProperty(globalThis, k);
   }
 });
-test("private owner flow starts on yesterday, includes closed calls, filters, and only plays on request", async () => {
+test("private owner sees manager and existing dashboard together, history starts on yesterday, includes closed calls, filters, and only plays on request", async () => {
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
@@ -161,7 +168,10 @@ test("private owner flow starts on yesterday, includes closed calls, filters, an
     expect(requests).toHaveLength(0);
     id = OWNER;
     await render();
-    expect(requests).toEqual(["hair/true/paid"]);
+    expect(host.textContent).toContain("AI Sales Director");
+    expect(host.textContent).toContain("Sales Manager");
+    expect(host.querySelector(".sm-history")).toBeNull();
+    expect(requests).toEqual(["private-manager", "hair/true/paid"]);
     expect(rows()).toHaveLength(0);
     expect(host.querySelectorAll(".sd-results button")).toHaveLength(3);
     expect(host.querySelector(".sd-equation")).toBeNull();
@@ -202,7 +212,11 @@ test("private owner flow starts on yesterday, includes closed calls, filters, an
     await click(".sd-toggle button:nth-child(2)");
     expect(rows()).toHaveLength(0);
     expect(host.textContent).not.toContain("Sam B");
-    expect(requests).toHaveLength(2);
+    expect(requests).toEqual([
+      "private-manager",
+      "hair/true/paid",
+      "legal/true/paid",
+    ]);
   } finally {
     await act(async () => root.unmount());
     host.remove();

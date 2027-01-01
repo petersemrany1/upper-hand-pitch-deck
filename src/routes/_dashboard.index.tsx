@@ -1,3 +1,4 @@
+import { OwnerSalesManager } from "@/components/OwnerSalesManager";
 import { TodayBookingsCard } from "@/components/TodayBookingsCard";
 import { loadDashboardBookingsToday, type DashboardBooking } from "@/lib/dashboard-bookings";
 import "@/components/dashboard-overview.css";
@@ -631,6 +632,7 @@ function DashboardHome() {
   return (
     <div className="dashboard-overview">
       <div className={`dashboard-overview-shell ${!isAdmin ? "personal" : ""}`}>
+        <OwnerSalesManager />
         {/* The four headline numbers, exactly as on the Numbers page. Admins only. */}
         {isAdmin && <DashboardHeadline />}
 
