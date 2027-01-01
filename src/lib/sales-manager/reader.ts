@@ -32,7 +32,7 @@ export function sessionReader(
           })),
       update: (board: Board) => {
         if (
-          (board.version !== 3 || board.calendar) &&
+          (board.version !== 3 || (board.calendar && board.hasRepReviews)) &&
           Date.now() - board.asOf < refreshAge
         )
           return Promise.resolve(board);

@@ -40,7 +40,10 @@ class ReportBoundary extends Component<
 export function OwnerSalesManager({
   pageTitle = false,
   reviews,
-}: { pageTitle?: boolean; reviews?: (dates: Span) => ReactNode } = {}) {
+}: {
+  pageTitle?: boolean;
+  reviews?: (dates: Span, rep: string) => ReactNode;
+} = {}) {
   const { ready, user, role, session } = useAuth();
   if (!ready || !user || !canReview(user.id, role)) return null;
   const reader = forOwner(session ?? user);
@@ -54,13 +57,14 @@ export function OwnerSalesManager({
         dates={(span) => managerDates({ data: span })}
         load={reader.load}
         update={reader.update}
-        ask={(card, question, asOf) =>
+        ask={(card, question, asOf, rep) =>
           managerAsk({
             data: {
               biz: card.biz,
               days: card.days,
               span: { from: card.from, through: card.through },
               question,
+              rep,
               asOf,
             },
           })

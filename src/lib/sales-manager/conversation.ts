@@ -77,14 +77,28 @@ export function answerLocal(
   memory: Message[],
   m: Correction,
   preview: boolean,
+  selectedRep?: string,
 ) {
   const q = text.toLowerCase(),
-    name = teamName(c.biz);
+    name = selectedRep
+      ? selectedRep + " in " + teamName(c.biz)
+      : teamName(c.biz);
   const named = namedReps(c, q);
-  const rep = named[0];
+  const rep = selectedRep
+    ? c.reps.find((r) => r.rep === selectedRep)
+    : named[0];
+  if (
+    selectedRep &&
+    (!rep ||
+      named.some((r) => r.rep !== selectedRep) ||
+      /compare reps|winning rep|best rep|leaderboard/.test(q))
+  )
+    return "Switch to All reps to compare people.";
+  if (selectedRep && /qualification|disqualif|qualif(y|ied)/.test(q))
+    return "Qualification alerts are listed under All reps. I can’t attribute them to this rep alone.";
   const t = rep ?? c,
     math = working(t);
-  if (m.target)
+  if (m.target && !selectedRep)
     return (
       "I’ll focus on " +
       stages[m.target].toLowerCase() +
@@ -96,7 +110,7 @@ export function answerLocal(
         ? " This lasts until you close the preview."
         : " The process stays the same.")
     );
-  if (m.scope === "case")
+  if (m.scope === "case" || (selectedRep && m.scope === "pattern"))
     return (
       (preview
         ? "I’ll keep that in this preview."
@@ -139,7 +153,7 @@ export function answerLocal(
       ? missed +
           " missed callbacks out of " +
           items.length +
-          " potential follow-ups. Open Details for the evidence."
+          " potential follow-ups. Open the follow-up list to see them."
       : "No supported follow-ups here.";
   }
   if (
@@ -192,10 +206,10 @@ export function answerLocal(
           " · " +
           r.paid +
           " paid · " +
-          working(r).conversion +
-          " conversion · " +
           holdRate(r) +
-          " hold.",
+          " hold · " +
+          working(r).conversion +
+          " conversion.",
       )
       .join("\n");
     const [a, b] = people;
@@ -243,6 +257,17 @@ export function answerLocal(
     return maths + "\n" + detail;
   }
   if (
+    rep?.review &&
+    /working|strength|weak|doing (well|right|wrong|bad)|struggl|improv|winning calls|unbooked|going wrong|not work|isn.t work|what.*(better|focus|fix|change|going on)|went (right|wrong)|how (?:is|did|has)|evidence|proof/.test(
+      q,
+    )
+  ) {
+    const r = rep.review;
+    return (
+      rep.rep + " · " + [r.working, r.gap, r.next].filter(Boolean).join(" ")
+    );
+  }
+  if (
     /why|objection|reason|losing|missed sale/.test(q) &&
     ((rep ? rep.reasons : c.reasons)?.length ?? 0) > 0
   ) {
@@ -255,7 +280,11 @@ export function answerLocal(
       reason.next
     );
   }
-  if (/evidence|winning calls|won calls|proof|example/.test(q) && c.study) {
+  if (
+    !rep &&
+    /evidence|winning calls|won calls|proof|example/.test(q) &&
+    c.study
+  ) {
     const s = c.study;
     return (
       stages[s.stage] +
@@ -291,10 +320,10 @@ export function answerLocal(
       (rep ? rep.rep : name) +
       " had " +
       t.paid +
-      " paid bookings. Conversion was " +
-      math.conversion +
-      ". Hold was " +
+      " paid bookings. Hold was " +
       math.hold +
+      ". Conversion was " +
+      math.conversion +
       "." +
       (t.uncertain
         ? " Recorded duration was used for " +

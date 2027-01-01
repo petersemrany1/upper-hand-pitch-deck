@@ -627,3 +627,54 @@
     font-size: 12px;
   }
 }
+.sm-period select[aria-label="Sales Manager rep"] {
+  min-width: 116px;
+}
+.sm-notes {
+  font-size: 14px;
+  line-height: 1.45;
+}
+.sm-notes > div {
+  margin: 12px 0;
+}
+.sm-notes strong {
+  font-weight: 650;
+}
+.sm-notes p {
+  margin-top: 3px;
+  color: var(--muted);
+}
+.sm-notes .sm-next {
+  color: var(--accent);
+  background: var(--soft);
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+.sm-notes .sm-next p {
+  color: var(--ink);
+}
+.sm-notes .sm-evidence {
+  color: var(--muted);
+  margin: 10px 0;
+  font-size: 13px;
+}
+.sm-notes .sm-evidence p {
+  margin: 7px 0;
+}
+.sm-notes summary {
+  cursor: pointer;
+  font-weight: 550;
+}
+.sm-card .sm-muted {
+  color: var(--muted);
+  font-size: 14px;
+}
+@container (max-width:360px) {
+  .sm-period select[aria-label="Sales Manager rep"] {
+    min-width: 100px;
+  }
+  .sm-period select {
+    min-width: 134px;
+    padding-inline: 7px;
+  }
+}

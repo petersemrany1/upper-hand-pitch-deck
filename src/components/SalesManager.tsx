@@ -21,6 +21,7 @@ import {
   windows,
   type Board,
   type Card,
+  type RepStats,
   type Message,
   type Sound,
   type Team,
@@ -50,12 +51,17 @@ type Props = {
   pageTitle?: boolean;
   initial?: Board;
   dates?: (span: Span) => Promise<{ hair: Card; legal: Card; asOf: number }>;
-  reviews?: (span: Span) => ReactNode;
+  reviews?: (span: Span, rep: string) => ReactNode;
   recent?: Board;
   update?: (board: Board) => Promise<Board>;
   load?: () => Promise<Board>;
   history?: () => void;
-  ask?: (card: Card, text: string, asOf: number) => Promise<Message>;
+  ask?: (
+    card: Card,
+    text: string,
+    asOf: number,
+    rep?: string,
+  ) => Promise<Message>;
   audio?: (biz: Team, s: Sound) => Promise<Blob>;
 };
 function Listen({ c, audio }: { c: Card; audio: Props["audio"] }) {
@@ -236,21 +242,21 @@ function Details({
               <div className="sm-grid">
                 <span>Rep</span>
                 <span>Paid</span>
-                <span>Conversion</span>
                 <span>Hold</span>
+                <span>Conversion</span>
               </div>
               {c.reps.map((r) => (
                 <details key={r.rep}>
                   <summary className="sm-grid">
                     <b>{r.rep}</b>
                     <span>{r.paid}</span>
-                    <span>{conversion(r)}</span>
                     <span>{holdRate(r)}</span>
+                    <span>{conversion(r)}</span>
                   </summary>
                   <p>
-                    Conversion · {working(r).conversion}
-                    <br />
                     Hold · {working(r).hold}
+                    <br />
+                    Conversion · {working(r).conversion}
                     <br />
                     Outbound answers · {r.reached} of {r.dials} dials
                   </p>
@@ -339,7 +345,7 @@ function Details({
             {c.weeks.map((w) => (
               <p key={w.through}>
                 Week ending {shortDate(w.through)} · {w.paid} paid ·{" "}
-                {conversion(w)} conversion · {holdRate(w)} hold
+                {holdRate(w)} hold · {conversion(w)} conversion
               </p>
             ))}
           </details>
@@ -359,16 +365,16 @@ function Details({
             separately.
           </p>
           <p>
-            <b>Conversion</b> · {w.conversion}
-            <br />
-            Matched wins ÷ full conversations
-          </p>
-          <p>
             <b>Hold</b> · {w.hold}
             <br />
             Full conversations ÷ human answers. Two minutes from pickup, or a
             verified win on a shorter call. Voicemails and calls after booking
             and payment are excluded.
+          </p>
+          <p>
+            <b>Conversion</b> · {w.conversion}
+            <br />
+            Matched wins ÷ full conversations
           </p>
           <p>
             <b>New leads</b> · {c.fromFresh} of {c.fresh} booked (
@@ -394,19 +400,95 @@ function Details({
     </dialog>
   );
 }
+function RepNotes({
+  r,
+  c,
+  audio,
+}: {
+  r: RepStats;
+  c: Card;
+  audio: Props["audio"];
+}) {
+  const note = r.review;
+  if (!note)
+    return <p role="status">Preparing the individual call comparison…</p>;
+  return (
+    <div className="sm-notes">
+      <div>
+        <strong>What’s working</strong>
+        <p>{note.working}</p>
+      </div>
+      <div>
+        <strong>What’s getting in the way</strong>
+        <p>{note.gap}</p>
+      </div>
+      {note.next && (
+        <div className="sm-next">
+          <strong>Next call</strong>
+          <p>{note.next}</p>
+        </div>
+      )}
+      {note.match && (
+        <Listen
+          key={note.match.loss.callId}
+          c={{ ...c, priority: { ...c.priority, match: note.match } }}
+          audio={audio}
+        />
+      )}
+      <details className="sm-evidence">
+        <summary>See the evidence</summary>
+        <p>
+          Hold · {working(r).hold}
+          <br />
+          Conversion · {working(r).conversion}
+        </p>
+        <p>
+          Bookings use the payment date. Conversion uses the matched call date.
+        </p>
+        <p>
+          The transcript comparison covers {note.booked} booked and{" "}
+          {note.unbooked} unbooked enquiries. Each lead counts once. It excludes
+          shared leads and allows a week for late payments.
+        </p>
+        <p>
+          {note.stage
+            ? "The pattern appeared in both the earlier and later calls. A topic coming up doesn’t prove it caused the booking."
+            : "No consistent difference in call topics has been confirmed yet."}
+        </p>
+        {r.checkpoint && (
+          <p>
+            {r.checkpoint.skill} · {r.checkpoint.applied} of{" "}
+            {r.checkpoint.verified} checked calls applied the coaching.
+          </p>
+        )}
+        {r.uncertain > 0 && (
+          <p>
+            {r.uncertain} screened calls used recorded duration because pickup
+            time was missing.
+          </p>
+        )}
+      </details>
+    </div>
+  );
+}
 function Business({
   c,
+  repName,
   asOf,
   ask,
   audio,
   initial,
-}: { c: Card; asOf: number } & Pick<Props, "ask" | "audio" | "initial">) {
+}: { c: Card; repName: string; asOf: number } & Pick<
+  Props,
+  "ask" | "audio" | "initial"
+>) {
   const [open, show] = useState(false),
     [draft, edit] = useState(""),
     [busy, wait] = useState(false),
     [error, fail] = useState("");
   const [log, remember] = useState<Message[]>([]);
   const [hidden, hide] = useState(false);
+  const r = repName ? c.reps.find((x) => x.rep === repName) : undefined;
   const name = teamName(c.biz),
     Icon = c.biz === "hair" ? Waves : Landmark;
   const last = log.at(-1),
@@ -428,10 +510,29 @@ function Business({
           support: "Based on your feedback.",
         }
       : p;
-  const alerts = [...c.alerts].sort(
-    (a, b) => Number(b.serious) - Number(a.serious),
-  );
-  const missed = c.recover.filter((r) => r.reason === "Missed callback").length;
+  const alerts = repName
+    ? []
+    : [...c.alerts].sort((a, b) => Number(b.serious) - Number(a.serious));
+  const followups = c.recover.filter((row) => !repName || row.rep === repName);
+  const missed = followups.filter(
+    (row) => row.reason === "Missed callback",
+  ).length;
+  if (repName && !r)
+    return (
+      <article className={"sm-card sm-" + c.biz} aria-label={name}>
+        <div className="sm-row">
+          <h2>
+            <span className="sm-icon">
+              <Icon size={21} />
+            </span>
+            {name}
+          </h2>
+        </div>
+        <p className="sm-muted">
+          No activity recorded for {repName} in these dates.
+        </p>
+      </article>
+    );
   const historical = c.through < sydneyTodayISO();
   async function send() {
     const text = draft.trim();
@@ -442,13 +543,20 @@ function Business({
       const at = Date.now(),
         m = interpret(c, text, at);
       const result = ask
-        ? await ask(c, text, asOf)
+        ? await ask(c, text, asOf, repName || undefined)
         : {
             text,
             at,
             focus: p.key,
             answer:
-              answerLocal({ ...c, priority: focus }, text, log, m, true) ??
+              answerLocal(
+                { ...c, priority: focus },
+                text,
+                log,
+                m,
+                true,
+                repName || undefined,
+              ) ??
               "In this preview, ask about a rep, a rate or the focus. You can also tell me what I missed.",
           };
       remember((prev) => [...prev, result]);
@@ -469,13 +577,15 @@ function Business({
           </span>
           {name}
         </h2>
-        <button
-          className="sm-more"
-          onClick={() => show(true)}
-          aria-label={name + " details"}
-        >
-          Details <ChevronRight size={16} />
-        </button>
+        {!repName && (
+          <button
+            className="sm-more"
+            onClick={() => show(true)}
+            aria-label={name + " details"}
+          >
+            Details <ChevronRight size={16} />
+          </button>
+        )}
       </div>
       {alerts.length > 0 && (
         <details className="sm-issue">
@@ -491,18 +601,22 @@ function Business({
           ))}
         </details>
       )}
-      <div className="sm-focus">
-        <strong>{focus.headline}</strong>
-        <p>{focus.detail}</p>
-        {focus.action && <p>{focus.action}</p>}
-        {focus.match && (
-          <Listen key={focus.match.loss.callId} c={c} audio={audio} />
-        )}
-      </div>
-      {!!c.recover.length && (
+      {r ? (
+        <RepNotes r={r} c={c} audio={audio} />
+      ) : (
+        <div className="sm-focus">
+          <strong>{focus.headline}</strong>
+          <p>{focus.detail}</p>
+          {focus.action && <p>{focus.action}</p>}
+          {focus.match && (
+            <Listen key={focus.match.loss.callId} c={c} audio={audio} />
+          )}
+        </div>
+      )}
+      {!!followups.length && (
         <details className="sm-issue sm-followups">
           <summary>
-            {c.recover.length} {c.recover.length === 1 ? "lead" : "leads"}{" "}
+            {followups.length} {followups.length === 1 ? "lead" : "leads"}{" "}
             {historical ? "needed a follow-up" : "to follow up"}
             {missed
               ? " · " +
@@ -517,7 +631,7 @@ function Business({
               the latest activity before calling.
             </p>
           )}
-          {c.recover.map((r) => (
+          {followups.map((r) => (
             <div className="sm-follow" key={r.caseId}>
               <strong>
                 {r.name} · {r.rep}
@@ -554,7 +668,9 @@ function Business({
             onChange={(e) => edit(e.target.value)}
             aria-label={"Ask about " + name}
             placeholder={
-              busy ? "Thinking…" : "Ask about " + name + " or correct me…"
+              busy
+                ? "Thinking…"
+                : "Ask about " + (repName || name) + " or correct me…"
             }
             disabled={busy}
           />
@@ -586,7 +702,13 @@ function Business({
     </article>
   );
 }
-function Summary({ cards }: { cards: Record<Team, Card> }) {
+function Summary({
+  cards,
+  repName,
+}: {
+  cards: Record<Team, Card>;
+  repName: string;
+}) {
   return (
     <div className="sm-summary">
       <table aria-label="Sales performance">
@@ -595,24 +717,30 @@ function Summary({ cards }: { cards: Record<Team, Card> }) {
             <th scope="col">Team</th>
             <th scope="col">Conversations</th>
             <th scope="col">Paid bookings</th>
-            <th scope="col">Conversion</th>
             <th scope="col">Hold rate</th>
+            <th scope="col">Conversion</th>
           </tr>
         </thead>
         <tbody>
           {teams.map((b) => {
-            const c = cards[b];
+            const c = repName
+              ? cards[b].reps.find((x) => x.rep === repName)
+              : cards[b];
+            if (!c)
+              return (
+                <tr key={b} className={"sm-" + b}>
+                  <th scope="row">{teamName(b)}</th>
+                  <td data-label="Conversations">0</td>
+                  <td data-label="Paid bookings">0</td>
+                  <td data-label="Hold rate">—</td>
+                  <td data-label="Conversion">—</td>
+                </tr>
+              );
             return (
               <tr key={b} className={"sm-" + b}>
                 <th scope="row">{teamName(b)}</th>
                 <td data-label="Conversations">{c.held}</td>
                 <td data-label="Paid bookings">{c.paid}</td>
-                <td
-                  data-label="Conversion"
-                  title={c.won + " converted from " + c.held + " conversations"}
-                >
-                  {conversion(c)}
-                </td>
                 <td
                   data-label="Hold rate"
                   title={
@@ -621,14 +749,20 @@ function Summary({ cards }: { cards: Record<Team, Card> }) {
                 >
                   {holdRate(c)}
                 </td>
+                <td
+                  data-label="Conversion"
+                  title={c.won + " converted from " + c.held + " conversations"}
+                >
+                  {conversion(c)}
+                </td>
               </tr>
             );
           })}
         </tbody>
       </table>
       <p>
-        Goals · {goal.conversion}% conversion · {goal.hold}% hold · 1 in 3 leads
-        booked
+        Goals · {goal.hold}% hold · {goal.conversion}% conversion
+        {!repName && " · 1 in 3 leads booked"}
       </p>
     </div>
   );
@@ -646,6 +780,7 @@ export function SalesManager({
   dates,
   reviews,
 }: Props) {
+  const [repName, selectRep] = useState("");
   const [choice, choose] = useState<Choice>("Last 90 days"),
     [data, set] = useState(initial ?? recent);
   const today = sydneyTodayISO(new Date(data?.asOf ?? Date.now()));
@@ -719,6 +854,19 @@ export function SalesManager({
     document.addEventListener("visibilitychange", viewed);
     return () => document.removeEventListener("visibilitychange", viewed);
   }, [pageTitle, current, days]);
+  const repNames = Array.from(
+    new Set(
+      [
+        ...teams.flatMap((b) =>
+          [
+            ...(cards?.[b].reps ?? []),
+            ...(data?.reports[b][90].reps ?? []),
+          ].map((r) => r.rep),
+        ),
+        repName,
+      ].filter(Boolean),
+    ),
+  ).sort();
   const [checking, updating] = useState(false);
   const [error, fail] = useState(false),
     [reload, retry] = useState(0);
@@ -737,7 +885,9 @@ export function SalesManager({
         fail(false);
         if (
           update &&
-          (!result.calendar || Date.now() - result.asOf >= refreshAge)
+          (!result.calendar ||
+            !result.hasRepReviews ||
+            Date.now() - result.asOf >= refreshAge)
         ) {
           updating(true);
           const updated = await update(result);
@@ -792,6 +942,20 @@ export function SalesManager({
               )}
             </div>
             <div className="sm-period">
+              {repNames.length > 0 && (
+                <select
+                  aria-label="Sales Manager rep"
+                  value={repName}
+                  onChange={(e) => selectRep(e.target.value)}
+                >
+                  <option value="">All reps</option>
+                  {repNames.map((rep) => (
+                    <option key={rep} value={rep}>
+                      {rep}
+                    </option>
+                  ))}
+                </select>
+              )}
               <select
                 aria-label="Sydney date range"
                 value={editing ? "Custom dates" : choice}
@@ -909,12 +1073,15 @@ export function SalesManager({
             ))}
           {data && cards && (
             <>
-              <Summary cards={cards} />
-              <h3 className="sm-subtitle">What needs attention</h3>
+              <Summary cards={cards} repName={repName} />
+              <h3 className="sm-subtitle">
+                {repName ? repName + "’s calls" : "What needs attention"}
+              </h3>
               <div className="sm-pair">
                 {teams.map((b) => (
                   <Business
-                    key={b}
+                    key={b + ":" + repName + (repName ? preset : "")}
+                    repName={repName}
                     c={cards[b]}
                     asOf={cards.asOf}
                     initial={initial}
@@ -937,7 +1104,11 @@ export function SalesManager({
           )}
         </div>
       </section>
-      {reviews && <div key={span.from + span.through}>{reviews(span)}</div>}
+      {reviews && (
+        <div key={span.from + span.through + repName}>
+          {reviews(span, repName)}
+        </div>
+      )}
     </>
   );
 }

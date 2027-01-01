@@ -20,6 +20,7 @@ import {
   type Priority,
   type Totals,
   type RepStats,
+  type RepReview,
   type Recovery,
   type Card,
   type Days,
@@ -281,6 +282,9 @@ export function learn(cases: Case[], asOf: number) {
         (!x.l.paid || x.win),
     )
     .sort((a, b) => a.last.ts - b.last.ts);
+  return patterns(mature);
+}
+function patterns(mature: Case[]) {
   const cut = Math.floor((mature.length * 2) / 3);
   const folds = [mature.slice(0, cut), mature.slice(cut)];
   return topics
@@ -314,6 +318,202 @@ export function learn(cases: Case[], asOf: number) {
     )
     .sort((a, b) => b.margin - a.margin);
 }
+// Describe a topic as something heard on the call. A transcript alone
+// cannot establish who said it, its quality or why someone booked.
+const topicDescription: Record<Stage, string> = {
+  opening: "The original enquiry",
+  discovery: "Why the caller enquired now",
+  depth: "Follow-up questions about the caller’s situation",
+  reflection: "A recap of the caller’s situation",
+  education: "An explanation of the options",
+  future: "What the caller wanted to change",
+  commitment: "Readiness to go ahead",
+  consult: "What the consultation covers",
+  funding: "Funding options",
+  booking: "The booking process",
+  callback: "Agreeing a callback",
+};
+const barriers: Record<string, string> = {
+  Cost: "Cost concerns",
+  Comparing: "Comparing options or needing time to decide",
+  Timing: "Being busy or needing to end the call",
+  Deposit: "Questions about the deposit",
+  "Another decision maker": "Involving someone else in the decision",
+};
+function reviewRep(
+  cases: Case[],
+  rep: string,
+  from: number,
+  asOf: number,
+  t: Totals,
+  queue: Recovery[],
+  own: Scored[],
+) {
+  const completed = own.filter((c) => c.status === "completed");
+  const unreliable =
+    (t.answers > 0 && t.estimated * 10 >= t.answers) ||
+    (completed.length > 0 &&
+      num(completed, (c) => c.fallback) * 2 >= completed.length);
+  // Keep the reporting denominator intact. For coaching, one lead gets one
+  // vote. Exclude shared journeys, unresolved payments and pending callbacks.
+  const mature: Case[] = [];
+  const won: Case[] = [];
+  const outstanding: Case[] = [];
+  for (const x of cases) {
+    const l = x.l;
+    if (
+      x.last.rep !== rep ||
+      x.last.ts < from ||
+      x.last.ts > asOf ||
+      l.blocked ||
+      l.noContact ||
+      l.fit === "failed" ||
+      rejected.test(l.status) ||
+      noContact.test(l.status) ||
+      x.live.some((c) => c.rep !== rep)
+    )
+      continue;
+    const live = x.live.filter(
+      (c) => c.ts >= from && c.ts <= asOf && !c.fallback,
+    );
+    if (!live.length) continue;
+    if (x.win) {
+      if (l.owner !== rep || !live.some((c) => c.won)) continue;
+      won.push({ ...x, live });
+    } else if (l.paid || l.booked || (l.due && l.due >= asOf)) continue;
+    const full = live.filter((c) => c.held);
+    if (!full.length || x.last.ts > asOf - 7 * 86400000) continue;
+    const readable = full.filter((c) => c.readable);
+    if (!x.win) outstanding.push({ ...x, live: full });
+    // Do not turn a missing transcript into evidence of a missed step.
+    if (readable.length !== full.length) continue;
+    mature.push({
+      ...x,
+      live: readable,
+      marks: new Set(readable.flatMap((c) => c.stages)),
+    });
+  }
+  mature.sort((a, b) => a.last.ts - b.last.ts);
+  const wins = mature.filter((x) => x.win),
+    losses = mature.filter((x) => !x.win);
+  const reasons = unreliable ? [] : obstacles(losses);
+  const missed = num(
+    queue,
+    (x) => x.rep === rep && x.reason === "Missed callback",
+  );
+  const review: RepReview = {
+    working: "",
+    gap: "",
+    next: "",
+    booked: wins.length,
+    unbooked: losses.length,
+  };
+  if (unreliable) {
+    review.working =
+      "There isn’t enough verified call data to assess this rep.";
+    review.gap = "Too many calls rely on duration alone. Coaching is paused.";
+    return { review, reasons };
+  }
+  // Apply the same early/late validation used by the team report, but
+  // compare only this rep's selected dates and readable enquiries.
+  const pattern = patterns(mature)[0];
+  const repeat = num(won, (x) => x.live.filter((c) => c.held).length > 1);
+  if (pattern) {
+    const k = pattern.stage,
+      hit = num(wins, (x) => x.marks.has(k)),
+      other = num(losses, (x) => x.marks.has(k));
+    review.working =
+      topicDescription[k] +
+      " came up in " +
+      hit +
+      " of " +
+      wins.length +
+      " booked enquiries, compared with " +
+      other +
+      " of " +
+      losses.length +
+      " unbooked.";
+    review.stage = k;
+    review.match = compareExamples(mature, k, from, asOf);
+  } else if (won.length >= 3) {
+    const single = won.length - repeat;
+    review.working =
+      repeat > single
+        ? repeat +
+          " of " +
+          won.length +
+          " bookings involved more than one conversation."
+        : single +
+          " of " +
+          won.length +
+          " bookings came from a single conversation in these dates.";
+  } else if (t.held >= 5 && t.won * 100 >= goal.conversion * t.held) {
+    review.working =
+      t.won +
+      " of " +
+      t.held +
+      " conversations converted, meeting the " +
+      goal.conversion +
+      "% goal.";
+  } else if (t.answers >= 5 && t.held * 100 >= goal.hold * t.answers) {
+    review.working =
+      t.held +
+      " of " +
+      t.answers +
+      " answers became conversations, meeting the " +
+      goal.hold +
+      "% goal.";
+  } else {
+    review.working = t.won
+      ? "Too few comparable bookings to identify a repeatable strength."
+      : "No matched bookings in these dates to compare yet.";
+  }
+  const reason = reasons[0];
+  if (reason && reason.count >= 2) {
+    review.gap =
+      (barriers[reason.label] ?? reason.label) +
+      " came up in " +
+      reason.count +
+      " of " +
+      losses.length +
+      " unbooked enquiries.";
+    review.next = reason.next;
+  } else if (missed) {
+    review.gap =
+      missed === 1
+        ? "One agreed callback was missed."
+        : missed + " agreed callbacks were missed.";
+    review.next =
+      "Check the overdue callbacks below and agree on a specific time to reconnect.";
+  } else if (t.answers >= 5 && t.held * 100 < goal.hold * t.answers) {
+    review.gap =
+      t.answers -
+      t.held +
+      " of " +
+      t.answers +
+      " answered calls ended before two minutes without a booking on that call.";
+    review.next =
+      "Ask if they have a moment. If they’re busy, agree on a time to call back.";
+  } else if (outstanding.length >= 3) {
+    const repeated = num(outstanding, (x) => x.live.length > 1);
+    review.gap =
+      repeated >= 2
+        ? repeated +
+          " leads had multiple conversations and still hadn’t booked."
+        : outstanding.length +
+          " leads were still unbooked after at least a week.";
+    review.next = pattern
+      ? practice[pattern.stage]
+      : repeated >= 2
+        ? "Ask what’s still unresolved from the previous conversation."
+        : practice.commitment;
+  } else {
+    review.gap = "Too few comparable unbooked enquiries to identify a pattern.";
+    review.next = pattern ? practice[pattern.stage] : "";
+  }
+  return { review, reasons };
+}
+
 function drop(now: Totals, prior: Totals) {
   const change = (a: number, b: number, c: number, d: number) =>
     b && d ? Math.max(0, c / d - a / b) : 0;
@@ -515,15 +715,18 @@ export function buildReport(
           );
           return { days: w.days, won, held, uncertain, paid };
         });
+        const stats = totals(
+          own,
+          num(booked, (l) => l.owner === rep),
+        );
+        const assessment = reviewRep(cases, rep, from, asOf, stats, items, own);
         return {
           rep,
-          ...totals(
-            own,
-            num(booked, (l) => l.owner === rep),
-          ),
+          ...stats,
+          review: assessment.review,
           checkpoint: followThrough(h, rep, asOf, totals),
           process: processSignals(own),
-          reasons: obstacles(open, rep),
+          reasons: assessment.reasons,
           recoveries,
           recovered,
           skills,

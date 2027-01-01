@@ -592,3 +592,88 @@ test("saved calendar views match the selected calls and exclude payments after t
     expect(pick("Last year")).toBeUndefined();
   }
 });
+
+for (const biz of ["hair", "legal"] as const)
+  test(
+    biz +
+      " compares each rep’s own distinct, mature enquiries, even with multiple calls",
+    () => {
+      const calls: Call[] = [],
+        leads: Lead[] = [];
+      for (const rep of ["Nina", "Bec"]) {
+        for (let i = 0; i < 30; i++) {
+          const n = (rep === "Nina" ? 1 : 101) + i,
+            ts = now - (50 - i) * day,
+            win = i % 2 === 0;
+          const a = call(n, { rep, ts });
+          const signal = rep === "Nina" ? "Tell me more." : "Picture yourself.";
+          const issue = rep === "Nina" ? "Too expensive." : "I’m in a meeting.";
+          enrich(
+            a,
+            "[3.0–7.0] Speaker Unknown: " +
+              (win ? signal : "How can I help?") +
+              " " +
+              issue,
+          );
+          calls.push(a);
+          leads.push(win ? { ...sale(n, ts + 10000), owner: rep } : lead(n));
+          if (!win) calls.push({ ...a, id: "retry-" + n, ts: ts + 200000 });
+        }
+      }
+      const example = call(700, { ts: now - 8 * day });
+      enrich(
+        example,
+        "[3.0–7.0] Speaker Unknown: Too expensive. Tell me more.",
+      );
+      // A handover, a recent lead, an appointment awaiting payment, a pending
+      // callback and a partial transcript must not count as five more losses.
+      calls.push(example, {
+        ...example,
+        id: "handover",
+        rep: "Bec",
+        ts: example.ts + 240000,
+      });
+      leads.push(lead(700));
+      for (let n = 701; n <= 704; n++) {
+        calls.push({
+          ...example,
+          id: "case" + n,
+          lead: n,
+          key: n,
+          ts: n === 701 ? now - day : example.ts,
+          readable: n !== 704,
+        });
+        leads.push(
+          lead(n, {
+            booked: n === 702 ? now - day : null,
+            due: n === 703 ? now + day : null,
+          }),
+        );
+      }
+      const c = board(calls, leads, biz)[90];
+      const nina = c.reps.find((x) => x.rep === "Nina")!,
+        bec = c.reps.find((x) => x.rep === "Bec")!;
+      expect(nina.review).toMatchObject({
+        stage: "depth",
+        booked: 15,
+        unbooked: 15,
+      });
+      expect(bec.review).toMatchObject({
+        stage: "future",
+        booked: 15,
+        unbooked: 15,
+      });
+      expect(nina.review?.working).toContain("15 of 15 booked");
+      expect(nina.review?.gap).toContain("Cost");
+      expect(nina.review?.next).toContain("cost");
+      expect(bec.review?.gap).toContain("busy");
+      expect(bec.review?.gap).not.toContain("Cost");
+      expect(nina.held).toBe(50);
+      expect(conversion(nina)).toBe("30%");
+      const q = "What's working and what's not?";
+      const answer = answerLocal(c, q, [], interpret(c, q, now), false, "Bec");
+      expect(answer).toContain(bec.review!.working);
+      expect(answer).not.toContain(nina.review!.working);
+      expect(board(calls, leads, biz)[7].reps[0].review?.stage).toBeUndefined();
+    },
+  );

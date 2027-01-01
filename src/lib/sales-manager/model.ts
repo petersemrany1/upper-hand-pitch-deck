@@ -86,7 +86,17 @@ export type Study = {
   miss: number;
   validated: boolean;
 };
+export type RepReview = {
+  working: string;
+  gap: string;
+  next: string;
+  booked: number;
+  unbooked: number;
+  stage?: Stage;
+  match?: Match;
+};
 export type RepStats = Totals & {
+  review?: RepReview;
   checkpoint?: Checkpoint;
   process?: Signal[];
   reasons?: Reason[];
@@ -152,6 +162,7 @@ export type Card = Totals & {
 };
 export type Board = {
   notices?: string[];
+  hasRepReviews?: boolean;
   calendar?: Record<Team, Record<string, Card>>;
   version?: number;
   asOf: number;
@@ -263,6 +274,7 @@ export type BusinessHistory = {
 };
 export type Correction = {
   biz: Team;
+  rep?: string;
   focus: Focus;
   at: number;
   target: Stage | null;

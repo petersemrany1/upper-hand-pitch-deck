@@ -148,6 +148,7 @@ export const managerAsk = createServerFn({ method: "POST" })
         biz: z.enum(["hair", "legal"]),
         days: z.number().int().min(1).max(366),
         span: managerSpan.optional(),
+        rep: z.string().trim().min(1).max(120).optional(),
         question: z.string().trim().min(1).max(550),
         asOf: z.number().int().positive(),
       })
@@ -161,5 +162,6 @@ export const managerAsk = createServerFn({ method: "POST" })
       data.question,
       data.asOf,
       data.span,
+      data.rep,
     ),
   );

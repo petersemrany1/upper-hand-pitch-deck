@@ -160,6 +160,39 @@ test("private refresh persists corrections, isolates teams, rejects a replayed t
   expect(reads).toBe(1);
   await askManager("hair", 30, "No because she didn't dig deeper", first.asOf);
   expect(log[0].decision.target).toBe("depth");
+  await askManager(
+    "hair",
+    30,
+    "No, focus on opening",
+    first.asOf,
+    undefined,
+    "Nina",
+  );
+  expect(log[1].decision).toMatchObject({
+    rep: "Nina",
+    scope: "case",
+    target: null,
+  });
+  await expect(
+    askManager(
+      "hair",
+      30,
+      "What is working?",
+      first.asOf,
+      undefined,
+      "Someone else",
+    ),
+  ).rejects.toThrow();
+  const own = await askManager(
+    "hair",
+    30,
+    "What is working?",
+    first.asOf,
+    undefined,
+    "Nina",
+  );
+  expect(own.answer).toContain("Nina");
+  expect(own.answer).toContain(first.reports.hair[30].reps[0].review!.gap);
   await runTicket("allowed");
   expect(store.report?.reports.hair[30].priority.key).toBe("depth");
   expect(store.report?.reports.legal[30].priority.key).toBe("conversion");

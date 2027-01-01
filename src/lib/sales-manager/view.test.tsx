@@ -86,7 +86,9 @@ test("one focus per business, inline correction, simple details, 7/30/90 days", 
       );
       await click('dialog button[aria-label="Close"]');
       expect(host.querySelector("dialog")).toBeNull();
-      const period = host.querySelector("select")!;
+      const period = host.querySelector<HTMLSelectElement>(
+        'select[aria-label="Sydney date range"]',
+      )!;
       const select = (n: number) =>
         act(async () => {
           period.value = "Last " + n + " days";
@@ -107,6 +109,68 @@ test("one focus per business, inline correction, simple details, 7/30/90 days", 
       expect(host.querySelector(".sm-hair .sm-focus")?.textContent).toContain(
         "Dig deeper",
       );
+      expect(
+        Array.from(
+          host.querySelectorAll(".sm-summary thead th"),
+          (el) => el.textContent,
+        ),
+      ).toEqual([
+        "Team",
+        "Conversations",
+        "Paid bookings",
+        "Hold rate",
+        "Conversion",
+      ]);
+      const repFixture = {
+        ...data.reports.hair[90],
+        rep: "Nina",
+        recoveries: 0,
+        recovered: 0,
+        trend: [],
+        skills: [],
+        answers: 10,
+        held: 8,
+        won: 2,
+        paid: 2,
+        review: {
+          working: "A follow-up question",
+          gap: "Price came up",
+          next: "Ask about cost",
+          booked: 3,
+          unbooked: 4,
+        },
+      };
+      data.reports.hair[90].reps = [repFixture];
+      await act(async () => root.render(<SalesManager initial={data} />));
+      const repSelect = host.querySelector<HTMLSelectElement>(
+        'select[aria-label="Sales Manager rep"]',
+      )!;
+      const chooseRep = (value: string) =>
+        act(async () => {
+          repSelect.value = value;
+          repSelect.dispatchEvent(
+            new win.Event("change", { bubbles: true }) as unknown as Event,
+          );
+        });
+      await chooseRep("Nina");
+      expect(
+        Array.from(
+          host.querySelectorAll(".sm-summary .sm-hair td"),
+          (el) => el.textContent,
+        ),
+      ).toEqual(["8", "2", "80%", "25%"]);
+      expect(host.querySelector(".sm-hair .sm-notes")?.textContent).toContain(
+        "A follow-up question",
+      );
+      expect(host.querySelector(".sm-hair .sm-next")?.textContent).toContain(
+        "Ask about cost",
+      );
+      expect(host.querySelector(".sm-legal.sm-card")?.textContent).toContain(
+        "No activity recorded for Nina",
+      );
+      expect(host.querySelector(".sm-legal .sm-focus")).toBeNull();
+      await chooseRep("");
+      expect(host.querySelectorAll(".sm-focus")).toHaveLength(2);
       // The initial report has no server dependency. A real owner can select
       // calendar dates, with no chance of a slow earlier response overwriting them.
       const calls: string[] = [];

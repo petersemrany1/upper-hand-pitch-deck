@@ -99,17 +99,26 @@ function Director() {
       <div className="sd-shell">
         <OwnerSalesManager
           pageTitle
-          reviews={(span) => <CallReviews span={span} />}
+          reviews={(span, rep) => <CallReviews span={span} rep={rep} />}
         />
       </div>
     </div>
   );
 }
-function CallReviews({ span }: { span: Span }) {
+function CallReviews({ span, rep }: { span: Span; rep: string }) {
   const [biz, business] = useState<Business>("hair");
   const [expanded, expand] = useState(false);
   const [scope, setScope] = useState<Scope>("Team");
   const [refresh, reload] = useState(0);
+  const chosen: Scope =
+    rep === "Nina" || rep === "Bec" || rep === "Peter" ? rep : scope;
+  if (rep && chosen !== rep)
+    return (
+      <p className={small}>
+        Individual recordings aren’t available for this rep.
+      </p>
+    );
+
   const filter: TeamFilter = {
     biz,
     days: lengthInDays(span),
@@ -124,7 +133,11 @@ function CallReviews({ span }: { span: Span }) {
         onClick={() => expand((v) => !v)}
       >
         <Headphones size={16} />
-        {expanded ? "Hide call reviews" : "Review individual calls"}
+        {expanded
+          ? "Hide call reviews"
+          : rep
+            ? "Review " + rep + "’s calls"
+            : "Review individual calls"}
         <ChevronRight size={16} />
       </button>
       {expanded && (
@@ -142,7 +155,7 @@ function CallReviews({ span }: { span: Span }) {
                   </button>
                 ))}
               </div>
-              {biz === "hair" && (
+              {!rep && (
                 <select
                   className="sd-owner-rep"
                   aria-label="Sales rep"
@@ -169,7 +182,7 @@ function CallReviews({ span }: { span: Span }) {
           <Brief
             key={JSON.stringify(filter) + refresh}
             filter={filter}
-            scope={biz === "hair" ? scope : "Team"}
+            scope={chosen}
             setScope={setScope}
           />
         </>
