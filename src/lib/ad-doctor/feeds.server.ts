@@ -36,7 +36,8 @@ import {
   partnerMoney,
   callInfo,
 } from "./evidence";
-import { inventory, partnerDelivery } from "./meta.server";
+import { inventory, partnerDelivery, hairCitySpend } from "./meta.server";
+import { hairZeroDays } from "../hair-spend-coverage";
 
 type CostRate = {
   rep_id: string;
@@ -571,9 +572,13 @@ export async function loadFeed(
   const dates = feed.delivery.map((d) => d.day).sort();
   feed.start = dates[0] ?? null;
   feed.lastDelivery = dates.at(-1) ?? null;
+  if (business === "hair" && !feed.unreliableSpend) {
+    const first = feed.today.slice(0, 7) + "-01";
+    feed.zeroSpendDays = await hairZeroDays(new Set(dates), first, feed.today, hairCitySpend);
+  }
   feed.end = spendThrough(
     feed.lastDelivery,
-    feed.end ? [feed.end] : [],
+    feed.end ? [feed.end] : (feed.zeroSpendDays ?? []),
     feed.today,
   );
   const video = !!(

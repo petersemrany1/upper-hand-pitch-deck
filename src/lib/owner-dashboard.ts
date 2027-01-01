@@ -85,6 +85,7 @@ export type Marketing = {
   share: number | null;
   roas: number | null;
 };
+export type BusinessPeriod = Pick<OwnerReport, "sales" | "marketing" | "activity">;
 export type OwnerReport = {
   today: string;
   activity: MonthActivity;

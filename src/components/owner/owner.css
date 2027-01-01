@@ -1143,3 +1143,41 @@
     font-size: 12.5px;
   }
 }
+
+.oh-dates, .oh-dates form {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  color: var(--oh-muted);
+  font-size: 13px;
+}
+.oh-dates h2 {
+  margin-right: auto;
+  color: var(--oh-ink);
+  font-size: 17px;
+  font-weight: 650;
+  letter-spacing: -0.025em;
+}
+.oh-dates form {
+  flex: 1 0 100%;
+  justify-content: flex-end;
+}
+.oh-dates input, .oh-dates select, .owner-home .oh-dates button {
+  color: var(--oh-ink);
+  background: #fff;
+  border: 1px solid #dbe1eb;
+  border-radius: 9px;
+  padding: 6px 10px;
+  min-height: 34px;
+  font: inherit;
+  font-weight: 550;
+  cursor: pointer;
+}
+.owner-home .oh-dates button[type=submit] { background: var(--oh-blue); color: white; }
+.oh-dates [role=alert] { color: #ac391e; }
+@container (max-width: 595px) {
+  .oh-dates > span { order: 1; flex-basis: 100%; }
+  .oh-dates form { order: 2; justify-content: flex-start; }
+  .oh-dates h2 { font-size: 15px; }
+}

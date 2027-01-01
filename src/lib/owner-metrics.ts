@@ -68,9 +68,10 @@ export function classifyVisits(visits: Visit[], today: string, now: Date) {
 }
 type Visits = ReturnType<typeof classifyVisits>;
 
-export function activity(biz: Biz, visits: Visits, today: string) {
-  const month = today.slice(0, 7);
-  const daily = () => Array<number>(Number(today.slice(-2))).fill(0);
+export function activity(biz: Biz, visits: Visits, today: string, from = today.slice(0, 7) + "-01") {
+  const index = (day: string) => (Date.parse(day) - Date.parse(from)) / 86400000;
+  const daily = () => Array<number>(index(today) + 1).fill(0);
+  const monthly = from === today.slice(0, 7) + "-01";
   const result: MonthActivity = {
     bookings: 0,
     shows: 0,
@@ -84,21 +85,21 @@ export function activity(biz: Biz, visits: Visits, today: string) {
   const missed: Visits = [];
   for (const v of visits) {
     // The booking count records work done, even if the visit later closed.
-    if (v.booked?.startsWith(month) && v.booked <= today) {
+    if (v.booked && v.booked >= from && v.booked <= today) {
       result.bookings++;
-      result.dailyBookings[Number(v.booked.slice(-2)) - 1]++;
+      result.dailyBookings[index(v.booked)]++;
     }
     if (!v.day || v.state === "excluded") continue;
     if (biz === "legal" && v.day.startsWith(String(LEGAL_GOAL_YEAR)) && v.due && v.state === "attended")
       legalShows[Number(v.day.slice(5, 7)) - 1]++;
-    if (!v.day.startsWith(month)) continue;
+    if (v.day < from || (v.day > today && !(monthly && v.day.slice(0, 7) === today.slice(0, 7)))) continue;
     if (!v.due) {
       if (v.upcoming) result.upcoming++;
       continue;
     }
     if (v.state === "attended") {
       result.shows++;
-      result.dailyShows[Number(v.day.slice(-2)) - 1]++;
+      result.dailyShows[index(v.day)]++;
     } else if (v.state === "missed") missed.push(v);
     else result.awaiting++;
   }
@@ -149,8 +150,8 @@ export function marketing(
   enquiries: Enquiry[],
   visits: Visits,
   through: string,
+  from = feed.today.slice(0, 7) + "-01",
 ): Marketing | null {
-  const from = feed.today.slice(0, 7) + "-01";
   if (feed.unreliableSpend || through < from || through > feed.today) return null;
   const active = new Set<string>();
   let cents = 0;
@@ -163,7 +164,15 @@ export function marketing(
   const paid = new Set(linked.filter((e) => active.has(e.key)).map((e) => e.lead));
   const byLead = new Map<string, Visits>();
   for (const v of visits) {
-    if (!v.lead || !paid.has(v.lead) || v.state === "excluded" || !v.booked || v.booked > through) continue;
+    if (
+      !v.lead ||
+      !paid.has(v.lead) ||
+      v.state === "excluded" ||
+      !v.booked ||
+      v.booked < from ||
+      v.booked > through
+    )
+      continue;
     const list = byLead.get(v.lead) ?? [];
     list.push(v);
     byLead.set(v.lead, list);

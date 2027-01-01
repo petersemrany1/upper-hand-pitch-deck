@@ -31,15 +31,23 @@ import {
   ratio,
   showRate,
   type Biz,
+  type BusinessPeriod,
   type OwnerReport,
   type MonthActivity,
 } from "@/lib/owner-dashboard";
 import { conversion, goal as callGoal, holdRate, type CallRates } from "@/lib/sales-manager/model";
-import { dateLabel } from "@/lib/sales-manager/period";
+import { dateLabel, type Span } from "@/lib/sales-manager/period";
+import { BusinessDates, type Selection } from "./BusinessDates";
 import "./owner.css";
 
 type SaveGoal = (business: Biz, month: string, shows: number) => Promise<void>;
 type Props = {
+  period?: {
+    choice: Selection;
+    change: (next: Selection) => void;
+    span: Span;
+    rows?: Record<Biz, BusinessPeriod | undefined>;
+  };
   rates?: Record<Biz, CallRates>;
   rateError?: boolean;
   ratesLoading?: boolean;
@@ -69,6 +77,7 @@ const tone = (value: number | null, target: number, low = false) =>
 const dateText = (day: string) => Number(day.slice(8)) + " " + monthName(day).slice(0, 3);
 
 export function OwnerView({
+  period,
   rates,
   rateError,
   ratesLoading,
@@ -140,12 +149,15 @@ export function OwnerView({
         </header>
         <Highlights month={month} hair={hair?.activity} legal={legal?.activity} />
         <OwnerFinance hair={hair} legal={legal} />
+        {period && <BusinessDates today={today} choice={period.choice} change={period.change} />}
         <div className="oh-pair">
           {(["hair", "legal"] as const).map((biz) => (
             <Business
-              key={biz}
+              key={biz + (period ? period.span.from + period.span.through : "")}
               biz={biz}
               report={biz === "hair" ? hair : legal}
+              span={period?.span}
+              breakdown={period?.rows ? period.rows[biz] : biz === "hair" ? hair : legal}
               rates={rates?.[biz]}
               rateState={rateError ? "error" : ratesLoading ? "loading" : undefined}
               error={errors[biz]}
@@ -276,15 +288,16 @@ function Metric({
 function callHint(
   rates: CallRates | undefined,
   state: "loading" | "error" | undefined,
-  today: string,
-  target: number,
+  kind: "hold" | "conversion",
 ) {
   if (!rates) return state === "loading" ? "Loading…" : "Rates unavailable";
   if (state === "error") return "Last saved · " + dateText(rates.through);
-  if (rates.through !== today) return "90 days to " + dateText(rates.through);
+  const [n, d] = kind === "hold" ? [rates.held, rates.answers] : [rates.won, rates.held];
+  if (!d) return kind === "hold" ? "No answered calls" : "No conversations";
   return (
     <>
-      Last 90 days<span className="oh-call-aim"> · Aim {target}%</span>
+      {count(n)} of {count(d)}
+      <span className="oh-call-aim"> · Aim {callGoal[kind]}%</span>
     </>
   );
 }
@@ -292,6 +305,8 @@ function callHint(
 function Business({
   biz,
   report,
+  breakdown,
+  span,
   rates,
   rateState,
   error,
@@ -300,6 +315,8 @@ function Business({
 }: {
   biz: Biz;
   report?: OwnerReport;
+  span?: Span;
+  breakdown?: BusinessPeriod;
   rates?: CallRates;
   rateState?: "loading" | "error";
   error: boolean;
@@ -308,9 +325,9 @@ function Business({
 }) {
   const [open, setOpen] = useState<Detail | null>(null);
   const Icon = biz === "hair" ? Waves : Scale;
-  const a = report?.activity,
-    s = report?.sales,
-    m = report?.marketing;
+  const a = breakdown?.activity,
+    s = breakdown?.sales,
+    m = breakdown?.marketing;
   const rate = a ? showRate(a.shows, a.missed) : null;
   const converted = s ? ratio(s.converted, s.called) : null;
   const goal = report?.goals ? goalForBiz(biz, report.today.slice(0, 7), report.goals) : null;
@@ -332,14 +349,14 @@ function Business({
           <Icon size={21} strokeWidth={1.85} aria-hidden />
         </span>
         <h2>{business(biz)}</h2>
-        {report && (
+        {report && breakdown && (
           <button
             className="oh-link"
             onClick={() => setOpen("goals")}
             aria-label={business(biz) + " monthly show goal"}
           >
             {goal
-              ? `${report.activity.shows} / ${count(goal)} shows`
+              ? `${monthName(report.today).slice(0, 3)} · ${report.activity.shows} / ${count(goal)} shows`
               : report.goals
                 ? "Set goal"
                 : "Goal unavailable"}{" "}
@@ -347,7 +364,7 @@ function Business({
           </button>
         )}
       </div>
-      {report && a ? (
+      {report && a && breakdown ? (
         <>
           <button
             className="oh-section"
@@ -403,13 +420,13 @@ function Business({
                   label="Hold rate"
                   value={rates ? holdRate(rates) : "—"}
                   state={rates ? tone(ratio(rates.held, rates.answers), callGoal.hold / 100) : ""}
-                  hint={callHint(rates, rateState, report.today, callGoal.hold)}
+                  hint={callHint(rates, rateState, "hold")}
                 />
                 <Metric
                   label="Conversion"
                   value={rates ? conversion(rates) : "—"}
                   state={rates ? tone(ratio(rates.won, rates.held), callGoal.conversion / 100) : ""}
-                  hint={callHint(rates, rateState, report.today, callGoal.conversion)}
+                  hint={callHint(rates, rateState, "conversion")}
                 />
               </span>
             )}
@@ -423,8 +440,10 @@ function Business({
               Marketing
               <ChevronRight size={15} aria-hidden />
               <small>
-                {m && m.through < report.today ? "Through " + dateText(m.through) + " · " : ""}Target{" "}
-                {percent(MARKETING_SHARE)} of {cash(PRICE_PER_SHOW[biz])}
+                {m && m.through < (span?.through ?? report.today)
+                  ? "Through " + dateText(m.through) + " · "
+                  : ""}
+                {m ? `${cash(m.spend, true)} spent` : "Spend unavailable"}
               </small>
             </span>
             <span className="oh-grid">
@@ -435,7 +454,7 @@ function Business({
                 aside={m?.share != null ? percent(m.share) : undefined}
                 hint={
                   !m ? (
-                    "Spend unverified"
+                    "Check ad data"
                   ) : !m.spend ? (
                     "No ad spend"
                   ) : cost === null ? (
@@ -456,11 +475,11 @@ function Business({
                       {m.billable} {m.billable === 1 ? "show" : "shows"} × {cash(PRICE_PER_SHOW[biz])}
                     </>
                   ) : !m ? (
-                    "Spend unverified"
+                    "Awaiting ad data"
                   ) : m.spend ? (
                     "Awaiting results"
                   ) : (
-                    cash(limit) + " per show target"
+                    "No ad spend"
                   )
                 }
               />
@@ -469,7 +488,8 @@ function Business({
           {open && (
             <Details
               biz={biz}
-              report={report}
+              report={open === "goals" ? report : { ...report, ...breakdown }}
+              span={span}
               mode={open}
               rates={rates}
               close={() => setOpen(null)}
@@ -558,6 +578,7 @@ function Year({ report, error, saveGoal }: { report?: OwnerReport; error: boolea
 type DetailsProps = {
   biz: Biz;
   mode: Detail;
+  span?: Span;
   rates?: CallRates;
   month?: string;
   report: OwnerReport;
@@ -572,7 +593,7 @@ function Line({ label, children }: { label: string; children: ReactNode }) {
     </div>
   );
 }
-function Details({ biz, mode, month, report, rates, close, saveGoal }: DetailsProps) {
+function Details({ biz, mode, month, report, rates, span, close, saveGoal }: DetailsProps) {
   const { today, activity: a, sales: s, marketing: m, goals } = report;
   const key = month ?? today.slice(0, 7),
     fee = PRICE_PER_SHOW[biz];
@@ -583,7 +604,8 @@ function Details({ biz, mode, month, report, rates, close, saveGoal }: DetailsPr
   const edit = mode === "goals",
     ads = mode === "marketing";
   const title = edit ? "show goal" : ads ? "marketing" : "sales";
-  const date = edit ? monthName(key) + " " + key.slice(0, 4) : "1–" + dateText(ads && m ? m.through : today);
+  const range = { from: span?.from ?? key + "-01", through: ads && m ? m.through : (span?.through ?? today) };
+  const date = edit ? monthName(key) + " " + key.slice(0, 4) : dateLabel(range);
   const current = month ? report.legalShows[Number(month.slice(5)) - 1] : a.shows;
   const submit = async (n: number) => {
     setSaving(true);
@@ -598,7 +620,7 @@ function Details({ biz, mode, month, report, rates, close, saveGoal }: DetailsPr
     }
   };
   const href = ads
-    ? `/numbers?biz=${biz}&view=ads&layout=combined&from=${key}-01&to=${m?.through ?? today}`
+    ? `/numbers?biz=${biz}&view=ads&layout=combined&from=${range.from}&to=${range.through}`
     : `/leaderboard?biz=${biz}`;
   return (
     <Dialog
@@ -665,6 +687,11 @@ function Details({ biz, mode, month, report, rates, close, saveGoal }: DetailsPr
                   Ad spend is incomplete or couldn’t be verified. Costs and returns are hidden until the feed
                   is up to date.
                 </p>
+              ) : m.spend === 0 ? (
+                <div>
+                  <Line label="Meta spend">{cash(0, true)}</Line>
+                  <p>No spend recorded for these dates. Cost per show and return on ad spend don’t apply.</p>
+                </div>
               ) : (
                 <div>
                   <Line label="Meta spend">{cash(m.spend, true)}</Line>
@@ -712,14 +739,14 @@ function Details({ biz, mode, month, report, rates, close, saveGoal }: DetailsPr
                     </p>
                   )}
                   <p>
-                    Confirmed shows from this month’s matched ads at the standard fee before GST, divided by
+                    Confirmed shows from matched ads in this period at the standard fee before GST, divided by
                     all ad spend. Free and upcoming visits earn $0.
                   </p>
                 </div>
               )
             ) : (
               <div>
-                <Line label="Bookings made this month">{a.bookings}</Line>
+                <Line label="Bookings made in this period">{a.bookings}</Line>
                 <p>
                   Counts each appointment when booked, including older enquiries and visits scheduled for
                   later.
@@ -744,7 +771,7 @@ function Details({ biz, mode, month, report, rates, close, saveGoal }: DetailsPr
                 ) : (
                   <p>Call data unavailable.</p>
                 )}
-                <h3>Attendance this month</h3>
+                <h3>Attendance in this period</h3>
                 <Line label="Show rate">
                   {a.shows + a.missed
                     ? `${a.shows} ÷ (${a.shows} + ${a.missed}) = ${percent(showRate(a.shows, a.missed))}`

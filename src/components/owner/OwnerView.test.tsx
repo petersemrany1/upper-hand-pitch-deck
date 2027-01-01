@@ -289,13 +289,10 @@ test("the monthly overview comes first and the call rates sit in each business's
       (el) => el.textContent,
     );
   expect(values("Hair Transplants")).toEqual([
-    "Hold rate85%Last 90 days · Aim 85%",
-    "Conversion58.8%Last 90 days · Aim 56%",
+    "Hold rate85%68 of 80 · Aim 85%",
+    "Conversion58.8%40 of 68 · Aim 56%",
   ]);
-  expect(values("Legal")).toEqual([
-    "Hold rate42.9%Last 90 days · Aim 85%",
-    "Conversion40%Last 90 days · Aim 56%",
-  ]);
+  expect(values("Legal")).toEqual(["Hold rate42.9%15 of 35 · Aim 85%", "Conversion40%6 of 15 · Aim 56%"]);
   expect(host.querySelector(".oh-hair")?.textContent).toContain("1 in 3");
   await click("Legal sales breakdown");
   const dialog = document.querySelector('[role="dialog"]')!;
@@ -316,7 +313,7 @@ test("missing, empty or stale call reports never replace monthly results or show
       legal: { ...rates.legal, answers: 0, held: 0, won: 0 },
     },
   });
-  expect(host.querySelector(".oh-hair .oh-call-rates")?.textContent).toContain("90 days to 20 Dec");
+  expect(host.querySelector(".oh-hair .oh-call-rates")?.textContent).toContain("68 of 80");
   expect([...host.querySelectorAll(".oh-legal .oh-call-rates strong")].map((el) => el.textContent)).toEqual([
     "—",
     "—",
@@ -325,4 +322,38 @@ test("missing, empty or stale call reports never replace monthly results or show
   expect(host.querySelector(".oh-call-rates")?.textContent).toContain("Last saved");
   await render();
   expect(host.querySelector(".oh-call-rates")).toBeNull();
+});
+
+test("one date picker scopes both cards, keeps monthly results and links to the matching dates", async () => {
+  const change = mock(() => {});
+  const span = { from: "2026-11-01", through: "2026-11-30" };
+  const row = {
+    ...report,
+    activity: { ...report.activity, shows: 1, missed: 3 },
+    marketing: { ...report.marketing!, spend: 0, through: span.through, roas: null, cost: null, share: null },
+  };
+  await render({
+    period: { choice: { label: "Last month" }, change, span, rows: { hair: row, legal: row } },
+  });
+  expect(host.querySelector(".oh-headline strong")?.textContent).toBe("12");
+  expect(host.querySelectorAll(".oh-dates select")).toHaveLength(1);
+  for (const c of host.querySelectorAll(".oh-business")) {
+    expect(c.textContent).toContain("Show rate25%");
+    expect(c.textContent).toContain("$0.00 spent");
+  }
+  const select = host.querySelector<HTMLSelectElement>(".oh-dates select")!;
+  await act(async () => {
+    select.value = "Custom dates";
+    select.dispatchEvent(new dom.Event("change", { bubbles: true }) as unknown as Event);
+  });
+  expect(host.querySelectorAll('.oh-dates input[type="date"]')).toHaveLength(2);
+  expect(change).not.toHaveBeenCalled();
+  await act(async () => {
+    host.querySelector<HTMLButtonElement>('.oh-dates button[type="submit"]')!.click();
+  });
+  expect(change).toHaveBeenCalledWith({ label: "Custom dates", dates: span });
+  await click("Hair Transplants marketing breakdown");
+  expect(document.querySelector('[role="dialog"] a')?.getAttribute("href")).toContain(
+    "from=2026-11-01&to=2026-11-30",
+  );
 });

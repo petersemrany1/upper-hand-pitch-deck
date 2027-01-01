@@ -54,3 +54,16 @@ export const getOwnerOverview = createServerFn({ method: "POST" })
     const { ownerReport } = await import("./owner-dashboard.server");
     return ownerReport(data.business);
   });
+
+export const getOwnerPeriod = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator(z.object({ business: z.enum(["hair", "legal"]), from: z.iso.date(), through: z.iso.date() }))
+  .handler(async ({ data, context }) => {
+    ownerOnly(context);
+    const { data: allowed, error } = await context.supabase.rpc(
+      data.business === "legal" ? "legal_is_admin_user" : "is_admin_user",
+    );
+    if (error || allowed !== true) throw new Error("Forbidden");
+    const { ownerPeriod } = await import("./owner-dashboard.server");
+    return ownerPeriod(data.business, { from: data.from, through: data.through });
+  });

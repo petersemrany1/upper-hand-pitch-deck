@@ -55,6 +55,9 @@ export function missingDays(feed: Feed, from: string) {
       .filter((d) => d.day >= start && d.day < feed.today)
       .map((d) => d.day),
   );
+  for (const d of feed.zeroSpendDays ?? []) {
+    if (d >= start && d < feed.today) days.add(d);
+  }
   return Math.max(
     0,
     (Date.parse(feed.today) - Date.parse(start)) / 86400000 - days.size,

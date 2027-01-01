@@ -114,12 +114,6 @@ export const directorDiagnose = createServerFn({ method: "POST" })
     (await import("./diagnosis.server")).diagnose(data.rep, data.callId),
   );
 
-export const dashboardCallRates = createServerFn({ method: "POST" })
-  .middleware([privateOnly])
-  .handler(async () =>
-    (await import("../sales-manager/manager.server")).ownerCallRates(),
-  );
-
 export const managerBoard = createServerFn({ method: "POST" })
   .middleware([privateOnly])
   .handler(async () =>
@@ -135,6 +129,13 @@ export const refreshManagerBoard = createServerFn({ method: "POST" })
 const managerSpan = z
   .object({ from: z.iso.date(), through: z.iso.date() })
   .strict();
+export const dashboardCallRates = createServerFn({ method: "POST" })
+  .middleware([privateOnly])
+  .validator((v: unknown) => managerSpan.parse(v))
+  .handler(async ({ data }) =>
+    (await import("../sales-manager/manager.server")).ownerCallRates(data),
+  );
+
 export const managerDates = createServerFn({ method: "POST" })
   .middleware([privateOnly])
   .validator((v: unknown) => managerSpan.parse(v))

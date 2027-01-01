@@ -348,10 +348,13 @@ async function refresh(owner: boolean, savedFirst = false) {
 }
 // The home page only needs the counts behind the two rates. Never send
 // individual records, coaching, alerts or the full calendar to the dashboard.
-export async function ownerCallRates(): Promise<Record<Team, CallRates>> {
-  const board = await refresh(true);
+export async function ownerCallRates(span?: Span): Promise<Record<Team, CallRates>> {
+  const live = await refresh(true);
+  const board = span ? await forDates(live, span) : live;
+  const n = span ? lengthInDays(span) : 90;
   const select = (biz: Team) => {
-    const { answers, held, won, from, through } = board.reports[biz][90];
+    const { answers, held, won, from, through } = board.reports[biz][n];
+    if (span && (from !== span.from || through !== span.through)) throw Error("Mismatched report dates");
     return { answers, held, won, from, through };
   };
   return { hair: select("hair"), legal: select("legal") };

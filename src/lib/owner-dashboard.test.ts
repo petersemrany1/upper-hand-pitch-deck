@@ -657,3 +657,12 @@ describe("Holiday forecast", () => {
     expect(restart.weighted.ads).toBe(Math.round((150000 * 20) / 7));
   });
 });
+
+it("filters the sales and ad breakdown across month boundaries", () => {
+  const rows=visits(visit("old",{booked_at:"2026-11-20T00:00:00Z",appointment_date:"2026-11-25"}),visit("in",{booked_at:"2026-11-30T00:00:00Z",appointment_date:"2026-12-03"}));
+  const result=activity("hair",rows,today,"2026-11-30").activity;
+  expect(result.bookings).toBe(1);
+  expect(result.shows).toBe(1);
+  expect(result.dailyShows[3]).toBe(1);
+  expect(marketing("hair",feed(),[],rows,today,"2026-12-02")?.spend).toBe(0);
+});

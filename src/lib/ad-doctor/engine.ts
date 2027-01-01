@@ -86,6 +86,7 @@ export type Feed = {
   appointments?: VisitRecord[];
   direct?: Event[];
   syncedAt?: string | null;
+  zeroSpendDays?: string[];
   unreliableSpend?: boolean;
   business: Business;
   today: string;

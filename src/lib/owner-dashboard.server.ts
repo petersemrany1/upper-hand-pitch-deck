@@ -19,6 +19,9 @@ import {
 } from "./owner-dashboard";
 import { activity, classifyVisits, marketing, sales, type Visit } from "./owner-metrics";
 import { delivery } from "./ad-doctor/feeds.server";
+import { hairCitySpend } from "./ad-doctor/meta.server";
+import { hairZeroDays } from "./hair-spend-coverage";
+import { validSpan, type Span } from "./sales-manager/period";
 import { sydneyAccount } from "./ad-doctor/evidence";
 import type { Feed } from "./ad-doctor/engine";
 import type { Enquiry } from "./ad-doctor/attribution";
@@ -237,8 +240,14 @@ async function ads(biz: Biz, from: string, today: string) {
     return null;
   const days = new Set((coverage ?? spend).map((d) => d.date));
   const yesterday = addDays(today, -1);
+  // A successful import can have no delivery rows on days the account was off.
+  // Verify those days independently. Never turn failed syncs into zeroes.
+  if (biz === "hair") {
+    for (const d of await hairZeroDays(days, from, today, hairCitySpend)) days.add(d);
+  }
   const through = days.has(today) ? today : yesterday;
   if (
+    (today < sydneyTodayISO() && through !== today) ||
     through < from ||
     !Number.isFinite(Date.parse(state.last_synced_at)) ||
     sydneyTodayISO(new Date(state.last_synced_at)) < yesterday
@@ -274,6 +283,33 @@ async function optional<T>(key: string, read: PromiseLike<T>) {
     console.warn("Owner dashboard unavailable", key);
     return null;
   }
+}
+
+// Read just the selected breakdown. Payroll, show goals and the forecast
+// belong to the current month and are never recomputed for historic dates.
+export async function ownerPeriod(biz: Biz, span: Span) {
+  const { from, through } = span;
+  const now = new Date();
+  if (!validSpan(span, sydneyTodayISO(now))) throw new Error("Invalid date range");
+  const end = new Date(Math.min(+now, Date.parse(sydneyMidnight(addDays(through, 1))) - 1));
+  const since = sydneyMidnight(from),
+    until = end.toISOString();
+  const [visits, cohort, calls, spend] = await Promise.all([
+    appointments(biz, since, from, through),
+    optional("leads", enquiries(biz, since, until)),
+    optional("calls", dials(biz, since, until)),
+    optional("ads", ads(biz, from, through)),
+  ]);
+  const real = classifyVisits(
+    visits.filter((v) => !cohort?.examples.has(v.lead_id ?? "")),
+    through,
+    end,
+  );
+  return {
+    activity: activity(biz, real, through, from).activity,
+    sales: calls && cohort ? sales(cohort.leads, calls, real) : null,
+    marketing: spend && cohort ? marketing(biz, spend.feed, cohort.leads, real, spend.through, from) : null,
+  };
 }
 
 export async function ownerReport(biz: Biz): Promise<OwnerReport> {
