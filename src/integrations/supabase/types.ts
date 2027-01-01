@@ -793,6 +793,89 @@ export type Database = {
         }
         Relationships: []
       }
+      attendance_reply_alerts: {
+        Row: {
+          booking_keys: string[]
+          created_at: string
+          id: string
+          message_id: string
+          read_at: string | null
+          source: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          booking_keys: string[]
+          created_at?: string
+          id?: string
+          message_id: string
+          read_at?: string | null
+          source: string
+          user_id: string
+        }
+        Update: {
+          booking_keys?: string[]
+          created_at?: string
+          id?: string
+          message_id?: string
+          read_at?: string | null
+          source?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      attendance_reply_devices: {
+        Row: {
+          auth_key: string
+          enabled_at: string
+          endpoint: string
+          p256dh: string
+          session_id: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          auth_key: string
+          enabled_at?: string
+          endpoint: string
+          p256dh: string
+          session_id: string
+          user_id: string
+        }
+        Update: {
+          auth_key?: string
+          enabled_at?: string
+          endpoint?: string
+          p256dh?: string
+          session_id?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      attendance_reply_push_jobs: {
+        Row: {
+          alert_id: string
+          token: string
+        }
+        ComputedFields: never
+        Insert: {
+          alert_id: string
+          token?: string
+        }
+        Update: {
+          alert_id?: string
+          token?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "attendance_reply_push_jobs_alert_id_fkey"
+            columns: ["alert_id"]
+            isOneToOne: true
+            referencedRelation: "attendance_reply_alerts"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       booking_pass_dispatches: {
         Row: {
           appointment_id: string
@@ -2741,6 +2824,7 @@ export type Database = {
           auth_key: string
           endpoint: string
           p256dh: string
+          reply_enabled: boolean
           session_id: string
           user_id: string
         }
@@ -2749,6 +2833,7 @@ export type Database = {
           auth_key: string
           endpoint: string
           p256dh: string
+          reply_enabled?: boolean
           session_id: string
           user_id: string
         }
@@ -2756,6 +2841,7 @@ export type Database = {
           auth_key?: string
           endpoint?: string
           p256dh?: string
+          reply_enabled?: boolean
           session_id?: string
           user_id?: string
         }
@@ -2763,27 +2849,36 @@ export type Database = {
       }
       crm_call_push_jobs: {
         Row: {
+          alert_kind: string
           business: string
           call_sid: string
           claimed_at: string | null
+          conversation_id: string | null
           created_at: string
+          push_result: string | null
           token: string
           user_id: string
         }
         ComputedFields: never
         Insert: {
+          alert_kind?: string
           business: string
           call_sid: string
           claimed_at?: string | null
+          conversation_id?: string | null
           created_at?: string
+          push_result?: string | null
           token?: string
           user_id: string
         }
         Update: {
+          alert_kind?: string
           business?: string
           call_sid?: string
           claimed_at?: string | null
+          conversation_id?: string | null
           created_at?: string
+          push_result?: string | null
           token?: string
           user_id?: string
         }
@@ -11898,6 +11993,12 @@ export type Database = {
         Args: { p_id: string; p_result: string }
         Returns: undefined
       }
+      attendance_reply_staff: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          owner_id: string
+        }[]
+      }
       booking_busy_times: {
         Args: { p_clinic: string }
         Returns: {
@@ -11922,6 +12023,10 @@ export type Database = {
         Returns: boolean
       }
       can_manage_booking: { Args: { p_id: string }; Returns: boolean }
+      can_read_attendance_replies: {
+        Args: Record<PropertyKey, never>
+        Returns: boolean
+      }
       can_send_staff_sms: {
         Args: {
           p_callback: boolean
@@ -11950,6 +12055,17 @@ export type Database = {
           p_updated_at: string
         }
         Returns: boolean
+      }
+      claim_attendance_reply_push: {
+        Args: { p_token: string }
+        Returns: {
+          alert_id: string
+          auth_key: string
+          endpoint: string
+          owner_id: string
+          p256dh: string
+          session_id: string
+        }[]
       }
       claim_confirmation_delivery: {
         Args: {
@@ -12231,6 +12347,16 @@ export type Database = {
           isOneToOne: true
           isSetofReturn: false
         }
+      }
+      crm_alert_destinations: {
+        Args: { p_business: string; p_kind: string; p_owner?: string }
+        Returns: {
+          auth_key: string
+          endpoint: string
+          owner_id: string
+          p256dh: string
+          session_id: string
+        }[]
       }
       crm_call_push_active_devices: {
         Args: { p_owner: string }
