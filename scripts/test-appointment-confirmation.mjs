@@ -160,5 +160,28 @@ assert.equal(await due(),true,'A definitely failed email may be retried through 
 assert.equal((await db.query("select has_function_privilege('authenticated','confirmation_call_alert_due(appointment_reminders,clinic_reminder_settings,timestamptz)','EXECUTE') allowed")).rows[0].allowed,false);
 await db.exec("insert into partner_clinics values(gen_random_uuid(),'New Sydney clinic','NSW','Sydney')");
 assert.equal((await db.query("select alert_email from clinic_reminder_settings s join partner_clinics c on c.id=s.clinic_id where c.clinic_name='New Sydney clinic'")).rows[0].alert_email,'peter@gobold.com.au,nina@bold-marketing.com.au');
+// Reproduce a reminder left behind by an older clinic reschedule path.
+let stale=await make('0400000088');
+await db.query("update clinic_appointments set appointment_time='12:00' where id=$1",[stale.appointment_id]);
+assert.equal((await reload(stale)).booking_time,'10:00:00','Old reset leaves the reminder on the original time');
+const repairSql=readFileSync(new URL('../supabase/migrations/20261207055205_reject_stale_appointment_texts.sql',import.meta.url),'utf8');
+await db.exec(repairSql);
+stale=await reload(stale);assert.equal(stale.booking_time,'12:00:00');
+const repairedRevision=stale.confirmation_revision;await db.exec(repairSql);
+assert.equal((await reload(stale)).confirmation_revision,repairedRevision,'Replaying repair does not reset current reminders');
+const currentClaim=async(row,body)=>(await db.query('select claim_confirmation_delivery($1,$2,$3,$4,$5,$6) id',[row.id,row.confirmation_revision,'request',(await setting()).version,body,'+61400000088'])).rows[0].id;
+const maySend=async(delivery,body='Fixture 12:00')=>(await db.query('select can_send_confirmation_delivery($1,$2,$3) allowed',[delivery,body,'+61400000088'])).rows[0].allowed;
+const queued=await currentClaim(stale,'Fixture 12:00');assert.ok(queued);assert.equal(await maySend(queued),true);
+assert.equal(await maySend(queued,'Fixture 10:00'),false,'Cannot substitute an old body');
+await db.query("update clinic_appointments set appointment_time='14:00' where id=$1",[stale.appointment_id]);
+assert.equal((await reload(stale)).booking_time,'14:00:00','Every clinic reschedule updates the reminder automatically');
+assert.equal(await maySend(queued),false,'Already-claimed original-time text is blocked before transport');
+await db.query("update clinic_appointments set appointment_time='12:00' where id=$1",[stale.appointment_id]);
+assert.equal(await maySend(queued),false,'Returning to the same time still supersedes the old confirmation revision');
+stale=await reload(stale);const newest=await currentClaim(stale,'Fixture latest 12:00');assert.ok(newest);assert.equal(await maySend(newest,'Fixture latest 12:00'),true);
+await db.query("update appointment_reminders set confirmation_state='confirmed' where id=$1",[stale.id]);
+assert.equal(await maySend(newest,'Fixture latest 12:00'),false,'Attendance confirmed after claim blocks the queued reminder');
+assert.equal((await db.query("select has_function_privilege('authenticated','can_send_confirmation_delivery(uuid,text,text)','EXECUTE') allowed")).rows[0].allowed,false);
+assert.equal((await db.query("select has_function_privilege('anon','can_send_confirmation_delivery(uuid,text,text)','EXECUTE') allowed")).rows[0].allowed,false);
 await db.close();
 console.log('PASS: clinic modes/timezones, migration replay, atomic claims, YES routing, duplicate webhooks, rescheduling, ambiguous replies, opt-outs, phone confirmation, RLS, delivery failures interrupted-send recovery, Sydney alert timing, second-text/reply/call guards and both recipients.');

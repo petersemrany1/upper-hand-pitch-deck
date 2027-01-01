@@ -5,6 +5,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 import { requireInternalOrSalesRole } from "../_shared/authorize.ts";
 import { PATIENT_SMS_FROM } from "../_shared/patient-sms.ts";
 import { sendSms } from "./twilio.ts";
+import { sendCurrentReminder } from "./current-delivery.ts";
 import { processConfirmationWorkflow, type ConfirmationBooking } from "./confirmation-workflow.ts";
 import { type ReminderSettings } from "../_shared/appointment-confirmation.ts";
 import { sendConfirmationEmail } from "./email.ts";
@@ -125,7 +126,17 @@ serve(async (req) => {
         const { error } = await sb.rpc("finish_confirmation_delivery", { p_delivery: id, p_status: status, p_provider: provider ?? null, p_error: errorMessage ?? null });
         if (error) throw error;
       },
-      sms: async (to, message, deliveryId) => sendSms(accountSid!, authToken!, to, message, await resolveSmsSender(sb, PATIENT_SMS_FROM), fetch, `${baseUrl}/api/public/hooks/twilio-message-status?reminder_delivery=${encodeURIComponent(deliveryId)}`),
+      sms: async (to, message, deliveryId) => {
+        const sender = await resolveSmsSender(sb, PATIENT_SMS_FROM);
+        return sendCurrentReminder({
+          async isCurrent() {
+            const { data, error } = await sb.rpc("can_send_confirmation_delivery", { p_delivery: deliveryId, p_body: message, p_destination: to });
+            if (error) throw error;
+            return data === true;
+          },
+          send: () => sendSms(accountSid!, authToken!, to, message, sender, fetch, `${baseUrl}/api/public/hooks/twilio-message-status?reminder_delivery=${encodeURIComponent(deliveryId)}`),
+        });
+      },
       email: (to, subject, html, key) => sendConfirmationEmail(to, subject, html, key, { apiKey: Deno.env.get("RESEND_API_KEY"), gatewayKey: Deno.env.get("LOVABLE_API_KEY") }),
       log: (row, to, message, result) => logToInbox(sb, { to, body: message, sid: result.sid, status: result.status, from: result.from, leadId: row.lead_id }),
     }, baseUrl);
