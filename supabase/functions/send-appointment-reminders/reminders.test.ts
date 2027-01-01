@@ -21,7 +21,7 @@ function effects() {
   return { calls, messages, deps };
 }
 test("Boss 3-day text uses Debra, full Boss details and no surgeon/title/HTG", () => {
-  expect(reminderCopy(fixture(), "3day")).toBe("Hi Peter, your consultation is on Tuesday 6 October at 10:30 AM with Debra Best at Boss Clinic. Address: 3/28 Hood St Subiaco WA 6008. If you need to reschedule, call (08) 9388 2884 at least 24 hours before your appointment to keep your deposit.");
+  expect(reminderCopy(fixture(), "3day")).toBe("Hi Peter, a reminder of your consultation on Tue 6 Oct at 10:30am.\n\nBoss Clinic\n3/28 Hood St Subiaco WA 6008");
 });
 test("day-before text has tomorrow, date, provider and every clinic detail", () => {
   expect(reminderCopy(fixture(), "24h")).toBe("Hi Peter, your consultation is tomorrow (Tuesday 6 October) at 10:30 AM with Debra Best at Boss Clinic. Address: 3/28 Hood St Subiaco WA 6008. If you need to reschedule, call (08) 9388 2884 at least 24 hours before your appointment to keep your deposit.");
@@ -29,18 +29,20 @@ test("day-before text has tomorrow, date, provider and every clinic detail", () 
 test("Nitai falls back to consulting doctor and uses only Nitai contact details", () => {
   const r = fixture(); r.appointment!.doctor_id = "shobhna";
   r.appointment!.clinic = { clinic_name: "Nitai Medical & Cosmetic Centre", address: "64 Lincoln Rd", city: "Essendon", state: "VIC", phone: "(03) 9300 1244", team: [{id:"shobhna",name:"Dr. Shobhna Singh",is_active:true,conducts_consultations:true}] };
-  for (const kind of ["3day", "24h"] as const) {
+  expect(reminderCopy(r,"3day")).toContain("\n\nNitai Medical & Cosmetic Centre\n64 Lincoln Rd, Essendon, VIC");
+  expect(reminderCopy(r,"24h")).toContain("Address: 64 Lincoln Rd, Essendon, VIC.");
+  expect(reminderCopy(r,"24h")).toContain("If you need to reschedule, call (03) 9300 1244 at least 24 hours before your appointment to keep your deposit.");
+  expect(reminderCopy(r,"request")).toContain("Need to change it? Call (03) 9300 1244 at least 24 hours before to keep your deposit.");
+  for (const kind of ["24h", "request"] as const) expect(reminderCopy(r,kind)).toContain("with Dr. Shobhna Singh at Nitai Medical & Cosmetic Centre.");
+  for (const kind of ["3day", "24h", "request", "followup"] as const) {
     const text = reminderCopy(r,kind);
-    expect(text).toContain("with Dr. Shobhna Singh at Nitai Medical & Cosmetic Centre.");
-    expect(text).toContain("Address: 64 Lincoln Rd, Essendon, VIC.");
-    expect(text).toContain("If you need to reschedule, call (03) 9300 1244 at least 24 hours before your appointment to keep your deposit.");
     expect(text).not.toMatch(/Boss|Debra|Dr Dr|Hair Transplant Group/);
   }
 });
 test("all three formats prefer consultant to doctor without adding Dr", () => {
   const details = { firstName:"A",date:"Tuesday",time:"10:00 AM",consultantName:"Debra Best",doctorName:"Dr Jai",clinicName:"Boss Clinic",clinicAddress:"Address",clinicPhone:"123" };
-  for (const text of [bookingConfirmationSms(details),appointmentReminderSms(details,"3day"),appointmentReminderSms(details,"24h")]) {
-    expect(text).toContain("with Debra Best at Boss Clinic"); expect(text).not.toContain("Dr Jai");
+  for (const text of [bookingConfirmationSms(details),appointmentReminderSms(details,"request"),appointmentReminderSms(details,"24h")]) {
+    expect(text).toContain("with Debra Best"); expect(text).toContain("Boss Clinic"); expect(text).not.toContain("Dr Jai");
   }
   expect(PATIENT_SMS_FROM).toBe("+61468031075");
 });
@@ -73,7 +75,7 @@ test("invalid/unlinked/completed/ambiguous/missing-contact rows fail before clai
 });
 test("explicit booked provider is preserved when a clinic has multiple consultants", () => {
   const r=fixture();r.appointment!.doctor_id="debra";r.appointment!.clinic!.team.push({id:"other",name:"Other",is_active:true,conducts_consultations:true});
-  expect(reminderCopy(r,"3day")).toContain("with Debra Best");
+  expect(reminderCopy(r,"request")).toContain("with Debra Best");
 });
 test("losing atomic claim means no send",async()=> {const {deps,calls}=effects();deps.claim=async()=>false;await processReminders([fixture()],now,false,deps);expect(calls).toEqual([]);});
 test("definite Twilio rejection is finished but never logged as sent",async()=>{const {deps,calls}=effects();deps.send=async()=>({ok:false,error:"Invalid destination"});const result=await processReminders([fixture()],now,false,deps);expect(result[0].error).toBe("Invalid destination");expect(calls).toEqual(["claim","finish"]);});
@@ -86,5 +88,5 @@ test("Sydney calendar days remain correct across midnight and DST start/end",()=
 });
 test("phone normalization and 12-hour boundaries",()=>{
   expect(formatAUPhone("0468 031 075")).toBe(PATIENT_SMS_FROM);expect(formatAUPhone("61468031075")).toBe(PATIENT_SMS_FROM);expect(formatAUPhone("123")).toBeNull();
-  for(const [time,label] of [["00:00","12:00 AM"],["12:00","12:00 PM"],["15:45","3:45 PM"]]){const r=fixture();r.booking_time=time;r.appointment!.appointment_time=time;expect(reminderCopy(r,"3day")).toContain(`at ${label}`);}
+  for(const [time,label] of [["00:00","12:00am"],["12:00","12:00pm"],["15:45","3:45pm"]]){const r=fixture();r.booking_time=time;r.appointment!.appointment_time=time;expect(reminderCopy(r,"3day")).toContain(`at ${label}`);}
 });

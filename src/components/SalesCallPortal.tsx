@@ -3939,7 +3939,7 @@ function BookingStep({ lead, discoveryNotes, onBooked, onDepositPaid, onBookedSa
       .eq("lead_id", lead.id)
       .eq("direction", "outbound")
       .gte("sent_at", paymentReceivedAt)
-      .ilike("body", "%consultation is confirmed for%")
+      .ilike("body", "%consultation is confirmed%")
       .limit(1);
     if (activeDraftLead.current !== lead.id) return;
     if (error) {

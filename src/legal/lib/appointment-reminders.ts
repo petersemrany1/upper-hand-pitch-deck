@@ -1,3 +1,4 @@
+import { shortSmsDate, shortSmsTime } from "../../../supabase/functions/_shared/patient-sms";
 import {
   localClock,
   nextReminderAction,
@@ -235,7 +236,6 @@ const jobKinds: Record<ReminderAction, PlannedReminder["kind"] | null> = {
   request: "request",
   followup: "followup",
   call_email: "call",
-  ack: null,
 };
 
 export function nextLegalReminder(
@@ -317,9 +317,40 @@ export function smsLine(text: string | null | undefined): string {
     .trim();
 }
 
+/** The text a client gets once booked. No parking or directions: short enough to read at a glance. */
+export function bookedText(input: {
+  firstName: string;
+  firmName: string;
+  lawyerName?: string | null;
+  date: string;
+  time: string;
+  address?: string | null;
+  phone?: string | null;
+  zoom?: boolean;
+}): string {
+  const date = new Date(`${input.date}T12:00:00Z`).toLocaleDateString("en-AU", {
+    timeZone: "UTC",
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+  });
+  return [
+    `Hi ${input.firstName}, your free consultation is confirmed.`,
+    [
+      `${shortSmsDate(date)}, ${shortSmsTime(input.time)}`,
+      `${input.firmName}${input.lawyerName ? `, with ${input.lawyerName}` : ""}`,
+      input.zoom ? "On Zoom. The firm will email your link." : smsLine(input.address),
+    ]
+      .filter(Boolean)
+      .join("\n"),
+    input.phone ? `Need to change it? Call ${input.phone}.` : "",
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+}
+
 /**
- * Client reminder texts. Short on purpose: the booking confirmation already
- * gave parking and directions. Times are shown exactly as booked (the firm's
+ * Client reminder texts. Short on purpose: no parking or directions. Times are shown exactly as booked (the firm's
  * own office time) with no zone label, so a Brisbane client never reads a
  * Sydney zone. Clients confirm with YES; there is no "change" option (any
  * other reply goes to the team).
@@ -364,7 +395,7 @@ export function reminderText(
   if (kind === "3d") return `${hi} a reminder of your consultation with ${firm} ${when}${where}.${changes}`;
   if (kind === "1d") return `${hi} your consultation with ${firm} is ${when}${where}.${changes}`;
   if (kind === "request")
-    return `${hi} your consultation with ${firm} is ${when}${where}. Please reply YES to confirm you'll be there.`;
+    return `${hi} your consultation with ${input.firmName} is ${when}${input.zoom ? " by Zoom" : ""}.\n\nPlease reply YES to confirm you'll be there.`;
   return `${hi} just checking you're still coming to your consultation with ${firm} ${when}. Please reply YES to confirm.`;
 }
 

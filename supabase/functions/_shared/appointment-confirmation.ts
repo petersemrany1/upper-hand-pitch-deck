@@ -1,9 +1,8 @@
 /** Patient texts use clinic time; the team's call alerts use Sydney time. */
 export type ReminderMode = "off" | "reminders" | "confirmation";
-export type ReminderAction = "3day" | "24h" | "request" | "followup" | "call_email" | "ack";
-export type DeliveryKind = ReminderAction;
-/** A YES older than this gets no thank-you (e.g. confirmations from before the text came back). */
-export const ACK_WINDOW_MINUTES = 30;
+export type ReminderAction = "3day" | "24h" | "request" | "followup" | "call_email";
+/** "ack" (a thank-you text) is history only; it is no longer sent. */
+export type DeliveryKind = ReminderAction | "ack";
 export type ConfirmationState = "not_requested" | "awaiting_reply" | "confirmed" | "needs_call";
 export type ReminderSettings = {
   clinic_id: string;
@@ -110,11 +109,8 @@ export function nextReminderAction(row: WorkflowBooking, settings: ReminderSetti
   if (settings.mode === "off" || row.status !== "confirmed" || !row.booking_date || !row.booking_time) return null;
   const local = localClock(now, settings.timezone);
   if (local.date > row.booking_date || (local.date === row.booking_date && local.minute >= minutes(row.booking_time))) return null;
-  if (row.confirmation_state === "confirmed") {
-    // A short "thanks for confirming" answers the patient's own YES, at any hour.
-    const fresh = elapsed(now, row.confirmation_confirmed_at) <= ACK_WINDOW_MINUTES;
-    return settings.mode === "confirmation" && row.confirmation_method === "sms" && !row.confirmation_ack_at && fresh ? "ack" : null;
-  }
+  // A YES is recorded and never answered: no thank-you text (Peter, January 2027).
+  if (row.confirmation_state === "confirmed") return null;
   const threeDay = shiftDate(row.booking_date, -3);
   const dayBefore = shiftDate(row.booking_date, -1);
   const recentlyChanged = elapsed(now, row.schedule_changed_at || row.created_at || null) < 10;

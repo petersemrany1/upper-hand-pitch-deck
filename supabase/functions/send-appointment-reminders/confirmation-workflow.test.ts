@@ -131,11 +131,11 @@ test("staff-day requests use the actual date, not tomorrow; copy has a clear YES
   expect(workflowSms(booking(),"request")).not.toContain("tomorrow");
   for (const kind of ["request", "followup"] as const) {
     const text = workflowSms(booking(), kind);
-    expect(text).toContain("If you need to reschedule, call 0899999999 at least 24 hours before your appointment to keep your deposit.");
-    expect(text).toEndWith("Please reply YES to confirm you'll attend.");
+    expect(text).toContain("\n\nReply YES to confirm");
     expect(text).not.toMatch(/\bCHANGE\b|Hair Transplant Group/);
   }
-  expect(workflowSms(booking(),"followup")).toContain("we haven't heard back");
+  expect(workflowSms(booking(),"request")).toEndWith("\n\nNeed to change it? Call 0899999999 at least 24 hours before to keep your deposit.");
+  expect(workflowSms(booking(),"followup")).toBe("Hi Fixture, we haven't heard back about your hair transplant consultation on Fri 23 Oct at 10:30am.\n\nReply YES to confirm you're coming.");
 });
 test("missing provider details produce a visible failure, not an untracked skipped confirmation",async()=>{
   const {deps,calls}=effects();const row=booking();row.appointment!.clinic!.team=[];
@@ -182,9 +182,9 @@ test("orphan reminder rows are reported without sending; real missing clinic set
 test("all scheduled patient texts follow the saved slot, and an old reminder cannot render", () => {
   const row = booking();
   const appointment = row.appointment!;
-  for (const [day, time, expected] of [
-    ["2026-10-23", "11:00", "Friday 23 October"],
-    ["2026-11-16", "09:15", "Monday 16 November"],
+  for (const [day, time, long, short] of [
+    ["2026-10-23", "11:00", "Friday 23 October", "Fri 23 Oct"],
+    ["2026-11-16", "09:15", "Monday 16 November", "Mon 16 Nov"],
   ]) {
     appointment.appointment_date = day;
     appointment.appointment_time = time;
@@ -195,22 +195,16 @@ test("all scheduled patient texts follow the saved slot, and an old reminder can
     row.booking_time = time + ":00";
     for (const kind of ["3day", "24h", "request", "followup"] as const) {
       const body = workflowSms(row, kind);
-      expect(body).toContain(expected);
-      expect(body).toContain(time === "11:00" ? "at 11:00 AM" : "at 9:15 AM");
+      const clock = time === "11:00" ? "11:00" : "9:15";
+      expect(body).toContain(kind === "3day" || kind === "followup" ? `${short} at ${clock}am` : long);
+      expect(body).toMatch(new RegExp(`at ${clock} ?am`, "i"));
     }
   }
 });
 
-test("a fresh SMS YES gets one short thank-you; phone, old or already-thanked confirmations get none", () => {
-  const yes = booking({ confirmation_state: "confirmed", confirmation_method: "sms", confirmation_confirmed_at: at("10:03").toISOString() });
-  expect(nextReminderAction(yes, settings, at("10:04"))).toBe("ack");
-  expect(nextReminderAction(yes, settings, at("21:30"))).toBeNull(); // too old: no late thank-you
-  expect(nextReminderAction({ ...yes, confirmation_ack_at: at("10:04").toISOString() }, settings, at("10:05"))).toBeNull();
-  expect(nextReminderAction({ ...yes, confirmation_method: "phone" }, settings, at("10:04"))).toBeNull();
-  expect(nextReminderAction(yes, { ...settings, mode: "reminders" }, at("10:04"))).toBeNull();
-  // Late at night is fine: it answers the patient's own message.
-  const night = { ...yes, confirmation_confirmed_at: at("22:00").toISOString() };
-  expect(nextReminderAction(night, settings, at("22:01"))).toBe("ack");
-  expect(workflowSms(yes, "ack")).toBe("Thanks for confirming, Fixture!");
-  expect(workflowSms({ ...yes, patient_first_name: "  " }, "ack")).toBe("Thanks for confirming!");
+test("a YES is recorded and never answered with a text", () => {
+  for (const method of ["sms", "phone"] as const) {
+    const yes = booking({ confirmation_state: "confirmed", confirmation_method: method, confirmation_confirmed_at: at("10:03").toISOString() });
+    for (const time of ["10:04", "13:00", "22:00"]) expect(nextReminderAction(yes, settings, at(time))).toBeNull();
+  }
 });

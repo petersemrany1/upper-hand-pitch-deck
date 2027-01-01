@@ -50,11 +50,11 @@ test("unexpected exceptions no longer acknowledge a failed webhook", async () =>
   throwOnLookup = true; expect((await handler(request())).status).toBe(500); expect(processed).toBe(0);
 });
 
-test("a YES to an appointment reminder never gets the lead-text 'we'll call you' answer, and wakes the thank-you", async () => {
+test("a YES to an appointment reminder never gets the lead-text 'we'll call you' answer, and nothing is texted back", async () => {
   consumeResult = { matched: true, confirmed: true };
   expect((await handler(request())).status).toBe(200);
   expect(autoTextCalls).toEqual([]);
-  expect(kicks).toEqual(["fixture/functions/v1/send-appointment-reminders"]);
+  expect(kicks).toEqual([]);
 });
 test("other reminder replies and Twilio retries of them also skip lead-text handling", async () => {
   for (const result of [{ matched: true, confirmed: false }, { duplicate: true }]) {

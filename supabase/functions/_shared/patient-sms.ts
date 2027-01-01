@@ -12,11 +12,31 @@ export type PatientSmsDetails = {
   clinicPhone?: string | null;
 };
 
+const hi = (input: PatientSmsDetails) => `Hi ${input.firstName.trim() || "there"},`;
+const provider = (input: PatientSmsDetails) =>
+  (input.consultantName?.trim() || input.doctorName?.trim() || "your consultation provider").split(" — ")[0].trim();
+const addressLine = (input: PatientSmsDetails) => input.clinicAddress?.trim().replace(/[.\s]+$/, "") ?? "";
+
+/** "Tuesday 6 October" -> "Tue 6 Oct". Anything else is left as it is. */
+export function shortSmsDate(date: string): string {
+  return date
+    .replace(/\b(Mon|Tue|Wed|Thu|Fri|Sat|Sun)[a-z]*day\b,?/g, "$1")
+    .replace(/\b(Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\b/g, "$1");
+}
+/** "11:30 AM" -> "11:30am". */
+export function shortSmsTime(time: string): string {
+  return time.trim().replace(/\s*([ap]m)$/i, (_, half: string) => half.toLowerCase());
+}
+/** One blank line between blocks, so the text is easy to read on a phone. */
+const blocks = (...parts: string[][]) => parts.map((lines) => lines.filter(Boolean).join("\n")).filter(Boolean).join("\n\n");
+
+function changeNotice(clinicPhone?: string | null): string {
+  return `Need to change it? Call ${clinicPhone?.trim() || "the clinic"} at least 24 hours before to keep your deposit.`;
+}
+
 function appointmentDetails(input: PatientSmsDetails, opening: string): string {
-  const name = (input.consultantName?.trim() || input.doctorName?.trim() || "your consultation provider")
-    .split(" — ")[0].trim();
-  const address = input.clinicAddress?.trim().replace(/[.\s]+$/, "");
-  return `Hi ${input.firstName.trim() || "there"}, ${opening} at ${input.time} with ${name} at ${input.clinicName}.`
+  const address = addressLine(input);
+  return `${hi(input)} ${opening} at ${input.time} with ${provider(input)} at ${input.clinicName}.`
     + (address ? ` Address: ${address}.` : "");
 }
 
@@ -29,6 +49,15 @@ export function patientRescheduleNotice(clinicPhone?: string | null): string {
 
 /** Patient confirmation copy shared by the SMS sender and its preview. */
 export function bookingConfirmationSms(input: PatientSmsDetails): string {
+  return blocks(
+    [`${hi(input)} your hair transplant consultation is confirmed.`],
+    [`${shortSmsDate(input.date)}, ${shortSmsTime(input.time)}`, `${input.clinicName}, with ${provider(input)}`, addressLine(input)],
+    [changeNotice(input.clinicPhone)],
+  );
+}
+
+/** Wording sent before January 2027. Only used to recognise a confirmation that already went out. */
+export function previousBookingConfirmationSms(input: PatientSmsDetails): string {
   return appointmentDetails(input, `your hair transplant consultation is confirmed for ${input.date}`)
     + ` ${patientRescheduleNotice(input.clinicPhone)}`;
 }
@@ -40,11 +69,21 @@ export function appointmentReminderSms(input: PatientSmsDetails, kind: PatientRe
     throw new Error("Missing clinic name, address or phone");
   }
   if (!input.consultantName?.trim() && !input.doctorName?.trim()) throw new Error("Missing consultation provider");
-  const opening = kind === "24h" ? `your consultation is tomorrow (${input.date})`
-    : kind === "followup" ? `we haven't heard back about your consultation on ${input.date}`
-    : `your consultation is on ${input.date}`;
-  const confirm = kind === "request" || kind === "followup" ? " Please reply YES to confirm you'll attend." : "";
-  return appointmentDetails(input, opening) + ` ${patientRescheduleNotice(input.clinicPhone)}` + confirm;
+  const when = `${shortSmsDate(input.date)} at ${shortSmsTime(input.time)}`;
+  if (kind === "3day") return blocks(
+    [`${hi(input)} a reminder of your consultation on ${when}.`],
+    [input.clinicName, addressLine(input)],
+  );
+  if (kind === "request") return blocks(
+    [`${hi(input)} your consultation is on ${input.date} at ${input.time} with ${provider(input)} at ${input.clinicName}.`],
+    ["Reply YES to confirm."],
+    [changeNotice(input.clinicPhone)],
+  );
+  if (kind === "followup") return blocks(
+    [`${hi(input)} we haven't heard back about your hair transplant consultation on ${when}.`],
+    ["Reply YES to confirm you're coming."],
+  );
+  return appointmentDetails(input, `your consultation is tomorrow (${input.date})`) + ` ${patientRescheduleNotice(input.clinicPhone)}`;
 }
 
 /** Some clinic addresses contain the suburb/state already; others store them separately. */
@@ -58,11 +97,9 @@ export function clinicSmsAddress(clinic: { address: string | null; city: string 
 }
 
 export function rescheduleConfirmationSms(input: PatientSmsDetails): string {
-  return appointmentDetails(input, `your hair transplant consultation has been rescheduled to ${input.date}`) + ` ${patientRescheduleNotice(input.clinicPhone)}`;
-}
-
-/** Reply to a patient's YES: short, no appointment details repeated. */
-export function confirmationThanksSms(firstName: string | null | undefined): string {
-  const name = (firstName ?? "").trim().split(/\s+/)[0];
-  return name ? `Thanks for confirming, ${name}!` : "Thanks for confirming!";
+  return blocks(
+    [`${hi(input)} your consultation has been moved.`],
+    [`New time: ${shortSmsDate(input.date)}, ${shortSmsTime(input.time)}`, `${input.clinicName}, with ${provider(input)}`, addressLine(input)],
+    [changeNotice(input.clinicPhone)],
+  );
 }

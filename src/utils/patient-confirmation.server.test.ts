@@ -19,13 +19,13 @@ test("confirmation reads the saved appointment on every preview and send", async
     } },
   });
   const before = await loadPatientConfirmation(db, "fixture");
-  expect(before.body).toContain("Monday 16 November at 9:00 AM");
+  expect(before.body).toContain("Mon 16 Nov, 9:00am");
   appointment.appointment_time = "11:00";
   const moved = await loadPatientConfirmation(db, "fixture");
-  expect(moved.body).toContain("Monday 16 November at 11:00 AM");
+  expect(moved.body).toContain("Mon 16 Nov, 11:00am");
   appointment.appointment_date = "2026-12-07";
   const later = await loadPatientConfirmation(db, "fixture");
-  expect(later.body).toContain("Monday 7 December at 11:00 AM");
+  expect(later.body).toContain("Mon 7 Dec, 11:00am");
   expect(later.phone).toBe("+61400000000");
   appointment.reminder[0].status = "cancelled";
   await expect(loadPatientConfirmation(db, "fixture")).rejects.toThrow("active booking");

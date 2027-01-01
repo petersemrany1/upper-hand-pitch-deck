@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
-import { bookingConfirmationSms, clinicSmsAddress } from "@/lib/booking-confirmation-sms";
+import { bookingConfirmationSms, previousBookingConfirmationSms, clinicSmsAddress } from "@/lib/booking-confirmation-sms";
 import { formatAUPhone } from "../../supabase/functions/send-appointment-reminders/reminders";
 
 export async function loadPatientConfirmation(db: SupabaseClient<Database>, leadId: string) {
@@ -24,7 +24,7 @@ export async function loadPatientConfirmation(db: SupabaseClient<Database>, lead
   }
   const [hours, minutes] = appointment.appointment_time.split(":");
   const hour = Number(hours);
-  const body = bookingConfirmationSms({
+  const details = {
     firstName: appointment.patient_name.trim().split(/\s+/)[0] || "there",
     date: new Date(appointment.appointment_date + "T12:00:00Z").toLocaleDateString("en-AU", {
       weekday: "long", day: "numeric", month: "long", timeZone: "UTC",
@@ -32,6 +32,6 @@ export async function loadPatientConfirmation(db: SupabaseClient<Database>, lead
     time: `${hour % 12 || 12}:${minutes} ${hour >= 12 ? "PM" : "AM"}`,
     consultantName: appointment.doctor_name,
     clinicName: clinic.clinic_name, clinicAddress: clinicSmsAddress(clinic), clinicPhone: clinic.phone,
-  });
-  return { body, phone };
+  };
+  return { body: bookingConfirmationSms(details), previousBody: previousBookingConfirmationSms(details), phone };
 }

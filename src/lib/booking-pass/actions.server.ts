@@ -43,7 +43,7 @@ export async function confirmation(b: Booking) {
       .eq("direction", "outbound")
       .eq("to_number", b.phone)
       .gte("sent_at", b.paidAt)
-      .ilike("body", "%consultation is confirmed for%")
+      .ilike("body", "%consultation is confirmed%")
       .order("sent_at", { ascending: false })
       .limit(1)
       .maybeSingle();
@@ -53,7 +53,7 @@ export async function confirmation(b: Booking) {
       !["accepted", "sent", "delivered", "queued", "sending"].includes(
         m.status ?? "",
       ) ||
-      m.body !== draft.body ||
+      (m.body !== draft.body && m.body !== draft.previousBody) ||
       normalizeSmsPhone(draft.phone) !== b.phone ||
       m.to_number !== b.phone
     )

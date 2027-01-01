@@ -239,17 +239,7 @@ serve(async (req) => {
     }
     const reply = (appointmentReply ?? {}) as { matched?: boolean; duplicate?: boolean; opted_in?: boolean; confirmed?: boolean };
     const answeredReminder = Boolean(reply.matched || reply.duplicate || reply.opted_in);
-    // A YES: send "thanks for confirming" now rather than on the next 5-minute run.
-    if (reply.confirmed) {
-      const kick = fetch(`${supabaseUrl}/functions/v1/send-appointment-reminders`, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${serviceKey}`, "Content-Type": "application/json" },
-        body: "{}",
-      }).then((r) => r.body?.cancel()).catch((e) => console.error("sms-inbound: reminder worker kick failed", e));
-      // deno-lint-ignore no-explicit-any
-      const runtime = (globalThis as any).EdgeRuntime;
-      if (runtime?.waitUntil) runtime.waitUntil(kick); else await kick;
-    }
+    // A YES is recorded and not answered.
     // Replies to automatic lead texts: idempotent per MessageSid; a failure here
     // never blocks the stored message or the confirmation. A reply to an
     // appointment reminder ("Yes", "running late") is not a reply to a lead

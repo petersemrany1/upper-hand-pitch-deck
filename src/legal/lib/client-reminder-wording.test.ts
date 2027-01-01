@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { reminderText, smsLine } from "./appointment-reminders";
+import { bookedText, reminderText, smsLine } from "./appointment-reminders";
 
 const matt = {
   firstName: "Matt",
@@ -19,7 +19,7 @@ test("3-day reminder is short, with no parking, directions or zone", () => {
 test("confirmation request asks for YES only", () => {
   const text = reminderText("request", { ...matt, today: "2026-12-02" });
   expect(text).toBe(
-    "Hi Matt, your consultation with Trilogy Law Group is tomorrow at 11:00am at Level 4, 80 Ann Street, Brisbane, QLD 4000. Please reply YES to confirm you'll be there.",
+    "Hi Matt, your consultation with Trilogy Law Group is tomorrow at 11:00am.\n\nPlease reply YES to confirm you'll be there.",
   );
   expect(text).not.toContain("CHANGE");
 });
@@ -40,4 +40,13 @@ test("firm notes with line breaks become one line", () => {
   expect(smsLine("Nearby public paid parking: King George Square Car Park\nVehicle entry at 100 Adelaide Street.\n")).toBe(
     "Nearby public paid parking: King George Square Car Park; Vehicle entry at 100 Adelaide Street",
   );
+});
+
+test("booked text has the client's own details and no parking or directions", () => {
+  expect(bookedText({ ...matt, lawyerName: "Anna Lee" })).toBe(
+    "Hi Matt, your free consultation is confirmed.\n\nThu 3 Dec, 11:00am\nTrilogy Law Group, with Anna Lee\nLevel 4, 80 Ann Street, Brisbane, QLD 4000\n\nNeed to change it? Call (07) 3156 1232.",
+  );
+  const other = bookedText({ firstName: "Priya", firmName: "Quill Legal", date: "2027-02-08", time: "2:30 PM", zoom: true, address: "5 Hidden St" });
+  expect(other).toBe("Hi Priya, your free consultation is confirmed.\n\nMon 8 Feb, 2:30pm\nQuill Legal\nOn Zoom. The firm will email your link.");
+  expect(other.toLowerCase()).not.toContain("family");
 });

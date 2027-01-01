@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 // Ported from the Legal app (family-law-floater/src/lib/booking.server.ts). Re-run the port script to refresh.
 import { appointmentOffice } from "./firm-offices";
-import { smsLine } from "./appointment-reminders";
+import { bookedText } from "./appointment-reminders";
 // All booking side effects in one privileged place. The client may not insert
 // appointments, touch packs, or create reminders directly.
 import { sendSmsToLead, toAuE164 } from "./twilio.server";
@@ -281,26 +281,17 @@ export async function buildConfirmationSms(leadId: string): Promise<{
   const isZoom = appointment?.consult_mode === "zoom";
   const office = appointmentOffice(appointment, firm);
 
-  const when = new Date(`${lead.booking_date}T00:00:00`).toLocaleDateString("en-AU", {
-    weekday: "long",
-    day: "numeric",
-    month: "long",
-  });
   // Discreet: never "family law" in a client text (others may see the phone).
-  const firmName = firm?.firm_name ?? "the firm";
-  const body = [
-    `Hi ${lead.first_name ?? "there"}, your free consultation with ${firmName}${lawyer?.name ? ` (${lawyer.name})` : ""} is confirmed for ${when} at ${lead.booking_time}.`,
-    isZoom
-      ? `This one is over Zoom — ${firmName} will email you the Zoom link before your appointment.`
-      : office.address
-        ? `Address: ${smsLine(office.address)}.`
-        : "",
-    !isZoom && smsLine(office.parking) ? `Parking: ${smsLine(office.parking)}.` : "",
-    !isZoom && smsLine(office.directions) ? `Getting here: ${smsLine(office.directions)}.` : "",
-    firm?.phone ? `If anything changes, please call the firm on ${firm.phone}.` : "",
-  ]
-    .filter(Boolean)
-    .join("\n\n");
+  const body = bookedText({
+    firstName: lead.first_name?.trim() || "there",
+    firmName: firm?.firm_name ?? "the firm",
+    lawyerName: lawyer?.name,
+    date: lead.booking_date,
+    time: lead.booking_time,
+    address: office.address,
+    phone: firm?.phone,
+    zoom: isZoom,
+  });
 
   if (bookingKey !== (await confirmationKey(leadId))) {
     return { ok: false, error: "The appointment changed. Please review the confirmation again." };
