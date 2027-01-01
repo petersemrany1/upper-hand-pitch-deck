@@ -316,6 +316,17 @@
   display: grid;
   grid-template-columns: 1fr 1fr;
 }
+.oh-call-rates {
+  border-top: 1px solid #edf0f5;
+  margin-top: var(--oh-v);
+  padding-top: var(--oh-v);
+}
+@container (max-width: 825px) and (min-width: 711px) {
+  .oh-call-aim { display: none; }
+}
+@container (max-width: 390px) {
+  .oh-call-aim { display: none; }
+}
 .oh-metric {
   display: flex;
   flex-direction: column;

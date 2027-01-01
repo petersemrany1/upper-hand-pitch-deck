@@ -114,6 +114,12 @@ export const directorDiagnose = createServerFn({ method: "POST" })
     (await import("./diagnosis.server")).diagnose(data.rep, data.callId),
   );
 
+export const dashboardCallRates = createServerFn({ method: "POST" })
+  .middleware([privateOnly])
+  .handler(async () =>
+    (await import("../sales-manager/manager.server")).ownerCallRates(),
+  );
+
 export const managerBoard = createServerFn({ method: "POST" })
   .middleware([privateOnly])
   .handler(async () =>

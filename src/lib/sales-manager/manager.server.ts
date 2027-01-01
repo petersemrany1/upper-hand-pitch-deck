@@ -18,6 +18,7 @@ import {
   conversion,
   holdRate,
   type Board,
+  type CallRates,
   type Card,
   type Team,
   type Days,
@@ -345,6 +346,17 @@ async function refresh(owner: boolean, savedFirst = false) {
     throw error;
   }
 }
+// The home page only needs the counts behind the two rates. Never send
+// individual records, coaching, alerts or the full calendar to the dashboard.
+export async function ownerCallRates(): Promise<Record<Team, CallRates>> {
+  const board = await refresh(true);
+  const select = (biz: Team) => {
+    const { answers, held, won, from, through } = board.reports[biz][90];
+    return { answers, held, won, from, through };
+  };
+  return { hair: select("hair"), legal: select("legal") };
+}
+
 export async function managerBoard() {
   const board = await refresh(true, true);
   return { ...board, notices: attentionKeys(board) };

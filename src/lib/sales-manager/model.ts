@@ -160,6 +160,7 @@ export type Card = Totals & {
   verifiedQueue: boolean;
   alerts: { title: string; detail: string; serious: boolean }[];
 };
+export type CallRates = Pick<Card, "answers" | "held" | "won" | "from" | "through">;
 export type Board = {
   notices?: string[];
   hasRepReviews?: boolean;

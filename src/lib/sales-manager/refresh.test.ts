@@ -230,6 +230,14 @@ test("dated reports share one read across teams and never replace the live repor
   const { addDays } = await import("../reporting-period");
   const live = await managerBoard();
   const through = live.reports.hair[90].through;
+  const { ownerCallRates } = await import("./manager.server");
+  const readsBeforeDashboard = reads;
+  const dashboard = await ownerCallRates();
+  for (const biz of ["hair", "legal"] as const) {
+    const { answers, held, won, from, through } = live.reports[biz][90];
+    expect(dashboard[biz]).toEqual({ answers, held, won, from, through });
+  }
+  expect(reads).toBe(readsBeforeDashboard);
   const span = { from: addDays(through, -364), through };
   const initialReads = reads;
   const { selectedDates } = await import("./period");

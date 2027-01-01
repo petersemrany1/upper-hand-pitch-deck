@@ -275,11 +275,54 @@ test("Bec's pause scenario keeps the confirmed and already scheduled figures int
   expect(host.querySelectorAll(".oh-sum strong")[2]?.textContent).toBe("$15,720");
 });
 
-test("the combined owner page shows Sales Manager first, preserving monthly results", async () => {
-  await render({ manager: <section aria-label="Private Sales Manager" /> });
-  const slot = host.querySelector(".oh-page > .oh-welcome + [aria-label='Private Sales Manager']");
-  expect(slot).not.toBeNull();
-  expect(host.querySelectorAll(".oh-headline strong").length).toBe(3);
-  await render();
+const rates = {
+  hair: { from: "2026-09-23", through: report.today, answers: 80, held: 68, won: 40 },
+  legal: { from: "2026-09-23", through: report.today, answers: 35, held: 15, won: 6 },
+};
+test("the monthly overview comes first and the call rates sit in each business's sales section", async () => {
+  await render({ rates });
+  expect(host.querySelector(".oh-welcome + .oh-totals")).not.toBeNull();
   expect(host.querySelector("[aria-label='Private Sales Manager']")).toBeNull();
+  expect(host.querySelectorAll(".oh-headline strong").length).toBe(3);
+  const values = (biz: string) =>
+    [...host.querySelectorAll(`[aria-label="${biz} sales breakdown"] .oh-call-rates .oh-metric`)].map(
+      (el) => el.textContent,
+    );
+  expect(values("Hair Transplants")).toEqual([
+    "Hold rate85%Last 90 days · Aim 85%",
+    "Conversion58.8%Last 90 days · Aim 56%",
+  ]);
+  expect(values("Legal")).toEqual([
+    "Hold rate42.9%Last 90 days · Aim 85%",
+    "Conversion40%Last 90 days · Aim 56%",
+  ]);
+  expect(host.querySelector(".oh-hair")?.textContent).toContain("1 in 3");
+  await click("Legal sales breakdown");
+  const dialog = document.querySelector('[role="dialog"]')!;
+  expect(dialog.textContent).toContain("15 ÷ 35 = 42.9%");
+  expect(dialog.textContent).toContain("6 ÷ 15 = 40%");
+  expect(dialog.textContent).toMatch(/23 Sept? – 21 Dec 2026/);
+});
+
+test("missing, empty or stale call reports never replace monthly results or show made-up zeroes", async () => {
+  await render({ ratesLoading: true });
+  expect(host.querySelector(".oh-call-rates")?.textContent).toContain("Loading");
+  await render({ rateError: true });
+  expect(host.querySelector(".oh-call-rates")?.textContent).toContain("Rates unavailable");
+  expect(host.querySelector(".oh-headline strong")?.textContent).toBe("12");
+  await render({
+    rates: {
+      hair: { ...rates.hair, through: "2026-12-20" },
+      legal: { ...rates.legal, answers: 0, held: 0, won: 0 },
+    },
+  });
+  expect(host.querySelector(".oh-hair .oh-call-rates")?.textContent).toContain("90 days to 20 Dec");
+  expect([...host.querySelectorAll(".oh-legal .oh-call-rates strong")].map((el) => el.textContent)).toEqual([
+    "—",
+    "—",
+  ]);
+  await render({ rates, rateError: true });
+  expect(host.querySelector(".oh-call-rates")?.textContent).toContain("Last saved");
+  await render();
+  expect(host.querySelector(".oh-call-rates")).toBeNull();
 });

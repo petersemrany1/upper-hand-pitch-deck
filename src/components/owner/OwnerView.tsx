@@ -34,11 +34,15 @@ import {
   type OwnerReport,
   type MonthActivity,
 } from "@/lib/owner-dashboard";
+import { conversion, goal as callGoal, holdRate, type CallRates } from "@/lib/sales-manager/model";
+import { dateLabel } from "@/lib/sales-manager/period";
 import "./owner.css";
 
 type SaveGoal = (business: Biz, month: string, shows: number) => Promise<void>;
 type Props = {
-  manager?: ReactNode;
+  rates?: Record<Biz, CallRates>;
+  rateError?: boolean;
+  ratesLoading?: boolean;
   now: Date;
   hair?: OwnerReport;
   legal?: OwnerReport;
@@ -64,7 +68,19 @@ const tone = (value: number | null, target: number, low = false) =>
   value === null ? "" : (low ? value <= target : value >= target) ? "good" : "short";
 const dateText = (day: string) => Number(day.slice(8)) + " " + monthName(day).slice(0, 3);
 
-export function OwnerView({ manager, now, hair, legal, updated, fetching, errors, refresh, saveGoal }: Props) {
+export function OwnerView({
+  rates,
+  rateError,
+  ratesLoading,
+  now,
+  hair,
+  legal,
+  updated,
+  fetching,
+  errors,
+  refresh,
+  saveGoal,
+}: Props) {
   const today = sydneyTodayISO(now),
     month = monthName(today);
   const hour = +now.toLocaleTimeString("en-GB", {
@@ -122,7 +138,6 @@ export function OwnerView({ manager, now, hair, legal, updated, fetching, errors
             </button>
           </div>
         </header>
-        {manager}
         <Highlights month={month} hair={hair?.activity} legal={legal?.activity} />
         <OwnerFinance hair={hair} legal={legal} />
         <div className="oh-pair">
@@ -131,6 +146,8 @@ export function OwnerView({ manager, now, hair, legal, updated, fetching, errors
               key={biz}
               biz={biz}
               report={biz === "hair" ? hair : legal}
+              rates={rates?.[biz]}
+              rateState={rateError ? "error" : ratesLoading ? "loading" : undefined}
               error={errors[biz]}
               refresh={refresh}
               saveGoal={saveGoal}
@@ -167,15 +184,7 @@ function DailyBars({
   );
 }
 
-function Highlights({
-  month,
-  hair,
-  legal,
-}: {
-  month: string;
-  hair?: MonthActivity;
-  legal?: MonthActivity;
-}) {
+function Highlights({ month, hair, legal }: { month: string; hair?: MonthActivity; legal?: MonthActivity }) {
   const total = hair && legal ? overall(hair, legal) : null;
   const rate = total?.rate ?? null;
   return (
@@ -264,15 +273,35 @@ function Metric({
   );
 }
 
+function callHint(
+  rates: CallRates | undefined,
+  state: "loading" | "error" | undefined,
+  today: string,
+  target: number,
+) {
+  if (!rates) return state === "loading" ? "Loading…" : "Rates unavailable";
+  if (state === "error") return "Last saved · " + dateText(rates.through);
+  if (rates.through !== today) return "90 days to " + dateText(rates.through);
+  return (
+    <>
+      Last 90 days<span className="oh-call-aim"> · Aim {target}%</span>
+    </>
+  );
+}
+
 function Business({
   biz,
   report,
+  rates,
+  rateState,
   error,
   refresh,
   saveGoal,
 }: {
   biz: Biz;
   report?: OwnerReport;
+  rates?: CallRates;
+  rateState?: "loading" | "error";
   error: boolean;
   refresh: () => void;
   saveGoal: SaveGoal;
@@ -368,6 +397,22 @@ function Business({
                 }
               />
             </span>
+            {(rates || rateState) && (
+              <span className="oh-grid oh-call-rates">
+                <Metric
+                  label="Hold rate"
+                  value={rates ? holdRate(rates) : "—"}
+                  state={rates ? tone(ratio(rates.held, rates.answers), callGoal.hold / 100) : ""}
+                  hint={callHint(rates, rateState, report.today, callGoal.hold)}
+                />
+                <Metric
+                  label="Conversion"
+                  value={rates ? conversion(rates) : "—"}
+                  state={rates ? tone(ratio(rates.won, rates.held), callGoal.conversion / 100) : ""}
+                  hint={callHint(rates, rateState, report.today, callGoal.conversion)}
+                />
+              </span>
+            )}
           </button>
           <button
             className="oh-section"
@@ -426,6 +471,7 @@ function Business({
               biz={biz}
               report={report}
               mode={open}
+              rates={rates}
               close={() => setOpen(null)}
               saveGoal={saveGoal}
             />
@@ -512,6 +558,7 @@ function Year({ report, error, saveGoal }: { report?: OwnerReport; error: boolea
 type DetailsProps = {
   biz: Biz;
   mode: Detail;
+  rates?: CallRates;
   month?: string;
   report: OwnerReport;
   saveGoal: SaveGoal;
@@ -525,7 +572,7 @@ function Line({ label, children }: { label: string; children: ReactNode }) {
     </div>
   );
 }
-function Details({ biz, mode, month, report, close, saveGoal }: DetailsProps) {
+function Details({ biz, mode, month, report, rates, close, saveGoal }: DetailsProps) {
   const { today, activity: a, sales: s, marketing: m, goals } = report;
   const key = month ?? today.slice(0, 7),
     fee = PRICE_PER_SHOW[biz];
@@ -536,9 +583,7 @@ function Details({ biz, mode, month, report, close, saveGoal }: DetailsProps) {
   const edit = mode === "goals",
     ads = mode === "marketing";
   const title = edit ? "show goal" : ads ? "marketing" : "sales";
-  const date = edit
-    ? monthName(key) + " " + key.slice(0, 4)
-    : "1–" + dateText(ads && m ? m.through : today);
+  const date = edit ? monthName(key) + " " + key.slice(0, 4) : "1–" + dateText(ads && m ? m.through : today);
   const current = month ? report.legalShows[Number(month.slice(5)) - 1] : a.shows;
   const submit = async (n: number) => {
     setSaving(true);
@@ -617,8 +662,8 @@ function Details({ biz, mode, month, report, close, saveGoal }: DetailsProps) {
             {ads ? (
               !m ? (
                 <p>
-                  Ad spend is incomplete or couldn’t be verified. Costs and returns are hidden until the
-                  feed is up to date.
+                  Ad spend is incomplete or couldn’t be verified. Costs and returns are hidden until the feed
+                  is up to date.
                 </p>
               ) : (
                 <div>
@@ -711,6 +756,24 @@ function Details({ biz, mode, month, report, close, saveGoal }: DetailsProps) {
                 <p>
                   Overall show rate combines both businesses’ shows and divides by all shows plus no-shows.
                 </p>
+                {rates && (
+                  <>
+                    <h3>Sales calls · {dateLabel(rates)}</h3>
+                    <Line label="Hold rate">
+                      {rates.answers ? `${rates.held} ÷ ${rates.answers} = ${holdRate(rates)}` : "No answers"}
+                    </Line>
+                    <p>Conversations divided by answered sales calls. Aim for {callGoal.hold}%.</p>
+                    <Line label="Conversion">
+                      {rates.held
+                        ? `${rates.won} ÷ ${rates.held} = ${conversion(rates)}`
+                        : "No conversations"}
+                    </Line>
+                    <p>
+                      Conversations that led to a paid booking divided by all conversations. Aim for{" "}
+                      {callGoal.conversion}%. Bookings count here on the call date.
+                    </p>
+                  </>
+                )}
               </div>
             )}
             <a href={href} className="oh-primary">
