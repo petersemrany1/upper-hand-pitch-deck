@@ -216,9 +216,7 @@ export function CoachingCard({ call }: { call: Entry }) {
           target="_blank"
           rel="noreferrer"
           href={
-            "https://www.youtube.com/watch?v=rOGHA_SCXKw&t=" +
-            moments[d.stage] +
-            "s"
+            "/training/call-coaching?start=" + (moments[d.stage] ?? 0)
           }
         >
           <BookOpen size={14} /> Coaching video ↗

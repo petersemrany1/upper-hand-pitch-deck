@@ -834,6 +834,7 @@ function EditHandoverModal({
   const [sending, setSending] = useState(false);
   const [notes, setNotes] = useState("");
   const [depositPaid, setDepositPaid] = useState(false);
+  const canEditRecipient = useAuth().role === "admin";
   const [clinicEmail, setClinicEmail] = useState<string>("");
   const [clinicName, setClinicName] = useState<string>("");
   const [clinicId, setClinicId] = useState<string | null>(null);
@@ -937,11 +938,11 @@ function EditHandoverModal({
     }
     setSending(true);
     // Persist the clinic email back to partner_clinics so it's saved for next time.
-    if (clinicId) {
+    if (clinicId && canEditRecipient) {
       const { error: updErr } = await supabase
         .from("partner_clinics")
         .update({ email: emailTrim })
-        .eq("id", clinicId);
+        .eq("id", clinicId).select("id").single();
       if (updErr) {
         setSending(false);
         toast.error(`Couldn't save clinic email: ${updErr.message}`);
@@ -1009,6 +1010,7 @@ function EditHandoverModal({
             </label>
             <input
               type="email"
+              readOnly={!canEditRecipient}
               value={clinicEmail}
               onChange={(e) => setClinicEmail(e.target.value)}
               placeholder="clinic@example.com"
@@ -1020,7 +1022,7 @@ function EditHandoverModal({
               }}
             />
             <div style={{ fontSize: 11, color: COLOR.grey, marginTop: -10, marginBottom: 14 }}>
-              Saved back to Partner Clinics on resend.
+              {canEditRecipient ? "Saved back to Partner Clinics on resend." : "Uses the saved clinic email. Ask an admin for corrections."}
             </div>
 
             <label style={{ display: "block", fontSize: 11, fontWeight: 600, color: COLOR.muted, textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: 6 }}>

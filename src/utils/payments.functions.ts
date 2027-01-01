@@ -176,6 +176,10 @@ export const markDepositPaidManually = createServerFn({ method: "POST" })
   })
   .handler(async ({ data, context }) => {
     const { supabase } = context;
+    const actor = await supabase.rpc("booking_sales_actor");
+    if (actor.error || actor.data?.length !== 1 || actor.data[0].role !== "admin") {
+      return { success: false as const, error: "Ask an admin to confirm this payment." };
+    }
     const { data: lead, error: readErr } = await supabase
       .from("meta_leads")
       .select("id, deposit_paid_at, call_notes")
@@ -194,9 +198,10 @@ export const markDepositPaidManually = createServerFn({ method: "POST" })
       .update({
         deposit_paid_at: paidAt,
         deposit_amount: 75,
+        deposit_admin_confirmed: true,
         call_notes: lead.call_notes ? `${lead.call_notes}\n\n${stamp}` : stamp,
       })
-      .eq("id", data.leadId);
+      .eq("id", data.leadId).is("deposit_paid_at", null).select("id").single();
     if (updErr) return { success: false as const, error: updErr.message };
 
     return { success: true as const, depositPaidAt: paidAt };

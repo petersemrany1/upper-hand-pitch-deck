@@ -362,7 +362,7 @@ function ClinicsPage() {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Bold Patients contract modal
-  const { ready: staffReady, userType, allowedTabs } = useAuth();
+  const { ready: staffReady, userType, allowedTabs, role: clinicRole } = useAuth();
   const canCustomise = staffReady && userType === "admin";
   const canSendAgreement = canCustomise || (staffReady && userType === "rep" && allowedTabs.includes("clinics"));
   const [showBoldModal, setShowBoldModal] = useState(false);
@@ -807,13 +807,16 @@ function ClinicsPage() {
 
   const updateClinicField = async (field: keyof Clinic, value: string | boolean) => {
     if (!selectedClinic) return;
-    await supabase.from("clinics").update({ [field]: value === "" ? null : value } as any).eq("id", selectedClinic.id);
+    if (clinicRole !== "admin" && ["email", "phone", "handover_cc"].includes(field)) return;
+    const { error } = await supabase.from("clinics").update({ [field]: value === "" ? null : value } as any).eq("id", selectedClinic.id).select("id").single();
+    if (error) { toast.error("Could not save the clinic changes. Refresh and try again."); return; }
     // The handover email sends to the partner clinic (the one bookings use),
     // so keep its email and CC in sync when edited here.
     if (field === "email" || field === "handover_cc") {
-      await supabase.from("partner_clinics")
+      const { error: syncError } = await supabase.from("partner_clinics")
         .update({ [field]: value === "" ? null : value } as any)
         .eq("clinic_name", selectedClinic.clinic_name);
+      if (syncError) toast.error("CRM saved. Check the handover address in Partner Clinics before sending.");
     }
     setClinics((prev) => prev.map((c) => c.id === selectedClinic.id ? { ...c, [field]: value === "" ? null : value } as any : c));
     setSelectedClinic((prev) => prev ? { ...prev, [field]: value === "" ? null : value } as any : prev);
@@ -1729,7 +1732,7 @@ function ClinicsPage() {
                   </FieldRow>
                   <FieldRow label="Phone">
                     <div className="flex items-center gap-2">
-                      <Input value={editPhone} onChange={(e) => setEditPhone(e.target.value)} onBlur={() => updateClinicField("phone", editPhone)} className="border-0 text-xs h-8 flex-1" style={{ background: "#f9f9f9", color: "#111111" }} />
+                      <Input value={editPhone} readOnly={clinicRole !== "admin"} title={clinicRole !== "admin" ? "Ask an admin to change contact details" : undefined} onChange={(e) => setEditPhone(e.target.value)} onBlur={() => updateClinicField("phone", editPhone)} className="border-0 text-xs h-8 flex-1" style={{ background: "#f9f9f9", color: "#111111" }} />
                       {(() => {
                         const phoneToCall = (editPhone || selectedClinic.phone || "").trim();
                         const phoneOk = !!phoneToCall && isValidAUPhone(phoneToCall);
@@ -1752,10 +1755,10 @@ function ClinicsPage() {
                   </FieldRow>
 
                   <FieldRow label="Email">
-                    <Input value={editEmail} onChange={(e) => setEditEmail(e.target.value)} onBlur={() => updateClinicField("email", editEmail)} className="border-0 text-xs h-8" style={{ background: "#f9f9f9", color: "#111111" }} />
+                    <Input value={editEmail} readOnly={clinicRole !== "admin"} title={clinicRole !== "admin" ? "Ask an admin to change contact details" : undefined} onChange={(e) => setEditEmail(e.target.value)} onBlur={() => updateClinicField("email", editEmail)} className="border-0 text-xs h-8" style={{ background: "#f9f9f9", color: "#111111" }} />
                   </FieldRow>
                   <FieldRow label="Handover CC">
-                    <Input value={editHandoverCc} onChange={(e) => setEditHandoverCc(e.target.value)} onBlur={() => updateClinicField("handover_cc", editHandoverCc)} placeholder="Extra emails, comma separated" className="border-0 text-xs h-8" style={{ background: "#f9f9f9", color: "#111111" }} />
+                    <Input value={editHandoverCc} readOnly={clinicRole !== "admin"} title={clinicRole !== "admin" ? "Ask an admin to change contact details" : undefined} onChange={(e) => setEditHandoverCc(e.target.value)} onBlur={() => updateClinicField("handover_cc", editHandoverCc)} placeholder="Extra emails, comma separated" className="border-0 text-xs h-8" style={{ background: "#f9f9f9", color: "#111111" }} />
                   </FieldRow>
                   <FieldRow label="Stage">
                     <select value={editStatus} onChange={(e) => { setEditStatus(e.target.value); updateClinicField("status", e.target.value); }} className="w-full rounded px-2 py-1 text-xs border-0" style={{ background: "#f9f9f9", color: "#111111" }}>

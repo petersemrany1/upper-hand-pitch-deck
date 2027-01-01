@@ -9048,6 +9048,7 @@ export type Database = {
           created_at: string
           creative_time: string | null
           day_number: number
+          deposit_admin_confirmed: boolean | null
           deposit_amount: number | null
           deposit_paid_at: string | null
           deposit_token: string | null
@@ -9095,6 +9096,7 @@ export type Database = {
           created_at?: string
           creative_time?: string | null
           day_number?: number
+          deposit_admin_confirmed?: boolean | null
           deposit_amount?: number | null
           deposit_paid_at?: string | null
           deposit_token?: string | null
@@ -9141,6 +9143,7 @@ export type Database = {
           created_at?: string
           creative_time?: string | null
           day_number?: number
+          deposit_admin_confirmed?: boolean | null
           deposit_amount?: number | null
           deposit_paid_at?: string | null
           deposit_token?: string | null

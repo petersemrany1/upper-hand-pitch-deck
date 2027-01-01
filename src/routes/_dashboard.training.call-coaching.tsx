@@ -1,3 +1,7 @@
+import { createServerFn } from "@tanstack/react-start";
+import { attachSupabaseAuth } from "@/integrations/supabase/auth-attacher";
+import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { TrainingResource } from "@/components/TrainingResource";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { ModuleGate, CompleteModuleBar } from "@/components/ModuleProgress";
@@ -7,12 +11,20 @@ export const Route = createFileRoute("/_dashboard/training/call-coaching")({
 });
 
 const ACCENT = "#f4522d";
+const coachingClip = createServerFn({ method: "POST" })
+  .middleware([attachSupabaseAuth, requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { checkModule } = await import("@/lib/training-gate.server");
+    await checkModule(context.supabase, "call-coaching");
 const VIDEO_ID = "rOGHA_SCXKw";
+
+    return VIDEO_ID;
+  });
 
 function CallCoaching() {
   return (
     <ModuleGate slug="call-coaching">
-      <Inner />
+      <TrainingResource load={coachingClip}>{data => <Inner VIDEO_ID={data} />}</TrainingResource>
     </ModuleGate>
   );
 }
@@ -37,7 +49,7 @@ function loadYouTubeApi(): Promise<void> {
   return w.__ytApiPromise;
 }
 
-function Inner() {
+function Inner({ VIDEO_ID }: { VIDEO_ID: string }) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const [ended, setEnded] = useState(false);
 
@@ -48,9 +60,10 @@ function Inner() {
     loadYouTubeApi().then(() => {
       if (cancelled || !hostRef.current) return;
       const w = window as any;
+      const start = Number(new URLSearchParams(window.location.search).get("start"));
       player = new w.YT.Player(hostRef.current, {
         videoId: VIDEO_ID,
-        playerVars: { rel: 0, modestbranding: 1, playsinline: 1 },
+        playerVars: { start: Number.isSafeInteger(start) && start >= 0 && start <= 2210 ? start : 0, rel: 0, modestbranding: 1, playsinline: 1 },
         events: {
           onStateChange: (event: any) => {
             if (event.data === w.YT.PlayerState.ENDED) setEnded(true);

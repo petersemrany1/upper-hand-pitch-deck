@@ -136,18 +136,20 @@ function PartnerClinicsPage() {
         return;
       }
     }
-    await supabase.from("partner_clinics").update({ is_active: !c.is_active }).eq("id", c.id);
+    const { error } = await supabase.from("partner_clinics").update({ is_active: !c.is_active }).eq("id", c.id).select("id").single();
+    if (error) { toast.error("Could not save the change. Refresh and try again."); return; }
     toast.success(c.is_active ? "Clinic marked inactive" : "Clinic activated");
     void load();
   };
 
   const toggleDoctorActive = async (d: PartnerDoctor) => {
-    await supabase.from("partner_doctors").update({ is_active: !d.is_active }).eq("id", d.id);
+    const { error } = await supabase.from("partner_doctors").update({ is_active: !d.is_active }).eq("id", d.id).select("id").single();
+    if (error) { toast.error("Could not save the change. Refresh and try again."); return; }
     toast.success(d.is_active ? "Doctor marked inactive" : "Doctor activated");
     void load();
   };
 
-  if (selectedClinic) {
+  if (isAdmin && selectedClinic) {
     return (
       <div style={{ background: "#fafafa", minHeight: "100vh" }}>
         <div style={{ maxWidth: 1200, margin: "0 auto", padding: "20px 24px" }}>
@@ -159,7 +161,7 @@ function PartnerClinicsPage() {
             Admin view — you are viewing {selectedClinic.clinic_name}'s portal. {isCalendarApprovalHost() ? 'Availability changes stay in this approval preview. Other actions use real data.' : 'Changes here are real.'}
           </div>
         </div>
-        <ClinicPortalView clinicId={selectedClinic.id} clinicName={selectedClinic.clinic_name} isAdmin={true} />
+        <ClinicPortalView clinicId={selectedClinic.id} clinicName={selectedClinic.clinic_name} isAdmin={isAdmin} />
       </div>
     );
   }
@@ -177,7 +179,7 @@ function PartnerClinicsPage() {
               Partner Clinics
             </h1>
             <p style={{ fontSize: 13, color: "#111", opacity: 0.65, marginTop: 6 }}>
-              Approved clinics the sales portal sends patients to. Separate from CRM outreach.
+              {"Approved clinics for patient bookings."} {!isAdmin && "Ask an admin to update a clinic or its team."}
             </p>
           </div>
           <div className="flex items-center gap-3 flex-wrap">
@@ -190,7 +192,7 @@ function PartnerClinicsPage() {
               />
               Show inactive
             </label>
-            <button
+            {isAdmin && (<button
               onClick={() => setClinicPanel({ mode: "create", data: { ...emptyClinic } })}
               className="flex items-center gap-2 rounded-[8px]"
               style={{
@@ -204,7 +206,7 @@ function PartnerClinicsPage() {
             >
               <Plus className="h-4 w-4" />
               Add Clinic
-            </button>
+            </button>)}
           </div>
         </div>
 
@@ -267,7 +269,7 @@ function PartnerClinicsPage() {
                       </div>
                     )}
                   </div>
-                  <div className="flex items-center gap-1.5 flex-shrink-0">
+                  {isAdmin && (<div className="flex items-center gap-1.5 flex-shrink-0">
                     <IconBtn label="Edit" onClick={() => setClinicPanel({ mode: "edit", data: clinic })}>
                       <Pencil className="h-3.5 w-3.5" />
                     </IconBtn>
@@ -286,7 +288,7 @@ function PartnerClinicsPage() {
                     >
                       {clinic.is_active ? "Deactivate" : "Activate"}
                     </button>
-                  </div>
+                  </div>)}
                 </div>
               </div>
 
@@ -296,7 +298,7 @@ function PartnerClinicsPage() {
                   <div style={{ fontSize: 11, fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.06em", color: "#111", opacity: 0.5 }}>
                     Clinic team ({clinicDoctors.length})
                   </div>
-                  <button
+                  {isAdmin && (<button
                     onClick={() => setDoctorPanel({ mode: "create", clinicId: clinic.id, data: { ...emptyDoctor } })}
                     className="flex items-center gap-1.5 rounded-[6px]"
                     style={{
@@ -310,7 +312,7 @@ function PartnerClinicsPage() {
                   >
                     <UserPlus className="h-3.5 w-3.5" />
                     Add team member
-                  </button>
+                  </button>)}
                 </div>
 
                 {clinicDoctors.length === 0 ? (
@@ -356,7 +358,7 @@ function PartnerClinicsPage() {
                               {d.specialties && <span>· {d.specialties}</span>}
                             </div>
                           </div>
-                          <div className="flex items-center gap-1.5 flex-shrink-0">
+                          {isAdmin && (<div className="flex items-center gap-1.5 flex-shrink-0">
                             <IconBtn label="Edit" onClick={() => setDoctorPanel({ mode: "edit", clinicId: clinic.id, data: d })}>
                               <Pencil className="h-3.5 w-3.5" />
                             </IconBtn>
@@ -373,7 +375,7 @@ function PartnerClinicsPage() {
                             >
                               {d.is_active ? "Deactivate" : "Activate"}
                             </button>
-                          </div>
+                          </div>)}
                         </div>
                       </div>
                     ))}
@@ -386,7 +388,7 @@ function PartnerClinicsPage() {
       </div>
 
       {/* Slide-out panels */}
-      {clinicPanel && (
+      {isAdmin && clinicPanel && (
         <ClinicPanel
           mode={clinicPanel.mode}
           initial={clinicPanel.data}
@@ -394,7 +396,7 @@ function PartnerClinicsPage() {
           onSaved={() => { setClinicPanel(null); void load(); }}
         />
       )}
-      {doctorPanel && (
+      {isAdmin && doctorPanel && (
         <DoctorPanel
           mode={doctorPanel.mode}
           clinicId={doctorPanel.clinicId}
@@ -403,7 +405,7 @@ function PartnerClinicsPage() {
           onSaved={() => { setDoctorPanel(null); void load(); }}
         />
       )}
-      {invitePanel && (
+      {isAdmin && invitePanel && (
         <InviteClinicLoginPanel clinic={invitePanel} onClose={() => setInvitePanel(null)} />
       )}
     </div>

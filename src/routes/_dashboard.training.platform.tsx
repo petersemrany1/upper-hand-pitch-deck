@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useRef } from "react";
-import video from "@/assets/how-to-use-sales-portal-crm.mp4.asset.json";
+import { LessonVideo } from "@/components/TrainingResource";
 import { ModuleGate, CompleteModuleBar, useVideoEnded } from "@/components/ModuleProgress";
 
 export const Route = createFileRoute("/_dashboard/training/platform")({
@@ -12,12 +12,12 @@ const ACCENT = "#f4522d";
 function PlatformTraining() {
   return (
     <ModuleGate slug="platform">
-      <Inner />
+      <LessonVideo slug="platform">{src => <Inner src={src} />}</LessonVideo>
     </ModuleGate>
   );
 }
 
-function Inner() {
+function Inner({ src }: { src: string }) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const ended = useVideoEnded(videoRef);
   return (
@@ -43,12 +43,14 @@ function Inner() {
         </p>
         <div style={{ background: "#000", border: "1px solid #ebebeb", borderRadius: 12, overflow: "hidden" }}>
           <video
+          onError={event => { event.currentTarget.nextElementSibling?.removeAttribute("hidden"); }}
             ref={videoRef}
-            src={video.url}
+            src={src}
             controls
             playsInline
             style={{ width: "100%", display: "block" }}
           />
+        <p role="alert" className="p-3 text-white" hidden>Video unavailable. Reopen the lesson to try again.</p>
         </div>
         <CompleteModuleBar
           slug="platform"

@@ -1,3 +1,7 @@
+import { createServerFn } from "@tanstack/react-start";
+import { attachSupabaseAuth } from "@/integrations/supabase/auth-attacher";
+import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { TrainingResource } from "@/components/TrainingResource";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { ModuleGate, CompleteModuleBar } from "@/components/ModuleProgress";
@@ -9,7 +13,7 @@ export const Route = createFileRoute("/_dashboard/training/read-along")({
 function ReadAlongWrapper() {
   return (
     <ModuleGate slug="read-along">
-      <ReadAlong />
+      <TrainingResource load={readLesson}>{data => <ReadAlong sections={data} />}</TrainingResource>
     </ModuleGate>
   );
 }
@@ -19,6 +23,11 @@ const ACCENT = "#f4522d";
 
 const FONT = `"DM Sans", system-ui, -apple-system, sans-serif`;
 
+const readLesson = createServerFn({ method: "POST" })
+  .middleware([attachSupabaseAuth, requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { checkModule } = await import("@/lib/training-gate.server");
+    await checkModule(context.supabase, "read-along");
 const sections: { heading: string; body: string[] }[] = [
   {
     heading: "1. Why You're Here",
@@ -178,7 +187,10 @@ const sections: { heading: string; body: string[] }[] = [
   },
 ];
 
-function ReadAlong() {
+    return sections;
+  });
+
+function ReadAlong({ sections }: { sections: { heading: string; body: string[] }[] }) {
   const [index, setIndex] = useState(0);
   const [complete, setComplete] = useState(false);
   const headingRef = useRef<HTMLHeadingElement | null>(null);

@@ -1,8 +1,9 @@
+import { createServerFn } from "@tanstack/react-start";
+import { attachSupabaseAuth } from "@/integrations/supabase/auth-attacher";
+import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { TrainingResource } from "@/components/TrainingResource";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import rajAsset from "@/assets/sales-call-raj.mp3.asset.json";
-import nathanAsset from "@/assets/sales-call-nathan.mp3.asset.json";
-import angusAsset from "@/assets/sales-call-angus.mp3.asset.json";
 import { supabase } from "@/integrations/supabase/client";
 import { ModuleGate, CompleteModuleBar } from "@/components/ModuleProgress";
 
@@ -12,17 +13,20 @@ export const Route = createFileRoute("/_dashboard/training/sales-call-example")(
 
 const FONT = `"DM Sans", system-ui, -apple-system, sans-serif`;
 
-// Darmalingum's live call from 9 Jul 2026 — streamed through the
-// twilio-recording proxy so Twilio credentials stay server-side. Token
-// is appended client-side once the Supabase session is available.
+type Recording = { name: string; url: string; requiresToken?: boolean };
+
+const callExamples = createServerFn({ method: "POST" })
+  .middleware([attachSupabaseAuth, requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { grantMedia } = await import("@/lib/training-gate.server");
+    const [rajAsset, nathanAsset, angusAsset] =
+      (await grantMedia(context.supabase, "sales-call-example")).map(url => ({ url }));
 const DARMA_TWILIO_URL =
   "https://api.twilio.com/2010-04-01/Accounts/AC4e4b3797155ad508c8dffa4b13a1fd6e/Recordings/RE1f300baefb5966cdff137f8e01fceeb1.mp3";
 
 // Clint's live call from 29 Jun 2026 (26min) — proxied via twilio-recording.
 const CLINT_TWILIO_URL =
   "https://api.twilio.com/2010-04-01/Accounts/AC4e4b3797155ad508c8dffa4b13a1fd6e/Recordings/RE5b15c6a9b8b723678a334c6dcecc0ad9.mp3";
-
-type Recording = { name: string; url: string; requiresToken?: boolean };
 
 const recordings: Recording[] = [
   { name: "Khin Win", url: "https://api.twilio.com/2010-04-01/Accounts/AC4e4b3797155ad508c8dffa4b13a1fd6e/Recordings/RE709c231143cc1b790497d0e16bc8c025.mp3", requiresToken: true },
@@ -36,31 +40,47 @@ const recordings: Recording[] = [
   { name: "Charan Tej", url: "https://api.twilio.com/2010-04-01/Accounts/AC4e4b3797155ad508c8dffa4b13a1fd6e/Recordings/REac28a0ea7be14bb2c45ae62995ba5de4.mp3", requiresToken: true },
 ];
 
+    return recordings;
+  });
+
 function SalesCallExample() {
   return (
     <ModuleGate slug="sales-call-example">
-      <Inner />
+      <TrainingResource load={callExamples} renew>{list => <Inner recordings={list} />}</TrainingResource>
     </ModuleGate>
   );
 }
 
-function Inner() {
+function Inner({ recordings }: { recordings: Recording[] }) {
   const [selected, setSelected] = useState<number | null>(null);
   const [endedAny, setEndedAny] = useState(false);
-  const [sessionToken, setSessionToken] = useState<string>("");
-
+  const [source, setSource] = useState<{ index: number; url?: string } | null>(null);
+  const chosen = selected === null ? null : recordings[selected];
+  const remote = chosen?.requiresToken;
+  const url = chosen?.url;
   useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => {
-      setSessionToken(data.session?.access_token ?? "");
+    if (selected === null || !url || !remote) return;
+    const controller = new AbortController();
+    let blob: string | undefined;
+    void (async () => {
+      const { data } = await supabase.auth.getSession();
+      const token = data.session?.access_token;
+      if (!token) throw new Error();
+      const base = import.meta.env.VITE_SUPABASE_URL;
+      const response = await fetch(base + "/functions/v1/twilio-recording?url=" + encodeURIComponent(url), {
+        headers: { Authorization: "Bearer " + token },
+        signal: controller.signal, cache: "no-store", redirect: "error",
+      });
+      if (!response.ok || !response.headers.get("Content-Type")?.startsWith("audio/")) throw new Error();
+      const audio = await response.blob();
+      if (controller.signal.aborted) return;
+      blob = URL.createObjectURL(audio);
+      setSource({ index: selected, url: blob });
+    })().catch(() => {
+      if (!controller.signal.aborted) setSource({ index: selected });
     });
-  }, []);
-
-  const resolveSrc = (r: Recording): string => {
-    if (!r.requiresToken) return r.url;
-    if (!sessionToken) return "";
-    const base = import.meta.env.VITE_SUPABASE_URL;
-    return `${base}/functions/v1/twilio-recording?url=${encodeURIComponent(r.url)}&token=${encodeURIComponent(sessionToken)}`;
-  };
+    return () => { controller.abort(); if (blob) URL.revokeObjectURL(blob); };
+  }, [selected, remote, url]);
 
   const handleTimeUpdate = (e: React.SyntheticEvent<HTMLAudioElement>) => {
     const a = e.currentTarget;
@@ -101,7 +121,7 @@ function Inner() {
                 }}
               >
                 <button
-                  onClick={() => setSelected(isOpen ? null : i)}
+                  onClick={() => { setSource(null); setSelected(isOpen ? null : i); }}
                   style={{
                     width: "100%",
                     display: "flex",
@@ -140,13 +160,15 @@ function Inner() {
                 </button>
                 {isOpen && (
                   <div style={{ padding: "0 20px 20px 20px" }}>
-                    {r.requiresToken && !sessionToken ? (
+                    {r.requiresToken && source?.index !== i ? (
                       <div style={{ fontSize: 13, color: "#6b6b6b" }}>Loading…</div>
+                    ) : r.requiresToken && !source?.url ? (
+                      <p role="alert">Couldn’t load audio. Reopen this example to try again.</p>
                     ) : (
                       <audio
                         controls
                         autoPlay
-                        src={resolveSrc(r)}
+                        src={r.requiresToken ? source?.url : r.url}
                         onEnded={() => setEndedAny(true)}
                         onTimeUpdate={handleTimeUpdate}
                         style={{ width: "100%" }}

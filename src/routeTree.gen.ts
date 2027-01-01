@@ -78,6 +78,7 @@ import { Route as ApiCrmCallPushRouteImport } from './routes/api.crm-call-push'
 import { Route as ApiDirectorReviewRouteImport } from './routes/api.director-review'
 import { Route as ApiFirmMemberActionRouteImport } from './routes/api.firm-member-action'
 import { Route as ApiLegalLiveRouteImport } from './routes/api.legal-live'
+import { Route as ApiTrainingMediaRouteImport } from './routes/api.training-media'
 import { Route as EmailUnsubscribeRouteImport } from './routes/email/unsubscribe'
 import { Route as MeetTokenRouteImport } from './routes/meet.$token'
 import { Route as PayTokenRouteImport } from './routes/pay.$token'
@@ -524,6 +525,11 @@ const ApiFirmMemberActionRoute = ApiFirmMemberActionRouteImport.update({
 const ApiLegalLiveRoute = ApiLegalLiveRouteImport.update({
   id: '/api/legal-live',
   path: '/api/legal-live',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiTrainingMediaRoute = ApiTrainingMediaRouteImport.update({
+  id: '/api/training-media',
+  path: '/api/training-media',
   getParentRoute: () => rootRouteImport,
 } as any)
 const EmailUnsubscribeRoute = EmailUnsubscribeRouteImport.update({
@@ -1082,6 +1088,7 @@ export interface FileRoutesByFullPath {
   '/api/director-review': typeof ApiDirectorReviewRoute
   '/api/firm-member-action': typeof ApiFirmMemberActionRoute
   '/api/legal-live': typeof ApiLegalLiveRoute
+  '/api/training-media': typeof ApiTrainingMediaRoute
   '/email/unsubscribe': typeof EmailUnsubscribeRoute
   '/meet/$token': typeof MeetTokenRoute
   '/pay/$token': typeof PayTokenRoute
@@ -1234,6 +1241,7 @@ export interface FileRoutesByTo {
   '/api/director-review': typeof ApiDirectorReviewRoute
   '/api/firm-member-action': typeof ApiFirmMemberActionRoute
   '/api/legal-live': typeof ApiLegalLiveRoute
+  '/api/training-media': typeof ApiTrainingMediaRoute
   '/email/unsubscribe': typeof EmailUnsubscribeRoute
   '/meet/$token': typeof MeetTokenRoute
   '/pay/$token': typeof PayTokenRoute
@@ -1390,6 +1398,7 @@ export interface FileRoutesById {
   '/api/director-review': typeof ApiDirectorReviewRoute
   '/api/firm-member-action': typeof ApiFirmMemberActionRoute
   '/api/legal-live': typeof ApiLegalLiveRoute
+  '/api/training-media': typeof ApiTrainingMediaRoute
   '/email/unsubscribe': typeof EmailUnsubscribeRoute
   '/meet/$token': typeof MeetTokenRoute
   '/pay/$token': typeof PayTokenRoute
@@ -1547,6 +1556,7 @@ export interface FileRouteTypes {
     | '/api/director-review'
     | '/api/firm-member-action'
     | '/api/legal-live'
+    | '/api/training-media'
     | '/email/unsubscribe'
     | '/meet/$token'
     | '/pay/$token'
@@ -1699,6 +1709,7 @@ export interface FileRouteTypes {
     | '/api/director-review'
     | '/api/firm-member-action'
     | '/api/legal-live'
+    | '/api/training-media'
     | '/email/unsubscribe'
     | '/meet/$token'
     | '/pay/$token'
@@ -1854,6 +1865,7 @@ export interface FileRouteTypes {
     | '/api/director-review'
     | '/api/firm-member-action'
     | '/api/legal-live'
+    | '/api/training-media'
     | '/email/unsubscribe'
     | '/meet/$token'
     | '/pay/$token'
@@ -1977,6 +1989,7 @@ export interface RootRouteChildren {
   ApiDirectorReviewRoute: typeof ApiDirectorReviewRoute
   ApiFirmMemberActionRoute: typeof ApiFirmMemberActionRoute
   ApiLegalLiveRoute: typeof ApiLegalLiveRoute
+  ApiTrainingMediaRoute: typeof ApiTrainingMediaRoute
   EmailUnsubscribeRoute: typeof EmailUnsubscribeRoute
   MeetTokenRoute: typeof MeetTokenRoute
   PayTokenRoute: typeof PayTokenRoute
@@ -2533,6 +2546,13 @@ declare module '@tanstack/react-router' {
       path: '/api/legal-live'
       fullPath: '/api/legal-live'
       preLoaderRoute: typeof ApiLegalLiveRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/training-media': {
+      id: '/api/training-media'
+      path: '/api/training-media'
+      fullPath: '/api/training-media'
+      preLoaderRoute: typeof ApiTrainingMediaRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/email/unsubscribe': {
@@ -3280,6 +3300,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiDirectorReviewRoute: ApiDirectorReviewRoute,
   ApiFirmMemberActionRoute: ApiFirmMemberActionRoute,
   ApiLegalLiveRoute: ApiLegalLiveRoute,
+  ApiTrainingMediaRoute: ApiTrainingMediaRoute,
   EmailUnsubscribeRoute: EmailUnsubscribeRoute,
   MeetTokenRoute: MeetTokenRoute,
   PayTokenRoute: PayTokenRoute,

@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useRef } from "react";
-import videoAsset from "@/assets/module-1-product-knowledge.mp4.asset.json";
+import { LessonVideo } from "@/components/TrainingResource";
 import { ModuleGate, CompleteModuleBar, useVideoEnded } from "@/components/ModuleProgress";
 
 export const Route = createFileRoute("/_dashboard/training/product-knowledge")({
@@ -10,12 +10,12 @@ export const Route = createFileRoute("/_dashboard/training/product-knowledge")({
 function ProductKnowledge() {
   return (
     <ModuleGate slug="product-knowledge">
-      <Inner />
+      <LessonVideo slug="product-knowledge">{src => <Inner src={src} />}</LessonVideo>
     </ModuleGate>
   );
 }
 
-function Inner() {
+function Inner({ src }: { src: string }) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const ended = useVideoEnded(videoRef);
   return (
@@ -35,13 +35,15 @@ function Inner() {
       </p>
       <div style={{ borderRadius: 12, overflow: "hidden", background: "#000", boxShadow: "0 4px 14px rgba(0,0,0,0.08)", aspectRatio: "16 / 9" }}>
         <video
+          onError={event => { event.currentTarget.nextElementSibling?.removeAttribute("hidden"); }}
           ref={videoRef}
-          src={videoAsset.url}
+          src={src}
           controls
           preload="metadata"
           playsInline
           style={{ width: "100%", height: "100%", display: "block", objectFit: "contain" }}
         />
+        <p role="alert" className="p-3 text-white" hidden>Video unavailable. Reopen the lesson to try again.</p>
       </div>
       <CompleteModuleBar
         slug="product-knowledge"

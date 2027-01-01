@@ -5206,7 +5206,7 @@ function BookingStep({ lead, discoveryNotes, onBooked, onDepositPaid, onBookedSa
 
                 {/* Contact */}
                 <div style={{ marginBottom: 8 }}>
-                  <div style={{ fontSize: 11, fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.05em", color: "#999", marginBottom: 6 }}>Patient Contact <span style={{ color: COLORS.coral }}>— editable</span></div>
+                  <div style={{ fontSize: 11, fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.05em", color: "#999", marginBottom: 6 }}>Patient contact</div>
                   <div className="mb-2 flex items-center justify-between gap-2">
                     <span>{previewPhone || "No phone number"}</span>
                     <EditContact key={lead.id} leadId={lead.id} disabled={sendingHandover} onSaved={(contact) => {
@@ -5215,15 +5215,15 @@ function BookingStep({ lead, discoveryNotes, onBooked, onDepositPaid, onBookedSa
                       setPatientSmsDraft(null);
                     }} />
                   </div>
-                  <input value={previewEmail} onChange={(e) => setPreviewEmail(e.target.value)} placeholder="Patient email"
+                  <input value={previewEmail} readOnly placeholder="Patient email"
                     className="w-full rounded-[6px] outline-none"
                     style={{ background: "#f9f9f9", border: `0.5px solid ${COLORS.line}`, color: "#111", fontSize: 14, padding: "8px 12px" }} />
                 </div>
 
                 {/* Clinic email */}
                 <div style={{ marginBottom: 8 }}>
-                  <div style={{ fontSize: 11, fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.05em", color: "#999", marginBottom: 6 }}>Clinic Email <span style={{ color: COLORS.coral }}>— required</span></div>
-                  <input value={previewClinicEmail} onChange={(e) => setPreviewClinicEmail(e.target.value)} placeholder="bookings@clinic.com"
+                  <div style={{ fontSize: 11, fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.05em", color: "#999", marginBottom: 6 }}>Clinic email · saved in Partner Clinics</div>
+                  <input value={previewClinicEmail} readOnly placeholder="bookings@clinic.com"
                     className="w-full rounded-[6px] outline-none"
                     style={{ background: "#f9f9f9", border: `0.5px solid ${COLORS.line}`, color: "#111", fontSize: 14, padding: "8px 12px" }} />
                 </div>

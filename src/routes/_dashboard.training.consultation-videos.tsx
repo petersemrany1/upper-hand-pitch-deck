@@ -1,3 +1,7 @@
+import { createServerFn } from "@tanstack/react-start";
+import { attachSupabaseAuth } from "@/integrations/supabase/auth-attacher";
+import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { TrainingResource } from "@/components/TrainingResource";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { ModuleGate, CompleteModuleBar } from "@/components/ModuleProgress";
@@ -9,6 +13,11 @@ export const Route = createFileRoute("/_dashboard/training/consultation-videos")
 const FONT = `"DM Sans", system-ui, -apple-system, sans-serif`;
 const ACCENT = "#f4522d";
 
+const consultationClips = createServerFn({ method: "POST" })
+  .middleware([attachSupabaseAuth, requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { checkModule } = await import("@/lib/training-gate.server");
+    await checkModule(context.supabase, "consultation-videos");
 const videos = [
   { id: "FyJzaI_ovzs", title: "Hair Transplant Explained" },
   { id: "hKn5jkV5xn4", title: "Consultation Overview" },
@@ -16,15 +25,18 @@ const videos = [
   { id: "pSnN805v8EQ", title: "Patient Journey" },
 ];
 
+    return videos;
+  });
+
 function ConsultationVideos() {
   return (
     <ModuleGate slug="consultation-videos">
-      <Inner />
+      <TrainingResource load={consultationClips}>{data => <Inner videos={data} />}</TrainingResource>
     </ModuleGate>
   );
 }
 
-function Inner() {
+function Inner({ videos }: { videos: { id: string; title: string }[] }) {
   const [hoveredBack, setHoveredBack] = useState(false);
   const endRef = useRef<HTMLDivElement | null>(null);
   const [reachedEnd, setReachedEnd] = useState(false);
