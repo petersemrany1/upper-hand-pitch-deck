@@ -418,6 +418,14 @@ async function resolveDepositForAppointment(
 // - Outcome + summary are saved even if the refund call fails.
 // - On refund failure, sets refund_status='failed' but leaves
 //   stripe_refund_id null so the user can retry.
+function partnerRefundStatus(status: string | null) {
+  switch (status) {
+    case "refunded": case "refunded_manual": return "refunded" as const;
+    case "refund_pending": return "refund_pending" as const;
+    default: return "review" as const;
+  }
+}
+
 export const processConsultOutcome = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((data: ProcessInput) => data)
@@ -442,9 +450,10 @@ export const processConsultOutcome = createServerFn({ method: "POST" })
     }
     const supabaseAdmin = await getSupabaseAdmin();
 
-    // 3. If already refunded previously, don't try again — just confirm.
-    if (appt.stripe_refund_id || appt.square_refund_id) {
-      return { success: true as const, refunded: false as const };
+    // Never retry a refund from a partner save, including a second tap while pending.
+    const retry = appt.refund_status === "failed" && !!(await managedAppointment(context.supabase, appointmentId, true));
+    if (appt.stripe_refund_id || appt.square_refund_id || (appt.refund_status != null && !retry)) {
+      return { success: true as const, status: partnerRefundStatus(appt.refund_status) };
     }
 
     const { refundDeposit } = await import("./deposit-refund.server");
@@ -454,14 +463,27 @@ export const processConsultOutcome = createServerFn({ method: "POST" })
     if (!payment) {
       // No processor path exists — this needs a bank transfer, which is a
       // different thing from a processor error.
-      await persistRefundState(supabaseAdmin, appointmentId, { refund_status: "manual_required", refund_error: "Could not confirm the original payment. Verify the deposit before issuing any refund." });
-      return { success: true as const, refunded: false as const, manual: true as const };
+      const mark = supabaseAdmin.from("clinic_appointments")
+        .update({ refund_status: "manual_required", refund_error: "Could not confirm the original payment. Verify the deposit before issuing any refund." })
+        .eq("id", appointmentId).eq("clinic_id", appt.clinic_id).eq("outcome", newOutcome)
+        .is("stripe_refund_id", null).is("square_refund_id", null);
+      const result = await (retry ? mark.eq("refund_status", "failed") : mark.is("refund_status", null)).select("id").maybeSingle();
+      if (result.error || !result.data) return { success: false as const, outcomeSaved: true as const, error: "Check the refund status" };
+      return { success: true as const, status: "review" as const };
     }
 
     const isSquare = payment.processor === "square";
     const paymentId = payment.paymentId;
 
-    await persistRefundState(supabaseAdmin, appointmentId, { refund_status: "refund_pending", refund_error: null });
+    const claim = supabaseAdmin.from("clinic_appointments")
+      .update({ refund_status: "refund_pending", refund_error: null })
+      .eq("id", appointmentId).eq("clinic_id", appt.clinic_id).eq("outcome", newOutcome)
+      .eq(isSquare ? "square_payment_id" : "stripe_payment_intent_id", paymentId)
+      .is("stripe_refund_id", null).is("square_refund_id", null);
+    const held = await (retry ? claim.eq("refund_status", "failed") : claim.is("refund_status", null)).select("id").maybeSingle();
+    if (held.error || !held.data) {
+      return { success: false as const, outcomeSaved: true as const, error: "Check the refund status" };
+    }
     const outcome = await refundDeposit(paymentId, appointmentId, payment.processor, {
       amountCents: payment.depositAmount != null ? Math.round(payment.depositAmount * 100) : null,
     });
@@ -472,12 +494,7 @@ export const processConsultOutcome = createServerFn({ method: "POST" })
         appointmentId,
         paymentIntentId: paymentId,
       });
-      return {
-        success: true as const,
-        refunded: false as const,
-        manual: true as const,
-        manualReason: outcome.reason,
-      };
+      return { success: true as const, status: "review" as const };
     }
 
     if (outcome.status === "failed") {
@@ -486,19 +503,14 @@ export const processConsultOutcome = createServerFn({ method: "POST" })
         appointmentId,
         paymentIntentId: paymentId,
       });
-      return { success: false as const, error: outcome.error, outcomeSaved: true as const };
+      return { success: false as const, error: "Refund needs BOLD review", outcomeSaved: true as const };
     }
 
     // Both processors can accept a refund before it completes. The refund
     // notification worker verifies settlement and stamps refund_processed_at.
     if (outcome.status === "pending") {
       await persistRefundState(supabaseAdmin, appointmentId, { refund_status: "refund_pending", refund_error: null, ...(payment.processor === "square" ? { square_refund_id: outcome.refundId } : { stripe_refund_id: outcome.refundId }) });
-      return {
-        success: true as const,
-        refunded: true as const,
-        refundId: outcome.refundId,
-        refundProcessedAt: null,
-      };
+      return { success: true as const, status: "refund_pending" as const };
     }
 
     const processedAt = new Date().toISOString();
@@ -511,38 +523,22 @@ export const processConsultOutcome = createServerFn({ method: "POST" })
         refund_processed_at: processedAt,
       });
 
-    return {
-      success: true as const,
-      refunded: true as const,
-      refundId: outcome.refundId,
-      refundProcessedAt: processedAt as string | null,
-    };
+    return { success: true as const, status: "refunded" as const };
   });
 
-
-// Lazy-resolve how the deposit was paid (Square or Stripe) plus the amount
-// for an appointment whose row never had the payment id written at booking
-// time (e.g. deposit paid via a link, then the booking row created later).
-// The clinic-portal "show" modal calls this when it opens so the refund
-// button reflects the real processor instead of a "didn't pay" notice.
+// Show the amount and what the action will do. Keep all payment references server-side.
 export const resolveAppointmentDeposit = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((data: { appointmentId: string }) => data)
   .handler(async ({ data, context }) => {
     const appt = await managedAppointment(context.supabase, data.appointmentId);
     if (!appt) return { success: false as const, error: "Appointment not found" };
-    const supabaseAdmin = await getSupabaseAdmin();
-
-    const payment = await resolveDepositForAppointment(supabaseAdmin, appt, appt.clinic_id);
-    if (!payment) {
-      return { success: true as const, processor: null, paymentId: null, depositAmount: null };
+    const retry = appt.refund_status === "failed" && !!(await managedAppointment(context.supabase, appt.id, true));
+    if (appt.stripe_refund_id || appt.square_refund_id || (appt.refund_status != null && !retry)) {
+      return { success: true as const, refundable: false, depositAmount: appt.deposit_amount, status: partnerRefundStatus(appt.refund_status) };
     }
-    return {
-      success: true as const,
-      processor: payment.processor,
-      paymentId: payment.paymentId,
-      depositAmount: payment.depositAmount,
-    };
+    const payment = await resolveDepositForAppointment(await getSupabaseAdmin(), appt, appt.clinic_id);
+    return { success: true as const, refundable: !!payment, depositAmount: payment?.depositAmount ?? null, status: null };
   });
 
 // Admin-only: mark an appointment as "disqualified" — patient showed up

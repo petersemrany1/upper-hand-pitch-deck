@@ -31,6 +31,12 @@ import { ReclassificationSection } from "./ReclassificationSection";
 
 export type ChaseStatus = "requested" | "rebooked" | "not_proceeding" | "no_answer" | "voicemail";
 
+function refundLabel(status: string | null) {
+  if (status === "refunded" || status === "refunded_manual") return "Refund completed";
+  if (status === "refund_pending") return "Refund pending";
+  return "Refund needs BOLD review";
+}
+
 export type ClinicAppointment = {
   id: string;
   clinic_id: string;
@@ -45,7 +51,7 @@ export type ClinicAppointment = {
   outcome: "show" | "noshow" | "proceeded" | "disqualified" | null;
   consult_summary: string | null;
   deposit_amount: number | null;
-  stripe_payment_intent_id: string | null;
+  stripe_payment_intent_id?: string | null;
   // "refund_pending" = processor accepted it, waiting on settlement webhook.
   // "failed"         = processor error, retryable.
   // "manual_required"= no processor path, needs a bank transfer.
@@ -56,8 +62,8 @@ export type ClinicAppointment = {
     | "manual_required"
     | "failed"
     | null;
-  refund_processed_at: string | null;
-  stripe_refund_id: string | null;
+  refund_processed_at?: string | null;
+  stripe_refund_id?: string | null;
   square_payment_id?: string | null;
   square_refund_id?: string | null;
   payment_processor?: string | null;
@@ -258,7 +264,9 @@ function ClinicPortalContent({ clinicId, clinicName, isAdmin = false, initialApp
   const openedLink = useRef<string | null>(null);
   const fetchPortal = useCallback(async () => {
     const results = await Promise.all([
-      supabase.from("clinic_appointments").select("*").eq("clinic_id", clinicId).not("patient_name", "ilike", "%test%").order("appointment_date"),
+      supabase.from("clinic_appointments").select(isAdmin && role === "admin" ? "*" :
+        "id,clinic_id,lead_id,patient_name,patient_phone,patient_email,appointment_date,appointment_time,consultation_duration_minutes,intel_notes,outcome,consult_summary,deposit_amount,refund_status,disqualified_reason,disqualified_at,disqualified_by,chase_status,chase_requested_at,chase_note,chase_result_at,booked_at,updated_at,is_free_trial"
+      ).eq("clinic_id", clinicId).not("patient_name", "ilike", "%test%").order("appointment_date"),
       supabase.from("clinic_trading_hours").select("day_of_week, open_time, close_time, is_closed, consult_duration_mins").eq("clinic_id", clinicId),
       supabase.from("clinic_blocked_slots").select("id, slot_date, slot_start, slot_end, is_recurring, recur_day_of_week, recur_pattern, recur_days_of_week, recur_day_of_month, recur_nth_week, recur_until").eq("clinic_id", clinicId),
       supabase.from("clinic_availability").select("id, override_date, override_type, start_time, end_time").eq("clinic_id", clinicId),
@@ -270,7 +278,7 @@ function ClinicPortalContent({ clinicId, clinicName, isAdmin = false, initialApp
     if (firstErr) throw new Error(firstErr.message);
     const trialCutoff = freeTrialCutoff((pk ?? []) as FreeTrialPack[], sydneyTodayISO());
     return {
-      appts: ((a ?? []) as ClinicAppointment[]).map((ap) => ({
+      appts: ((a ?? []) as unknown as ClinicAppointment[]).map((ap) => ({
         ...ap,
         is_free_trial: showBilling && (ap.is_free_trial || isFreeTrialBooking(ap.booked_at, trialCutoff)),
       })),
@@ -281,9 +289,9 @@ function ClinicPortalContent({ clinicId, clinicName, isAdmin = false, initialApp
       clinicState: (pc as { state?: string | null } | null)?.state ?? null,
       minGapMins: Number((pc as { min_appointment_gap_mins?: number | null } | null)?.min_appointment_gap_mins ?? 0) || 0,
     };
-  }, [clinicId, showBilling]);
+  }, [clinicId, showBilling, isAdmin, role]);
   const { data: portal, loading, error: loadError } = useQuietRefresh({
-    queryKey: JSON.stringify([clinicId, showBilling]), load: fetchPortal, refreshKey: refresh,
+    queryKey: JSON.stringify([clinicId, showBilling, isAdmin, role]), load: fetchPortal, refreshKey: refresh,
   });
   const appts = portal?.appts ?? [];
   const tradingHours = portal?.tradingHours ?? [];
@@ -306,13 +314,14 @@ function ClinicPortalContent({ clinicId, clinicName, isAdmin = false, initialApp
 
   useEffect(() => {
     const refreshVisible = () => { if (document.visibilityState === "visible") setRefresh(n => n + 1); };
-    const channel = supabase.channel(`clinic-appointments-${clinicId}`)
+    // Row events include private payment fields. Partners refresh the safe columns only.
+    const channel = !isAdmin || role !== "admin" ? null : supabase.channel(`clinic-appointments-${clinicId}`)
       .on("postgres_changes", {event:"*",schema:"public",table:"clinic_appointments",filter:`clinic_id=eq.${clinicId}`},refreshVisible).subscribe();
     const timer = window.setInterval(refreshVisible,30000);
     window.addEventListener("focus",refreshVisible);
     document.addEventListener("visibilitychange",refreshVisible);
-    return () => { void supabase.removeChannel(channel);window.clearInterval(timer);window.removeEventListener("focus",refreshVisible);document.removeEventListener("visibilitychange",refreshVisible); };
-  },[clinicId]);
+    return () => { if (channel) void supabase.removeChannel(channel);window.clearInterval(timer);window.removeEventListener("focus",refreshVisible);document.removeEventListener("visibilitychange",refreshVisible); };
+  },[clinicId,isAdmin,role]);
 
 
   useEffect(() => {
@@ -647,6 +656,8 @@ function ListView({ appts, onSelect, isAdmin }: { appts: ClinicAppointment[]; on
                       </div>
                       <div className="clinic-appointment-badges" style={{ display: "flex", alignItems: "center", gap: 6 }}>
                         <span style={{ background: c.bg, color: c.fg, padding: "3px 10px", fontSize: 11, fontWeight: 600, borderRadius: 12 }}>{c.label}</span>
+                        {!isAdmin && a.refund_status && <span className="text-xs font-medium">{refundLabel(a.refund_status)}</span>}
+                        {isAdmin && <>
                         {(a.refund_status === "refunded" || a.refund_status === "refunded_manual") && (
                           <span style={{ background: "#e8f5ef", color: "#1a7a4a", padding: "3px 8px", fontSize: 10, fontWeight: 600, borderRadius: 10 }}>
                             Deposit refunded{a.refund_status === "refunded_manual" ? " (manual)" : ""}
@@ -661,6 +672,7 @@ function ListView({ appts, onSelect, isAdmin }: { appts: ClinicAppointment[]; on
                         {a.refund_status === "failed" && (
                           <span style={{ background: "#fdf0f0", color: "#b83232", padding: "3px 8px", fontSize: 10, fontWeight: 600, borderRadius: 10 }}>Refund failed</span>
                         )}
+                        </>}
                         {a.chase_status && (
                           <span style={{ background: CHASE_COLORS[a.chase_status].bg, color: CHASE_COLORS[a.chase_status].fg, padding: "3px 8px", fontSize: 10, fontWeight: 600, borderRadius: 10 }}>
                             {CHASE_LABELS[a.chase_status]}
@@ -1207,6 +1219,13 @@ export function AppointmentDetailModal({ appt, isAdmin, onClose, onChange, clini
       <ChaseSection appt={appt} onChange={onChange} />
 
       {/* Refund status cards (replace outcome buttons when applicable) */}
+      {!isAdmin && appt.refund_status && (
+        <div role="status" style={{ padding: 12, borderRadius: 8, background: "#f2f5f9", marginBottom: 12 }}>
+          <strong>{refundLabel(appt.refund_status)}</strong>
+          {appt.deposit_amount != null && appt.deposit_amount > 0 && <span> · ${appt.deposit_amount}</span>}
+        </div>
+      )}
+      {isAdmin && <>
       {(appt.outcome === "show" || appt.outcome === "proceeded") && appt.refund_status === "refunded" && (appt.stripe_refund_id || appt.square_refund_id) && (
         <div style={{ background: "#e8f5ef", border: "1px solid #9ed4b5", borderRadius: 10, padding: 14, marginBottom: 12 }}>
           <div style={{ fontSize: 14, fontWeight: 600, color: "#1a7a4a", display: "flex", alignItems: "center", gap: 8 }}>
@@ -1277,6 +1296,7 @@ export function AppointmentDetailModal({ appt, isAdmin, onClose, onChange, clini
         </div>
       )}
 
+      </>}
       {!appt.outcome && (
         <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
           <button disabled={busy} onClick={() => void openSummary("show")} style={outcomeBtn("#1a7a4a", "#e8f5ef")}>✅ They showed up</button>
@@ -1288,7 +1308,7 @@ export function AppointmentDetailModal({ appt, isAdmin, onClose, onChange, clini
 
       {(appt.outcome || isAdmin) && (
         <div style={{ marginTop: 18, paddingTop: 14, borderTop: "1px solid #e2e6ec", display: "flex", flexDirection: "column", gap: 8 }}>
-          {appt.outcome && !appt.stripe_refund_id && !appt.square_refund_id && (appt.outcome !== "disqualified" || isAdmin) && (
+          {appt.outcome && (isAdmin || !appt.refund_status) && !appt.stripe_refund_id && !appt.square_refund_id && (appt.outcome !== "disqualified" || isAdmin) && (
             <button disabled={busy} onClick={() => void resetOutcome()} style={{ ...navBtn, fontSize: 12, padding: "6px 10px" }}>Reset outcome</button>
           )}
           {isAdmin && appt.outcome !== "disqualified" && (
@@ -2200,8 +2220,6 @@ function LegendDot({ color, bg, label }: { color: string; bg: string; label: str
 
 /* ============== MODALS ============== */
 
-type PaidVia = { processor: "square" | "stripe"; paymentId: string } | null;
-
 function ConsultSummaryModal({ appt, onClose, onSaved, defaultProceeded = false, clinicDefaultDeposit }: { appt: ClinicAppointment; onClose: () => void; onSaved: () => void; defaultProceeded?: boolean; clinicDefaultDeposit: number }) {
   const demo = useDemoClinic();
   const [notes, setNotes] = useState(appt.consult_summary ?? "");
@@ -2209,48 +2227,29 @@ function ConsultSummaryModal({ appt, onClose, onSaved, defaultProceeded = false,
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // How the deposit was paid (Square or Stripe). Starts with whatever's on
-  // the row; for older bookings with nothing saved it is resolved on mount.
-  const initialPaidVia: PaidVia = appt.square_payment_id
-    ? { processor: "square", paymentId: appt.square_payment_id }
-    : appt.stripe_payment_intent_id
-      ? { processor: "stripe", paymentId: appt.stripe_payment_intent_id }
-      : null;
-  const alreadyRefunded = !!(appt.stripe_refund_id || appt.square_refund_id);
-  const [paidVia, setPaidVia] = useState<PaidVia>(initialPaidVia);
+  const [canRefund, setCanRefund] = useState(false);
   const [resolvedDeposit, setResolvedDeposit] = useState<number | null>(appt.deposit_amount);
-  const [resolving, setResolving] = useState(!initialPaidVia && !alreadyRefunded);
+  const [resolving, setResolving] = useState(!demo);
+  const [status, setStatus] = useState<string | null>(appt.refund_status);
 
   useEffect(() => {
-    if (demo) { setResolving(false); return; }
-    if (initialPaidVia || alreadyRefunded) return;
+    if (demo) return;
     let cancelled = false;
-    void (async () => {
-      try {
-        const r = await resolveAppointmentDeposit({ data: { appointmentId: appt.id } });
-        if (cancelled) return;
-        if (r.success) {
-          setPaidVia(r.processor && r.paymentId ? { processor: r.processor, paymentId: r.paymentId } : null);
-          if (r.depositAmount != null) setResolvedDeposit(r.depositAmount);
-        }
-      } catch { /* keep falling back to "no card payment" copy */ }
-      finally { if (!cancelled) setResolving(false); }
-    })();
+    setResolving(true);
+    setCanRefund(false);
+    void resolveAppointmentDeposit({ data: { appointmentId: appt.id } }).then(r => {
+      if (cancelled || !r.success) return;
+      setCanRefund(r.refundable);
+      setStatus(r.status);
+      setResolvedDeposit(r.depositAmount ?? appt.deposit_amount);
+    }).catch(() => { /* Attendance can still be saved and checked on the server. */ })
+      .finally(() => { if (!cancelled) setResolving(false); });
     return () => { cancelled = true; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [appt.id]);
+  }, [appt.id, appt.deposit_amount, appt.refund_status, demo]);
 
-  const depositAmount = resolvedDeposit ?? clinicDefaultDeposit;
-  const noPaymentIntent = !paidVia;
-  const processorName = paidVia?.processor === "square" ? "Square" : "Stripe";
-
-  const submitLabel = demo ? "Save demo outcome" : alreadyRefunded
-    ? "Save & close"
-    : resolving
-      ? "Checking payment…"
-      : noPaymentIntent
-        ? "Save & notify Admin"
-        : `Save & refund $${depositAmount}`;
+  const amount = resolvedDeposit != null && resolvedDeposit > 0 ? `$${resolvedDeposit}` : "deposit";
+  const submitLabel = demo ? "Save demo outcome" : resolving ? "Checking deposit…"
+    : canRefund ? `Save & refund ${amount}` : "Save attendance";
 
   const save = async () => {
     setSaving(true);
@@ -2265,23 +2264,20 @@ function ConsultSummaryModal({ appt, onClose, onSaved, defaultProceeded = false,
         },
       });
       if (!result.success) {
-        setErrorMsg(`Refund failed — ${result.error}. Please try again or contact Admin.`);
         setSaving(false);
-        // Outcome may still have been saved; surface that via a soft toast.
         if ("outcomeSaved" in result && result.outcomeSaved) {
-          toast.success("Outcome saved (refund failed)");
+          toast.warning("Attendance saved. Refund needs BOLD review.");
           onSaved();
-        }
+        } else setErrorMsg("Could not confirm attendance. Refresh the booking and try again.");
         return;
       }
-      if (!result.refunded) toast.success("Saved");
-      else if ("refundProcessedAt" in result && !result.refundProcessedAt) toast.success(`$${depositAmount} refund sent to ${processorName} — it settles in a few days`);
-      else toast.success(`Refunded $${depositAmount} via ${processorName}`);
+      if (result.status === "refunded") toast.success("Attendance saved. Refund completed.");
+      else if (result.status === "refund_pending") toast.success("Attendance saved. Refund pending.");
+      else toast.warning("Attendance saved. Refund needs BOLD review.");
       setSaving(false);
       onSaved();
     } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
-      setErrorMsg(`Refund failed — ${msg}. Please try again or contact Admin.`);
+      setErrorMsg("Could not confirm the result. Refresh the booking before trying again.");
       setSaving(false);
     }
   };
@@ -2304,25 +2300,10 @@ function ConsultSummaryModal({ appt, onClose, onSaved, defaultProceeded = false,
         The patient booked their procedure today
       </label>
 
-      {demo ? <p style={{ fontSize: 12, color: "#617086", marginBottom: 14 }}>Demo only. Saving simulates the outcome and deposit refund; no money moves and no messages are sent.</p> : alreadyRefunded ? (
-        <div style={{ background: "#e8f5ef", border: "1px solid #9ed4b5", borderRadius: 8, padding: 12, marginBottom: 14 }}>
-          <div style={{ fontSize: 12, fontWeight: 600, color: "#1a7a4a" }}>Deposit already refunded</div>
-          <div style={{ fontSize: 11, color: "#1a7a4a", marginTop: 4 }}>{appt.square_refund_id ? `Square ref ${appt.square_refund_id}` : `Stripe ref ${appt.stripe_refund_id}`}</div>
-        </div>
-      ) : resolving ? (
-        <div style={{ background: "#f0f2f5", border: "1px solid #e2e6ec", borderRadius: 8, padding: 12, marginBottom: 14 }}>
-          <div style={{ fontSize: 12, color: "#6b7785" }}>Checking payment details…</div>
-        </div>
-      ) : noPaymentIntent ? (
-        <div style={{ background: "#fef3c7", border: "1px solid #d97706", borderRadius: 8, padding: 12, marginBottom: 14 }}>
-          <div style={{ fontSize: 12, fontWeight: 600, color: "#92400e", marginBottom: 4 }}>No card payment on file</div>
-          <div style={{ fontSize: 11, color: "#92400e" }}>This deposit wasn't taken through Square or Stripe (likely paid by bank transfer or another method). No refund will be processed from here — the Admin team will be in contact with the patient to arrange the refund directly.</div>
-        </div>
-      ) : (
-        <div style={{ background: "#fef3c7", border: "1px solid #d97706", borderRadius: 8, padding: 12, marginBottom: 14 }}>
-          <div style={{ fontSize: 12, fontWeight: 600, color: "#92400e" }}>Deposit refund</div>
-          <div style={{ fontSize: 18, fontWeight: 700, color: "#92400e", marginTop: 2 }}>${depositAmount}</div>
-          <div style={{ fontSize: 11, color: "#92400e", marginTop: 4 }}>Will be refunded to the patient's card via {processorName} on submit</div>
+      {demo ? <p style={{ fontSize: 12, color: "#617086", marginBottom: 14 }}>Demo only. Saving simulates the outcome and deposit refund; no money moves and no messages are sent.</p> : (
+        <div role="status" style={{ background: "#f2f5f9", borderRadius: 8, padding: 12, marginBottom: 14, fontSize: 13 }}>
+          {resolving ? "Checking deposit…" : canRefund ? `Confirming attendance will refund the ${amount === "deposit" ? amount : amount + " deposit"}.`
+            : status ? refundLabel(status) : "BOLD will check the deposit when you save attendance."}
         </div>
       )}
 

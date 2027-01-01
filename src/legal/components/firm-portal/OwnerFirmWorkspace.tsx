@@ -1,3 +1,4 @@
+import { getVisitDepositFn } from "@/legal/lib/firm-portal.functions";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { FirmProfileTab } from "./FirmProfileTab";
@@ -233,6 +234,13 @@ export function OwnerFirmWorkspace({ children, direct, directoryOnly = false }: 
       if (op === "role") return "desk";
       if (op === "ready") return true;
       if (op === "attendancePermission") return "browser";
+      if (op === "depositStatus") {
+        const data = JSON.parse(payload) as {firmId:string;appointmentId:string};
+        if (directoryOnly || !validId(selected) || data.firmId !== selected) throw Error("Check firm access.");
+        const receipt = await getVisitDepositFn({data});
+        if (generation.current !== rev || frame.current?.contentWindow !== child) throw Error("Workspace closed.");
+        return JSON.stringify(receipt);
+      }
       if (op === "desk") {
         const result = await request(server, JSON.parse(payload));
         if (generation.current !== rev || frame.current?.contentWindow !== child) throw Error("Workspace closed.");

@@ -2,8 +2,8 @@
 import { legalEnv } from "@/legal/runtime/env";
 import { collectPages } from "./collect-pages";
 // Server-only machinery behind the firm partner portal.
-// Firms never see deposit / refund / Stripe information: every refund path here
-// is internal only and its result is never returned to a firm caller.
+// Refund handling and transaction references stay on the server. The portal
+// may request a verified deposit amount and a public status for its own visit.
 import { INTERNAL_ALERT_TO, sendEmail } from "./email.server";
 import { publicBaseUrl } from "./twilio.server";
 import { cleanIntelNotes } from "./handover.server";
@@ -475,6 +475,30 @@ async function refundHoldingFee(
 }
 
 /* ============================ OUTCOME + WORKFLOW ============================ */
+
+export async function getVisitDeposit(appointmentId: string, firmId: string, caller: CallerRole) {
+  if (!caller.isAdmin && caller.firmId !== firmId) throw new Error("Visit unavailable");
+  const db = await admin();
+  const { data: visit, error } = await db.from("firm_appointments")
+    .select("id,firm_id,lead_id,status,outcome,refund_status")
+    .eq("firm_id", firmId).eq("id", appointmentId).maybeSingle();
+  if (error || !visit || visit.firm_id !== firmId || visit.status !== "booked") throw new Error("Visit unavailable");
+  if (visit.outcome === "noshow" || visit.outcome === "disqualified") return null;
+  const raw = visit.refund_status;
+  const status = raw === "refunded" || raw === "refunded_manual" ? "Refund completed"
+    : raw === "pending" || raw === "processing" ? "Refund pending"
+    : raw || visit.outcome ? "Refund needs BOLD review" : null;
+  let amount: number | null = null;
+  if (visit.lead_id) {
+    const { data: lead, error: leadError } = await db.from("client_leads")
+      .select("deposit_amount,deposit_paid_at")
+      .eq("firm_id", firmId).eq("id", visit.lead_id).maybeSingle();
+    const value = lead?.deposit_amount;
+    if (!leadError && lead?.deposit_paid_at && typeof value === "number" && value > 0 &&
+        Number.isSafeInteger(value * 100)) amount = value;
+  }
+  return status || amount ? { status, amount } : null;
+}
 
 export async function processConsultOutcome(
   appointmentId: string,

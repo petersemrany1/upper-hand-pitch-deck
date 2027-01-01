@@ -1,3 +1,5 @@
+import { getVisitDepositFn } from "@/legal/lib/firm-portal.functions";
+import { DepositStatus } from "./DepositStatus";
 // Ported from the Legal app (family-law-floater/src/components/firm-portal/FirmPortalView.tsx). Re-run the port script to refresh.
 import { FirmOffices, useFirmOffices } from "./FirmOffices";
 import { chosenOfficeId, type AppointmentOffice } from "@/legal/lib/firm-offices";
@@ -304,7 +306,7 @@ export function FirmPortalView({
           collectPages((from, to) =>
             supabase
               .from("firm_appointments")
-              .select("*")
+              .select(isAdmin ? "*" : "id,firm_id,lead_id,client_name,client_phone,client_email,ex_partner_name,appointment_date,appointment_time,consultation_duration_minutes,status,conflict_status,conflict_reason,conflict_flagged_at,conflict_resolved_at,intel_notes,notes,outcome,consult_summary,consult_mode,location_id,location_name,location_address,location_parking_info,location_nearby_landmarks,location_revision,chase_status,chase_requested_at,chase_note,chase_result_at,disqualified_reason,disqualified_at,disqualified_by")
               .eq("firm_id", firmId)
               .order("appointment_date")
               .order("id")
@@ -371,7 +373,7 @@ export function FirmPortalView({
     return () => {
       cancelled = true;
     };
-  }, [firmId, refresh]);
+  }, [firmId, refresh, isAdmin]);
 
   const reload = () => setRefresh((n) => n + 1);
 
@@ -1596,6 +1598,7 @@ function AppointmentDetailModal({
       <NotesTrail appointmentId={appt.id} isAdmin={isAdmin} />
 
       <ChaseSection appt={appt} isAdmin={isAdmin} onChange={onChange} />
+      {appt.status === "booked" && <DepositStatus visit={appt} load={getVisitDepositFn} />}
 
       {!appt.outcome && appt.status !== "cancelled" && (
         <div className="mt-3.5 flex flex-col gap-2">
