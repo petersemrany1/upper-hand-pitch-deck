@@ -472,3 +472,34 @@ for (const biz of ["hair", "legal"] as const)
       expect(reports[90].paid).toBe(0);
     },
   );
+
+import { namedReps } from "./conversation";
+for (const biz of ["hair", "legal"] as const)
+  test(
+    biz +
+      " · coaching follows the caller’s answer without assuming the owner is the rep",
+    () => {
+      const c = board(
+        [call(1), call(2, { rep: "Peter" })],
+        [sale(1), lead(2)],
+        biz,
+      )[30];
+      const question =
+        "Suggest one short question I could ask a caller to dig deeper in discovery.";
+      expect(namedReps(c, question)).toEqual([]);
+      expect(namedReps(c, "How did Peter do?").map((r) => r.rep)).toEqual([
+        "Peter",
+      ]);
+      for (const q of [
+        question,
+        "What can Nina ask in discovery?",
+        "Give me an example discovery question",
+      ]) {
+        const reply = answerLocal(c, q, [], interpret(c, q, now), false);
+        expect(reply).toContain(biz === "hair" ? "notice" : "hardest");
+        expect(reply).not.toMatch(/no paid|Peter|booking rate/i);
+      }
+      const correction = "No because she should have gone deeper in discovery";
+      expect(interpret(c, correction, now).target).toBe("depth");
+    },
+  );

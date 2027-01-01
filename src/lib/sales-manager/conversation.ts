@@ -63,6 +63,14 @@ export function working(t: Totals) {
       : "No answers",
   };
 }
+// The person reading the report is not automatically the rep being reviewed.
+export function namedReps(card: Card, question: string) {
+  const words = question.toLowerCase().split(/[^a-z]+/);
+  return card.reps.filter((r) =>
+    words.includes(r.rep.split(" ")[0].toLowerCase()),
+  );
+}
+
 export function answerLocal(
   c: Card,
   text: string,
@@ -72,10 +80,7 @@ export function answerLocal(
 ) {
   const q = text.toLowerCase(),
     name = teamName(c.biz);
-  const words = q.split(/[^a-z]+/);
-  const named = c.reps.filter((r) =>
-    words.includes(r.rep.split(" ")[0].toLowerCase()),
-  );
+  const named = namedReps(c, q);
   const rep = named[0];
   const t = rep ?? c,
     math = working(t);
@@ -107,6 +112,24 @@ export function answerLocal(
       ? "Your last correction here was “" + last.text + "”"
       : "You haven’t corrected me here yet.";
   }
+  // Model the second question, after the caller has explained why they enquired.
+  // Keep questions about historical evidence and individual results separate.
+  if (
+    /\b(discovery|dig(?:ging)? deeper|probe|probing)\b/.test(q) &&
+    /\b(ask|say|question|line|wording|example|phrase|practise|practice)\b/.test(
+      q,
+    ) &&
+    !/\b(what did|who asked|how many|which calls|compare|evidence|recording|verbatim|quote|transcript|last call)\b/.test(
+      q,
+    ) &&
+    !/\b(?:if|when|after) (?:a |the )?(?:caller|client|they|she|he|someone)\b/.test(
+      q,
+    )
+  ) {
+    return c.biz === "hair"
+      ? "Once they’ve told you what bothers them, ask, “When do you notice that most in your day-to-day life?”"
+      : "Pick up on the concern they just raised and ask, “What has that made hardest for you day to day?”";
+  }
   if (/callback|recover|ring back|call back/.test(q)) {
     if (!c.verifiedQueue)
       return "This snapshot doesn’t include a callback queue.";
@@ -119,7 +142,10 @@ export function answerLocal(
           " potential follow-ups. Open Details for the evidence."
       : "No supported follow-ups here.";
   }
-  if (/coached|improv|accountab|follow.through/.test(q)) {
+  if (
+    /coached|improv(?:ed|ement|ing)|accountab|follow.through/.test(q) &&
+    !/\bhow (can|could|do|should)\b/.test(q)
+  ) {
     const tracked = (rep ? [rep] : c.reps).filter((r) => r.checkpoint);
     if (!tracked.length)
       return "There’s no recorded coaching for this selection. Use “I coached this” in the call review after giving feedback.";

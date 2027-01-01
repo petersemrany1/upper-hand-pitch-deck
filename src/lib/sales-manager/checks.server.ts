@@ -112,6 +112,15 @@ export function checkReport(live: Card) {
     }),
     now,
   )[7];
+  const prompt =
+    "What follow-up question could I ask to dig deeper in discovery?";
+  const discovery = answerLocal(
+    live,
+    prompt,
+    [],
+    interpret(live, prompt, now),
+    false,
+  );
   const checks = {
     process:
       sample.calls[1].stages.includes("depth") &&
@@ -126,7 +135,11 @@ export function checkReport(live: Card) {
     diagnosis: result.reasons?.some(
       (x) => x.label === "Timing" && x.count === 15,
     ),
-    coaching: coaching?.includes("Deeper discovery") && result.study?.hit === 5,
+    coaching:
+      coaching?.includes("Deeper discovery") &&
+      result.study?.hit === 5 &&
+      discovery?.includes("?") &&
+      !/Peter|paid leads/i.test(discovery),
     accountability: checkpoint?.repeated && checkpoint.missed === 2,
     quality:
       exceptions.alerts.some((a) => a.serious) &&
