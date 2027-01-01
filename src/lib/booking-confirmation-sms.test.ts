@@ -34,7 +34,8 @@ test("every text uses the patient's own name, clinic, consultant, address, phone
       ...(["3day", "request", "followup", "24h"] as const).map((kind) => appointmentReminderSms(mine, kind))];
     for (const text of texts) {
       expect(text.startsWith(`Hi ${mine.firstName}, `)).toBe(true);
-      expect(text).toMatch(i ? /(Saturday 29 May|Sat 29 May)/ : /(Wednesday 3 March|Wed 3 Mar\b)/);
+      if (text.includes("see you tomorrow")) expect(text).toContain(i ? "tomorrow at 3:45pm" : "tomorrow at 9:15am");
+      else expect(text).toMatch(i ? /(Saturday 29 May|Sat 29 May)/ : /(Wednesday 3 March|Wed 3 Mar\b)/);
       for (const value of [other.firstName, other.clinicName, other.consultantName, other.clinicAddress, other.clinicPhone, "undefined", "Jane"]) expect(text).not.toContain(value);
     }
     for (const text of [texts[0], texts[1]]) for (const value of [mine.clinicName, mine.consultantName, mine.clinicAddress, mine.clinicPhone]) expect(text).toContain(value);

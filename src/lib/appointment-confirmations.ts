@@ -1,5 +1,5 @@
 import { APP_TIMEZONE, sydneyTodayISO } from "./timezone";
-import { clinicSmsAddress } from "./booking-confirmation-sms";
+import { clinicSmsAddress, shortSmsDate, shortSmsTime } from "./booking-confirmation-sms";
 import type { ConfirmationCallback } from "./confirmation-callbacks";
 
 export type ConfirmationOutcome = "confirmed" | "no_answer" | "needs_help";
@@ -69,9 +69,10 @@ export function confirmationCallGuide(b: ConfirmationBooking, repName?: string |
 }
 export function confirmationText(b: ConfirmationBooking, missedCall: boolean) {
   const firstName = b.patient_name.trim().split(/\s+/)[0] || "there";
+  if (missedCall) return `Hi ${firstName}, I just tried calling about your consultation on ${shortSmsDate(confirmationDay(b.appointment_date))} at ${shortSmsTime(confirmationTime(b.appointment_time))}.\n\nReply YES to confirm you're coming.`;
   const address = confirmationAddress(b);
   if (!b.clinic?.clinic_name || !address) throw new Error("Add the clinic name and address before sending an address text.");
-  return `Hi ${firstName}, ${missedCall ? "I just tried calling about your consultation" : "here are your consultation details"} for ${confirmationDay(b.appointment_date)} at ${confirmationTime(b.appointment_time)} at ${b.clinic.clinic_name}.\n\nAddress: ${address}`
+  return `Hi ${firstName}, here are your consultation details for ${confirmationDay(b.appointment_date)} at ${confirmationTime(b.appointment_time)} at ${b.clinic.clinic_name}.\n\nAddress: ${address}`
     + (paidConfirmationDeposit(b) ? `\n\nYour $${Number(b.deposit_amount).toFixed(0)} deposit is refundable when you attend. Please check in with reception when you arrive.` : "")
     + "\n\nPlease reply YES to confirm you'll attend.";
 }

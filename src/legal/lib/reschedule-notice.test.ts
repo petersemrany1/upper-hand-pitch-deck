@@ -18,15 +18,15 @@ const matt = {
 test("client text: new time, address, firm phone, never 'family law'", () => {
   const text = rescheduleClientText(matt);
   expect(text).toBe(
-    "Hi Matt, your free consultation with Trilogy Law Group has been rescheduled to Friday 4 December at 4:00pm.\n\nAddress: Level 4, 80 Ann Street, Brisbane, QLD 4000.\n\nIf anything changes, please call the firm on (07) 3156 1232.",
+    "Hi Matt, your consultation has been moved.\n\nNew time: Fri 4 Dec, 4:00pm\nTrilogy Law Group\nLevel 4, 80 Ann Street, Brisbane, QLD 4000\n\nNeed to change it? Call (07) 3156 1232.",
   );
   expect(text.toLowerCase()).not.toContain("family");
 });
 
 test("zoom client text has no address", () => {
   const text = rescheduleClientText({ ...matt, zoom: true });
-  expect(text).toContain("over Zoom");
-  expect(text).not.toContain("Address");
+  expect(text).toContain("On Zoom. The firm will email your link.");
+  expect(text).not.toContain("Ann Street");
 });
 
 test("firm email shows previous and new time like Hair", () => {

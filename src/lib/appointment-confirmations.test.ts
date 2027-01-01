@@ -61,21 +61,16 @@ describe("day-before confirmations", () => {
   expect(confirmationState({...b,events:[...b.events,event({id:"n",kind:"needs_help",created_at:"2026-10-15T04:00:00Z"})]})).toBe("needs_help");
  });
  test("the editable draft contains the actual appointment and only verified paid deposit", () => {
-  const text=confirmationText(fixtureBooking(),true);
-  expect(text).toContain("I just tried calling");
+  expect(confirmationText(fixtureBooking(),true)).toBe("Hi Alex, I just tried calling about your consultation on Fri 16 Oct at 9:30am.\n\nReply YES to confirm you're coming.");
+  const text=confirmationText(fixtureBooking(),false);
   expect(text).toContain("Friday 16 October");
-  expect(text).toContain("9:30 am");
   expect(text).toContain("123 Example Street, Sydney, NSW");
-  expect(text).toStartWith("Hi Alex, I just tried calling about your consultation");
-  expect(text).not.toContain("Map:");
-  expect(text).not.toContain("Hair Transplant Group");
   expect(text).toContain("$75 deposit is refundable when you attend");
   expect(text).toEndWith("Please reply YES to confirm you'll attend.");
   expect(text).not.toContain("$395");
-  expect(text).not.toContain("QR");
   expect(confirmationText(fixtureBooking({square_payment_id:null}),false)).not.toContain("deposit");
   expect(confirmationText(fixtureBooking({deposit_amount:100}),false)).toContain("$100");
-  expect(()=>confirmationText(fixtureBooking({clinic:null}),true)).toThrow("clinic name and address");
+  expect(()=>confirmationText(fixtureBooking({clinic:null}),false)).toThrow("clinic name and address");
  });
 });
 

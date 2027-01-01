@@ -83,7 +83,10 @@ export function appointmentReminderSms(input: PatientSmsDetails, kind: PatientRe
     [`${hi(input)} we haven't heard back about your hair transplant consultation on ${when}.`],
     ["Reply YES to confirm you're coming."],
   );
-  return appointmentDetails(input, `your consultation is tomorrow (${input.date})`) + ` ${patientRescheduleNotice(input.clinicPhone)}`;
+  return blocks(
+    [`${hi(input)} see you tomorrow at ${shortSmsTime(input.time)}.`],
+    [input.clinicName, addressLine(input)],
+  );
 }
 
 /** Some clinic addresses contain the suburb/state already; others store them separately. */

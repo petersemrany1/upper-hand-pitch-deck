@@ -360,13 +360,11 @@ export function reminderText(
   input: {
     firstName: string;
     firmName: string;
-    lawyerName?: string | null;
     date: string;
     time: string;
     /** Today in the firm's time zone (YYYY-MM-DD), for "tomorrow". */
     today?: string;
     address?: string | null;
-    phone?: string | null;
     zoom?: boolean;
   },
 ): string {
@@ -383,20 +381,20 @@ export function reminderText(
       : input.today === input.date
         ? `today at ${time}`
         : `on ${longDate} at ${time}`;
-  const firm = `${input.firmName}${input.lawyerName ? ` (${input.lawyerName})` : ""}`;
-  const address = smsLine(input.address);
-  const where = input.zoom
-    ? " by Zoom (the firm will send your link)"
-    : address
-      ? ` at ${address}`
-      : "";
-  const changes = input.phone ? ` If anything changes, call the firm on ${input.phone}.` : "";
+  // The YES request spells the day out in full; the rest use "Tue 12 Jan".
+  const shortWhen = shortSmsDate(when);
+  const place = [
+    input.firmName,
+    input.zoom ? "On Zoom. The firm will email your link." : smsLine(input.address),
+  ]
+    .filter(Boolean)
+    .join("\n");
   const hi = `Hi ${input.firstName},`;
-  if (kind === "3d") return `${hi} a reminder of your consultation with ${firm} ${when}${where}.${changes}`;
-  if (kind === "1d") return `${hi} your consultation with ${firm} is ${when}${where}.${changes}`;
+  if (kind === "3d") return `${hi} a reminder of your consultation ${shortWhen}.\n\n${place}`;
+  if (kind === "1d") return `${hi} see you ${shortWhen}.\n\n${place}`;
   if (kind === "request")
     return `${hi} your consultation with ${input.firmName} is ${when}${input.zoom ? " by Zoom" : ""}.\n\nPlease reply YES to confirm you'll be there.`;
-  return `${hi} just checking you're still coming to your consultation with ${firm} ${when}. Please reply YES to confirm.`;
+  return `${hi} we haven't heard back about your consultation ${shortWhen}.\n\nReply YES to confirm you're coming.`;
 }
 
 export const ATTENDANCE_LABELS: Record<AttendanceStatus, string> = {

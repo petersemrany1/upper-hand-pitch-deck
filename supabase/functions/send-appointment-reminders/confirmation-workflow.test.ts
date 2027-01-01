@@ -196,7 +196,7 @@ test("all scheduled patient texts follow the saved slot, and an old reminder can
     for (const kind of ["3day", "24h", "request", "followup"] as const) {
       const body = workflowSms(row, kind);
       const clock = time === "11:00" ? "11:00" : "9:15";
-      expect(body).toContain(kind === "3day" || kind === "followup" ? `${short} at ${clock}am` : long);
+      expect(body).toContain(kind === "3day" || kind === "followup" ? `${short} at ${clock}am` : kind === "24h" ? `see you tomorrow at ${clock}am` : long);
       expect(body).toMatch(new RegExp(`at ${clock} ?am`, "i"));
     }
   }

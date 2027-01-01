@@ -1,5 +1,6 @@
 // Portal-owned (not from the Legal app). Same reschedule process as Hair:
 // staff move a booking → the client gets a text and the firm gets an email.
+import { shortSmsDate, shortSmsTime } from "../../../supabase/functions/_shared/patient-sms";
 import { smsLine } from "./appointment-reminders";
 
 export type RescheduleNoticeInput = {
@@ -33,15 +34,16 @@ export function rescheduleEmailLabel(date: string, time: string): string {
 /** Discreet: never "family law" in a client text (others may see the phone). */
 export function rescheduleClientText(input: RescheduleNoticeInput): string {
   const first = input.clientName.trim().split(/\s+/)[0] || "there";
-  const address = smsLine(input.officeAddress);
   return [
-    `Hi ${first}, your free consultation with ${input.firmName}${input.lawyerName ? ` (${input.lawyerName})` : ""} has been rescheduled to ${dayLabel(input.date, false)} at ${input.time}.`,
-    input.zoom
-      ? `This one is over Zoom — ${input.firmName} will email you the Zoom link before your appointment.`
-      : address
-        ? `Address: ${address}.`
-        : "",
-    input.firmPhone ? `If anything changes, please call the firm on ${input.firmPhone}.` : "",
+    `Hi ${first}, your consultation has been moved.`,
+    [
+      `New time: ${shortSmsDate(dayLabel(input.date, false))}, ${shortSmsTime(input.time)}`,
+      `${input.firmName}${input.lawyerName ? `, with ${input.lawyerName}` : ""}`,
+      input.zoom ? "On Zoom. The firm will email your link." : smsLine(input.officeAddress),
+    ]
+      .filter(Boolean)
+      .join("\n"),
+    input.firmPhone ? `Need to change it? Call ${input.firmPhone}.` : "",
   ]
     .filter(Boolean)
     .join("\n\n");

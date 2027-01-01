@@ -524,12 +524,10 @@ async function deliverJob(job: ReminderJob, now: Date): Promise<boolean> {
         appointment.client_name?.split(" ")[0] ||
         "there",
       firmName: appointment.firms?.firm_name || "your law firm",
-      lawyerName: appointment.firm_lawyers?.name ?? null,
       date: appointment.appointment_date,
       time: appointment.appointment_time,
       today: localDate(new Date(), settings.timezone),
       address: office.address,
-      phone: appointment.firms?.phone ?? null,
       zoom: appointment.consult_mode === "zoom",
     });
     const { accountSid, authToken } = twilioEnv();
