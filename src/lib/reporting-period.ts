@@ -19,10 +19,11 @@ export function periodDates(period: ReportingPeriod, start = '', end = '', now =
   if (period === 'year') return { start: today.slice(0,4)+'-01-01', end: today.slice(0,4)+'-12-31' };
   return { start: addDays(today, period === '30d' ? -29 : period === '60d' ? -59 : 0), end: today };
 }
+const sydneyClock = new Intl.DateTimeFormat('en-US',{timeZone:APP_TIMEZONE,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
 export function sydneyMidnight(date: string): string {
   const base = new Date(`${date}T00:00:00Z`).getTime(); let instant = base;
   for (let i=0;i<3;i++) {
-    const p = Object.fromEntries(new Intl.DateTimeFormat('en-US',{timeZone:APP_TIMEZONE,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).formatToParts(new Date(instant)).map(p=>[p.type,p.value]));
+    const p = Object.fromEntries(sydneyClock.formatToParts(new Date(instant)).map(p=>[p.type,p.value]));
     instant = base - (Date.UTC(+p.year,+p.month-1,+p.day,+p.hour,+p.minute,+p.second)-instant);
   }
   return new Date(instant).toISOString();

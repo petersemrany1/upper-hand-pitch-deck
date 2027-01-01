@@ -1,6 +1,7 @@
 import { addDays, periodDates } from "../reporting-period";
 import { sydneyTodayISO } from "../timezone";
 export type Span = { from: string; through: string };
+export const spanKey = (s: Span) => s.from + "/" + s.through;
 export const choices = [
   "Today",
   "Yesterday",

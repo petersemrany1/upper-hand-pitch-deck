@@ -540,3 +540,55 @@ for (const biz of ["hair", "legal"] as const)
       expect(conversion(card)).toBe("50%");
     },
   );
+
+test("saved calendar views match the selected calls and exclude payments after the end date", async () => {
+  const { prepareCalendar } = await import("./calendar.server");
+  const { spanKey, selectedDates } = await import("./period");
+  const anchor = Date.parse("2027-01-02T04:00:00Z");
+  const a = Date.parse("2026-12-24T00:00:00Z");
+  const source = {
+    leads: [sale(1, a + day), sale(2, a + 5 * day), sale(3, anchor - day)],
+    calls: [
+      call(1, { ts: a }),
+      call(2, { ts: a, seconds: 30 }),
+      call(3, { ts: anchor - day - 2000, seconds: 40 }),
+    ],
+    queue: true,
+    warnings: [],
+  };
+  const calendar: NonNullable<import("./model").Board["calendar"]> = {
+    hair: {},
+    legal: {},
+  };
+  for (const b of ["hair", "legal"] as const) {
+    const history = score(b, source);
+    prepareCalendar(source, history, anchor, anchor - 120 * day, [], calendar);
+    const pick = (choice: import("./period").Choice) =>
+      calendar[b][spanKey(selectedDates(choice, "2027-01-02"))];
+    expect(pick("Last week")).toMatchObject({
+      paid: 1,
+      held: 1,
+      answers: 2,
+      from: "2026-12-21",
+      through: "2026-12-27",
+    });
+    expect(pick("Last month")).toMatchObject({
+      paid: 2,
+      from: "2026-12-01",
+      through: "2026-12-31",
+    });
+    expect(pick("This week")).toMatchObject({
+      paid: 2,
+      held: 1,
+      from: "2026-12-28",
+      through: "2027-01-02",
+    });
+    expect(pick("This year")).toMatchObject({
+      paid: 1,
+      won: 1,
+      held: 1,
+      answers: 1,
+    });
+    expect(pick("Last year")).toBeUndefined();
+  }
+});

@@ -152,6 +152,7 @@ export type Card = Totals & {
 };
 export type Board = {
   notices?: string[];
+  calendar?: Record<Team, Record<string, Card>>;
   version?: number;
   asOf: number;
   reports: Record<Team, Record<Days, Card>>;

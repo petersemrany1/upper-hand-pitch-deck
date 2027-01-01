@@ -2,7 +2,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { createHash, randomUUID } from "node:crypto";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { addDays, sydneyMidnight } from "../reporting-period";
-import { lengthInDays, validSpan, type Span } from "./period";
+import { prepareCalendar } from "./calendar.server";
+import { lengthInDays, validSpan, spanKey, type Span } from "./period";
 import { sydneyTodayISO } from "../timezone";
 import { clean } from "../sales-director/evidence";
 import type { Line } from "../sales-director/script";
@@ -101,6 +102,7 @@ async function analyse(
   memory: Correction[],
   old: Cache,
   updated: Cache,
+  calendar: NonNullable<Board["calendar"]>,
   selected?: number,
 ) {
   const source = unpack(packets, biz, from, asOf);
@@ -203,7 +205,9 @@ async function analyse(
     action: r.action as Review["action"],
   }));
   if (selected) history.reviews = history.reviews.filter((r) => r.at <= asOf);
-  return buildReport(history, asOf, memory, selected);
+  const result = buildReport(history, asOf, memory, selected);
+  if (!selected) prepareCalendar(source, history, asOf, from, memory, calendar);
+  return result;
 }
 async function readMemory(biz: Team) {
   const { data, error } = await feedback()
@@ -246,6 +250,7 @@ async function calculate(
   const old: Cache = cache.data!.features ?? {};
   assertion(!error && Array.isArray(data));
   const reports = {} as Board["reports"];
+  const calendar = { hair: {}, legal: {} };
   await Promise.all(
     teams.map(async (biz) => {
       const memory = await readMemory(biz);
@@ -257,6 +262,7 @@ async function calculate(
         memory.map((m) => m.decision),
         old,
         updated,
+        calendar,
         selected,
       );
     }),
@@ -273,7 +279,7 @@ async function calculate(
     { onConflict: "week", ignoreDuplicates: true },
   );
   assertion(!saved.error);
-  return { asOf, reports, version: 3 };
+  return { asOf, reports, calendar, version: 3 };
 }
 
 async function state(activate = false) {
@@ -299,7 +305,7 @@ async function refresh(owner: boolean, savedFirst = false) {
   if (
     owner &&
     board?.version === 3 &&
-    (savedFirst || now - board.asOf < refreshAge)
+    (savedFirst || (board.calendar && now - board.asOf < refreshAge))
   )
     return board;
   const lease = randomUUID();
@@ -351,6 +357,16 @@ async function forDates(board: Board, span: Span) {
   if (!validSpan(span, today)) throw Error("Invalid dates.");
   const days = lengthInDays(span);
   if (span.through === today && board.reports.hair[days]) return board;
+  const id = spanKey(span);
+  if (board.calendar?.hair[id] && board.calendar.legal[id]) {
+    return {
+      asOf: board.asOf,
+      reports: {
+        hair: { [days]: board.calendar.hair[id] },
+        legal: { [days]: board.calendar.legal[id] },
+      },
+    };
+  }
   const key = board.asOf + ":" + span.from + ":" + span.through;
   const prior = dated.get(key);
   if (prior) return prior;

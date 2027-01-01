@@ -31,7 +31,11 @@ export function sessionReader(
             loading = undefined;
           })),
       update: (board: Board) => {
-        if (Date.now() - board.asOf < refreshAge) return Promise.resolve(board);
+        if (
+          (board.version !== 3 || board.calendar) &&
+          Date.now() - board.asOf < refreshAge
+        )
+          return Promise.resolve(board);
         return (updating ??= update()
           .then(accept, forget)
           .finally(() => {

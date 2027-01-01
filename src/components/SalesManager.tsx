@@ -32,6 +32,7 @@ import {
 } from "../lib/sales-manager/conversation";
 import {
   selectedDates,
+  spanKey,
   validSpan,
   choices,
   type Span,
@@ -659,6 +660,11 @@ export function SalesManager({
     data && span.through === today && data.reports.hair[days]
       ? data
       : undefined;
+  const preset = spanKey(span);
+  const ready =
+    data?.calendar?.hair[preset] && data.calendar.legal[preset]
+      ? data.calendar
+      : undefined;
   const [chosen, save] = useState<{
     key: string;
     hair: Card;
@@ -673,7 +679,7 @@ export function SalesManager({
   const request = useRef(dates);
   request.current = dates;
   useEffect(() => {
-    if (!stamp || current || !request.current) return;
+    if (!stamp || current || ready || !request.current) return;
     let live = true;
     setDateError("");
     request
@@ -687,16 +693,22 @@ export function SalesManager({
     return () => {
       live = false;
     };
-  }, [id, stamp, current, from, through, attempt]);
+  }, [id, stamp, current, ready, from, through, attempt]);
   const cards = current
     ? {
         hair: current.reports.hair[days],
         legal: current.reports.legal[days],
         asOf: current.asOf,
       }
-    : chosen?.key === id
-      ? chosen
-      : undefined;
+    : ready && data
+      ? {
+          hair: ready.hair[preset],
+          legal: ready.legal[preset],
+          asOf: data.asOf,
+        }
+      : chosen?.key === id
+        ? chosen
+        : undefined;
   useEffect(() => {
     if (!pageTitle || !current?.notices || days !== 90) return;
     const viewed = () => {
@@ -714,7 +726,8 @@ export function SalesManager({
     if (!load) return;
     let live = true,
       pending = false;
-    const read = async () => {
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    const read = async (canRetry = true) => {
       if (pending) return;
       pending = true;
       try {
@@ -722,7 +735,10 @@ export function SalesManager({
         if (!live) return;
         set(result);
         fail(false);
-        if (update && Date.now() - result.asOf >= refreshAge) {
+        if (
+          update &&
+          (!result.calendar || Date.now() - result.asOf >= refreshAge)
+        ) {
           updating(true);
           const updated = await update(result);
           if (live) set(updated);
@@ -730,7 +746,12 @@ export function SalesManager({
       } catch {
         if (live) {
           set(undefined);
-          fail(true);
+          if (canRetry) {
+            clearTimeout(retryTimer);
+            retryTimer = setTimeout(() => {
+              if (live) void read(false);
+            }, 1200);
+          } else fail(true);
         }
       } finally {
         if (live) updating(false);
@@ -745,6 +766,7 @@ export function SalesManager({
     document.addEventListener("visibilitychange", foreground);
     return () => {
       live = false;
+      clearTimeout(retryTimer);
       clearInterval(id);
       document.removeEventListener("visibilitychange", foreground);
     };

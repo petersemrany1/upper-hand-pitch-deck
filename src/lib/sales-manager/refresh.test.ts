@@ -199,6 +199,13 @@ test("dated reports share one read across teams and never replace the live repor
   const through = live.reports.hair[90].through;
   const span = { from: addDays(through, -364), through };
   const initialReads = reads;
+  const { selectedDates } = await import("./period");
+  const previous = selectedDates("Last week", through);
+  const lastWeek = await managerDates(previous);
+  expect(lastWeek.hair.through).toBe(previous.through);
+  expect(lastWeek.legal.from).toBe(previous.from);
+  expect(reads).toBe(initialReads);
+
   const dated = await managerDates(span);
   expect(dated.hair.days).toBe(365);
   expect(dated.legal.from).toBe(span.from);

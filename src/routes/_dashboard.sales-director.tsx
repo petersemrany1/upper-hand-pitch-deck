@@ -435,7 +435,8 @@ function Board({
                     aria-pressed={view === v}
                     onClick={() => change(v)}
                   >
-                    {v} <span>{s.views[v].length}</span>
+                    {v === "Paid" ? "Calls linked to a sale" : v}{" "}
+                    <span>{s.views[v].length}</span>
                   </button>
                 ),
               )}

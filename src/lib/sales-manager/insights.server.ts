@@ -28,7 +28,16 @@ import {
 } from "./model";
 const unique = (a: Scored[]) => new Set(a.map((c) => c.lead));
 const today = (ts: number) => sydneyTodayISO(new Date(ts));
-const mid = (day: string) => Date.parse(sydneyMidnight(day));
+// Share the Sydney boundary for the same day across calls. Cache dates only.
+const midnights = new Map<string, number>();
+function mid(day: string) {
+  const saved = midnights.get(day);
+  if (saved !== undefined) return saved;
+  const ms = Date.parse(sydneyMidnight(day));
+  if (midnights.size >= 800) midnights.clear();
+  midnights.set(day, ms);
+  return ms;
+}
 const num = <T>(xs: T[], f: (x: T) => unknown) => xs.filter(f).length;
 const noContact =
   /^(do_not_call|do_not_contact|unsubscribed|blacklisted|not_interested|dropped|cancelled|canceled|closed|already_booked|wrong_number|deceased|invalid|opted_out)$/;
@@ -320,8 +329,9 @@ export function buildReport(
   selected?: number,
 ) {
   checkProcessQuality(h);
+  const offsets: Record<number, number> = {};
   const through = today(asOf),
-    since = (n: number) => mid(addDays(through, 1 - n)),
+    since = (n: number) => (offsets[n] ??= mid(addDays(through, 1 - n))),
     cases = journeys(h);
   const rolling = Array.from(
     new Set<number>(selected ? [...windows, selected] : windows),
@@ -437,6 +447,7 @@ export function buildReport(
       serious: false,
     });
   }
+  const wonLeads = new Set(h.rows.filter((c) => c.won).map((c) => c.lead));
   const result = {} as Record<Days, Card>;
   for (const { days, from, rows, booked, total } of rolling) {
     if (selected && days !== selected) continue;
@@ -578,10 +589,7 @@ export function buildReport(
         });
     }
     const unassigned = num(booked, (l) => !l.owner);
-    const unmatched = num(
-      booked,
-      (l) => !h.rows.some((c) => c.lead === l.key && c.won),
-    );
+    const unmatched = num(booked, (l) => !wonLeads.has(l.key));
     if (unmatched)
       warnings.push(
         unmatched === 1
