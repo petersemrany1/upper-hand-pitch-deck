@@ -1287,6 +1287,40 @@ export const getColdEmailDraftFn = createServerFn({ method: "POST" })
     });
   });
 
+/** Use the caller's own record access before opening the privileged sender.
+ * The number or email may be supplied verbally. A call is optional in the
+ * queue, but an attached call must belong to this caller and this prospect.
+ */
+async function requireMessageProspect(ctx: Ctx, input: { firmId: string; attemptId: string | null }) {
+  const role = await requireStaff(ctx);
+  if (!role.isAdmin && !role.repId) throw new Error("Could not verify your advisor profile");
+  const caller = ctx.supabase as Db;
+  const { data: firm, error } = await caller
+    .from("prospect_firms")
+    .select("id, firm_name, state, do_not_contact, follow_up_note, assigned_caller_user_id, root_domain")
+    .eq("id", input.firmId)
+    .maybeSingle();
+  if (error || !firm) throw new Error("Prospect not available");
+  if (firm.do_not_contact) throw new Error("This firm is marked Do Not Contact");
+  if (!role.isAdmin) {
+    const { isTestFirm } = await import("./queues");
+    if (isTestFirm(firm)) throw new Error("Test firms can only be contacted by an admin");
+    if (firm.assigned_caller_user_id && firm.assigned_caller_user_id !== ctx.userId)
+      throw new Error("This firm is assigned to another caller. Refresh your queue.");
+  }
+  if (input.attemptId) {
+    const { data: attempt, error: attemptError } = await caller
+      .from("prospect_call_attempts")
+      .select("id")
+      .eq("id", input.attemptId)
+      .eq("prospect_firm_id", firm.id)
+      .eq("caller_user_id", ctx.userId)
+      .maybeSingle();
+    if (attemptError || !attempt) throw new Error("Could not verify this call. Refresh your queue.");
+  }
+  return firm;
+}
+
 /**
  * Send the cold email, mark the firm as Emailed with a follow-up in 3 business
  * days, and close the current call (if any) as "Follow up — asked for an email".
@@ -1314,21 +1348,11 @@ export const sendColdEmailFn = createServerFn({ method: "POST" })
         .parse(input),
   )
   .handler(async ({ data, context }) => {
-    const role = await requireStaff(context as Ctx);
+    const firm = await requireMessageProspect(context as Ctx, data);
     const { privilegedClient, audit } = await server();
     const { addBusinessDays, zonedInstant, timezoneForState } = await import("./calling-window");
     const { sendEmail, HANDOVER_FROM } = await import("@/legal/lib/email.server");
     const db = await privilegedClient(context.supabase as never);
-    const { data: firm } = await db
-      .from("prospect_firms")
-      .select("id, firm_name, state, do_not_contact, follow_up_note")
-      .eq("id", data.firmId)
-      .maybeSingle();
-    if (!firm) throw new Error("Prospect not found");
-    if (firm.do_not_contact) throw new Error("This firm is marked Do Not Contact");
-    const { isTestFirm } = await import("./queues");
-    if (!role.isAdmin && isTestFirm(firm))
-      throw new Error("Test firms can only be emailed by an admin");
 
     // The email goes out in the name of whoever is logged in (the cold caller), on the domain
     // verified with Resend (DKIM signed): "Sol Bowen <sol@bold-marketing.com.au>". Replies go to
@@ -1412,7 +1436,9 @@ export const sendColdEmailFn = createServerFn({ method: "POST" })
               .join("\n"),
             ended_at: attempt.ended_at ?? now.toISOString(),
           })
-          .eq("id", attempt.id);
+          .eq("id", attempt.id)
+          .eq("prospect_firm_id", firm.id)
+          .eq("caller_user_id", context.userId);
       }
     }
     await audit(db, context.userId, "cold_email_sent", firm.id, {
@@ -1514,27 +1540,21 @@ export const sendColdSmsFn = createServerFn({ method: "POST" })
         .parse(input),
   )
   .handler(async ({ data, context }) => {
-    const role = await requireStaff(context as Ctx);
+    const firm = await requireMessageProspect(context as Ctx, data);
     const { privilegedClient, audit } = await server();
     const { addBusinessDays, zonedInstant, timezoneForState } = await import("./calling-window");
     const { toAuE164, twilioForm, publicBaseUrl, recordOutboundSms } =
       await import("@/legal/lib/twilio.server");
     const db = await privilegedClient(context.supabase as never);
-    const { data: firm } = await db
-      .from("prospect_firms")
-      .select("id, firm_name, state, do_not_contact, follow_up_note")
-      .eq("id", data.firmId)
-      .maybeSingle();
-    if (!firm) throw new Error("Prospect not found");
-    if (firm.do_not_contact) throw new Error("This firm is marked Do Not Contact");
-    const { isTestFirm } = await import("./queues");
-    if (!role.isAdmin && isTestFirm(firm))
-      throw new Error("Test firms can only be texted by an admin");
 
     const to = toAuE164(data.to);
     if (!to) throw new Error("That doesn't look like an Australian number");
     if (!/^\+614/.test(to))
       throw new Error("Texts can only go to a mobile (04…) — ask for their mobile");
+
+    const suppression = await db.rpc("is_phone_suppressed", { p: to });
+    if (suppression.error || suppression.data !== false)
+      throw new Error("This number is blocked or could not be checked. No text was sent.");
 
     const { assignment } = await resolveAssignment(db, context.userId);
     const from = assignment.outbound_caller_id_number;
@@ -1602,7 +1622,9 @@ export const sendColdSmsFn = createServerFn({ method: "POST" })
               .join("\n"),
             ended_at: attempt.ended_at ?? now.toISOString(),
           })
-          .eq("id", attempt.id);
+          .eq("id", attempt.id)
+          .eq("prospect_firm_id", firm.id)
+          .eq("caller_user_id", context.userId);
       }
     }
     await audit(db, context.userId, "cold_sms_sent", firm.id, {

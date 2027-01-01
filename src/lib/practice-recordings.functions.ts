@@ -1,19 +1,9 @@
 import { createServerFn } from "@tanstack/react-start";
-import { z } from "zod";
+import { canPractise, practiceRecordingInput as InputSchema } from "./practice-access";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
-
-// The route check is for navigation. Recheck on every actual call and recording request.
-async function canPractise(db: SupabaseClient<Database>, uid: string): Promise<boolean> {
-  const { data: role, error } = await db.rpc("training_staff_role" as never);
-  if (error || !uid) return false;
-  if (role === "admin") return true;
-  if (role !== "rep") return false;
-  const grade = await db.from("rep_quiz_progress").select("passed").eq("user_id", uid).maybeSingle();
-  return !grade.error && grade.data?.passed === true;
-}
 
 async function requirePracticeAccess(db: SupabaseClient<Database>, uid: string) {
   if (!(await canPractise(db, uid))) throw new Error("Pass the knowledge quiz before starting a practice call.");
@@ -37,11 +27,6 @@ export const issuePracticeCallToken = createServerFn({ method: "POST" })
     if (typeof result?.token !== "string" || !result.token) throw new Error("Could not start the practice call. Try again.");
     return { token: result.token };
   });
-
-const InputSchema = z.object({
-  conversationId: z.string().min(1).max(200).regex(/^[a-zA-Z0-9_-]+$/),
-  durationSeconds: z.number().int().min(0).max(60 * 60).optional(),
-});
 
 // Fast enqueue — writes a durable row in <100ms so the recording is
 // captured even if the rep slams the tab shut before the upload finishes.
@@ -92,27 +77,17 @@ export const enqueuePracticeCallSave = createServerFn({ method: "POST" })
 export const listPracticeCallRecordings = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
+    // My Recordings has its own grant. The quiz governs making a new call.
+    const { requireStaffPage } = await import("@/utils/staff-page.server");
+    const { id: repId, isAdmin } = await requireStaffPage(context, "recordings");
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const email = (context.claims?.email as string | undefined)?.toLowerCase();
-
-    let repId: string | null = null;
-    let isAdmin = false;
-    if (email) {
-      const { data: rep } = await supabaseAdmin
-        .from("sales_reps")
-        .select("id, role")
-        .ilike("email", email)
-        .maybeSingle();
-      repId = rep?.id ?? null;
-      isAdmin = rep?.role === "admin";
-    }
 
     let query = supabaseAdmin
       .from("practice_call_recordings")
       .select("id, rep_id, conversation_id, audio_path, duration_seconds, created_at")
       .order("created_at", { ascending: false })
       .limit(200);
-    if (!isAdmin) query = query.eq("rep_id", repId ?? "00000000-0000-0000-0000-000000000000");
+    if (!isAdmin) query = query.eq("rep_id", repId);
 
     const { data: rows, error } = await query;
     if (error) throw new Error(error.message);

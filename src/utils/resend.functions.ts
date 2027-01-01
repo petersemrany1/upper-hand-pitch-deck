@@ -71,7 +71,7 @@ async function depositPayUrl(leadId: string, clinicId?: string): Promise<string>
       return baseUrl.toString();
     }
   } catch (e) {
-    console.warn("depositPayUrl: token lookup failed", e);
+    console.warn("Deposit payment link lookup failed");
   }
   baseUrl.searchParams.set("lead", leadId);
   if (clinicId) baseUrl.searchParams.set("c", clinicId);
@@ -115,10 +115,7 @@ async function requireClinicSnapshot(
     }
     return { ok: true, clinicName: clinic.clinic_name, clinicPhone: clinic.phone };
   } catch (e) {
-    await logError(`${fnName}.clinic`, e instanceof Error ? e.message : String(e), {
-      leadId,
-      clinicId,
-    });
+    await logError(`${fnName}.clinic`, "Could not save the selected clinic", { leadId, clinicId });
     return {
       ok: false,
       error: "The selected clinic could not be saved, so the payment link was not sent. Please try again.",
@@ -357,11 +354,13 @@ async function ensureSmsThread(
     }
     return threadId;
   } catch (e) {
-    console.error("ensureSmsThread error", e);
+    console.error("Could not initialise the SMS thread");
     return null;
   }
 }
 
+// Error logs contain the operation and its outcome only. Provider response
+// bodies, message content and recipients do not belong in diagnostics.
 async function sendViaResend(
   to: string,
   subject: string,
@@ -407,13 +406,13 @@ async function sendViaResend(
     const result = await response.json();
 
     if (!response.ok) {
-      console.error("Resend error:", JSON.stringify(result));
-      return { success: false, error: result.message || "Failed to send email", rawResponse: result };
+      console.error("Email provider declined the request", response.status);
+      return { success: false, error: result.message || "Failed to send email" };
     }
 
     return { success: true, id: result.id };
   } catch (error) {
-    console.error("Resend request failed:", error);
+    console.error("Email provider request failed");
     return { success: false, error: "Request failed" };
   }
 }
@@ -532,14 +531,7 @@ export const sendContractEmail = createServerFn({ method: "POST" })
 
 
       if (!docusealResponse.ok) {
-        console.error("DocuSeal error:", JSON.stringify(docusealResult));
-        await logError("sendContractEmail", "DocuSeal API returned error", {
-          email: data.to,
-          clinicName: data.clinicName,
-          packageName: data.packageName,
-          rawResponse: docusealResult,
-          stepsToReproduce: `Sending contract to ${data.to} for ${data.packageName} pack`,
-        });
+        await logError("sendContractEmail", "Signature provider declined the request", { status: docusealResponse.status });
         return { success: false, error: "Failed to prepare contract" };
       }
 
@@ -559,14 +551,7 @@ export const sendContractEmail = createServerFn({ method: "POST" })
         if (clientSub?.slug) signingUrl = `https://docuseal.com/s/${clientSub.slug}`;
       }
       if (!signingUrl) {
-        console.error("Could not extract signing URL. Full DocuSeal response:", JSON.stringify(docusealResult));
-        await logError("sendContractEmail", "Could not extract signing URL from DocuSeal response", {
-          email: data.to,
-          clinicName: data.clinicName,
-          packageName: data.packageName,
-          rawResponse: docusealResult,
-          stepsToReproduce: `Sending contract to ${data.to} for ${data.packageName} pack`,
-        });
+        await logError("sendContractEmail", "Signature provider returned no signing link");
         return { success: false, error: "Could not get signing link — please try again." };
       }
 
@@ -611,7 +596,7 @@ export const sendContractEmail = createServerFn({ method: "POST" })
 
       // Send directly via Resend so we can override the "from" address to Bold Patients
       let resendResult: { success: boolean; id?: string; error?: string };
-      let rawResendResponse: unknown = null;
+      let providerStatus: number | undefined;
       try {
         if (!RESEND_CONNECTION_KEY || !LOVABLE_API_KEY) {
           const missing = !RESEND_CONNECTION_KEY ? "RESEND_API_KEY" : "LOVABLE_API_KEY";
@@ -634,26 +619,18 @@ export const sendContractEmail = createServerFn({ method: "POST" })
         });
 
         const r = await response.json();
-        rawResendResponse = r;
+        providerStatus = response.status;
         if (!response.ok) {
-          console.error("Resend error:", JSON.stringify(r));
           resendResult = { success: false, error: r.message || "Failed to send email" };
         } else {
           resendResult = { success: true, id: r.id };
         }
       } catch (err) {
-        console.error("Resend request failed:", err);
         resendResult = { success: false, error: "Request failed" };
       }
 
       if (!resendResult.success) {
-        await logError("sendContractEmail", resendResult.error || "Resend failed", {
-          email: data.to,
-          clinicName: data.clinicName,
-          packageName: data.packageName,
-          rawResponse: rawResendResponse,
-          stepsToReproduce: `Sending contract to ${data.to} for ${data.packageName} pack`,
-        });
+        await logError("sendContractEmail", "Email delivery failed", { status: providerStatus });
       } else {
         // Reps have no ledger access. Only this successful send may append its own
         // verified, standard offer. The existing admin form records admin sends.
@@ -672,9 +649,7 @@ export const sendContractEmail = createServerFn({ method: "POST" })
           } catch { /* A lost history response must never repeat the send. */ }
           if (!stored) {
             try {
-              await logError("sendContractEmail", "Check agreement delivery and Sent Links before retrying.", {
-                staffId: actor.id, providerId: resendResult.id ?? null,
-              });
+              await logError("sendContractEmail", "Check agreement delivery and Sent Links before retrying.", { staffId: actor.id, hasReceipt: !!resendResult.id });
             } catch { /* Preserve the provider result. */ }
           }
         }
@@ -689,21 +664,14 @@ export const sendContractEmail = createServerFn({ method: "POST" })
             status: "sent",
           });
         } catch (logErr) {
-          console.error("Failed to log contract:", logErr);
+          console.error("Failed to log contract");
         }
       }
 
       return resendResult;
 
     } catch (error) {
-      const errMsg = error instanceof Error ? error.message : String(error);
-      console.error("Contract email failed:", error);
-      await logError("sendContractEmail", errMsg, {
-        email: data.to,
-        clinicName: data.clinicName,
-        packageName: data.packageName,
-        stepsToReproduce: `Sending contract to ${data.to} for ${data.packageName} pack`,
-      });
+      await logError("sendContractEmail", "Could not prepare or send the contract");
       return { success: false, error: "Request failed" };
     }
   });
@@ -738,11 +706,7 @@ export const sendContractSMS = createServerFn({ method: "POST" })
 
     if (!accountSid || !authToken) {
       const msg = "TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN must be configured";
-      await logError("sendContractSMS", msg, {
-        phone: data.to,
-        clinicName: data.clinicName,
-        stepsToReproduce: "Server env vars missing for Twilio SMS",
-      });
+      await logError("sendContractSMS", "SMS provider is not configured");
       return { success: false as const, error: msg };
     }
 
@@ -794,12 +758,7 @@ export const sendContractSMS = createServerFn({ method: "POST" })
 
       const docusealResult = await docusealResponse.json();
       if (!docusealResponse.ok) {
-        await logError("sendContractSMS", "DocuSeal API returned error", {
-          phone: data.to,
-          clinicName: data.clinicName,
-          packageName: data.packageName,
-          rawResponse: docusealResult,
-        });
+        await logError("sendContractSMS", "Signature provider declined the request", { status: docusealResponse.status });
         return { success: false as const, error: "Failed to prepare contract" };
       }
 
@@ -812,21 +771,11 @@ export const sendContractSMS = createServerFn({ method: "POST" })
       }
 
       if (!signingUrl) {
-        await logError("sendContractSMS", "Could not extract signing URL from DocuSeal response", {
-          phone: data.to,
-          clinicName: data.clinicName,
-          packageName: data.packageName,
-          rawResponse: docusealResult,
-        });
+        await logError("sendContractSMS", "Signature provider returned no signing link");
         return { success: false as const, error: "Could not get signing link — please try again." };
       }
     } catch (err) {
-      const errMsg = err instanceof Error ? err.message : String(err);
-      await logError("sendContractSMS", errMsg, {
-        phone: data.to,
-        clinicName: data.clinicName,
-        packageName: data.packageName,
-      });
+      await logError("sendContractSMS", "Could not prepare the contract");
       return { success: false as const, error: "Failed to prepare contract" };
     }
 
@@ -851,13 +800,7 @@ export const sendContractSMS = createServerFn({ method: "POST" })
 
       const result = await response.json();
       if (!response.ok) {
-        await logError("sendContractSMS", result.message || "Twilio SMS failed", {
-          phone: data.to,
-          formattedPhone,
-          clinicName: data.clinicName,
-          packageName: data.packageName,
-          rawResponse: result,
-        });
+        await logError("sendContractSMS", "SMS provider declined the request", { status: response.status });
         return { success: false as const, error: result.message || "Failed to send SMS" };
       }
 
@@ -879,17 +822,12 @@ export const sendContractSMS = createServerFn({ method: "POST" })
           status: "sent",
         });
       } catch (logErr) {
-        console.error("Failed to log contract:", logErr);
+        console.error("Failed to log contract");
       }
 
       return { success: true as const, sid: result.sid };
     } catch (err) {
-      const errMsg = err instanceof Error ? err.message : String(err);
-      await logError("sendContractSMS", errMsg, {
-        phone: data.to,
-        clinicName: data.clinicName,
-        packageName: data.packageName,
-      });
+      await logError("sendContractSMS", "Contract SMS request failed");
       return { success: false as const, error: "Request failed" };
     }
   });
@@ -911,12 +849,7 @@ export const sendInvoiceEmail = createServerFn({ method: "POST" })
     // Pitch Deck supports new prospects who do not yet have a saved record.
     data.to = z.string().trim().email().parse(data.to);
     if (!data.stripeLink.trim()) {
-      await logError("sendInvoiceEmail", "Missing payment link", {
-        email: data.to,
-        clinicName: data.clinicName,
-        packageName: data.packageName,
-        stepsToReproduce: `Sending payment link to ${data.to} for ${data.packageName} pack (${data.amount}) without a configured Stripe URL`,
-      });
+      await logError("sendInvoiceEmail", "Missing payment link");
       return { success: false, error: "No Stripe payment link is configured for this package at the current price." };
     }
 
@@ -963,13 +896,7 @@ export const sendInvoiceEmail = createServerFn({ method: "POST" })
     const result = await sendViaResend(data.to, "Your Bold Patients Payment Link", html);
 
     if (!result.success) {
-      await logError("sendInvoiceEmail", result.error || "Resend failed", {
-        email: data.to,
-        clinicName: data.clinicName,
-        packageName: data.packageName,
-        rawResponse: (result as any).rawResponse,
-        stepsToReproduce: `Sending payment link to ${data.to} for ${data.packageName} pack (${data.amount})`,
-      });
+      await logError("sendInvoiceEmail", "Invoice email delivery failed");
     }
 
     if (result.success && history) await history(result.id);
@@ -1340,7 +1267,7 @@ export const sendClinicHandoverEmail = createServerFn({ method: "POST" })
       if (!updated) throw new Error("The booking changed. Reopen it before sending the handover.");
     } catch (snapErr) {
       const message = `Could not save patient intel to the clinic portal: ${snapErr instanceof Error ? snapErr.message : String(snapErr)}`;
-      await logError("sendClinicHandoverEmail", message, { leadId: data.leadId, clinicName: data.clinicName });
+      await logError("sendClinicHandoverEmail", "Could not save appointment details", { leadId: data.leadId });
       return { success: false, error: message };
     }
 
@@ -1353,10 +1280,7 @@ export const sendClinicHandoverEmail = createServerFn({ method: "POST" })
     );
 
     if (!result.success) {
-      await logError("sendClinicHandoverEmail", result.error || "Handover mailer failed", {
-        leadId: data.leadId,
-        clinicName: data.clinicName,
-      });
+      await logError("sendClinicHandoverEmail", "Handover mailer failed", { leadId: data.leadId });
       return result;
     }
 
@@ -1383,11 +1307,7 @@ export const sendClinicHandoverEmail = createServerFn({ method: "POST" })
         .eq("id", data.leadId);
       if (stampUpdateErr) throw stampUpdateErr;
     } catch (stampErr) {
-      await logError(
-        "sendClinicHandoverEmail.stamp",
-        stampErr instanceof Error ? stampErr.message : String(stampErr),
-        { leadId: data.leadId }
-      );
+      await logError("sendClinicHandoverEmail.stamp", "Could not record handover delivery", { leadId: data.leadId });
       return {
         success: false,
         error: `Email sent, but the handover confirmation did not save: ${stampErr instanceof Error ? stampErr.message : String(stampErr)}`,
@@ -1476,10 +1396,7 @@ export const sendDepositSmsToPatient = createServerFn({ method: "POST" })
 
       const result = await response.json();
       if (!response.ok) {
-        await logError("sendDepositSmsToPatient", result.message || "Twilio SMS failed", {
-          leadId: data.leadId,
-          phone: formatted,
-        });
+        await logError("sendDepositSmsToPatient", "SMS provider declined the request", { leadId: data.leadId, status: response.status });
         return { success: false as const, error: result.message || "SMS failed" };
       }
 
@@ -1501,13 +1418,13 @@ export const sendDepositSmsToPatient = createServerFn({ method: "POST" })
           status: result.status ?? "sent",
         });
       } catch (logErr) {
-        console.error("Failed to log deposit SMS:", logErr);
+        console.error("Failed to log deposit SMS");
       }
 
       return { success: true as const, sid: result.sid as string, depositUrl };
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Network error";
-      await logError("sendDepositSmsToPatient", msg, { leadId: data.leadId });
+      await logError("sendDepositSmsToPatient", "SMS request failed", { leadId: data.leadId });
       return { success: false as const, error: msg };
     }
   });
@@ -1567,10 +1484,7 @@ export const sendBookingConfirmationSms = createServerFn({ method: "POST" })
 
       const result = await response.json();
       if (!response.ok) {
-        await logError("sendBookingConfirmationSms", result.message || "Twilio SMS failed", {
-          leadId: data.leadId,
-          phone: formatted,
-        });
+        await logError("sendBookingConfirmationSms", "SMS provider declined the request", { leadId: data.leadId, status: response.status });
         return { success: false as const, error: result.message || "SMS failed" };
       }
 
@@ -1592,13 +1506,13 @@ export const sendBookingConfirmationSms = createServerFn({ method: "POST" })
           status: "sent",
         });
       } catch (logErr) {
-        console.error("Failed to log booking confirmation SMS:", logErr);
+        console.error("Failed to log booking confirmation SMS");
       }
 
       return { success: true as const, sid: result.sid as string };
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Network error";
-      await logError("sendBookingConfirmationSms", msg, { leadId: data.leadId });
+      await logError("sendBookingConfirmationSms", "SMS request failed", { leadId: data.leadId });
       return { success: false as const, error: msg };
     }
   });
@@ -1638,10 +1552,7 @@ export const sendManualSms = createServerFn({ method: "POST" })
 
       const result = await res.json();
       if (!res.ok) {
-        await logError("sendManualSms", result.message || "Twilio SMS failed", {
-          leadId: data.leadId,
-          phone: formatted,
-        });
+        await logError("sendManualSms", "SMS provider declined the request", { leadId: data.leadId, status: res.status });
         return { success: false as const, error: result.message || "SMS failed" };
       }
 
@@ -1664,13 +1575,13 @@ export const sendManualSms = createServerFn({ method: "POST" })
         });
       } catch (logErr) {
         // Logging failure shouldn't block success response
-        console.error("Failed to log SMS:", logErr);
+        console.error("Failed to log SMS");
       }
 
       return { success: true as const, sid: result.sid as string };
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Network error";
-      await logError("sendManualSms", msg, { leadId: data.leadId });
+      await logError("sendManualSms", "SMS request failed", { leadId: data.leadId });
       return { success: false as const, error: msg };
     }
   });
@@ -1877,10 +1788,7 @@ export const sendStandaloneDepositSms = createServerFn({ method: "POST" })
 
       const result = await response.json();
       if (!response.ok) {
-        await logError("sendStandaloneDepositSms", result.message || "Twilio SMS failed", {
-          leadId: data.leadId,
-          phone: formatted,
-        });
+        await logError("sendStandaloneDepositSms", "SMS provider declined the request", { leadId: data.leadId, status: response.status });
         return { success: false as const, error: result.message || "SMS failed" };
       }
 
@@ -1906,7 +1814,7 @@ export const sendStandaloneDepositSms = createServerFn({ method: "POST" })
       return { success: true as const, sid: result.sid as string, depositUrl };
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Network error";
-      await logError("sendStandaloneDepositSms", msg, { leadId: data.leadId });
+      await logError("sendStandaloneDepositSms", "SMS request failed", { leadId: data.leadId });
       return { success: false as const, error: msg };
     }
   });

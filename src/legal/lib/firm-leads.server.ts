@@ -226,6 +226,10 @@ export async function handleFirmLeadRequest(request: Request): Promise<Response>
     if (automatedDelivery) return Response.json({ ok: false, status }, { status: 500 });
   }
 
+  // Both public forms acknowledge receipt without revealing prior applications.
+  // Only the verified booking integration needs the actual processing outcome.
+  if (!automatedDelivery) return Response.json({ ok: true, status: "received" });
+
   return new Response(JSON.stringify({ ok: true, status, booking_follow_up: bookingFollowUp, whatsapp_walkthrough: walkthrough }), {
     status: 200,
     headers: { "content-type": "application/json" },

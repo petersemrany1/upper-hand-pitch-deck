@@ -49,7 +49,7 @@ type Session = {
   forwardedBy: string | null;
 };
 
-type Gone = { kind: "forwarded"; name: string; email: string } | { kind: "declined" };
+type Gone = { kind: "declined" };
 
 const BLUE = "#1d33ff";
 const NAVY = "#0b1033";
@@ -334,11 +334,6 @@ function SignProposalPage() {
             <h1>We couldn't open this proposal</h1>
             <p>{error} If you need help, reply to Peter's email.</p>
           </div>
-        )}
-        {gone?.kind === "forwarded" && (
-          <Message title={`Sent to ${gone.name}`} icon="ok">
-            They'll get an email at <b>{gone.email}</b> with their own link to sign. This link no longer works. Peter has been told.
-          </Message>
         )}
         {gone?.kind === "declined" && (
           <Message title="You've declined to sign">Peter has been told, along with your reason. He'll be in touch.</Message>
@@ -819,7 +814,7 @@ function Signing({ session, pdf, refValue, onSigned, onProgress, onGone, first }
         />
       )}
       {sheet?.kind === "question" && <QuestionSheet refValue={refValue} email={session.signerEmail} onClose={() => setSheet(null)} onSent={() => { setSheet(null); setToast("Sent. Peter will reply by email."); }} />}
-      {sheet?.kind === "forward" && <ForwardSheet refValue={refValue} onClose={() => setSheet(null)} onSent={(to) => onGone({ kind: "forwarded", ...to })} />}
+      {sheet?.kind === "forward" && <ForwardSheet refValue={refValue} onClose={() => setSheet(null)} onSent={() => { setSheet(null); setToast("Request sent to Peter. Your link is still active."); }} />}
       {sheet?.kind === "decline" && <DeclineSheet refValue={refValue} onClose={() => setSheet(null)} onDone={() => onGone({ kind: "declined" })} />}
     </>
   );
@@ -854,7 +849,7 @@ function MoreMenu({ pdf, onPick }: { pdf: string; onPick: (k: "question" | "forw
       {open && (
         <div className="sp-menu" role="menu">
           <button type="button" role="menuitem" onClick={() => pick("question")}><MessageCircle size={16} /><span><b>Ask Peter a question</b>He'll reply by email</span></button>
-          <button type="button" role="menuitem" onClick={() => pick("forward")}><UserPlus size={16} /><span><b>Send to someone else to sign</b>If another person signs for the firm</span></button>
+          <button type="button" role="menuitem" onClick={() => pick("forward")}><UserPlus size={16} /><span><b>Request a different signer</b>Peter will review the change</span></button>
           {pdf && <a role="menuitem" href={pdf} download="BOLD proposal.pdf" onClick={() => setOpen(false)}><Download size={16} /><span><b>Download PDF</b>Save or print a copy</span></a>}
           <hr />
           <button type="button" role="menuitem" className="danger" onClick={() => pick("decline")}><XCircle size={16} /><span><b>Decline to sign</b>Let Peter know it's not right</span></button>
@@ -996,24 +991,24 @@ function QuestionSheet({ refValue, email, onClose, onSent }: { refValue: string;
   );
 }
 
-function ForwardSheet({ refValue, onClose, onSent }: { refValue: string; onClose: () => void; onSent: (to: { name: string; email: string }) => void }) {
+function ForwardSheet({ refValue, onClose, onSent }: { refValue: string; onClose: () => void; onSent: () => void }) {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [note, setNote] = useState("");
   const { busy, error, send } = useSend();
   const ok = name.trim().length >= 2 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
   return (
-    <SheetFrame title="Send to someone else to sign" sub="For when another person signs for the firm. They'll get their own link by email, and this link will stop working." onClose={onClose}>
+    <SheetFrame title="Request a different signer" sub="Peter will check who can sign for your firm. Your link stays active. The person you name won’t receive a proposal from this request." onClose={onClose}>
       <div className="sp-grid">
         <label className="sp-field"><input value={name} placeholder=" " maxLength={120} autoComplete="off" autoFocus onChange={(e) => setName(e.target.value)} /><span>Their full name</span></label>
         <label className="sp-field"><input value={email} placeholder=" " maxLength={180} type="email" inputMode="email" autoComplete="off" onChange={(e) => setEmail(e.target.value)} /><span>Their email</span></label>
-        <label className="sp-field area wide"><textarea value={note} placeholder=" " maxLength={600} rows={3} onChange={(e) => setNote(e.target.value)} /><span>Note for them <em>(optional)</em></span></label>
+        <label className="sp-field area wide"><textarea value={note} placeholder=" " maxLength={600} rows={3} onChange={(e) => setNote(e.target.value)} /><span>Note for Peter <em>(optional)</em></span></label>
       </div>
       {error && <div className="sp-hint-err">{error}</div>}
       <div className="sp-sheet-actions">
         <button type="button" className="sp-ghost" onClick={onClose}>Cancel</button>
-        <button type="button" className="sp-cta blue" disabled={busy || !ok} onClick={async () => { if (await send({ ref: refValue, action: "forward", to: { name: name.trim(), email: email.trim() }, message: note })) onSent({ name: name.trim(), email: email.trim() }); }}>
-          <Send size={15} /> {busy ? "Sending…" : "Send"}
+        <button type="button" className="sp-cta blue" disabled={busy || !ok} onClick={async () => { if (await send({ ref: refValue, action: "request-signer", to: { name: name.trim(), email: email.trim() }, message: note })) onSent(); }}>
+          <Send size={15} /> {busy ? "Sending…" : "Send request"}
         </button>
       </div>
     </SheetFrame>
