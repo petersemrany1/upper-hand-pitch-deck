@@ -449,6 +449,13 @@
       "when": 1798430905096,
       "tag": "0063_attendance_manager",
       "breakpoints": true
+    },
+    {
+      "idx": 64,
+      "version": "7",
+      "when": 1798771333666,
+      "tag": "0064_legal_yes_after_reschedule",
+      "breakpoints": true
     }
   ]
 }

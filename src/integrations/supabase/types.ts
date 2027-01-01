@@ -12921,6 +12921,8 @@ export type Database = {
         }
         Returns: undefined
       }
+      legal_reply_is_yes: { Args: { p_body: string }; Returns: boolean }
+      legal_reply_keeps_yes: { Args: { p_body: string }; Returns: boolean }
       legal_request_support_confirmation: {
         Args: {
           p_appointment: string
