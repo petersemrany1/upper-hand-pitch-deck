@@ -404,3 +404,64 @@ export async function watchStats(b: Business, days: number, through?: string) {
   });
   return { today, values };
 }
+
+// Read-only check. The account total includes campaigns that no longer deliver.
+// Never add an Insights result to the stored import for the same period.
+export async function hairCitySpend(since: string, until: string) {
+  const { id, token } = await connect("hair");
+  const time_range = JSON.stringify({ since, until });
+  const amount = z.object({ spend: z.string().regex(/^\d+(\.\d{1,2})?$/) });
+  const campaignRows = (withStatuses: boolean) =>
+    pages(
+      id + "/insights",
+      {
+        level: "campaign",
+        fields: "campaign_id,campaign_name,spend",
+        time_range,
+        ...(withStatuses
+          ? {
+              filtering: JSON.stringify([
+                {
+                  field: "campaign.effective_status",
+                  operator: "IN",
+                  value: [
+                    "ACTIVE",
+                    "PAUSED",
+                    "DELETED",
+                    "ARCHIVED",
+                    "IN_PROCESS",
+                    "WITH_ISSUES",
+                  ],
+                },
+              ]),
+            }
+          : {}),
+      },
+      token,
+      amount.extend({
+        campaign_id: z.string().min(1),
+        campaign_name: z.string(),
+      }),
+    );
+  const [account, campaigns] = await Promise.all([
+    pages(
+      id + "/insights",
+      { level: "account", fields: "spend", time_range },
+      token,
+      amount,
+    ),
+    campaignRows(true).catch(() => campaignRows(false)),
+  ]);
+  if (
+    account.length > 1 ||
+    new Set(campaigns.map((r) => r.campaign_id)).size !== campaigns.length
+  )
+    throw Error("Ambiguous account spend");
+  const total = cents(Number(account[0]?.spend ?? 0));
+  if (campaigns.reduce((n, c) => n + cents(Number(c.spend)), 0) !== total)
+    throw Error("Campaign spend differs from the account");
+  return campaigns.map((c) => ({
+    campaign: c.campaign_name,
+    cents: cents(Number(c.spend)),
+  }));
+}

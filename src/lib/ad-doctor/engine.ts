@@ -66,6 +66,8 @@ export type Placement = {
   live?: boolean;
 };
 export type Delivery = {
+  market?: string;
+  imported?: boolean;
   day: string;
   key: string;
   spend: number;

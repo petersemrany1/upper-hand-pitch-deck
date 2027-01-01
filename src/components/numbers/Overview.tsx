@@ -211,6 +211,11 @@ export function Overview({
       </div>
       <div className="num-heading">
         <h2>City comparison</h2>
+        {privateReview && (
+          <button onClick={() => move({ view: "cities" })}>
+            View labour &amp; cost per show <ArrowUpRight size={14} />
+          </button>
+        )}
         {city ? (
           <button onClick={() => move({ market: undefined })}>
             Show all cities

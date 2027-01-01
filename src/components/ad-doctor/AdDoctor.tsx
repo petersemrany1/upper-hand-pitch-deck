@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import CityCosts from "@/components/numbers/CityCosts";
 import { Overview } from "@/components/numbers/Overview";
 import { withinDates, missingDays } from "@/lib/ad-doctor/overview";
 import { addDays, periodDates } from "@/legal/lib/reporting-period";
@@ -8,6 +9,7 @@ import { explanations } from "@/lib/ad-doctor/attribution";
 import { useEffect, useState, useMemo, useRef } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import {
+  MapPin,
   ArrowLeft,
   PlayCircle,
   ChevronRight,
@@ -178,12 +180,14 @@ function Area({
         (!state.view || state.view === "overview" || state.view === "missed")
       ? "ads"
       : (state.view ?? "overview");
+  const cityTab = tab === "cities";
   const full = tab === "review" || tab === "history";
   const artwork = tab === "ads" || tab === "hooks" || tab === "review";
   const [refresh, setRefresh] = useState(0);
   const [query, setQuery] = useState(""),
     [filters, setFilters] = useState(false);
   const core = useQuery({
+    enabled: !cityTab,
     queryKey: ["numbers", owner, b, "overview"],
     queryFn: () => reliableRead(() => quick({ data: { business: b } }), 20000),
     staleTime: 60000,
@@ -207,7 +211,7 @@ function Area({
   });
   const reload = () => {
     setRefresh((x) => x + 1);
-    void core.refetch();
+    if (!cityTab) void core.refetch();
     if (artwork) void media.refetch();
   };
   const loading = core.isFetching || (full && detail.isFetching);
@@ -230,11 +234,17 @@ function Area({
     });
     return { ...core.data, ads };
   }, [core.data, artwork, media.data, detail.data, full]);
-  const today = base?.today ?? sydneyTodayISO();
+  const today = (cityTab ? null : base?.today) ?? sydneyTodayISO();
   const [custom, setCustom] = useState(false);
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");
-  const dates = periodDates("custom", state.from, state.to);
+  const month = today.slice(0, 7) + "-01",
+    previousEnd = addDays(month, -1);
+  const defaultMonth =
+    cityTab && state.range == null && !state.from && !state.to;
+  const dates = defaultMonth
+    ? { start: previousEnd.slice(0, 7) + "-01", end: previousEnd }
+    : periodDates("custom", state.from, state.to);
   const valid =
     dates?.start &&
     dates.end &&
@@ -270,13 +280,11 @@ function Area({
     move({ range, from: undefined, to: undefined, group: undefined }, true);
   const setDates = (from: string, to: string) =>
     move({ from, to, range: undefined, group: undefined }, true);
-  const month = today.slice(0, 7) + "-01",
-    previousEnd = addDays(month, -1);
   const pickPeriod = (selection: string) => {
     setCustom(false);
     if (selection === "custom") {
-      setStart(state.from || month);
-      setEnd(state.to || today);
+      setStart(dates?.start || month);
+      setEnd(dates?.end || today);
       setCustom(true);
     } else if (selection === "month") setDates(month, today);
     else if (selection === "last")
@@ -328,6 +336,8 @@ function Area({
     ["ads", "Ads", Layers],
     ["hooks", "Hook & Hold", PlayCircle],
   ];
+  if (!partner && canReview(owner, "admin"))
+    options.unshift(["cities", "Cities & costs", MapPin]);
   if (!partner) options.unshift(["overview", "Overview", ChartColumn]);
   if (!partner && canReview(owner, "admin"))
     options.push(["missed", "No-shows", PhoneMissed]);
@@ -353,9 +363,9 @@ function Area({
                   custom
                     ? "custom"
                     : valid
-                      ? state.from === month && through === today
+                      ? dates.start === month && through === today
                         ? "month"
-                        : state.from === previousEnd.slice(0, 7) + "-01" &&
+                        : dates.start === previousEnd.slice(0, 7) + "-01" &&
                             through === previousEnd
                           ? "last"
                           : "custom"
@@ -549,22 +559,40 @@ function Area({
               {label}
             </button>
           ))}
-          <div className="lb-more">
-            <button
-              className="dd-filter"
-              title="Filters"
-              aria-label="Filters"
-              aria-expanded={filters}
-              onClick={() => setFilters(!filters)}
-            >
-              <SlidersHorizontal size={15} />
-              <span>Filters</span>
-              {filterCount ? " · " + filterCount : ""}
-            </button>
-          </div>
+          {!cityTab && (
+            <div className="lb-more">
+              <button
+                className="dd-filter"
+                title="Filters"
+                aria-label="Filters"
+                aria-expanded={filters}
+                onClick={() => setFilters(!filters)}
+              >
+                <SlidersHorizontal size={15} />
+                <span>Filters</span>
+                {filterCount ? " · " + filterCount : ""}
+              </button>
+            </div>
+          )}
         </nav>
       )}
-      {feed && report && (
+      {cityTab && !partner && canReview(owner, "admin") && (
+        <CityCosts
+          business={b}
+          owner={owner}
+          from={days ? addDays(through, 1 - days) : undefined}
+          to={through}
+          city={city}
+          basis={state.basis ?? "work"}
+          move={move}
+          refresh={refresh}
+          editDates={() => pickPeriod("custom")}
+        />
+      )}
+      {cityTab && !canReview(owner, "admin") && (
+        <p>City costs are private to the owner.</p>
+      )}
+      {!cityTab && feed && report && (
         <div className="num-date">
           <span>
             {report.from ? day(report.from) : "All history"} – {day(through)} ·
@@ -593,7 +621,7 @@ function Area({
           {through === today && <span>Today is partial</span>}
         </div>
       )}
-      {!!gaps && tab !== "missed" && (
+      {!!gaps && !cityTab && tab !== "missed" && (
         <details className="num-about">
           <summary>
             Recorded spend only · {gaps} {gaps === 1 ? "day" : "days"} without{" "}
@@ -617,7 +645,7 @@ function Area({
         </div>
       )}
       {journal.error && <p role="alert">{journal.error}</p>}
-      {error && (
+      {!cityTab && error && (
         <div role="alert" className="dd-warn">
           <AlertTriangle size={17} />{" "}
           <strong>
@@ -631,7 +659,7 @@ function Area({
           <button onClick={reload}>Try again</button>
         </div>
       )}
-      {loading && !feed && (
+      {!cityTab && loading && !feed && (
         <div className="dd-skeleton" role="status">
           <LoaderCircle size={20} className="dd-spin" />{" "}
           {full
@@ -639,7 +667,7 @@ function Area({
             : "Loading bookings and spend…"}
         </div>
       )}
-      {feed && report && !!warning && tab !== "missed" && (
+      {feed && report && !!warning && !cityTab && tab !== "missed" && (
         <Coverage feed={feed} report={report} />
       )}
       {feed && report && tab === "overview" && !partner && (

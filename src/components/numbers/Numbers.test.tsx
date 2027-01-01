@@ -2,6 +2,7 @@ import { afterAll, expect, mock, test } from "bun:test";
 import { Window } from "happy-dom";
 import { act, useState } from "react";
 import { OWNER } from "@/lib/sales-director/evidence";
+import type { Feed } from "@/lib/ad-doctor/engine";
 import type { View } from "@/lib/ad-doctor/workspace";
 import { emptyEvent } from "@/lib/ad-doctor/evidence";
 const browser = new Window({ url: "http://localhost" });
@@ -85,6 +86,31 @@ mock.module("@/lib/ad-doctor/doctor.functions", () => ({
   getAdPreview: unused,
   getCovers: unused,
 }));
+mock.module("@/lib/city-costs.functions", () => ({
+  getCityCosts: async ({
+    data,
+  }: {
+    data: {
+      business: string;
+      to: string;
+      from: string;
+      basis: "work" | "leads";
+    };
+  }) => {
+    const { cityReport } = await import("@/lib/city-costs");
+    return cityReport({
+      feed: (await report({ data })) as Feed,
+      days: [],
+      periods: [],
+      unassigned: [],
+      ads: { source: "Meta", rows: [{ city: "Townsville", cents: 7099 }] },
+      from: data.from || today,
+      to: data.to,
+      basis: data.basis,
+    });
+  },
+  recordReportPay: unused,
+}));
 const { createRoot } = await import("react-dom/client");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
@@ -153,11 +179,34 @@ test("Numbers shares cached data across tabs, loads expensive reads only on dema
       );
     });
     expect(host.textContent).toContain("1 Dec 2026");
+    await click("Cities & costs");
+    for (
+      let attempt = 0;
+      attempt < 100 && !host.querySelector(".cc-table");
+      attempt++
+    )
+      await settle();
+    expect(host.textContent).toContain("Compare cities");
+    expect(host.textContent).toContain("$70.99");
+    expect(host.textContent).toContain("No confirmed shows");
+    await click("Townsville");
+    expect(host.textContent).toContain("Labour · Townsville");
+    await click("All cities");
+    await click("Leads received");
+    expect(host.textContent).toContain("Includes later work");
+    expect(
+      host.querySelector<HTMLSelectElement>('select[aria-label="Select city"]')
+        ?.value,
+    ).toBe("");
+    expect(host.textContent).toContain("1 Dec 2026 – 20 Dec 2026");
     await render("other", "hair");
+    expect(host.querySelector("nav")?.textContent).not.toContain(
+      "Cities & costs",
+    );
     expect(host.querySelector("nav")?.textContent).not.toContain("No-shows");
     await click("Ads");
     expect(host.textContent).toContain("Sample ad");
-    expect(loads).toBe(2);
+    expect(loads).toBe(4);
   } finally {
     await act(async () => root.unmount());
     client.clear();

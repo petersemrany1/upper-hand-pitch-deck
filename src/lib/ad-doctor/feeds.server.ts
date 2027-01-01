@@ -192,6 +192,8 @@ export function delivery(f: Feed, rows: Spend[]) {
     } | null;
     f.delivery.push({
       day: s.date,
+      market: city,
+      imported: s.source !== "manual",
       key,
       spend: cents(s.spend_aud),
       impressions: s.impressions,

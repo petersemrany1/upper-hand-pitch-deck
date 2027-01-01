@@ -11,6 +11,7 @@ import {
 
 export type Section =
   | "overview"
+  | "cities"
   | "hooks"
   | "ads"
   | "missed"
@@ -38,7 +39,8 @@ export type View = {
   market?: string;
   goal?: Goal;
   group?: Slice;
-  origin?: "overview" | "ads" | "hooks" | "missed" | "history";
+  basis?: "work" | "leads";
+  origin?: "cities" | "overview" | "ads" | "hooks" | "missed" | "history";
 };
 function member<T extends string | number>(
   values: readonly T[],
@@ -49,12 +51,24 @@ function member<T extends string | number>(
 export function readView(s: Record<string, unknown>): View {
   const account = member(["hair", "legal", "partners"] as const, s.account);
   const view = member(
-    ["overview", "ads", "hooks", "missed", "history", "review"] as const,
+    [
+      "overview",
+      "cities",
+      "ads",
+      "hooks",
+      "missed",
+      "history",
+      "review",
+    ] as const,
     s.view,
   );
   return {
     account,
-    view: account === "partners" && view === "missed" ? "overview" : view,
+    basis: member(["work", "leads"] as const, s.basis),
+    view:
+      account === "partners" && (view === "missed" || view === "cities")
+        ? "overview"
+        : view,
     ad:
       typeof s.ad === "string" && s.ad.startsWith("ad-") && s.ad.length <= 530
         ? s.ad
@@ -84,7 +98,7 @@ export function readView(s: Record<string, unknown>): View {
       s.group,
     ),
     origin: member(
-      ["overview", "ads", "hooks", "missed", "history"] as const,
+      ["overview", "cities", "ads", "hooks", "missed", "history"] as const,
       s.origin,
     ),
   };
