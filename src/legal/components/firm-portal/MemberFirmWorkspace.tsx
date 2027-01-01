@@ -1,3 +1,4 @@
+import { getVisitDepositFn } from "@/legal/lib/firm-portal.functions";
 import { NotificationOptions } from "./NotificationOptions";
 import { useEffect, useRef, useState } from "react";
 import { supabase as portal } from "@/integrations/supabase/client";
@@ -78,6 +79,13 @@ export function MemberFirmWorkspace({firmId,userId}:{firmId:string;userId:string
         if(op==="signOut"){await signOut();return true;}
         if(op==="privacy"){window.open("/privacy","_blank","noopener,noreferrer");return true;}
         if(op==="help"){window.location.assign("mailto:peter@gobold.com.au?subject=Family%20Law%20Portal%20support");return true;}
+        if(op==="depositStatus"){
+          const data = JSON.parse(payload) as {firmId:string;appointmentId:string};
+          if(data.firmId !== firmId || d.firms[0]?.id !== firmId) throw Error("Check firm access.");
+          const receipt = await getVisitDepositFn({data});
+          if(!current()) throw Error("Workspace closed.");
+          return JSON.stringify(receipt);
+        }
         if(op!=="desk")throw Error("Unavailable action.");
         const q=JSON.parse(payload) as Command;
         if(!memberCommands.has(q.op)||q.firm!==firmId)throw Error("Check firm access.");

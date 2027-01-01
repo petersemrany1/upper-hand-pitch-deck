@@ -1,3 +1,4 @@
+import { DepositStatus } from "./DepositStatus";
 import { comparePackDates, packDateLabel } from "./creditPackDates";
 // Owner workspace rendered with the partner app screens. Data enters through the signed-in portal.
 // Suburb suggestions use the ABS State Suburbs and Postal Areas (2011), via
@@ -11743,6 +11744,10 @@ function ChaseSection({
         </div>}
     </div>;
 }
+// The parent checks the currently open workspace and authenticates the read.
+async function readVisitDeposit({ data }) {
+  return JSON.parse(await bridge("depositStatus", JSON.stringify(data)));
+}
 function AppointmentDetailModal({
   connectedPilot,
   appt,
@@ -12166,6 +12171,7 @@ Reason (required — will be logged):`,
   >
           {deleting ? "Deleting…" : "Delete test appointment"}
         </Button>}
+      {!testDeposit && !isPilotFirm(appt.firm_id) && appt.status === "booked" && <DepositStatus visit={appt} load={readVisitDeposit} />}
       {testDeposit && (appt.outcome === "show" || appt.outcome === "signed") && <p className="pp-view-note">Test refund complete · $75 deposit. No money moved.</p>}
       {!readOnly && !appt.outcome && appt.status === "booked" && !appt.disqualified_at && !review && !cancelling && (isUpcoming || outcomeDue(appt)) && <Button
     variant={isUpcoming ? "default" : "outline"}

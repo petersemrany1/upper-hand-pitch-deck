@@ -51,6 +51,15 @@ export const whoAmIFn = createServerFn({ method: "POST" })
     };
   });
 
+export const getVisitDepositFn = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(z.object({ appointmentId: z.guid(), firmId: z.guid() }))
+  .handler(async ({ data, context }) => {
+    const caller = await resolveCaller(context as unknown as Ctx);
+    const { getVisitDeposit } = await import("./firm-portal.server");
+    return getVisitDeposit(data.appointmentId, data.firmId, caller);
+  });
+
 export const processConsultOutcomeFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((data: { appointmentId: string; summary?: string; signed?: boolean }) => data)
