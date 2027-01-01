@@ -110,6 +110,7 @@ export async function sendPush(
   key: SigningKey,
   message: object,
   topic: string,
+  ttl = 30,
 ) {
   const endpoint = pushEndpoint(device.endpoint);
   const header = Buffer.from(
@@ -136,7 +137,7 @@ export async function sendPush(
         "vapid t=" + unsigned + "." + signature + ", k=" + publicKey(key),
       "Content-Encoding": "aes128gcm",
       "Content-Type": "application/octet-stream",
-      TTL: "30",
+      TTL: String(ttl),
       Urgency: "high",
       Topic: topic,
     },

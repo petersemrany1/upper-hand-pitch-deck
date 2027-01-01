@@ -8,6 +8,7 @@ import type { Biz } from "@/lib/attendance/model";
 import { BizChip, last9, phoneWords, whenWords } from "./bits";
 import { callTime } from "@/lib/attendance/flow";
 import { readiness } from "@/lib/attendance/readiness";
+import { ReplyBell, type ReplyTarget } from "./ReplyBell";
 import { Calendar } from "./Calendar";
 import { onCall, Person, type Device } from "./Person";
 
@@ -41,11 +42,16 @@ function mark(r: DeskRow): { text: string; tone: string } {
 
 type Props = { desk: Desk; loadedAt: number; hidden: boolean; calendar?: boolean; onBusiness?(business: Biz): void; onShow(): void };
 export function CallsTab(props: Props) {
-  return <Work {...props} device={useTwilioDevice(true)} />;
+  const [reply, setReply] = useState<ReplyTarget | null>(null);
+  const device = useTwilioDevice(true);
+  return <>
+    <ReplyBell desk={props.desk} onOpen={setReply} />
+    <Work {...props} device={device} reply={reply} onHandled={setReply} />
+  </>;
 }
 
 /** The list on the left, the person on the right. */
-export function Work({ desk, loadedAt, hidden, calendar, onBusiness, onShow, device }: Props & { device: Device }) {
+export function Work({ desk, loadedAt, hidden, calendar, onBusiness, onShow, device, reply, onHandled }: Props & { device: Device; reply?: ReplyTarget | null; onHandled?(value: null): void }) {
   const queries = useQueryClient();
   const [picked, setPicked] = useState<string | null>(null);
   const [onPhone, setOnPhone] = useState(false); // small screens show the list or the person, not both
@@ -79,6 +85,40 @@ export function Work({ desk, loadedAt, hidden, calendar, onBusiness, onShow, dev
     if (onCall(device) && key !== row?.key) { toast.info("Finish the call you're on first."); return; }
     setPicked(key); setOnPhone(true); onShow();
   };
+  useEffect(() => {
+    if (!reply) return;
+    onHandled?.(null);
+    if (onCall(device) && row?.key !== reply.key) {
+      toast.info("Finish this call first. The message is waiting in Replies.");
+      return;
+    }
+    const target = desk.rows.find(r => r.key === reply.key);
+    if (!target) return;
+    setPicked(target.key);
+    setOnPhone(true);
+    onShow();
+    void queries.invalidateQueries({ queryKey: ["attendance", "client", target.business, target.appointmentId] });
+    // A stale chat may still be mounted. Wait for the requested message.
+    let tries = 0;
+    const move = () => {
+      const chat = document.querySelector<HTMLElement>(".at-main .at-chat");
+      if (chat?.dataset.booking === target.business + ":" + target.appointmentId) {
+        const message = Array.from(chat.querySelectorAll<HTMLElement>("[data-at-message]")).find(el => el.dataset.atMessage === reply.message);
+        if (message || tries === 0) {
+          (message ?? chat).scrollIntoView({ block: "center" });
+          if (message) return true;
+        }
+      }
+      return false;
+    };
+    const timer = setInterval(() => { if (move() || ++tries >= 30) clearInterval(timer); }, 150);
+    // Keep the short scroll retry alive across the state transition, never across bookings.
+    scrollTimer.current = timer;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reply]);
+  const scrollTimer = useRef<ReturnType<typeof setInterval> | undefined>(undefined);
+  useEffect(() => () => clearInterval(scrollTimer.current), []);
+
   const next = () => {
     const at = queue.findIndex((r) => r.key === row?.key), rest = queue.filter((r) => r.key !== row?.key);
     if (row) setFinished((d) => ({ ...d, [row.key]: Date.now() }));

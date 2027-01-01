@@ -78,3 +78,16 @@ export const getRecording = createServerFn({ method: "POST" }).middleware([requi
   await enter(context);
   return (await import("./actions.server")).loadRecording(data.business, data.id, data.source, data.callId);
 });
+
+export const readAttendanceReplies = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(z.object({ ids: z.array(z.guid()).min(1).max(150) }))
+  .handler(async ({ context, data }) => {
+    const { actor } = await enter(context);
+    const { db } = await import("./desk.server");
+    const { error } = await db().from("attendance_reply_alerts")
+      .update({ read_at: new Date().toISOString() }).eq("user_id", actor.userId)
+      .in("id", data.ids).is("read_at", null);
+    if (error) throw new Error("Could not mark the reply as read.");
+    return true;
+  });

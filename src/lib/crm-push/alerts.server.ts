@@ -10,7 +10,13 @@ import {
 } from "./web-push.server";
 
 const db = supabaseAdmin as SupabaseClient;
-const devices = () => db.from("crm_call_push_devices");
+type Kind = "crm" | "attendance";
+const devices = (kind: Kind = "crm") =>
+  db.from(
+    kind === "attendance"
+      ? "attendance_reply_devices"
+      : "crm_call_push_devices",
+  );
 
 export async function requireCallAlertStaff(userId: string) {
   const { data, error } = await db.rpc("crm_call_push_is_staff", {
@@ -47,10 +53,11 @@ export async function phoneAlertSettings(
   userId: string,
   sessionId: string,
   endpoint?: string,
+  kind: Kind = "crm",
 ) {
   let enabled = false;
   if (endpoint) {
-    const { data, error } = await devices()
+    const { data, error } = await devices(kind)
       .select("endpoint")
       .eq("endpoint", endpoint)
       .eq("user_id", userId)
@@ -67,16 +74,24 @@ export async function changePhoneAlerts(
   sessionId: string,
   device: Device,
   enabled: boolean,
+  kind: Kind = "crm",
 ) {
   pushEndpoint(device.endpoint);
   if (enabled) {
-    const result = await devices().upsert(
-      { ...device, user_id: userId, session_id: sessionId },
+    const result = await devices(kind).upsert(
+      {
+        ...device,
+        user_id: userId,
+        session_id: sessionId,
+        ...(kind === "attendance"
+          ? { enabled_at: new Date().toISOString() }
+          : { reply_enabled: true }),
+      },
       { onConflict: "endpoint" },
     );
     if (result.error) throw new Error("Could not enable this device.");
   } else {
-    const result = await devices()
+    const result = await devices(kind)
       .delete()
       .eq("endpoint", device.endpoint)
       .eq("user_id", userId);
@@ -87,8 +102,9 @@ export async function testPhoneAlert(
   userId: string,
   sessionId: string,
   endpoint: string,
+  kind: Kind = "crm",
 ) {
-  const { data, error } = await devices()
+  const { data, error } = await devices(kind)
     .select("endpoint,p256dh,auth_key")
     .eq("user_id", userId)
     .eq("session_id", sessionId)
@@ -99,10 +115,10 @@ export async function testPhoneAlert(
     data,
     await signingKey(),
     { test: true },
-    "crm-call-test",
+    kind === "attendance" ? "attendance-test" : "crm-call-test",
   );
   if (status === 404 || status === 410) {
-    await devices()
+    await devices(kind)
       .delete()
       .eq("endpoint", endpoint)
       .eq("user_id", userId)
@@ -115,43 +131,107 @@ export async function testPhoneAlert(
     );
 }
 
+type Destination = Device & { owner_id: string; session_id: string };
 export async function deliverCallAlert(token: string) {
-  // One opaque, short-lived capability per recipient and call. Concurrent callbacks send once.
+  // Claim only once, and never log a subscription, token or message.
   const { data: job, error } = await db
     .from("crm_call_push_jobs")
     .update({ claimed_at: new Date().toISOString() })
     .eq("token", token)
     .is("claimed_at", null)
-    .gt("created_at", new Date(Date.now() - 45_000).toISOString())
-    .select("user_id,business,call_sid")
+    .gt("created_at", new Date(Date.now() - 300_000).toISOString())
+    .select("user_id,business,call_sid,alert_kind,conversation_id,created_at")
     .maybeSingle();
   if (error) throw new Error("Unable to claim alert.");
   if (!job) return;
-  const { data: targets, error: readError } = await db.rpc(
-    "crm_call_push_active_devices",
-    { p_owner: job.user_id },
+  const record = async (result: string) => {
+    await db
+      .from("crm_call_push_jobs")
+      .update({ push_result: result })
+      .eq("token", token);
+  };
+  const kind = job.alert_kind;
+  if (kind === "call" && Date.now() - Date.parse(job.created_at) > 45_000)
+    return record("expired call");
+  const { data: targets, error: failed } = await db.rpc(
+    "crm_alert_destinations",
+    {
+      p_kind: kind,
+      p_business: job.business,
+      p_owner: job.user_id,
+    },
   );
-  if (readError) throw new Error("Unable to load alert devices.");
-  if (!targets?.length) return;
+  if (failed || !targets?.length)
+    return record(failed ? "destination error" : "no active device");
   const key = await signingKey();
-  await Promise.all(
-    (targets as Device[]).map(async (device) => {
+  const payload =
+    kind === "test"
+      ? { test: true }
+      : {
+          business: job.business,
+          tag: job.call_sid,
+          ...(kind === "reply" ? { reply: job.conversation_id } : {}),
+        };
+  const outcomes = await Promise.all(
+    (targets as Destination[]).map(async (d) => {
       try {
         const status = await sendPush(
-          device,
+          d,
           key,
-          { business: job.business, tag: job.call_sid },
+          payload,
           job.call_sid.slice(2),
+          kind === "reply" ? 600 : 30,
         );
         if (status === 404 || status === 410)
           await devices()
             .delete()
-            .eq("endpoint", device.endpoint)
-            .eq("user_id", job.user_id);
-        else if (status < 200 || status >= 300)
-          console.warn("CRM call push declined", status);
+            .eq("endpoint", d.endpoint)
+            .eq("user_id", job.user_id)
+            .eq("session_id", d.session_id);
+        return String(status);
+      } catch (e) {
+        return e instanceof Error && e.name === "TimeoutError"
+          ? "timeout"
+          : "delivery error";
+      }
+    }),
+  );
+  await record(outcomes.join(","));
+}
+
+type ReplyDevice = Device & {
+  alert_id: string;
+  owner_id: string;
+  session_id: string;
+};
+
+export async function deliverAttendanceReply(token: string) {
+  const { data, error } = await db.rpc("claim_attendance_reply_push", {
+    p_token: token,
+  });
+  if (error) throw new Error("Could not check reply alert.");
+  if (!data?.length) return;
+  const key = await signingKey();
+  await Promise.all(
+    (data as ReplyDevice[]).map(async (d) => {
+      try {
+        const status = await sendPush(
+          d,
+          key,
+          { reply: d.alert_id },
+          d.alert_id.replaceAll("-", ""),
+          600,
+        );
+        if (status === 404 || status === 410) {
+          await devices("attendance")
+            .delete()
+            .eq("endpoint", d.endpoint)
+            .eq("user_id", d.owner_id)
+            .eq("session_id", d.session_id);
+        } else if (status < 200 || status >= 300)
+          console.warn("Reply push declined", status);
       } catch {
-        console.warn("CRM call push could not reach notification service");
+        console.warn("Reply push delivery failed");
       }
     }),
   );

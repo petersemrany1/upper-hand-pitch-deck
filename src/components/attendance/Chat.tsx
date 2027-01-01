@@ -33,7 +33,7 @@ export function Chat({ row, today, client: c, error, busy, canText, quick, onRet
   useLayoutEffect(() => { const el = box.current; if (el) { el.style.height = "auto"; el.style.height = `${Math.min(el.scrollHeight + 2, 150)}px`; } }, [body]);
   const send = () => { atEnd.current = true; onText(body.trim(), () => setBody("")); };
   return (
-    <section className="at-chat" aria-label={`Texts and calls with ${row.name}`}>
+    <section className="at-chat" data-booking={row.business + ":" + row.appointmentId} aria-label={`Texts and calls with ${row.name}`}>
       <header><b>{row.name}</b><span>{phoneWords(row.phone)}</span><BizChip business={row.business} /></header>
       <div className="at-feed" ref={scroller} tabIndex={0} onScroll={(e) => { const el = e.currentTarget; atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60; }}>
         {error && !c ? <p className="at-feed-note" role="alert">{errorText(error)} <button type="button" className="at-link" onClick={onRetry}>Try again</button></p>
@@ -57,7 +57,7 @@ export function Chat({ row, today, client: c, error, busy, canText, quick, onRet
 function Entry({ item: i, client: c }: { item: Item; client: Client }) {
   if (i.type === "note") return <p className="at-event">{i.title}{i.body ? ` · ${i.body}` : ""} · {clock(i.at)}</p>;
   if (i.type === "text") return (
-    <div className={`at-msg ${i.out ? "out" : ""}`}>
+    <div data-at-message={i.out ? undefined : i.id} className={`at-msg ${i.out ? "out" : ""}`}>
       <p>{i.body}</p>
       <small>{clock(i.at)}{/not delivered/.test(i.title) && <b> · Not delivered</b>}</small>
     </div>

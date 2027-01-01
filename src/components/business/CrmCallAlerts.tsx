@@ -1,6 +1,9 @@
 import { useEffect, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
-import { manageCrmCallAlerts } from "@/lib/crm-push/alerts.functions";
+import {
+  manageCrmCallAlerts,
+  manageReplyAlerts,
+} from "@/lib/crm-push/alerts.functions";
 
 function iosNeedsInstall() {
   const ios =
@@ -34,7 +37,15 @@ function decodePublicKey(value: string) {
 }
 
 export function CrmCallAlerts() {
-  const manage = useServerFn(manageCrmCallAlerts);
+  return <DeviceAlerts />;
+}
+
+export function DeviceAlerts({ attendance = false }: { attendance?: boolean }) {
+  const manage = useServerFn(
+    attendance ? manageReplyAlerts : manageCrmCallAlerts,
+  );
+  const app = attendance ? "Attendance Manager" : "CRM";
+  const alerts = attendance ? "reply alerts" : "CRM alerts";
   const [settings, setSettings] = useState<{
     enabled: boolean;
     key: string;
@@ -58,18 +69,22 @@ export function CrmCallAlerts() {
     (async () => {
       setMessage("");
       setBlocked(Notification.permission === "denied");
-      const reg = await navigator.serviceWorker.register("/crm-call-sw.js", {
-        scope: "/crm",
-      });
+      const reg = await navigator.serviceWorker.register(
+        attendance ? "/attendance-sw.js" : "/crm-call-sw.js",
+        {
+          scope: attendance ? "/attendance-manager" : "/crm",
+        },
+      );
       // Settings is outside the CRM worker's scope, so wait on its registration.
       const worker = reg.installing ?? reg.waiting;
       if (!reg.active && worker) {
         await new Promise<void>((resolve, reject) => {
           const check = () => {
-            if (worker.state !== "activated" && worker.state !== "redundant") return;
+            if (worker.state !== "activated" && worker.state !== "redundant")
+              return;
             worker.removeEventListener("statechange", check);
             if (worker.state === "activated") resolve();
-            else reject(new Error("Call alerts could not start."));
+            else reject(new Error("Alerts could not start."));
           };
           worker.addEventListener("statechange", check);
           check();
@@ -86,13 +101,13 @@ export function CrmCallAlerts() {
     })().catch(() => {
       if (active)
         setMessage(
-          "Could not load call alerts. Check your connection and try again.",
+          "Could not load alerts. Check your connection and try again.",
         );
     });
     return () => {
       active = false;
     };
-  }, [manage, supported, install, attempt]);
+  }, [manage, supported, install, attempt, attendance]);
 
   async function change(enabled: boolean) {
     if (!registration || !settings || busy) return;
@@ -130,7 +145,7 @@ export function CrmCallAlerts() {
       }
       setSettings({ ...settings, enabled });
     } catch {
-      setMessage("Could not change call alerts. Please try again.");
+      setMessage("Could not change alerts. Please try again.");
     } finally {
       setBusy(false);
     }
@@ -147,7 +162,7 @@ export function CrmCallAlerts() {
         throw new Error();
       }
       await manage({ data: { action: "test", endpoint: sub.endpoint } });
-      setMessage("Test sent. Check your phone notifications.");
+      setMessage("Test accepted. Check this device for the notification.");
     } catch {
       setMessage(
         "Could not deliver the test. Turn alerts off and on, then try again.",
@@ -159,31 +174,43 @@ export function CrmCallAlerts() {
 
   return (
     <section
-      aria-label="CRM call alerts"
-      className="mx-4 my-2 rounded-lg border bg-white p-3 text-sm md:mx-6"
+      aria-label={attendance ? "Appointment reply alerts" : "CRM alerts"}
+      className={
+        attendance
+          ? "at-device"
+          : "mx-4 my-2 rounded-lg border bg-white p-3 text-sm md:mx-6"
+      }
     >
-      <h2 className="font-semibold">Call alerts on this device</h2>
+      <h2 className="font-semibold">
+        {attendance
+          ? "Reply alerts on this device"
+          : "CRM alerts on this device"}
+      </h2>
       {install ? (
         <p>
-          In Safari, tap Share, then Add to Home Screen. Open the CRM from that
-          icon and turn on call alerts.
+          In Safari, tap Share, then Add to Home Screen. Open {app} from that
+          icon and turn on {alerts}.
         </p>
       ) : !supported ? (
         <p>
-          This browser does not support phone notifications. Open the CRM in
+          This browser does not support phone notifications. Open {app} in
           Safari on iPhone or Chrome on Android.
         </p>
       ) : (
         <>
           <p className="mt-1">
             {settings?.enabled
-              ? "On. Tap an incoming call alert to open your CRM."
-              : "Get a notification when a clinic or law firm call is routed to you."}
+              ? attendance
+                ? "On. Tap a reply alert to open the conversation."
+                : "On. Tap a notification to open the CRM."
+              : attendance
+                ? "Get Hair and Legal replies even when the portal is closed. Names and messages stay private."
+                : "Get alerts for incoming CRM calls and eligible clinic or firm replies."}
           </p>
           {blocked && (
             <p>
-              Allow notifications for this CRM in your device settings, then
-              reopen it.
+              Allow notifications for {app} in your device settings, then reopen
+              it.
             </p>
           )}
           <div className="mt-2 flex flex-wrap gap-2">
@@ -194,9 +221,8 @@ export function CrmCallAlerts() {
                 disabled={busy || (!settings.enabled && blocked)}
                 onClick={() => void change(!settings.enabled)}
               >
-                {settings.enabled
-                  ? "Turn off call alerts"
-                  : "Turn on call alerts"}
+                {settings.enabled ? "Turn off " : "Turn on "}
+                {alerts}
               </button>
             )}
             {settings?.enabled && (

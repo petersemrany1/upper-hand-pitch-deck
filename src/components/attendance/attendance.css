@@ -395,3 +395,21 @@
   .at-branches { gap: 4px; }
   .at-branches button { padding: 6px; font-size: 12px; }
 }
+
+.at-replies { margin-top: 12px; }
+.at-reply-tools { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px; }
+.at-reply-tools button, .at-reply-close, .at-device button { min-height:40px; padding:0 13px; display:inline-flex; align-items:center; justify-content:center; gap:7px; background:white; border:1px solid var(--line); border-radius:11px; font-weight:600; font-size:14px; }
+.at-reply-tools button[aria-expanded="true"], .at-device button:first-child { background:#172333; color:white; }
+.at-reply-tools b, .at-reply-list b { color:white; background:#1357bc; border-radius:99px; font-size:12px; padding:1px 7px; }
+.at-reply-panel { margin-top:10px; padding:16px; border:1px solid var(--line); border-radius:16px; background:white; }
+.at-reply-close { float:right; padding:0 10px; min-height:34px; }
+.at-reply-panel h2 { font-size:17px; font-weight:700; margin-bottom:9px; }
+.at-reply-panel p { font-size:14px; color:var(--soft); }
+.at-device { max-width:620px; }
+.at-reply-list { clear:both; display:grid; gap:6px; max-height:min(52dvh,475px); overflow:auto; }
+.at-reply-list button { display:flex; flex-wrap:wrap; align-items:center; width:100%; gap:4px 10px; padding:12px; border-radius:12px; text-align:left; }
+.at-reply-list strong { flex:1; min-width:80px; overflow-wrap:anywhere; }
+.at-reply-list small { flex-basis:100%; color:#525969; font-size:13px; }
+.at-reply-list button[data-unread="true"] { background:#f2f6fc; }
+.at-reply-list button:hover { background:#e9eef5; }
+@media(max-width:520px){ .at-reply-tools button { flex:1; padding:0 6px; min-height:44px; } }

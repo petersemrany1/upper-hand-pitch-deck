@@ -1,4 +1,8 @@
-// This worker handles call alerts only. The CRM continues to load from the network.
+// Only CRM links built here may be opened. The app always loads from the network.
+const validId = (id) =>
+  typeof id === "string" &&
+  /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id);
+self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("push", (event) => {
   let message = {};
   try {
@@ -10,16 +14,29 @@ self.addEventListener("push", (event) => {
     message.business === "legal" || message.business === "hair"
       ? message.business
       : null;
-  const url = business ? "/crm?biz=" + business : "/crm";
+  const reply = business && validId(message.reply) ? message.reply : null;
+  const url = reply
+    ? business === "hair"
+      ? "/inbox?thread=" + reply
+      : "/crm?biz=legal&tab=inbox&firm=" + reply
+    : business
+      ? "/crm?biz=" + business
+      : "/crm";
   const name =
     business === "legal" ? "Law firm" : business === "hair" ? "Clinic" : "CRM";
   event.waitUntil(
     self.registration.showNotification(
-      message.test ? "CRM call alerts are on" : name + " calling",
+      message.test
+        ? "BOLD · CRM test"
+        : reply
+          ? "BOLD · CRM reply"
+          : name + " calling",
       {
         body: message.test
           ? "Tap to open your CRM."
-          : "You have an incoming CRM call. Tap to open the CRM.",
+          : reply
+            ? "Tap to open the new message."
+            : "You have an incoming CRM call. Tap to open the CRM.",
         icon: "/crm-icon-192.png",
         tag: message.test ? "crm-test" : message.tag || "crm-call",
         data: { url },
@@ -31,8 +48,15 @@ self.addEventListener("push", (event) => {
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const path = event.notification.data?.url;
+  const direct =
+    typeof path === "string" &&
+    ["/inbox?thread=", "/crm?biz=legal&tab=inbox&firm="].some(
+      (prefix) => path.startsWith(prefix) && validId(path.slice(prefix.length)),
+    );
   const url = new URL(
-    ["/crm?biz=hair", "/crm?biz=legal"].includes(path) ? path : "/crm",
+    direct || ["/crm?biz=hair", "/crm?biz=legal"].includes(path)
+      ? path
+      : "/crm",
     self.location.origin,
   );
   event.waitUntil(

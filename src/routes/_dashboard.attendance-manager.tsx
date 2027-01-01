@@ -12,7 +12,13 @@ import { ResultsTab } from "@/components/attendance/ResultsTab";
 import { errorText } from "@/components/attendance/bits";
 import "@/components/attendance/attendance.css";
 
-export const Route = createFileRoute("/_dashboard/attendance-manager")({ component: AttendanceManager });
+export const Route = createFileRoute("/_dashboard/attendance-manager")({
+  component: AttendanceManager,
+  head: () => ({
+    meta: [{ title: "BOLD · Attendance Manager" }],
+    links: [{ rel: "manifest", href: "/attendance.webmanifest" }, { rel: "apple-touch-icon", href: "/crm-icon-192.png" }],
+  }),
+});
 
 const TABS = [["calendar", "Calendar"], ["calls", "Calls"], ["results", "Results"], ["script", "Call script"]] as const;
 function AttendanceManager() {

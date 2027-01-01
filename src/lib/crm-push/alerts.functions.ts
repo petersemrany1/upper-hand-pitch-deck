@@ -43,3 +43,40 @@ export const manageCrmCallAlerts = createServerFn({ method: "POST" })
     }
     return { enabled: data.action === "test" || data.enabled, key: "" };
   });
+
+export const manageReplyAlerts = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: z.infer<typeof requestSchema>) =>
+    requestSchema.parse(input),
+  )
+  .handler(async ({ context, data }) => {
+    const { attendanceActor } = await import("../attendance/desk.server");
+    await attendanceActor(context);
+    const sessionId = z.guid().parse(context.claims.session_id);
+    const api = await import("./alerts.server");
+    if (data.action === "status")
+      return api.phoneAlertSettings(
+        context.userId,
+        sessionId,
+        data.endpoint,
+        "attendance",
+      );
+    if (data.action === "test") {
+      await api.testPhoneAlert(
+        context.userId,
+        sessionId,
+        data.endpoint,
+        "attendance",
+      );
+    } else {
+      const { endpoint, p256dh, auth_key } = data;
+      await api.changePhoneAlerts(
+        context.userId,
+        sessionId,
+        { endpoint, p256dh, auth_key },
+        data.enabled,
+        "attendance",
+      );
+    }
+    return { enabled: data.action === "test" || data.enabled, key: "" };
+  });

@@ -231,7 +231,7 @@ function CrmPage() {
         </div>}
         <DropdownMenu><DropdownMenuTrigger className="crm-tools-button">Tools <ChevronDown size={14}/></DropdownMenuTrigger>
           <DropdownMenuContent align="end">
-            <DropdownMenuItem onSelect={()=>setShowAlerts(!showAlerts)}>{showAlerts?"Hide call alerts":"Call alerts"}</DropdownMenuItem>
+            <DropdownMenuItem onSelect={()=>setShowAlerts(!showAlerts)}>{showAlerts?"Hide notifications":"Notifications"}</DropdownMenuItem>
             {role==="admin" && <DropdownMenuItem onSelect={()=>void navigate({search:s=>({...s,tab:metaLeads?undefined:"meta-leads"})})}>{metaLeads?"Back to pipeline":"Clinic Meta leads"}</DropdownMenuItem>}
           </DropdownMenuContent>
         </DropdownMenu>

@@ -72,6 +72,7 @@ import { Route as DashboardSentLinksRouteImport } from './routes/_dashboard.sent
 import { Route as DashboardSettingsRouteImport } from './routes/_dashboard.settings'
 import { Route as DashboardTodoRouteImport } from './routes/_dashboard.todo'
 import { Route as DashboardTrainingRouteImport } from './routes/_dashboard.training'
+import { Route as ApiAttendanceReplyPushRouteImport } from './routes/api.attendance-reply-push'
 import { Route as ApiCoachStreamRouteImport } from './routes/api.coach-stream'
 import { Route as ApiCrmCallPushRouteImport } from './routes/api.crm-call-push'
 import { Route as ApiDirectorReviewRouteImport } from './routes/api.director-review'
@@ -494,6 +495,11 @@ const DashboardTrainingRoute = DashboardTrainingRouteImport.update({
   id: '/training',
   path: '/training',
   getParentRoute: () => DashboardRoute,
+} as any)
+const ApiAttendanceReplyPushRoute = ApiAttendanceReplyPushRouteImport.update({
+  id: '/api/attendance-reply-push',
+  path: '/api/attendance-reply-push',
+  getParentRoute: () => rootRouteImport,
 } as any)
 const ApiCoachStreamRoute = ApiCoachStreamRouteImport.update({
   id: '/api/coach-stream',
@@ -1070,6 +1076,7 @@ export interface FileRoutesByFullPath {
   '/settings': typeof DashboardSettingsRoute
   '/todo': typeof DashboardTodoRoute
   '/training': typeof DashboardTrainingRouteWithChildren
+  '/api/attendance-reply-push': typeof ApiAttendanceReplyPushRoute
   '/api/coach-stream': typeof ApiCoachStreamRoute
   '/api/crm-call-push': typeof ApiCrmCallPushRoute
   '/api/director-review': typeof ApiDirectorReviewRoute
@@ -1221,6 +1228,7 @@ export interface FileRoutesByTo {
   '/sent-links': typeof DashboardSentLinksRoute
   '/settings': typeof DashboardSettingsRoute
   '/todo': typeof DashboardTodoRoute
+  '/api/attendance-reply-push': typeof ApiAttendanceReplyPushRoute
   '/api/coach-stream': typeof ApiCoachStreamRoute
   '/api/crm-call-push': typeof ApiCrmCallPushRoute
   '/api/director-review': typeof ApiDirectorReviewRoute
@@ -1376,6 +1384,7 @@ export interface FileRoutesById {
   '/_dashboard/settings': typeof DashboardSettingsRoute
   '/_dashboard/todo': typeof DashboardTodoRoute
   '/_dashboard/training': typeof DashboardTrainingRouteWithChildren
+  '/api/attendance-reply-push': typeof ApiAttendanceReplyPushRoute
   '/api/coach-stream': typeof ApiCoachStreamRoute
   '/api/crm-call-push': typeof ApiCrmCallPushRoute
   '/api/director-review': typeof ApiDirectorReviewRoute
@@ -1532,6 +1541,7 @@ export interface FileRouteTypes {
     | '/settings'
     | '/todo'
     | '/training'
+    | '/api/attendance-reply-push'
     | '/api/coach-stream'
     | '/api/crm-call-push'
     | '/api/director-review'
@@ -1683,6 +1693,7 @@ export interface FileRouteTypes {
     | '/sent-links'
     | '/settings'
     | '/todo'
+    | '/api/attendance-reply-push'
     | '/api/coach-stream'
     | '/api/crm-call-push'
     | '/api/director-review'
@@ -1837,6 +1848,7 @@ export interface FileRouteTypes {
     | '/_dashboard/settings'
     | '/_dashboard/todo'
     | '/_dashboard/training'
+    | '/api/attendance-reply-push'
     | '/api/coach-stream'
     | '/api/crm-call-push'
     | '/api/director-review'
@@ -1959,6 +1971,7 @@ export interface RootRouteChildren {
   legalLinksHandoverCheckRoute: typeof legalLinksHandoverCheckRoute
   legalLinksTranscriptsRoute: typeof legalLinksTranscriptsRoute
   DotwellKnownAppleDeveloperMerchantidDomainAssociationRoute: typeof DotwellKnownAppleDeveloperMerchantidDomainAssociationRoute
+  ApiAttendanceReplyPushRoute: typeof ApiAttendanceReplyPushRoute
   ApiCoachStreamRoute: typeof ApiCoachStreamRoute
   ApiCrmCallPushRoute: typeof ApiCrmCallPushRoute
   ApiDirectorReviewRoute: typeof ApiDirectorReviewRoute
@@ -2479,6 +2492,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/training'
       preLoaderRoute: typeof DashboardTrainingRouteImport
       parentRoute: typeof DashboardRoute
+    }
+    '/api/attendance-reply-push': {
+      id: '/api/attendance-reply-push'
+      path: '/api/attendance-reply-push'
+      fullPath: '/api/attendance-reply-push'
+      preLoaderRoute: typeof ApiAttendanceReplyPushRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/api/coach-stream': {
       id: '/api/coach-stream'
@@ -3254,6 +3274,7 @@ const rootRouteChildren: RootRouteChildren = {
   legalLinksTranscriptsRoute: legalLinksTranscriptsRoute,
   DotwellKnownAppleDeveloperMerchantidDomainAssociationRoute:
     DotwellKnownAppleDeveloperMerchantidDomainAssociationRoute,
+  ApiAttendanceReplyPushRoute: ApiAttendanceReplyPushRoute,
   ApiCoachStreamRoute: ApiCoachStreamRoute,
   ApiCrmCallPushRoute: ApiCrmCallPushRoute,
   ApiDirectorReviewRoute: ApiDirectorReviewRoute,
