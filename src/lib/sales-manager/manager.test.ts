@@ -447,3 +447,28 @@ for (const biz of ["hair", "legal"] as const)
     );
     expect(JSON.stringify(sample)).toBe(before);
   });
+
+for (const biz of ["hair", "legal"] as const)
+  test(
+    biz +
+      " · keep exclusions and connection warnings inside their reporting period",
+    () => {
+      const reports = board(
+        [
+          call(1, { ts: now - 45 * day, status: "unknown" }),
+          call(2, { ts: now - 95 * day, status: "unknown" }),
+        ],
+        [
+          lead(1, { paid: now - 45 * day, blocked: true }),
+          lead(2, { paid: now - 95 * day, blocked: true }),
+        ],
+        biz,
+      );
+      expect(reports[30].warnings).toEqual([]);
+      expect(reports[90].warnings).toEqual([
+        "One deposit is excluded because it has no unique booking match.",
+        "One call had no verifiable connection or final status.",
+      ]);
+      expect(reports[90].paid).toBe(0);
+    },
+  );

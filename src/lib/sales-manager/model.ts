@@ -150,7 +150,11 @@ export type Card = Totals & {
   verifiedQueue: boolean;
   alerts: { title: string; detail: string; serious: boolean }[];
 };
-export type Board = { asOf: number; reports: Record<Team, Record<Days, Card>> };
+export type Board = {
+  version?: number;
+  asOf: number;
+  reports: Record<Team, Record<Days, Card>>;
+};
 export type Message = {
   text: string;
   answer: string;
@@ -253,6 +257,7 @@ export type Scored = Call & {
   won: boolean;
 };
 export type BusinessHistory = {
+  unknownCalls?: number[];
   biz: Team;
   rows: Scored[];
   reviews?: Review[];

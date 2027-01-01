@@ -38,6 +38,7 @@ import "./owner.css";
 
 type SaveGoal = (business: Biz, month: string, shows: number) => Promise<void>;
 type Props = {
+  manager?: ReactNode;
   now: Date;
   hair?: OwnerReport;
   legal?: OwnerReport;
@@ -63,7 +64,7 @@ const tone = (value: number | null, target: number, low = false) =>
   value === null ? "" : (low ? value <= target : value >= target) ? "good" : "short";
 const dateText = (day: string) => Number(day.slice(8)) + " " + monthName(day).slice(0, 3);
 
-export function OwnerView({ now, hair, legal, updated, fetching, errors, refresh, saveGoal }: Props) {
+export function OwnerView({ manager, now, hair, legal, updated, fetching, errors, refresh, saveGoal }: Props) {
   const today = sydneyTodayISO(now),
     month = monthName(today);
   const hour = +now.toLocaleTimeString("en-GB", {
@@ -121,6 +122,7 @@ export function OwnerView({ now, hair, legal, updated, fetching, errors, refresh
             </button>
           </div>
         </header>
+        {manager}
         <Highlights month={month} hair={hair?.activity} legal={legal?.activity} />
         <OwnerFinance hair={hair} legal={legal} />
         <div className="oh-pair">

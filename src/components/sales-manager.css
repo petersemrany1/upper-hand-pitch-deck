@@ -535,3 +535,9 @@
     font-size: 13px;
   }
 }
+
+.oh-page > .smgr.sm-embedded {
+  margin-bottom: 0;
+  min-width: 0;
+  background: transparent;
+}

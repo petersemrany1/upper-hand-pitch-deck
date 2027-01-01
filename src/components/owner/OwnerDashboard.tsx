@@ -4,6 +4,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { getOwnerOverview, saveOwnerGoal } from "@/lib/owner-dashboard.functions";
 import { sydneyTodayISO } from "@/lib/timezone";
 import type { Biz, OwnerReport } from "@/lib/owner-dashboard";
+import { OwnerSalesManager } from "@/components/OwnerSalesManager";
 import { OwnerView } from "./OwnerView";
 
 function useReport(business: Biz, today: string) {
@@ -41,6 +42,7 @@ export function OwnerDashboard() {
   return (
     <OwnerView
       key={today}
+      manager={<OwnerSalesManager />}
       now={now}
       hair={hair.data?.today === today ? hair.data : undefined}
       legal={legal.data?.today === today ? legal.data : undefined}

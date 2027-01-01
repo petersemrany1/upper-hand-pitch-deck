@@ -571,7 +571,7 @@ export function SalesManager({
   audio,
   embedded,
 }: Props) {
-  const [days, choose] = useState<Days>(initial ? 90 : 30),
+  const [days, choose] = useState<Days>(90),
     [data, set] = useState(initial);
   const [error, fail] = useState(false),
     [reload, retry] = useState(0);

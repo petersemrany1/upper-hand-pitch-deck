@@ -84,7 +84,7 @@ export function score(biz: Team, data: Data): BusinessHistory {
   const rows: Scored[] = [],
     seen = new Set<string>(),
     talks = new Map<number, Scored[]>();
-  let unknown = 0;
+  const unknownCalls: number[] = [];
   for (const c of [...data.calls].sort(
     (a, b) => a.ts - b.ts || a.key - b.key,
   )) {
@@ -94,7 +94,7 @@ export function score(biz: Team, data: Data): BusinessHistory {
     if (sold(l) && c.ts > Math.max(l.booked!, l.paid!)) continue;
     const kind = classify(c);
     if (kind === "unknown") {
-      unknown++;
+      unknownCalls.push(c.ts);
       continue;
     }
     const during =
@@ -148,11 +148,7 @@ export function score(biz: Team, data: Data): BusinessHistory {
     }
   }
   const warnings = [...data.warnings];
-  if (unknown)
-    warnings.push(
-      unknown + " calls had no verifiable connection or final status.",
-    );
-  return { biz, leads, rows, warnings, queue: data.queue };
+  return { biz, leads, rows, warnings, queue: data.queue, unknownCalls };
 }
 
 // Both the database and the private replay return the same packets. Numeric
@@ -179,7 +175,6 @@ export function unpack(
   let size: number[] | undefined,
     rows = 0,
     payments = 0,
-    quarantine = 0,
     queue = false;
   for (const p of source.filter((p) => p.biz === biz)) {
     const block = p.part + p.batch;
@@ -226,7 +221,6 @@ export function unpack(
           earned &&
           stamp < end &&
           earned < end;
-        if (!test && paid != null && !linked && !historical) quarantine++;
         if (extra?.id) queue = true;
         leads.push({
           key,
@@ -342,9 +336,5 @@ export function unpack(
     calls.some((c) => !unique.has(c.lead))
   )
     throw Error("Partial snapshot");
-  if (quarantine)
-    warnings.push(
-      quarantine + " deposits lack a unique booking match and are excluded.",
-    );
   return { leads, calls, warnings, queue };
 }

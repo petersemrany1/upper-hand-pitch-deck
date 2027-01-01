@@ -263,7 +263,7 @@ async function calculate(asOf: number, updated: Cache): Promise<Board> {
     { onConflict: "week", ignoreDuplicates: true },
   );
   assertion(!saved.error);
-  return { asOf, reports };
+  return { asOf, reports, version: 2 };
 }
 
 async function state(activate = false) {
@@ -284,7 +284,7 @@ async function state(activate = false) {
 async function refresh(owner: boolean) {
   const { board } = await state(owner),
     now = Date.now();
-  if (owner && board && now - board.asOf < 900000) return board;
+  if (owner && board?.version === 2 && now - board.asOf < 900000) return board;
   const lease = randomUUID();
   const claim = await report()
     .update({ lease, leased_at: iso(now) })
@@ -294,7 +294,7 @@ async function refresh(owner: boolean) {
     .maybeSingle();
   assertion(!claim.error);
   if (!claim.data) {
-    if (board && now - board.asOf < 600000) return board;
+    if (board?.version === 2 && now - board.asOf < 600000) return board;
     throw Error("Refresh already running");
   }
   try {

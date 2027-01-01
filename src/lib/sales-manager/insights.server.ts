@@ -516,6 +516,27 @@ export function buildReport(
       })
       .sort((a, b) => b.paid - a.paid || b.won - a.won);
     const warnings = [...h.warnings];
+    // The source covers 120 days, but the warning belongs to the selected window.
+    const excluded = num(
+      h.leads,
+      (l) => !!l.blocked && l.paid != null && l.paid >= from && l.paid <= asOf,
+    );
+    if (excluded)
+      warnings.push(
+        excluded === 1
+          ? "One deposit is excluded because it has no unique booking match."
+          : excluded +
+              " deposits lack a unique booking match and are excluded.",
+      );
+    const unknown = (h.unknownCalls ?? []).filter(
+      (ts) => ts >= from && ts <= asOf,
+    ).length;
+    if (unknown)
+      warnings.push(
+        unknown === 1
+          ? "One call had no verifiable connection or final status."
+          : unknown + " calls had no verifiable connection or final status.",
+      );
     const reasons = obstacles(open);
     const readable = num(rows, (c) => c.held && c.readable && !c.fallback);
     const quality = {

@@ -1,4 +1,5 @@
 // Ported from the Legal app (family-law-floater/src/routes/_authenticated/dashboard.tsx). Re-run the port script to refresh.
+import { OwnerSalesManager } from "@/components/OwnerSalesManager";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useRouteContext } from "@/legal/runtime/router";
@@ -66,6 +67,7 @@ function DashboardPage() {
   return (
     <main className="legal-reporting dashboard-overview">
       <div className="dashboard-overview-shell">
+        <OwnerSalesManager />
         {/* The four headline numbers, exactly as on the Numbers page. Admins only. */}
         {role.isAdmin && <DashboardHeadline />}
         <header className="dashboard-overview-heading">

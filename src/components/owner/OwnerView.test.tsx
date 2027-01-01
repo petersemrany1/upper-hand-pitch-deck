@@ -274,3 +274,12 @@ test("Bec's pause scenario keeps the confirmed and already scheduled figures int
   expect(dialog.textContent).toContain("$11,924.10");
   expect(host.querySelectorAll(".oh-sum strong")[2]?.textContent).toBe("$15,720");
 });
+
+test("the combined owner page shows Sales Manager first, preserving monthly results", async () => {
+  await render({ manager: <section aria-label="Private Sales Manager" /> });
+  const slot = host.querySelector(".oh-page > .oh-welcome + [aria-label='Private Sales Manager']");
+  expect(slot).not.toBeNull();
+  expect(host.querySelectorAll(".oh-headline strong").length).toBe(3);
+  await render();
+  expect(host.querySelector("[aria-label='Private Sales Manager']")).toBeNull();
+});
