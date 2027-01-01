@@ -56,18 +56,27 @@ serve(async (req) => {
     global: { headers: { Authorization: req.headers.get("authorization")! } },
     auth: { persistSession: false, autoRefreshToken: false },
   });
-  const [identity, portal] = await Promise.all([
-    caller.rpc("current_sales_rep_id"),
-    caller.rpc("current_clinic_id"),
-  ]);
-  if (identity.error || !identity.data || portal.error || portal.data !== null) {
-    return json({ error: "Staff access required" }, 403);
+  async function crmStaffId(): Promise<string | null> {
+    const [identity, portal] = await Promise.all([
+      caller.rpc("current_sales_rep_id"),
+      caller.rpc("current_clinic_id"),
+    ]);
+    if (identity.error || !identity.data || portal.error || portal.data !== null) return null;
+    const { data: staff, error } = await caller.from("sales_reps")
+      .select("id,role,allowed_tabs").eq("id", identity.data).eq("is_active", true).maybeSingle();
+    if (error || !staff || staff.id !== identity.data) return null;
+    if (staff.role === "admin") return staff.id;
+    const callerRole = staff.role === "caller" || staff.role === "clinic_setter";
+    if (!callerRole && staff.role !== "rep") return null;
+    // Match the dashboard defaults. An explicit page list replaces defaults.
+    const tabs = staff.allowed_tabs;
+    if (tabs != null && !Array.isArray(tabs)) return null;
+    const access = tabs?.length ? tabs.includes("clinics") : callerRole;
+    return access ? staff.id : null;
   }
-  const { data: staff, error: staffError } = await caller.from("sales_reps")
-    .select("role").eq("id", identity.data).eq("is_active", true).maybeSingle();
-  if (staffError || !staff || !["admin", "rep", "caller", "clinic_setter"].includes(staff.role)) {
-    return json({ error: "Staff access required" }, 403);
-  }
+  const denied = () => json({ error: "Clinic CRM access required" }, 403);
+  const staffId = await crmStaffId();
+  if (!staffId) return denied();
 
   const { data: clinic, error: loadErr } = await caller
     .from("clinics")
@@ -115,15 +124,19 @@ If you can't find either, return both null with confidence 'low'.`;
       }),
     });
   } catch (e) {
+    if (await crmStaffId() !== staffId) return denied();
     await caller.from("clinics").update({
       contact_enrichment_status: "error",
       contact_enriched_at: new Date().toISOString(),
       contact_enrichment_raw: { error: String((e as Error).message) },
     }).eq("id", clinicId);
-    return json({ error: "Anthropic fetch failed", detail: String((e as Error).message) }, 500);
+    return json({ error: "Contact lookup unavailable" }, 500);
   }
 
   const rawText = await apiResp.text();
+  // Access may have changed during the external lookup. Check again before
+  // saving any result or sending suggestions back to the caller.
+  if (await crmStaffId() !== staffId) return denied();
   let parsed: any = null;
   try { parsed = JSON.parse(rawText); } catch { /* noop */ }
 
@@ -133,7 +146,7 @@ If you can't find either, return both null with confidence 'low'.`;
       contact_enriched_at: new Date().toISOString(),
       contact_enrichment_raw: { status: apiResp.status, body: parsed ?? rawText },
     }).eq("id", clinicId);
-    return json({ error: "Anthropic API error", status: apiResp.status, body: parsed ?? rawText }, 502);
+    return json({ error: "Contact lookup unavailable" }, 502);
   }
 
   const blocks: any[] = parsed?.content ?? [];
@@ -146,7 +159,7 @@ If you can't find either, return both null with confidence 'low'.`;
       contact_enriched_at: new Date().toISOString(),
       contact_enrichment_raw: { parse_error: true, joined_text: joined.slice(0, 4000) },
     }).eq("id", clinicId);
-    return json({ error: "Failed to parse result", joined: joined.slice(0, 4000) }, 500);
+    return json({ error: "Failed to parse result" }, 500);
   }
 
   let linkedin = result.linkedin_url;
@@ -175,5 +188,5 @@ If you can't find either, return both null with confidence 'low'.`;
     .update(update).eq("id", clinicId).select("id").maybeSingle();
   if (updErr || !saved) return json({ error: "Update failed" }, 500);
 
-  return json({ ok: true, suggestion: { ...result, linkedin_url: linkedin, email } });
+  return json({ ok: true });
 });

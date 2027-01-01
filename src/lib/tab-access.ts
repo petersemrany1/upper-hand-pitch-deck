@@ -168,7 +168,7 @@ export function tabForPath(pathname: string): TabKey | null {
   if (pathname.startsWith("/analytics")) return "analytics";
   if (pathname.startsWith("/inbox")) return "phone";
   if (pathname.startsWith("/pitch-deck")) return "pitch_deck";
-  if (pathname.startsWith("/clinics")) return "clinics";
+  if (pathname.startsWith("/clinics") || pathname === "/clinic-contact-review" || pathname.startsWith("/clinic-contact-review/")) return "clinics";
   if (pathname.startsWith("/sent-links")) return "sent_links";
   if (pathname.startsWith("/todo") || pathname.startsWith("/chase-queue")) return "todo";
   if (pathname.startsWith("/crm")) return "clinics";

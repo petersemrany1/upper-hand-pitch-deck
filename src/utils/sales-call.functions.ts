@@ -49,6 +49,12 @@ async function salesStaff(context: SalesContext, tabs: TabKey[] = [], leadBookin
 async function assertAdmin(context: SalesContext): Promise<string> {
   const rep = await salesStaff(context);
   if (rep.role !== "admin") throw new Error("Forbidden: admin only");
+  // The signed-in CRM identity must agree with the active booking role.
+  // Never choose between two staff records for an account-management action.
+  const staff = await context.supabase.rpc("current_sales_rep_id");
+  if (staff.error || !staff.data || staff.data !== rep.id) {
+    throw new Error("Could not verify administrator");
+  }
   return rep.email;
 }
 
