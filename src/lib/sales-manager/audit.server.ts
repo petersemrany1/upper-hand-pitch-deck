@@ -345,3 +345,36 @@ export function unpack(
     throw Error("Partial snapshot");
   return { leads, calls, warnings, queue };
 }
+
+// The reporting RPC suffixes duplicate first names with #1, #2, etc.
+// Never use a suffix or the shared first name to identify the call reviewer.
+export async function linkReviewNames(
+  source: Data,
+  biz: Team,
+  resolve: (
+    biz: Team,
+    name: import("../sales-director/evidence").Rep,
+  ) => Promise<string>,
+) {
+  for (const name of ["Bec", "Nina", "Peter"] as const) {
+    const candidates = source.calls.filter((c) =>
+      c.rep.startsWith(name + " #"),
+    );
+    if (
+      !candidates.length ||
+      source.calls.some((c) => c.rep === name) ||
+      source.leads.some((l) => l.owner === name)
+    )
+      continue;
+    const id = await resolve(biz, name).catch(() => null);
+    if (!id) continue;
+    const aliases = new Set(
+      candidates.filter((c) => c.repId === id).map((c) => c.rep),
+    );
+    if (aliases.size !== 1) continue;
+    const [label] = aliases;
+    if (candidates.some((c) => c.rep === label && c.repId !== id)) continue;
+    for (const c of candidates) if (c.rep === label) c.rep = name;
+    for (const l of source.leads) if (l.owner === label) l.owner = name;
+  }
+}

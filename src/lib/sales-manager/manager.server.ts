@@ -7,7 +7,7 @@ import { lengthInDays, validSpan, spanKey, type Span } from "./period";
 import { sydneyTodayISO } from "../timezone";
 import { clean } from "../sales-director/evidence";
 import type { Line } from "../sales-director/script";
-import { score, unpack, type Packet } from "./audit.server";
+import { linkReviewNames, score, unpack, type Packet } from "./audit.server";
 import { buildReport } from "./insights.server";
 import { enrich, checkEligibility } from "./process.server";
 import { answerLocal, interpret, namedReps } from "./conversation";
@@ -106,6 +106,9 @@ async function analyse(
   selected?: number,
 ) {
   const source = unpack(packets, biz, from, asOf);
+  await linkReviewNames(source, biz, async (b, name) =>
+    (await import("../sales-director/review.server")).repId(b, name),
+  );
   const initial = score(biz, source),
     byId = new Map(source.calls.map((c) => [c.id, c]));
   const legal = biz === "legal";

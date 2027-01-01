@@ -677,3 +677,40 @@ for (const biz of ["hair", "legal"] as const)
       expect(board(calls, leads, biz)[7].reps[0].review?.stage).toBeUndefined();
     },
   );
+
+test("a numbered first name matches only the rep verified by the call review account ID", async () => {
+  const { linkReviewNames } = await import("./audit.server");
+  const ts = now - day;
+  const make = () => ({
+    leads: [{ ...sale(1, ts), owner: "Peter #1" }, lead(2)],
+    calls: [
+      call(1, { rep: "Peter #1", repId: "real", ts: ts - 8000 }),
+      call(2, { rep: "Peter #2", repId: "other" }),
+    ],
+    queue: true,
+    warnings: [],
+  });
+  const source = make();
+  const before = buildReport(score("legal", source), now)[90];
+  await linkReviewNames(source, "legal", async (b, name) => {
+    expect([b, name]).toEqual(["legal", "Peter"]);
+    return "real";
+  });
+  const after = buildReport(score("legal", source), now)[90];
+  expect([after.held, after.paid, after.won]).toEqual([
+    before.held,
+    before.paid,
+    before.won,
+  ]);
+  expect(after.reps.map((r) => [r.rep, r.paid])).toEqual([
+    ["Peter", 1],
+    ["Peter #2", 0],
+  ]);
+  const unknown = make();
+  await linkReviewNames(unknown, "legal", async () => "different");
+  expect(unknown).toEqual(make());
+  const collision = make();
+  collision.calls[1].rep = "Peter #1";
+  await linkReviewNames(collision, "legal", async () => "real");
+  expect(collision.leads[0].owner).toBe("Peter #1");
+});
