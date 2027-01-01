@@ -1,3 +1,4 @@
+import {parseLayout} from './plan.ts';
 import { accessMessage, grantedPermissions, pagesForAccount } from './page-access.ts';
 import { BUCKET, MAX_VIDEO_BYTES, accountPath, emptyConfig, parseConfig, type Asset, type Draft, type Setup } from './model.ts';
 import { ADSET_FIELDS, CAMPAIGN_FIELDS, type Graph } from './graph.ts';
@@ -19,13 +20,14 @@ async function signedAsset(db: any, asset: Asset) {
 export async function dispatch(action: string, input: any, context: { db: any; owner: string; graph: Graph | null; accountId: string | null; storageUrl: string; publishableKey: string }) {
   const { db, owner, graph, accountId } = context;
   const requireMeta = (): Graph => { if (!graph || !accountId) throw new Error('Meta publishing is not connected yet. Configure the Meta access token and ad account on the server.'); return graph; };
-  const editable = async (id: unknown) => { const d = await ownedDraft(db,id,owner); if (d.status !== 'draft') throw new Error('This batch has been submitted and cannot be edited.'); return d; };
+  const scoped=async(id:unknown)=>{const draft=await ownedDraft(db,id,owner);if(!accountId||accountPath(draft.config.accountId)!==accountId)throw Error('This batch belongs to a different account.');return draft;};
+  const editable = async (id: unknown) => { const d = await scoped(id); if (d.status !== 'draft') throw new Error('This batch has been submitted and cannot be edited.'); return d; };
   switch (action) {
     case 'setup': {
       const health = await db.from('meta_ads_runtime').select('*').eq('id', true).maybeSingle();
-      const base: Setup = { configured: !!graph && !!accountId, databaseReady: !health.error && !!health.data, workerReady: !!health.data?.heartbeat_at && Date.parse(health.data.heartbeat_at) > Date.now()-5*60000, pages: [], campaigns: [] };
+      const base: Setup = { studioVersion:2,profileId:accountId||undefined, configured: !!graph && !!accountId, databaseReady: !health.error && !!health.data, workerReady: !!health.data?.heartbeat_at && Date.parse(health.data.heartbeat_at) > Date.now()-5*60000, pages: [], campaigns: [] };
       if (!base.databaseReady) return { ...base, message: 'The Meta Ads database setup is pending. Your administrator needs to deploy the Meta Ads migrations.' };
-      if (!graph || !accountId) return { ...base, message: 'Connect Meta publishing on the server to load your real campaigns, Pages and lead forms.' };
+      if (!graph || !accountId) return { ...base, message: 'The Meta token for this business is missing. You can upload to a private draft while access is being set up.' };
       try {
         const [account,pages,campaigns,grants] = await Promise.all([graph.get(accountId,{ fields:'id,name,currency,timezone_name,account_status' }),pagesForAccount(graph,accountId),graph.all(`${accountId}/campaigns`,{fields:CAMPAIGN_FIELDS,effective_status:['ACTIVE','PAUSED']}),grantedPermissions(graph)]);
         const identity = pages.length ? undefined : await graph.get<{name?: string}>('me', { fields: 'name' }).catch(() => undefined);
@@ -33,14 +35,17 @@ export async function dispatch(action: string, input: any, context: { db: any; o
         return { ...base, account, pages, campaigns, message };
       } catch(e) { return { ...base, configured:false,message:e instanceof Error?e.message:'Meta connection failed.' }; }
     }
-    case 'list': return unwrap(await db.from('meta_ads_drafts').select('id,name,status,revision,requested_mode,progress,error,updated_at,created_at').eq('owner_id',owner).order('updated_at',{ascending:false}).limit(100));
+    case 'list': return unwrap(await db.from('meta_ads_drafts').select('id,name,status,revision,requested_mode,progress,error,updated_at,created_at').eq('owner_id',owner).eq('config->>accountId',accountId).order('updated_at',{ascending:false}).limit(100));
     case 'get': {
-      const draft = await ownedDraft(db,input.id,owner);
+      const draft = await scoped(input.id);
       return { ...draft, assets: await Promise.all((await assetsForDraft(db,draft.id)).map(a=>signedAsset(db,a))) };
     }
     case 'save': {
       const config = parseConfig(input.config);
-      if (config.accountId && accountId && accountPath(config.accountId)!==accountId) throw new Error('This ad account is not connected.');
+      if(input.id) await editable(input.id);
+      if(config.layout)parseLayout(config.layout);
+      if(!accountId||accountPath(config.accountId)!==accountId) throw new Error('This ad account is not connected.');
+      config.accountId=accountId;
       return unwrap(await db.rpc('meta_ads_save',{p_id:input.id ? uuid(input.id) : null,p_owner:owner,p_revision:Number(input.revision)||0,p_config:config,p_name:config.campaignName||'Untitled batch'}));
     }
     case 'choices': {
@@ -124,7 +129,9 @@ export async function dispatch(action: string, input: any, context: { db: any; o
     }
     case 'publish': {
       const g=requireMeta(),draft=await editable(input.id);
-      const runtime=unwrap(await db.from('meta_ads_runtime').select('heartbeat_at').eq('id',true).single());
+      if(!['ACTIVE','PAUSED'].includes(input.mode))throw Error('Choose a publishing mode.');
+      const runtime=unwrap(await db.from('meta_ads_runtime').select('heartbeat_at,version').eq('id',true).single());
+      if(runtime.version!=='2') throw Error('Wait for the multi-account worker before publishing.');
       if(!runtime.heartbeat_at || Date.parse(runtime.heartbeat_at)<Date.now()-5*60000) throw new Error('The publishing worker is offline. Your draft is saved. Try again when it is connected.');
       // Re-fetch live settings immediately before queuing, not just on the review screen.
       const latest=await makeReview(g,draft.config,await assetsForDraft(db,draft.id),accountId!,draft.revision);
@@ -132,18 +139,18 @@ export async function dispatch(action: string, input: any, context: { db: any; o
       return unwrap(await db.rpc('meta_ads_queue',{p_id:draft.id,p_owner:owner,p_revision:input.revision,p_hash:input.hash,p_mode:input.mode}));
     }
     case 'retry': {
-      const draft=await ownedDraft(db,input.id,owner);
+      const draft=await scoped(input.id);
       if(draft.status!=='needs_attention') throw new Error('This batch does not need a retry.');
       // An uncertain write keeps its inflight marker. The worker ONLY searches for it.
       return unwrap(await db.from('meta_ads_drafts').update({status:'queued',error:null,next_attempt_at:new Date().toISOString(),lease_until:null,lease_token:null}).eq('id',draft.id).eq('status','needs_attention').select('*').single());
     }
     case 'reopen': {
-      const draft=await ownedDraft(db,input.id,owner),p=draft.progress;
+      const draft=await scoped(input.id),p=draft.progress;
       if(draft.status!=='needs_attention'||p.inflight||p.campaignId||p.adsetId||Object.keys(p.items).length)throw new Error('This batch already has Meta objects. Resolve it in Ads Manager or start a new batch.');
       return unwrap(await db.from('meta_ads_drafts').update({status:'draft',progress:{items:{}},review_hash:null,review_plan:null,review_expires_at:null,error:null,requested_mode:null}).eq('id',draft.id).eq('status','needs_attention').select('*').single());
     }
     case 'pause': {
-      const draft=await ownedDraft(db,input.id,owner);
+      const draft=await scoped(input.id);
       if(draft.status==='draft') throw new Error('This batch has not been submitted.');
       // A separate column avoids overwriting an in-flight worker checkpoint.
       const result=unwrap(await db.from('meta_ads_drafts').update({pause_requested:true,next_attempt_at:new Date().toISOString()}).eq('id',draft.id).select('*').single());
@@ -151,9 +158,9 @@ export async function dispatch(action: string, input: any, context: { db: any; o
       return result;
     }
     case 'statuses': {
-      const draft=await ownedDraft(db,input.id,owner),g=requireMeta(); const items={...draft.progress.items};
+      const draft=await scoped(input.id),g=requireMeta(); const items={...draft.progress.items};
       const ids=Object.values(items).map(i=>i.adId).filter(Boolean);
-      const statuses=ids.length?await g.get('',{ids:ids.join(','),fields:'id,effective_status,issues_info'}):{};
+      const statuses:Record<string,any>={};while(ids.length)Object.assign(statuses,await g.get('',{ids:ids.splice(0,50).join(','),fields:'id,effective_status,issues_info'}));
       for(const [id,item] of Object.entries(items)) if(item.adId) {
         const ad=statuses[item.adId];if(!ad)continue;
         items[id]={...item,effectiveStatus:ad.effective_status,...(ad.issues_info?.length?{error:ad.issues_info.map((i:any)=>i.error_summary||i.error_message).filter(Boolean).join(' ')}:{error:undefined})};

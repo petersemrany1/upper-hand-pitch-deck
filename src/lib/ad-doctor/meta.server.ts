@@ -485,3 +485,56 @@ export async function hairCitySpend(since: string, until: string) {
     cents: cents(Number(c.spend)),
   }));
 }
+
+// Keep watch-time histograms separate from CRM delivery rows. A missing curve
+// must not turn off the basic metrics or be interpolated from quartiles.
+export async function retention(b: Business, days: number, through: string) {
+  const { id, token } = await connect(b);
+  const keys = [
+    "video_play_actions",
+    "video_p25_watched_actions",
+    "video_p50_watched_actions",
+    "video_p75_watched_actions",
+    "video_p95_watched_actions",
+    "video_p100_watched_actions",
+  ] as const;
+  const rows = await pages(
+    id + "/insights",
+    {
+      fields: ["ad_id", "video_play_curve_actions", ...keys].join(","),
+      level: "ad",
+      filtering: filters(),
+      action_report_time: "impression",
+      time_range: JSON.stringify({
+        since: addDays(through, 1 - days),
+        until: through,
+      }),
+    },
+    token,
+    z.object({ ad_id: z.string() }).catchall(z.unknown()),
+  );
+  const { points } = await import("../meta-ads/insights");
+  const seen = new Set<string>();
+  return rows.map((r) => {
+    if (seen.has(r.ad_id)) throw Error("Duplicate Meta retention rows.");
+    seen.add(r.ad_id);
+    const milestones = keys.map((k) => {
+      const v = r[k];
+      if (!Array.isArray(v)) return null;
+      const values = v.filter((x) => x?.action_type === "video_view");
+      if (
+        values.length !== 1 ||
+        values[0].value == null ||
+        values[0].value === ""
+      )
+        return null;
+      const n = Number(values[0].value);
+      return Number.isSafeInteger(n) && n >= 0 ? n : null;
+    });
+    return {
+      id: r.ad_id,
+      curve: points(r.video_play_curve_actions),
+      milestones,
+    };
+  });
+}

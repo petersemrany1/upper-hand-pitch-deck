@@ -1,0 +1,443 @@
+import {
+  accountPath,
+  isId,
+  minorUnits,
+  money,
+  parseConfig,
+  requireGeoMatch,
+  type AdSet,
+  type Campaign,
+  type WizardConfig as Config,
+  type Geo,
+} from "./model.ts";
+
+export type Brand = "hair" | "legal";
+const legal = "3333812883673737";
+export function selectAccount(
+  b: unknown,
+  env: (key: string) => string | undefined,
+) {
+  if (b !== "hair" && b !== "legal")
+    throw Error("Choose Hair Transplant or Legal.");
+  const prefix = b === "legal" ? "LEGAL_META_" : "META_";
+  const id = accountPath(
+    env(prefix + "AD_ACCOUNT_ID") || (b === "legal" ? legal : ""),
+  );
+  if ((b === "legal") !== (id === accountPath(legal)))
+    throw Error("The configured Meta account does not match this business.");
+  return { id, token: env(prefix + "ACCESS_TOKEN") };
+}
+export function businessFor(account: string): Brand {
+  return accountPath(account) === accountPath(legal) ? "legal" : "hair";
+}
+export type GroupMode =
+  | "together"
+  | "separate"
+  | "even"
+  | "location"
+  | "custom"
+  | "existing";
+export type Settings = Pick<
+  Config,
+  | "adsetName"
+  | "budget"
+  | "startAt"
+  | "endAt"
+  | "ageMin"
+  | "ageMax"
+  | "gender"
+  | "locations"
+  | "excludedLocations"
+  | "placements"
+  | "platforms"
+  | "facebookPositions"
+  | "instagramPositions"
+  | "interests"
+  | "audiences"
+  | "excludedAudiences"
+  | "bidAmount"
+  | "bidStrategy"
+  | "formId"
+>;
+const allowed = new Set([
+  "adsetName",
+  "budget",
+  "startAt",
+  "endAt",
+  "ageMin",
+  "ageMax",
+  "gender",
+  "locations",
+  "excludedLocations",
+  "placements",
+  "platforms",
+  "facebookPositions",
+  "instagramPositions",
+  "interests",
+  "audiences",
+  "excludedAudiences",
+  "bidAmount",
+  "bidStrategy",
+  "formId",
+]);
+export type Layout = {
+  mode: GroupMode;
+  count: number;
+  targets: string[];
+  members: Record<string, string[]>;
+  overrides: Record<string, Partial<Settings>>;
+};
+export function layout(mode: GroupMode = "together"): Layout {
+  return { mode, count: 2, targets: [], members: {}, overrides: {} };
+}
+export function parseLayout(d: Layout): Layout {
+  if (
+    !d ||
+    ![
+      "together",
+      "separate",
+      "even",
+      "location",
+      "custom",
+      "existing",
+    ].includes(d.mode) ||
+    !Number.isInteger(d.count) ||
+    d.count < 1 ||
+    d.count > 50 ||
+    !Array.isArray(d.targets) ||
+    d.targets.length > 50 ||
+    d.targets.some((t) => !isId(t)) ||
+    new Set(d.targets).size !== d.targets.length
+  )
+    throw Error("Invalid ad set structure.");
+  for (const obj of [d.overrides, d.members])
+    if (
+      !obj ||
+      Array.isArray(obj) ||
+      typeof obj !== "object" ||
+      Object.keys(obj).length > 50 ||
+      Object.keys(obj).some(
+        (k) => !/^(set|asset|place|group):[\w.:-]+$/.test(k),
+      )
+    )
+      throw Error("Invalid ad set selection.");
+  for (const ids of Object.values(d.members))
+    if (
+      !Array.isArray(ids) ||
+      ids.length > 50 ||
+      ids.some((id) => typeof id !== "string") ||
+      new Set(ids).size !== ids.length
+    )
+      throw Error("Invalid video selection.");
+  for (const values of Object.values(d.overrides))
+    if (!values || Object.keys(values).some((k) => !allowed.has(k)))
+      throw Error("Invalid ad set override.");
+  return d;
+}
+export function groups(c: Config) {
+  const d = c.layout ?? layout(),
+    all = c.creatives;
+  const add = (
+    key: string,
+    index: number,
+    creatives = all,
+    loc?: Geo,
+    id?: string,
+  ) => {
+    const overrides = d.overrides[key] || {};
+    const title = loc?.name || id || String(index + 1);
+    const base: Config = {
+      ...c,
+      layout: undefined,
+      adsetName:
+        d.mode === "together" ? c.adsetName : c.adsetName + " · " + title,
+      creatives,
+      locations: loc ? [loc] : c.locations,
+      adsetId: id || c.adsetId,
+      ...overrides,
+    };
+    if (d.mode === "custom" || d.mode === "existing") {
+      const chosen = d.members[key];
+      if (chosen)
+        base.creatives = all.filter((ad) => chosen.includes(ad.assetId));
+    }
+    return { key, config: base };
+  };
+  switch (d.mode) {
+    case "separate":
+      return all.map((a, i) => add("asset:" + a.assetId, i, [a]));
+    case "even":
+    case "custom":
+      return Array.from({ length: d.count }, (_, i) =>
+        add(
+          "group:" + i,
+          i,
+          all.filter((_, n) => n % d.count === i),
+        ),
+      );
+    case "location":
+      return c.locations.map((l, i) =>
+        add("place:" + l.type + ":" + l.key, i, all, l),
+      );
+    case "existing":
+      return d.targets.map((id, i) => add("set:" + id, i, all, undefined, id));
+    default:
+      return [add("group:0", 0)];
+  }
+}
+export function checkedGroups(c: Config) {
+  if (c.locationExpansion !== false)
+    throw Error("Location expansion must be off. Choose a local ad set.");
+  const d = parseLayout(c.layout || layout());
+  if (
+    (d.mode === "existing" && c.mode !== "existing_adset") ||
+    (c.mode === "existing_adset" && !["together", "existing"].includes(d.mode))
+  )
+    throw Error("Choose a compatible campaign structure.");
+  const rows = groups(c);
+  if (
+    d.mode === "location" &&
+    new Set(c.locations.map((x) => x.type + ":" + x.key)).size !==
+      c.locations.length
+  )
+    throw Error("Remove duplicate target locations.");
+  if (!rows.length || rows.length > 50)
+    throw Error("Choose between 1 and 50 ad sets.");
+  if (rows.reduce((n, r) => n + r.config.creatives.length, 0) > 500)
+    throw Error("Split this batch into groups of up to 500 ads.");
+  if (
+    c.creatives.some(
+      (a) =>
+        !rows.some((r) =>
+          r.config.creatives.some((v) => v.assetId === a.assetId),
+        ),
+    )
+  )
+    throw Error("Assign every video to an ad set.");
+  for (const { config, key } of rows) {
+    if (
+      [...config.locations, ...config.excludedLocations].some(
+        (l) =>
+          l.type === "city" && (Number(l.radius) < 17 || Number(l.radius) > 80),
+      )
+    )
+      throw Error("For cities use a radius of 17–80 km or target postcodes.");
+    if (!config.creatives.length)
+      throw Error("Assign a video to every ad set.");
+    if (
+      config.mode === "existing_adset" &&
+      Object.keys(d.overrides[key] || {}).some((k) => k !== "formId")
+    )
+      throw Error("Existing ad sets inherit their settings.");
+    if (
+      config.budgetScope === "campaign" &&
+      d.overrides[key]?.budget !== undefined
+    )
+      throw Error(
+        "Remove individual budgets before sharing a campaign budget.",
+      );
+    parseConfig(config);
+  }
+  return rows;
+}
+export function totalBudget(
+  c: Config,
+  currency: string,
+  campaign?: Campaign,
+  sets: AdSet[] = [],
+) {
+  const rows = groups(c),
+    shared = campaign?.daily_budget || campaign?.lifetime_budget;
+  const unit = minorUnits(1, currency);
+  if (shared)
+    return (
+      money(Number(shared) / unit, currency) +
+      " " +
+      (campaign?.daily_budget ? "daily" : "lifetime") +
+      " · existing campaign, shared"
+    );
+  if (c.mode === "existing_adset") {
+    const selected = rows.map((r) =>
+      sets.find((x) => x.id === r.config.adsetId),
+    );
+    if (
+      !selected.length ||
+      selected.some((x) => !x || !(x.daily_budget || x.lifetime_budget))
+    )
+      return "Existing budget · verify in review";
+    return (
+      (["daily_budget", "lifetime_budget"] as const)
+        .flatMap((k) => {
+          const n = selected.reduce((a, s) => a + Number(s?.[k] || 0), 0);
+          return n
+            ? [
+                money(n / unit, currency) +
+                  " " +
+                  (k === "daily_budget" ? "daily" : "lifetime"),
+              ]
+            : [];
+        })
+        .join(" + ") + " · existing, unchanged"
+    );
+  }
+  if (c.budgetScope === "campaign")
+    return (
+      money(c.budget, currency) + " " + c.budgetType + " · shared campaign"
+    );
+  const values = rows.map((r) => minorUnits(r.config.budget, currency));
+  return (
+    (values.length > 1 && new Set(values).size === 1
+      ? values.length + " × " + money(values[0] / unit, currency) + " = "
+      : "") +
+    money(values.reduce((a, n) => a + n, 0) / unit, currency) +
+    " " +
+    c.budgetType +
+    " · across ad sets"
+  );
+}
+function geoKeys(spec: any) {
+  const out: string[] = [];
+  for (const [k, rows] of Object.entries(spec || {})) {
+    if (k === "location_types") {
+      if (
+        !Array.isArray(rows) ||
+        rows.some((v) => !["home", "recent"].includes(v))
+      )
+        throw Error("Unrecognised location type.");
+      continue;
+    }
+    if (
+      !["cities", "regions", "countries", "zips"].includes(k) ||
+      !Array.isArray(rows)
+    )
+      throw Error(
+        "Unsupported location settings. Check the area in Ads Manager.",
+      );
+    for (const item of rows) {
+      const key = k === "countries" ? item : item?.key;
+      if (
+        !key ||
+        (k === "cities" &&
+          (!(Number(item.radius) > 0) ||
+            !["kilometer", "mile"].includes(item.distance_unit)))
+      )
+        throw Error("Meta did not return a complete location.");
+      out.push(
+        [
+          k,
+          key,
+          ...(k === "cities" ? [Number(item.radius), item.distance_unit] : []),
+        ].join(":"),
+      );
+    }
+  }
+  return out.sort();
+}
+export function verifyArea(actual: any, expected: any) {
+  requireGeoMatch(actual, false);
+  const signature = (t: any) => {
+    const inc = geoKeys(t?.geo_locations);
+    if (!inc.length) throw Error("No confirmed target locations.");
+    return JSON.stringify([inc, geoKeys(t.excluded_geo_locations)]);
+  };
+  if (signature(actual) !== signature(expected))
+    throw Error(
+      "Locations, radii or exclusions differ from review. Ads remain paused.",
+    );
+}
+export function duplicateSettings(a: AdSet, currency: string): Partial<Config> {
+  const t = a.targeting;
+  verifyArea(t, t);
+  const unsupported = Object.keys(t).filter(
+    (k) =>
+      ![
+        "geo_locations",
+        "excluded_geo_locations",
+        "age_min",
+        "age_max",
+        "genders",
+        "targeting_automation",
+        "publisher_platforms",
+        "facebook_positions",
+        "instagram_positions",
+        "custom_audiences",
+        "excluded_custom_audiences",
+        "flexible_spec",
+      ].includes(k),
+  );
+  if (
+    unsupported.length ||
+    t.flexible_spec?.length > 1 ||
+    Object.keys(t.flexible_spec?.[0] || {}).some((k) => k !== "interests") ||
+    t.publisher_platforms?.some(
+      (x: string) => !["facebook", "instagram"].includes(x),
+    )
+  )
+    throw Error(
+      "This audience has settings that cannot be copied safely. Use its existing ad set.",
+    );
+  function locations(spec: any): Geo[] {
+    return Object.entries({
+      countries: "country",
+      regions: "region",
+      cities: "city",
+      zips: "zip",
+    } as const).flatMap(([k, type]) =>
+      (spec?.[k] || []).map((v: any) => {
+        if (type === "city" && v.distance_unit !== "kilometer")
+          throw Error("Choose a fresh radius in kilometres.");
+        return {
+          type,
+          key: String(v.key || v),
+          name: v.name || String(v.key || v),
+          country_code:
+            v.country_code || v.country || (type === "country" ? v : ""),
+          radius: v.radius,
+          region: v.region,
+        };
+      }),
+    );
+  }
+  const mapped = {
+    locations: locations(t.geo_locations),
+    excludedLocations: locations(t.excluded_geo_locations),
+  };
+  if (
+    [...mapped.locations, ...mapped.excludedLocations].some(
+      (l) => !l.country_code,
+    )
+  )
+    throw Error(
+      "Meta omitted location details. Select the areas again or use the existing ad set.",
+    );
+  return {
+    ...mapped,
+    adsetName: a.name + " · Copy",
+    locationExpansion: false,
+    advantageAudience: false,
+    ageMin: t.age_min ?? 18,
+    ageMax: t.age_max ?? 65,
+    gender:
+      t.genders?.length === 1 ? (t.genders[0] === 1 ? "men" : "women") : "all",
+    audiences: t.custom_audiences || [],
+    excludedAudiences: t.excluded_custom_audiences || [],
+    interests: t.flexible_spec?.[0]?.interests || [],
+    placements: t.publisher_platforms ? "manual" : "automatic",
+    platforms: t.publisher_platforms || ["facebook", "instagram"],
+    facebookPositions: t.facebook_positions || [],
+    instagramPositions: t.instagram_positions || [],
+    budgetType: a.lifetime_budget ? "lifetime" : "daily",
+    ...(a.daily_budget || a.lifetime_budget
+      ? {
+          budget:
+            Number(a.daily_budget || a.lifetime_budget) /
+            minorUnits(1, currency),
+        }
+      : {}),
+    startAt: "",
+    endAt: "",
+  };
+}
+export function itemKey(index: number, asset: string) {
+  return index ? index + ":" + asset : asset;
+}

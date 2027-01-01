@@ -14,8 +14,9 @@ export const GOALS = {
 export type Goal = keyof typeof GOALS;
 export type Geo = { key: string; name: string; type: 'country' | 'region' | 'city' | 'zip'; country_code: string; region?: string; radius?: number; latitude?: number; longitude?: number };
 export type Named = { id: string; name: string };
-export type Creative = { assetId: string; name: string; text: string; headline: string; description: string; cta: string; url: string; urlTags: string };
+export type Creative = { formId?:string; assetId: string; name: string; text: string; headline: string; description: string; cta: string; url: string; urlTags: string };
 export type WizardConfig = {
+  layout?: import('./plan.ts').Layout;
   accountId: string; pageId: string; instagramId: string;
   mode: 'new_campaign' | 'new_adset' | 'existing_adset'; goal: Goal;
   campaignId: string; campaignName: string; adsetId: string; adsetName: string;
@@ -34,14 +35,14 @@ export type WizardConfig = {
 export type Asset = { id: string; draft_id: string; file_name: string; size: number; mime: string; width: number; height: number; duration: number; path: string; thumbnail_path: string; status: 'uploading' | 'ready'; previewUrl?: string; thumbnailUrl?: string };
 export type AdProgress = { videoId?: string; creativeId?: string; adId?: string; effectiveStatus?: string; error?: string; activated?: boolean };
 export type Inflight = { kind: 'campaign' | 'adset' | 'video' | 'creative' | 'ad'; name: string; assetId?: string; startedAt: string };
-export type Progress = { campaignId?: string; adsetId?: string; items: Record<string, AdProgress>; inflight?: Inflight; message?: string; ambiguous?: boolean; pauseRequested?: boolean; pausedAdIds?: string[]; parentActivated?: boolean; activatedAt?: string; baseline?: string; checked?: boolean };
+export type Progress = { setIds?:string[]; baselines?:string[]; readySets?:boolean[]; activeSets?:boolean[]; campaignId?: string; adsetId?: string; items: Record<string, AdProgress>; inflight?: Inflight; message?: string; ambiguous?: boolean; pauseRequested?: boolean; pausedAdIds?: string[]; parentActivated?: boolean; activatedAt?: string; baseline?: string; checked?: boolean };
 export type Draft = { id: string; owner_id: string; name: string; config: WizardConfig; revision: number; status: 'draft' | 'queued' | 'running' | 'complete' | 'needs_attention' | 'cancelled'; requested_mode: 'PAUSED' | 'ACTIVE' | null; progress: Progress; error: string | null; review_hash: string | null; updated_at: string; created_at: string; assets?: Asset[] };
 export type Account = { id: string; name: string; currency: string; timezone_name: string; account_status: number; min_daily_budget?: number };
 export type Campaign = Named & { objective: string; status: string; effective_status: string; daily_budget?: string; lifetime_budget?: string; special_ad_categories?: string[] };
 export type AdSet = Named & { campaign_id: string; status: string; effective_status: string; targeting: Record<string, any>; daily_budget?: string; lifetime_budget?: string; start_time?: string; end_time?: string; optimization_goal: string; destination_type?: string; promoted_object?: Record<string, string>; bid_strategy?: string };
 export type Page = Named & { instagram_business_account?: { id: string; username?: string } };
-export type Setup = { configured: boolean; databaseReady: boolean; workerReady: boolean; message?: string; account?: Account; pages: Page[]; campaigns: Campaign[]; permissions?: string[] };
-export type Review = { hash: string; expiresAt: string; warnings: string[]; summary: { account: Account; campaign: string; adset: string; budget: string; locationExpansion: boolean; locations: string[]; adCount: number; page: string }; canActivate: boolean; activationBlockers: string[] };
+export type Setup = { studioVersion?:number;liveEnabled?:boolean;profileId?:string; configured: boolean; databaseReady: boolean; workerReady: boolean; message?: string; account?: Account; pages: Page[]; campaigns: Campaign[]; permissions?: string[] };
+export type Review = { sets?:{name:string;locations:string[];excluded:string[];ads:number;budget:string;form?:string}[]; hash: string; expiresAt: string; warnings: string[]; summary: { account: Account; campaign: string; adset: string; budget: string; locationExpansion: boolean; locations: string[]; adCount: number; page: string }; canActivate: boolean; activationBlockers: string[] };
 
 export function emptyConfig(accountId = ''): WizardConfig {
   return { accountId, pageId: '', instagramId: '', mode: 'new_campaign', goal: 'instant_leads', campaignId: '', campaignName: '', adsetId: '', adsetName: '', formId: '', pixelId: '', conversionEvent: 'LEAD', budgetScope: 'adset', budgetType: 'daily', budget: 30, startAt: '', endAt: '', locations: [], excludedLocations: [], locationExpansion: false, advantageAudience: false, ageMin: 18, ageMax: 65, gender: 'all', interests: [], audiences: [], excludedAudiences: [], placements: 'automatic', platforms: ['facebook', 'instagram'], facebookPositions: ['feed', 'story', 'facebook_reels'], instagramPositions: ['stream', 'story', 'reels'], bidStrategy: 'LOWEST_COST_WITHOUT_CAP', bidAmount: 0, specialCategories: [], specialCategoryCountries: [], beneficiary: '', payer: '', leadDeliveryConfirmed: false, creatives: [] };
@@ -116,6 +117,7 @@ export function validateConfig(c: WizardConfig, assets: Asset[], step?: number):
     if (new Set(c.creatives.map(a => a.assetId)).size !== c.creatives.length) errors.push('Each video can appear only once in a batch.');
     for (const [i, creative] of c.creatives.entries()) {
       const asset = assets.find(a => a.id === creative.assetId);
+      if(c.goal==='instant_leads'&&creative.formId&&!isId(creative.formId))errors.push('Choose an active video lead form.');
       if (!asset || asset.status !== 'ready') errors.push(`Video ${i + 1}: finish the upload before continuing.`);
       if (!creative.name.trim() || !creative.text.trim() || !creative.headline.trim()) errors.push(`Video ${i + 1}: add an ad name, primary text and headline.`);
       if (creative.name.length > 200 || creative.headline.length > 255 || creative.text.length > 10000 || creative.description.length > 255) errors.push(`Video ${i + 1}: shorten the ad name, headline, description or text.`);
@@ -170,7 +172,7 @@ export function parseConfig(value: unknown): WizardConfig {
   for (const a of [...v.interests, ...v.audiences, ...v.excludedAudiences]) if (!a || !isId(a.id) || typeof a.name !== 'string') throw new Error('Invalid audience.');
   if (v.platforms.some((p: string) => !['facebook', 'instagram'].includes(p)) || v.facebookPositions.some((p: string) => !['feed', 'story', 'facebook_reels', 'video_feeds', 'marketplace'].includes(p)) || v.instagramPositions.some((p: string) => !['stream', 'story', 'reels', 'explore'].includes(p))) throw new Error('Invalid placements.');
   if (v.specialCategories.some((p: string) => !['HOUSING', 'EMPLOYMENT', 'FINANCIAL_PRODUCTS_SERVICES', 'ISSUES_ELECTIONS_POLITICS'].includes(p)) || v.specialCategoryCountries.some((p: string) => !/^[A-Z]{2}$/.test(p))) throw new Error('Invalid special ad category.');
-  return Object.fromEntries(Object.keys(base).map(k => [k, v[k]])) as WizardConfig;
+  return {...Object.fromEntries(Object.keys(base).map(k => [k, v[k]])),...(v.layout?{layout:v.layout}:{})} as WizardConfig;
 }
 export function campaignPayload(c: WizardConfig, currency: string, name: string) {
   return { name, objective: GOALS[c.goal].objective, status: 'PAUSED', buying_type: 'AUCTION', special_ad_categories: c.specialCategories, ...(c.specialCategories.length ? { special_ad_category_country: c.specialCategoryCountries } : {}), ...(c.budgetScope === 'campaign' ? { [c.budgetType === 'daily' ? 'daily_budget' : 'lifetime_budget']: minorUnits(c.budget, currency), bid_strategy: c.bidStrategy, is_adset_budget_sharing_enabled: false } : { is_adset_budget_sharing_enabled: false }) };
@@ -180,5 +182,5 @@ export function adsetPayload(c: WizardConfig, currency: string, campaignId: stri
   return { name, campaign_id: campaignId, status: 'PAUSED', billing_event: 'IMPRESSIONS', optimization_goal: GOALS[c.goal].optimization, destination_type: GOALS[c.goal].destination, targeting: buildTargeting(c), ...(promoted ? { promoted_object: promoted } : {}), ...(!hasCampaignBudget ? { [c.budgetType === 'daily' ? 'daily_budget' : 'lifetime_budget']: minorUnits(c.budget, currency), bid_strategy: c.bidStrategy } : {}), ...(c.bidStrategy === 'COST_CAP' ? { bid_amount: minorUnits(c.bidAmount, currency) } : {}), ...(c.startAt ? { start_time: c.startAt } : {}), ...(c.endAt ? { end_time: c.endAt } : {}), ...(c.beneficiary ? { dsa_beneficiary: c.beneficiary } : {}), ...(c.payer ? { dsa_payor: c.payer } : {}) };
 }
 export function creativePayload(c: WizardConfig, ad: Creative, videoId: string, thumbnailUrl: string, name: string) {
-  return { name, object_story_spec: { page_id: c.pageId, ...(c.instagramId ? { instagram_user_id: c.instagramId } : {}), video_data: { video_id: videoId, image_url: thumbnailUrl, message: ad.text, title: ad.headline, link_description: ad.description, call_to_action: { type: ad.cta, value: { link: ad.url, ...(c.goal === 'instant_leads' ? { lead_gen_form_id: c.formId } : {}) } } } }, ...(ad.urlTags ? { url_tags: ad.urlTags } : {}), degrees_of_freedom_spec: { creative_features_spec: { standard_enhancements: { enroll_status: 'OPT_OUT' } } } };
+  return { name, object_story_spec: { page_id: c.pageId, ...(c.instagramId ? { instagram_user_id: c.instagramId } : {}), video_data: { video_id: videoId, image_url: thumbnailUrl, message: ad.text, title: ad.headline, link_description: ad.description, call_to_action: { type: ad.cta, value: { link: ad.url, ...(c.goal === 'instant_leads' ? { lead_gen_form_id: ad.formId||c.formId } : {}) } } } }, ...(ad.urlTags ? { url_tags: ad.urlTags } : {}), asset_feed_spec:{audios:[]}, degrees_of_freedom_spec: { creative_features_spec: { video_auto_crop: { enroll_status: 'OPT_OUT' }, text_optimizations: { enroll_status: 'OPT_OUT' }, video_filtering: { enroll_status: 'OPT_OUT' } } } };
 }

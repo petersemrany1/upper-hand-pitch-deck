@@ -1,6 +1,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.103.0';
 import { dispatch } from '../_shared/meta-ads/api.ts';
-import { configuredAccount, createGraph } from '../_shared/meta-ads/graph.ts';
+import { selectAccount } from '../_shared/meta-ads/plan.ts';
+import { createGraph } from '../_shared/meta-ads/graph.ts';
 
 const headers={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'authorization,apikey,content-type,x-client-info','Access-Control-Allow-Methods':'POST,OPTIONS','Content-Type':'application/json','Cache-Control':'no-store'};
 const json=(value:unknown,status=200)=>new Response(JSON.stringify(value),{status,headers});
@@ -19,8 +20,15 @@ Deno.serve(async(req)=>{
     const raw=await req.text();
     if(raw.length>256000) return json({error:'This request is too large.'},413);
     const body=JSON.parse(raw);
-    const token=Deno.env.get('META_ACCESS_TOKEN'),configured=Deno.env.get('META_AD_ACCOUNT_ID');
-    const result=await dispatch(body.action,body.data||{},{db,owner:user.id,graph:token?createGraph(token):null,accountId:configured?configuredAccount(configured):null,storageUrl:url,publishableKey:Deno.env.get('SUPABASE_ANON_KEY')!});
-    return json({data:result});
+    const b=body.data?.business??'hair';
+    if(b==='legal'){
+      const client=createClient(url,Deno.env.get('SUPABASE_ANON_KEY')!,{global:{headers:{Authorization:'Bearer '+bearer}},auth:{persistSession:false,autoRefreshToken:false}});
+      const {data:allowed,error}=await client.rpc('legal_is_admin_user');
+      if(error||allowed!==true)return json({error:'Legal administrator access required.'},403);
+    }
+    const {token,id}=selectAccount(b,k=>Deno.env.get(k));
+    if(body.action==='publish'&&body.data?.mode!=='PAUSED'&&Deno.env.get('META_ADS_ALLOW_LIVE')!=='true')return json({error:'Live delivery is locked. Use paused mode.'},403);
+    const result=await dispatch(body.action,body.data||{},{db,owner:user.id,graph:token?createGraph(token):null,accountId:id,storageUrl:url,publishableKey:Deno.env.get('SUPABASE_ANON_KEY')!});
+    return json({data:body.action==='setup'?{...result,liveEnabled:Deno.env.get('META_ADS_ALLOW_LIVE')==='true'}:result});
   } catch(error) { return json({error:error instanceof Error?error.message:'Meta Ads could not complete that action.'},400); }
 });

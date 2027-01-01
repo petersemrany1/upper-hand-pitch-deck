@@ -124,12 +124,18 @@ export const getDoctorFeed = createServerFn({ method: "POST" })
   });
 export const getDoctorVideo = createServerFn({ method: "POST" })
   .middleware([admin])
-  .inputValidator(z.object({ business, id: z.string().regex(/^\d{1,30}$/) }))
+  .inputValidator(
+    z.object({
+      business,
+      id: z.string().regex(/^\d{1,30}$/),
+      expectedVideo: metaId.optional(),
+    }),
+  )
   .handler(async ({ data, context }) => {
     const { checkArea } = await import("./advisor.server");
     await checkArea(context.supabase, data.business);
     const { source } = await import("./meta.server");
-    return source(data.business, data.id);
+    return source(data.business, data.id, data.expectedVideo);
   });
 export const reviewDoctorCall = createServerFn({ method: "POST" })
   .middleware([admin])
@@ -276,12 +282,35 @@ export const getMissedVisits = createServerFn({ method: "POST" })
   });
 export const reviewMissedVisits = createServerFn({ method: "POST" })
   .middleware([privateVisits])
-  .inputValidator(
-    visitsInput.extend({ ids: z.array(z.guid()).min(1).max(30) }),
-  )
+  .inputValidator(visitsInput.extend({ ids: z.array(z.guid()).min(1).max(30) }))
   .handler(async ({ data, context }) => {
     const { checkArea } = await import("./advisor.server");
     await checkArea(context.supabase, data.business);
     const { askManager } = await import("./attendance.server");
     return askManager(data.business, data.days, data.ids, data.through);
+  });
+
+export const creativeData = createServerFn({ method: "POST" })
+  .middleware([admin])
+  .validator(
+    z.object({
+      business: z.enum(["legal", "hair"]),
+      days: z.number().int().min(1).max(365),
+    }),
+  )
+  .handler(async ({ data, context }) => {
+    setResponseHeader("Cache-Control", "private, no-store");
+    const { checkArea } = await import("./advisor.server");
+    await checkArea(context.supabase, data.business);
+    const { loadFeed } = await import("./feeds.server");
+    const { retention, watchStats } = await import("./meta.server");
+    const end = sydneyTodayISO();
+    const [feed, video, curves] = await Promise.all([
+      loadFeed(data.business),
+      watchStats(data.business, data.days, end).catch(() => null),
+      retention(data.business, data.days, end).catch(() => null),
+    ]);
+    if (end !== feed.today)
+      throw Error("The day changed during the refresh. Reload your ads.");
+    return { feed, video: video?.values ?? null, curves };
   });

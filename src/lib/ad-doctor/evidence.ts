@@ -89,6 +89,13 @@ export function emptyEvent(
   };
 }
 const topics: Record<string, RegExp> = {
+  "Upfront fees": /up[ -]?front|before i can pay|pay at settlement/i,
+  "Missing financial information": /hiding (?:assets|money)|bank statements|access to (?:the )?accounts/i,
+  "Settlement offer": /low[ -]?ball|settlement offer|unfair offer/i,
+  "Changing lawyers": /(?:switch|chang)(?:e|ing)? (?:my )?(?:lawyer|solicitor)/i,
+  "Natural appearance": /look natural|natural hairline|look fake/i,
+  "Recovery time": /recovery time|downtime|back to work|how long to heal/i,
+  "Suitability": /suitable candidate|donor area|enough donor|good candidate/i,
   Deposit: /\b(deposit|holding fee|booking fee|\$75)\b/i,
   Cost: /\b(costs?|price|expensive|fees?|afford|finance|payment plan)\b/i,
   Timing:

@@ -41,3 +41,44 @@ test('pause requests stop creation and clear the flag after completion',async()=
 test('pause checks every ad even when cached status says paused',async()=>{const f=await fixture();f.state.job.requested_mode='PAUSED';await f.run();const ad=[...f.objects.values()].find(o=>o.kind==='ad');ad.status='ACTIVE';f.state.job.pause_requested=true;f.state.job.lease_token='pause-lease';await f.run();assert.equal(ad.status,'PAUSED');assert.equal(f.state.job.status,'cancelled');assert.equal(f.state.job.progress.pausedAdIds,undefined);});
 
 test('failed compensation persists a pause request and the next worker finishes pausing',async()=>{const f=await fixture({uncertainActivation:true,pauseFailureOnce:true});await f.run();assert.equal(f.state.job.pause_requested,true);assert.equal(f.state.job.status,'needs_attention');f.state.job.lease_token='pause-recovery';await f.run();assert.equal(f.state.job.status,'cancelled');assert.equal(f.state.job.pause_requested,false);assert.equal([...f.objects.values()].find(o=>o.kind==='ad').status,'PAUSED');});
+
+import {layout} from '../../../supabase/functions/_shared/meta-ads/plan.ts';
+async function twoSets(){
+ const f=await fixture(),j=f.state.job,c=j.config;
+ c.layout=layout('location');c.locations.push({...c.locations[0],key:'800',name:'Sydney'});
+ j.requested_mode='PAUSED';const review=await inspectDraft(f.graph,c,f.state.assets,'act_123');
+ j.review_plan={sets:review.sets,snapshotHash:await fingerprint(review.snapshot)}
+ return f
+}
+test('multiple locations reuse one video and create two paused sets in one paused campaign',async()=>{
+ const f=await twoSets();await f.run()
+ assert.equal(f.state.job.status,'complete',f.state.job.error)
+ const objects=[...f.objects.values()]
+ assert.equal(objects.filter(x=>x.kind==='campaign').length,1)
+ assert.equal(objects.filter(x=>x.kind==='video').length,1)
+ assert.equal(objects.filter(x=>x.kind==='adset').length,2)
+ assert.equal(new Set(objects.filter(x=>x.kind==='ad').map(x=>x.adset_id)).size,2)
+ assert.equal(f.posts.some(p=>p.body.status==='ACTIVE'),false)
+})
+test('second returned audience changed: never activate the first set',async()=>{
+ const f=await twoSets();const get=f.graph.get;f.state.job.requested_mode='ACTIVE'
+ f.graph.get=async(path,args)=>{const x=await get(path,args);if(x.kind==='adset'&&x.targeting.geo_locations.cities[0].key==='800')x.targeting.geo_locations.cities[0].radius=55;return x}
+ await f.run()
+ assert.equal(f.state.job.status,'needs_attention')
+ assert.match(f.state.job.error,/radii/)
+ assert.equal(f.posts.some(p=>p.body.status==='ACTIVE'),false)
+})
+test('existing multi-set selection has a verified snapshot and leaves parents untouched',async()=>{
+ const f=await twoSets();await f.run()
+ const j=f.state.job,c=j.config
+ const parents=[...f.objects.values()].filter(x=>x.kind==='adset')
+ c.mode='existing_adset';c.campaignId=j.progress.campaignId;c.adsetId=parents[0].id
+ c.layout={...layout('existing'),targets:parents.map(x=>x.id)}
+ j.progress={items:{}};j.lease_token='new';j.status='running';j.requested_mode='PAUSED'
+ const review=await inspectDraft(f.graph,c,f.state.assets,'act_123')
+ j.review_plan={sets:review.sets,snapshotHash:await fingerprint(review.snapshot)}
+ f.posts.length=0;await f.run()
+ assert.equal(j.status,'complete',j.error)
+ assert.equal(f.posts.some(p=>/campaigns|adsets/.test(p.path)||p.body.status==='ACTIVE'),false)
+ assert.equal(f.posts.filter(p=>p.path.endsWith('/ads')).length,2)
+})

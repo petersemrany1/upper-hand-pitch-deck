@@ -359,7 +359,7 @@ async function legal(f: Feed, quick: boolean) {
               db
                 .from("legal_call_records")
                 .select(
-                  "id,lead_id,created_at,rep_id,duration_seconds,call_status,recording_url,recording_sid,twilio_call_sid,call_analysis",
+                  "id,lead_id,created_at,rep_id,duration_seconds,call_status,recording_url,recording_sid,twilio_call_sid,call_analysis,transcript",
                 )
                 .not("lead_id", "is", null)
                 .in("direction", ["outbound", "inbound"])
