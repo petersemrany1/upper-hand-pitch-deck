@@ -1,6 +1,33 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { createContext, runInContext } from "node:vm";
+import { portalHead } from "../legal-host";
+
+const asset = (path: string) =>
+  readFileSync(new URL("../../../public" + path, import.meta.url));
+
+test("BOLD phone apps retain separate install identities and share the new icon set", () => {
+  expect(portalHead().links).toEqual([
+    { rel: "apple-touch-icon", sizes: "180x180", href: "/bold-app-180.png" },
+  ]);
+  for (const [file, id, name] of [
+    ["crm", "/crm", "BOLD CRM"],
+    ["attendance", "/attendance-manager", "BOLD Attendance Manager"],
+  ]) {
+    const app = JSON.parse(asset("/" + file + ".webmanifest").toString());
+    expect(app).toMatchObject({ id, name, start_url: id, display: "standalone" });
+    expect(app.icons.map((icon: { src: string }) => icon.src)).toEqual([
+      "/bold-app-192.png",
+      "/bold-app-512.png",
+    ]);
+  }
+  for (const size of [180, 192, 512]) {
+    const png = asset("/bold-app-" + size + ".png");
+    expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([size, size]);
+    // Earlier installations may still ask for either legacy URL.
+    if (size !== 180) expect(asset("/crm-icon-" + size + ".png").equals(png)).toBe(true);
+  }
+});
 
 test("a lock-screen notification opens the right CRM and cannot navigate off-site", async () => {
   const handlers = new Map();
@@ -38,6 +65,8 @@ test("a lock-screen notification opens the right CRM and cannot navigate off-sit
       waitUntil,
     });
     await done!;
+    expect(notifications.at(-1)?.options.icon).toBe("/bold-app-192.png");
+    expect(notifications.at(-1)?.name).toStartWith("BOLD");
     expect(notifications.at(-1)?.options.data.url).toBe("/crm?biz=" + business);
     handlers.get("notificationclick")({
       notification: { ...notifications.at(-1)?.options, close() {} },
@@ -101,6 +130,8 @@ test("phone replies stay private and open the right BOLD view", async () => {
     });
     await done!;
     expect(JSON.stringify(alerts)).not.toContain("private");
+    expect(alerts[0]!.options.icon).toBe("/bold-app-192.png");
+    expect(alerts[0]!.title).toStartWith("BOLD");
     expect(alerts[0]!.title).not.toContain("calling");
     handlers.get("notificationclick")({
       notification: { ...alerts[0]!.options, close() {} },

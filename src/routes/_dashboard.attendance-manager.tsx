@@ -15,8 +15,12 @@ import "@/components/attendance/attendance.css";
 export const Route = createFileRoute("/_dashboard/attendance-manager")({
   component: AttendanceManager,
   head: () => ({
-    meta: [{ title: "BOLD · Attendance Manager" }],
-    links: [{ rel: "manifest", href: "/attendance.webmanifest" }, { rel: "apple-touch-icon", href: "/crm-icon-192.png" }],
+    meta: [
+      { title: "BOLD · Attendance Manager" },
+      { name: "application-name", content: "BOLD Attendance Manager" },
+      { name: "apple-mobile-web-app-title", content: "BOLD Attendance" },
+    ],
+    links: [{ rel: "manifest", href: "/attendance.webmanifest" }],
   }),
 });
 

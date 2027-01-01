@@ -1,14 +1,24 @@
 {
   "id": "/crm",
-  "name": "CRM",
-  "short_name": "CRM",
+  "name": "BOLD CRM",
+  "short_name": "BOLD CRM",
   "start_url": "/crm",
   "scope": "/",
   "display": "standalone",
   "theme_color": "#ffffff",
   "background_color": "#ffffff",
   "icons": [
-    {"src": "/crm-icon-192.png", "sizes": "192x192", "type": "image/png"},
-    {"src": "/crm-icon-512.png", "sizes": "512x512", "type": "image/png"}
+    {
+      "src": "/bold-app-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/bold-app-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
   ]
 }

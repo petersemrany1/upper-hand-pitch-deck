@@ -2,6 +2,7 @@
 const valid = (id) =>
   typeof id === "string" &&
   /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id);
+self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("push", (event) => {
   let payload;
   try {
@@ -15,7 +16,7 @@ self.addEventListener("push", (event) => {
       body: payload?.test
         ? "Reply alerts are on for this device."
         : "New appointment reply. Tap to view it securely.",
-      icon: "/crm-icon-192.png",
+      icon: "/bold-app-192.png",
       tag: reply || "attendance-test",
       data: { reply },
     }),

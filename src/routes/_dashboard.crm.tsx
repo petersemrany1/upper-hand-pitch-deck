@@ -44,7 +44,14 @@ import {
 } from "@/lib/crm/model";
 
 export const Route = createFileRoute("/_dashboard/crm")({
-  head: () => ({ meta: [{ title: "CRM" }], links: [{ rel: "manifest", href: "/crm.webmanifest" }, { rel: "apple-touch-icon", href: "/crm-icon-192.png" }] }),
+  head: () => ({
+    meta: [
+      { title: "BOLD CRM" },
+      { name: "application-name", content: "BOLD CRM" },
+      { name: "apple-mobile-web-app-title", content: "BOLD CRM" },
+    ],
+    links: [{ rel: "manifest", href: "/crm.webmanifest" }],
+  }),
   validateSearch: (s: Record<string, unknown>): { biz?: BusinessView; tab?: "meta-leads" | "videos" | "whatsapp" | "inbox" | "missed" | "meetings" | "today" | "pipeline"; firm?: string; video?: string } => ({
     biz: s.tab === "firms" ? "legal" : s.biz === "hair" || s.biz === "legal" || s.biz === "both" ? s.biz : undefined,
     firm: typeof s.firm === "string" && /^[0-9a-f-]{36}$/i.test(s.firm) ? s.firm : undefined,

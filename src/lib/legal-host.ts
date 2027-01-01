@@ -14,6 +14,12 @@ export const LEGAL_BRAND = { name: "Legal Group", logo: BOLD_LOGO_URL, alt: "Leg
 // names (Hair Transplant Group / Legal Group).
 export const PORTAL_BRAND = { name: "Bold Portal", logo: BOLD_LOGO_URL, alt: "Bold" };
 
+// Only the signed-in portal layout and login page use this installation icon.
+// Client pages reached from booking texts retain their own branding.
+export const portalHead = () => ({
+  links: [{ rel: "apple-touch-icon", sizes: "180x180", href: "/bold-app-180.png" }],
+});
+
 /** Pages members of the public (patients / legal clients) open from a text. */
 export function isClientFacingPath(pathname: string): boolean {
   return /^\/(squarepayment|pay-deposit|thank-you|deposit-confirmed|deposit-cancelled|meet|privacy)(\/|$)/.test(pathname);

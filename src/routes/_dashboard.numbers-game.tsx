@@ -238,7 +238,7 @@ function NumbersGamePage() {
       ))}
 
       <div className="ops-hud">
-        <div className="ops-brand"><b>Network</b><span>HAIR TRANSPLANT GROUP</span></div>
+        <div className="ops-brand"><b>Network</b><span>BOLD PORTAL</span></div>
         <div className="ops-seg">{RANGES.map((r) => <button key={r.key} aria-pressed={rangeKey === r.key} onClick={() => setRangeKey(r.key)}>{r.label}</button>)}</div>
         {town && (
           <>

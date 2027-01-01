@@ -2,9 +2,10 @@ import { createFileRoute, useNavigate, useLocation } from "@tanstack/react-route
 import { useEffect, useState, type FormEvent } from "react";
 import { Loader2 } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
-import { PORTAL_BRAND } from "@/lib/legal-host";
+import { PORTAL_BRAND, portalHead } from "@/lib/legal-host";
 
 export const Route = createFileRoute("/login")({
+  head: portalHead,
   component: LoginPage,
 });
 

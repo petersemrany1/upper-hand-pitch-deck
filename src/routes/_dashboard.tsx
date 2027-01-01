@@ -16,6 +16,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useAuth } from "@/hooks/useAuth";
 import { supabase } from "@/integrations/supabase/client";
 import { TAB_TO_URL, isAttendanceOnly, tabForPath } from "@/lib/tab-access";
+import { portalHead } from "@/lib/legal-host";
 import { sectionForPath } from "@/lib/business";
 import { BusinessSection } from "@/components/business/BusinessSection";
 
@@ -24,6 +25,7 @@ const MiniMessenger = lazy(() =>
 );
 
 export const Route = createFileRoute("/_dashboard")({
+  head: portalHead,
   component: DashboardLayout,
 });
 

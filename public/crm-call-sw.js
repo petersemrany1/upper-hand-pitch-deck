@@ -30,14 +30,14 @@ self.addEventListener("push", (event) => {
         ? "BOLD · CRM test"
         : reply
           ? "BOLD · CRM reply"
-          : name + " calling",
+          : "BOLD · " + name + " calling",
       {
         body: message.test
           ? "Tap to open your CRM."
           : reply
             ? "Tap to open the new message."
             : "You have an incoming CRM call. Tap to open the CRM.",
-        icon: "/crm-icon-192.png",
+        icon: "/bold-app-192.png",
         tag: message.test ? "crm-test" : message.tag || "crm-call",
         data: { url },
       },
