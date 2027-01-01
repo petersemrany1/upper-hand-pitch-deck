@@ -410,13 +410,17 @@ export async function watchStats(b: Business, days: number, through?: string) {
 export async function hairCitySpend(since: string, until: string) {
   const { id, token } = await connect("hair");
   const time_range = JSON.stringify({ since, until });
-  const amount = z.object({ spend: z.string().regex(/^\d+(\.\d{1,2})?$/) });
+  const amount = z.object({
+    date_start: z.iso.date(),
+    spend: z.string().regex(/^\d+(\.\d{1,2})?$/),
+  });
   const campaignRows = (withStatuses: boolean) =>
     pages(
       id + "/insights",
       {
         level: "campaign",
         fields: "campaign_id,campaign_name,spend",
+        time_increment: "1",
         time_range,
         ...(withStatuses
           ? {
@@ -446,21 +450,37 @@ export async function hairCitySpend(since: string, until: string) {
   const [account, campaigns] = await Promise.all([
     pages(
       id + "/insights",
-      { level: "account", fields: "spend", time_range },
+      { level: "account", fields: "spend", time_increment: "1", time_range },
       token,
       amount,
     ),
     campaignRows(true).catch(() => campaignRows(false)),
   ]);
-  if (
-    account.length > 1 ||
-    new Set(campaigns.map((r) => r.campaign_id)).size !== campaigns.length
-  )
-    throw Error("Ambiguous account spend");
-  const total = cents(Number(account[0]?.spend ?? 0));
-  if (campaigns.reduce((n, c) => n + cents(Number(c.spend)), 0) !== total)
-    throw Error("Campaign spend differs from the account");
+  const seen = new Set<string>();
+  const balances = new Map<string, number>();
+  for (const row of account) {
+    if (
+      balances.has(row.date_start) ||
+      row.date_start < since ||
+      row.date_start > until
+    )
+      throw Error("Ambiguous account days");
+    balances.set(row.date_start, cents(Number(row.spend)));
+  }
+  for (const row of campaigns) {
+    const key = row.date_start + ":" + row.campaign_id;
+    if (seen.has(key) || row.date_start < since || row.date_start > until)
+      throw Error("Ambiguous campaign days");
+    seen.add(key);
+    balances.set(
+      row.date_start,
+      (balances.get(row.date_start) ?? 0) - cents(Number(row.spend)),
+    );
+  }
+  if ([...balances.values()].some((n) => n !== 0))
+    throw Error("Campaign spend differs from daily account totals");
   return campaigns.map((c) => ({
+    day: c.date_start,
     campaign: c.campaign_name,
     cents: cents(Number(c.spend)),
   }));

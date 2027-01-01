@@ -2,24 +2,8 @@
   font-variant-numeric: tabular-nums;
   min-width: 0;
 }
-.city-costs .cc-periods {
-  display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 6px;
-  max-width: 640px;
-  margin-top: 18px;
-}
-.dd .city-costs .cc-periods button {
-  padding-inline: 4px;
-  min-height: 42px;
-}
 .dd .city-costs .cc-bar .dd-segments {
   margin: 0;
-}
-@media (max-width: 720px) {
-  .city-costs .cc-periods {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
 }
 .city-costs .cc-bar {
   display: flex;
@@ -90,4 +74,14 @@
   .city-costs.numbers-summary .cc-stats > div > strong {
     font-size: 19px;
   }
+}
+.dd .city-costs .cc-note {
+  display: block;
+  font-size: 11px;
+  line-height: 1.4;
+  margin-top: 3px;
+  font-weight: 570;
+  color: #805118;
+  text-transform: none;
+  letter-spacing: normal;
 }

@@ -114,6 +114,7 @@ export const perShow = (amount: number, shows: number) =>
   shows > 0 ? Math.round(amount / shows) : null;
 type Input = {
   feed: Feed;
+  places?: ReturnType<typeof leadPlaces>;
   ads: Ads;
   days: Day[];
   periods: PayPeriod[];
@@ -124,6 +125,7 @@ type Input = {
 const hundred = (n: number) => Math.round(n * 100);
 export function cityReport({
   feed,
+  places = leadPlaces(feed),
   ads,
   days,
   periods,
@@ -141,7 +143,6 @@ export function cityReport({
     fn(all);
   };
   const inRange = (s?: string | null) => !!s && s >= from && s <= to;
-  const places = leadPlaces(feed);
   for (const row of ads.rows) apply(row.city, (c) => (c.ads += row.cents));
   for (const lead of places.values())
     if (inRange(lead.cohort)) apply(lead.city, (c) => c.leads++);
@@ -330,11 +331,21 @@ export function reportSummary(data: ReturnType<typeof cityReport>) {
   const row = (c: City) => {
     const resolved = c.shows + c.missed;
     const invoiced = data.used.length > 0 && validPay(c);
+    // Separate the recorded components from a fully reconciled cost.
+    // Never substitute zero for an unrecorded cost or hide a known amount.
+    const hasAds = verified || (data.source === "Recorded only" && c.ads > 0);
+    const hasPay = invoiced || wages(c) > 0;
     return {
       city: c.city,
       marketing: verified ? perShow(c.ads, c.shows) : null,
       labour: invoiced ? perShow(wages(c), c.shows) : null,
       total: verified && invoiced ? perShow(cost(c), c.shows) : null,
+      recordedMarketing: hasAds ? perShow(c.ads, c.shows) : null,
+      recordedLabour: hasPay ? perShow(wages(c), c.shows) : null,
+      subtotal:
+        hasAds || hasPay
+          ? perShow((hasAds ? c.ads : 0) + (hasPay ? wages(c) : 0), c.shows)
+          : null,
       showRate: resolved ? c.shows / resolved : null,
       hasShows: c.shows > 0,
       allocated: invoiced && (c.Nina.allocated || c.Bec.allocated),

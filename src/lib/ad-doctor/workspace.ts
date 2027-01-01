@@ -33,6 +33,7 @@ export type View = {
   ad?: string;
   panel?: Panel;
   range?: Range;
+  cityPeriod?: string;
   from?: string;
   to?: string;
   layout?: "city" | "combined";
@@ -75,6 +76,12 @@ export function readView(s: Record<string, unknown>): View {
         : undefined,
     panel: member(["evidence", "calls", "ask", "plan"] as const, s.panel),
     range: member(windows, s.range),
+    cityPeriod:
+      view === "cities" &&
+      typeof s.cityPeriod === "string" &&
+      /^[a-z0-9-]{1,16}$/.test(s.cityPeriod)
+        ? s.cityPeriod
+        : undefined,
     from: typeof s.from === "string" ? s.from : undefined,
     to: typeof s.to === "string" ? s.to : undefined,
     layout: member(["city", "combined"] as const, s.layout),

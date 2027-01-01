@@ -5,11 +5,8 @@ import { repCallDays, type LabourCall } from "@/legal/lib/rep-labour";
 import { TEST_FIRM_ID } from "@/legal/lib/firm-portal-credits";
 import { isExampleBooking as legalTest } from "@/legal/lib/booking-performance";
 import { isExampleBooking as hairTest } from "./booking-performance";
-import { locationFromCampaign } from "@/legal/lib/numbers";
-import {
-  LEGAL_AD_ACCOUNT,
-  LEGAL_AD_CAMPAIGNS,
-} from "@/legal/lib/legal-spend-import";
+import { cityMarketing } from "./city-marketing";
+import { cityPeriods } from "./city-periods";
 import { repNames } from "./sales-director/evidence";
 import { addDays, sydneyMidnight } from "./reporting-period";
 import { loadFeed } from "./ad-doctor/feeds.server";
@@ -20,83 +17,19 @@ import {
   cityReport,
   reportSummary,
   reps,
-  cityOf,
   leadPlaces,
   other,
-  type Ads,
+  type Report,
   type Area,
   type Day,
   type Rep,
   type Basis,
   type PayPeriod,
 } from "./city-costs";
+import { sydneyTodayISO } from "@/legal/lib/timezone";
 import type { Feed } from "./ad-doctor/engine";
 
 const ledger = db as unknown as SupabaseClient;
-const signature = (values: string[]) => [...values].sort().join(",");
-async function marketing(
-  biz: Area,
-  from: string,
-  to: string,
-  feed: Feed,
-): Promise<Ads> {
-  if (biz === "hair") {
-    try {
-      const live = await hairCitySpend(from, to);
-      return {
-        source: "Meta",
-        rows: live
-          .filter((r) => r.cents > 0)
-          .map((r) => ({
-            city: locationFromCampaign(r.campaign) ?? other,
-            cents: r.cents,
-          })),
-      };
-    } catch {
-      /* Use labelled records if the two independent reads fail to agree. */
-    }
-  }
-  const ads = new Map(feed.ads.map((a) => [a.key, a.city]));
-  const records = feed.delivery.filter((d) => d.day >= from && d.day <= to);
-  const rows = records.map((r) => ({
-    city: cityOf(r.market || ads.get(r.key)),
-    cents: r.spend,
-  }));
-  if (
-    feed.unreliableSpend ||
-    rows.some((r) => !Number.isSafeInteger(r.cents) || r.cents < 0)
-  )
-    return { source: "Unavailable", rows: [] };
-  if (biz === "legal") {
-    const dates = await pages((a, b) =>
-      db
-        .from("legal_ad_spend_coverage")
-        .select("date,account_id,campaign_ids,synced_at")
-        .gte("date", from)
-        .lte("date", to)
-        .order("date")
-        .range(a, b),
-    );
-    const covered = new Set(
-      dates
-        .filter(
-          (d) =>
-            d.account_id === LEGAL_AD_ACCOUNT &&
-            signature(d.campaign_ids) === signature(LEGAL_AD_CAMPAIGNS) &&
-            (dayOf(d.synced_at) > d.date ||
-              (d.date === feed.today && dayOf(d.synced_at) === feed.today)),
-        )
-        .map((d) => d.date),
-    );
-    if (
-      covered.size === (Date.parse(to) - Date.parse(from)) / 86400000 + 1 &&
-      records.every((r) => r.imported)
-    )
-      return { source: "Verified import", rows };
-  }
-  return { source: rows.length ? "Recorded only" : "Unavailable", rows };
-}
-
 type Team = Map<string, Rep>;
 function team(rows: { id: string; name: string | null }[]): Team {
   const byId: Team = new Map();
@@ -121,7 +54,12 @@ async function readTeam(biz: Area) {
   if (error || !data) throw Error("Rep information unavailable");
   return team(data);
 }
-async function calls(biz: Area, team: Team, start: string, until: string) {
+async function callPageRange(
+  biz: Area,
+  team: Team,
+  start: string,
+  until: string,
+) {
   const ids = [...team.keys()];
   const rows =
     biz === "hair"
@@ -161,6 +99,22 @@ async function calls(biz: Area, team: Team, start: string, until: string) {
   }));
 }
 
+// Read disjoint time intervals in parallel. Keep pagination and SID
+// de-duplication across the full result, including calls near midnight.
+async function calls(biz: Area, team: Team, start: string, until: string) {
+  const end = Date.parse(until);
+  const cuts = [270, 180, 90]
+    .map((d) => new Date(end - d * 86400000).toISOString())
+    .filter((t) => t > start);
+  const boundaries = [start, ...cuts, until];
+  const chunks = await Promise.all(
+    boundaries
+      .slice(1)
+      .map((stop, i) => callPageRange(biz, team, boundaries[i], stop)),
+  );
+  return chunks.flat();
+}
+
 async function bookingRows(biz: Area) {
   if (biz === "hair") {
     const rows = await pages((a, b) =>
@@ -192,29 +146,29 @@ async function shifts(
   biz: Area,
   from: string,
   to: string,
-  feed: Feed,
+  input: Promise<Feed>,
   basis: Basis,
+  today: string,
 ) {
-  const places = leadPlaces(feed);
-  const end = basis === "leads" ? feed.today : to;
-  const [members, otherTeam] = await Promise.all([
+  const end = basis === "leads" ? today : to;
+  const [members, otherTeam, invoices] = await Promise.all([
     readTeam(biz),
     readTeam(biz === "hair" ? "legal" : "hair"),
+    pages<PayPeriod>((a, b) =>
+      ledger
+        .from("numbers_pay_periods")
+        .select(
+          "rep,period_from,period_to,sales_hours,training_hours,hourly_cents,booking_count,bonus_cents,special_date,special_count,special_cents",
+        )
+        .eq("business", biz)
+        .gte("period_to", from)
+        .lte("period_from", end)
+        .order("period_from")
+        .order("rep")
+        .range(a, b),
+    ),
   ]);
   const ids = [...members.keys()];
-  const invoices: PayPeriod[] = await pages<PayPeriod>((a, b) =>
-    ledger
-      .from("numbers_pay_periods")
-      .select(
-        "rep,period_from,period_to,sales_hours,training_hours,hourly_cents,booking_count,bonus_cents,special_date,special_count,special_cents",
-      )
-      .eq("business", biz)
-      .gte("period_to", from)
-      .lte("period_from", end)
-      .order("period_from")
-      .order("rep")
-      .range(a, b),
-  );
   const first = invoices.reduce(
     (m, r) => (r.period_from < m ? r.period_from : m),
     from,
@@ -225,7 +179,7 @@ async function shifts(
   );
   const since = sydneyMidnight(first),
     until = sydneyMidnight(addDays(last, 1));
-  const [selected, others, corrections, bookings] = await Promise.all([
+  const [selected, others, corrections, bookings, feed] = await Promise.all([
     calls(biz, members, since, until),
     calls(biz === "hair" ? "legal" : "hair", otherTeam, since, until),
     pages((a, b) =>
@@ -244,7 +198,9 @@ async function shifts(
         .range(a, b),
     ),
     bookingRows(biz),
+    input,
   ]);
+  const places = leadPlaces(feed);
   const result = new Map<string, Day>();
   const get = (rep: Rep, date: string) => {
     const key = rep + date;
@@ -310,6 +266,7 @@ async function shifts(
   return {
     days: [...result.values()].sort((a, b) => a.date.localeCompare(b.date)),
     periods: invoices,
+    places,
   };
 }
 
@@ -319,23 +276,100 @@ export async function readCityReport(
   to: string,
   basis: Basis,
 ) {
-  const feed = await loadFeed(biz, true);
-  const from =
-    start ||
+  const today = sydneyTodayISO();
+  const presets = cityPeriods(today);
+  const batch = presets.some((p) => p.start === start && p.end === to);
+  // Load the common ranges together so switching filters is local. Only
+  // aggregate city results leave this owner-authorised function.
+  const ranges = batch ? presets : [{ start, end: to }];
+  const feedPromise = loadFeed(biz, true);
+  const end = batch ? today : to;
+  const since = batch || !start ? "2000-01-01" : start;
+  const livePromise = feedPromise.then(async (feed) => {
+    if (biz !== "hair") return null;
+    const earliest =
+      [
+        ...ranges.map((r) => r.start),
+        ...(batch || !start
+          ? [
+              feed.start,
+              ...feed.events.map((e) => e.day),
+              ...(feed.direct ?? []).map((e) => e.day),
+              ...(feed.appointments ?? []).map((v) => v.day),
+            ]
+          : []),
+      ]
+        .filter((x): x is string => !!x && x <= end)
+        .sort()[0] ?? end;
+    return hairCitySpend(earliest, end).catch(() => null);
+  });
+  const [feed, pay, coverage, live] = await Promise.all([
+    feedPromise,
+    shifts(biz, since, end, feedPromise, basis, today),
+    biz === "legal"
+      ? pages((a, b) =>
+          db
+            .from("legal_ad_spend_coverage")
+            .select("date,account_id,campaign_ids,synced_at")
+            .gte("date", since)
+            .lte("date", end)
+            .order("date")
+            .range(a, b),
+        ).catch(() => [])
+      : [],
+    livePromise,
+  ]);
+  const first =
     [
       feed.start,
       ...feed.events.map((e) => e.day),
       ...(feed.direct ?? []).map((e) => e.day),
       ...(feed.appointments ?? []).map((v) => v.day),
+      ...pay.periods.map((p) => p.period_from),
+      ...pay.days.map((d) => d.date),
     ]
-      .filter((x): x is string => !!x && x <= to)
-      .sort()[0] ||
-    to;
-  const [ads, pay] = await Promise.all([
-    marketing(biz, from, to, feed),
-    shifts(biz, from, to, feed, basis),
-  ]);
-  return reportSummary(cityReport({ feed, ads, ...pay, from, to, basis }));
+      .filter((x): x is string => !!x && x <= end)
+      .sort()[0] ?? end;
+  const marketing = cityMarketing(feed, coverage, live);
+  const cache = new Map<string, Report>();
+  const calculate = (start: string | undefined, to: string) => {
+    const from = start ?? first,
+      id = from + "/" + to;
+    const known = cache.get(id);
+    if (known) return known;
+    const through = basis === "leads" ? today : to;
+    const periods = pay.periods.filter(
+      (p) => p.period_from <= through && p.period_to >= from,
+    );
+    const min = periods.reduce(
+      (m, p) => (p.period_from < m ? p.period_from : m),
+      from,
+    );
+    const max = periods.reduce(
+      (m, p) => (p.period_to > m ? p.period_to : m),
+      through,
+    );
+    const days = pay.days.filter((d) => d.date >= min && d.date <= max);
+    const result = reportSummary(
+      cityReport({
+        feed,
+        places: pay.places,
+        ads: marketing(from, to),
+        days,
+        periods,
+        from,
+        to,
+        basis,
+      }),
+    );
+    cache.set(id, result);
+    return result;
+  };
+  return ranges.map((r) => ({
+    from: r.start,
+    to: r.end,
+    result: calculate(r.start, r.end),
+  }));
 }
 
 export async function recordPay(

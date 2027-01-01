@@ -10,9 +10,9 @@ import {
   type Report,
   type Rep,
 } from "@/lib/city-costs";
+import { cityPeriods } from "@/lib/city-periods";
 import type { View } from "@/lib/ad-doctor/workspace";
 import { sydneyTodayISO } from "@/legal/lib/timezone";
-import type { cityMonths } from "./city-periods";
 import "./city-costs.css";
 
 const aud = new Intl.NumberFormat("en-AU", {
@@ -20,13 +20,6 @@ const aud = new Intl.NumberFormat("en-AU", {
   currency: "AUD",
 });
 const money = (c: number | null) => (c === null ? "—" : aud.format(c / 100));
-const date = (s: string) =>
-  new Date(s + "T12:00Z").toLocaleDateString("en-AU", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-    timeZone: "UTC",
-  });
 type Props = {
   business: Area;
   owner: string;
@@ -36,9 +29,6 @@ type Props = {
   basis: Basis;
   move: (p: View) => void;
   refresh: number;
-  months: ReturnType<typeof cityMonths>;
-  activePeriod: string;
-  pickPeriod: (selection: string) => void;
 };
 export default function CityCosts({
   business,
@@ -49,39 +39,32 @@ export default function CityCosts({
   basis,
   move,
   refresh,
-  months,
-  activePeriod,
-  pickPeriod,
 }: Props) {
   const load = useServerFn(getCityCosts);
+  const today = sydneyTodayISO();
+  const common = cityPeriods(today).some(
+    (p) => p.start === from && p.end === to,
+  );
   const query = useQuery({
-    queryKey: ["city-costs", owner, business, from, to, basis, refresh],
+    queryKey: [
+      "city-costs",
+      owner,
+      business,
+      basis,
+      refresh,
+      common ? today : [from, to],
+    ],
     queryFn: () => load({ data: { business, from, to, basis } }),
     retry: false,
     staleTime: 60000,
     refetchOnWindowFocus: false,
   });
-  const data = query.data;
+  const data = query.data?.find(
+    (item) => item.from === from && item.to === to,
+  )?.result;
   const pick = (market: string) => move({ market: market || undefined });
   return (
     <section className="city-costs numbers-summary">
-      <div className="cc-periods" role="group" aria-label="Quick date ranges">
-        {[
-          { key: "7", label: "1 week" },
-          { key: "14", label: "2 weeks" },
-          ...months,
-        ].map(({ key, label }) => (
-          <button
-            type="button"
-            key={key}
-            className={activePeriod === key ? "dd-main" : undefined}
-            aria-pressed={activePeriod === key}
-            onClick={() => pickPeriod(key)}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
       <div className="cc-bar">
         <div className="dd-segments" aria-label="Count results by">
           <button
@@ -97,20 +80,24 @@ export default function CityCosts({
             Leads received
           </button>
         </div>
-        <button className="cc-date" onClick={() => pickPeriod("custom")}>
-          {from ? date(from) : "All history"} – {date(to)} · Sydney{" "}
-          <ChevronRight size={14} />
-        </button>
       </div>
       {basis === "leads" && (
         <small>Includes later visits for leads received in these dates.</small>
       )}
-      {query.isError ? (
+      {query.isFetching && data && (
+        <small role="status">Refreshing results…</small>
+      )}
+      {query.isError && data && (
+        <small role="alert">
+          Refresh failed. Showing the last loaded results.
+        </small>
+      )}
+      {!data && (query.isError || query.isSuccess) ? (
         <p role="alert">
           Couldn’t verify this range.{" "}
           <button onClick={() => void query.refetch()}>Retry</button>
         </p>
-      ) : !data || query.isFetching ? (
+      ) : !data ? (
         <p role="status" className="cc-loading">
           <LoaderCircle size={17} className="dd-spin" /> Loading costs and show
           rates…
@@ -133,12 +120,36 @@ const percent = new Intl.NumberFormat("en-AU", {
   maximumFractionDigits: 1,
 });
 function values(row: Report["all"]) {
-  const amount = (n: number | null) =>
-    n === null && row.hasShows ? "Pending" : money(n);
+  const amount = (n: number | null, note?: string) =>
+    note && row.hasShows ? (
+      <>
+        {money(n)}
+        <span className="cc-note">{note}</span>
+      </>
+    ) : (
+      money(n)
+    );
   return [
-    amount(row.marketing),
-    amount(row.labour),
-    amount(row.total),
+    amount(
+      row.marketing ?? row.recordedMarketing,
+      row.marketing === null
+        ? row.recordedMarketing === null
+          ? "No ad data"
+          : "Recorded"
+        : undefined,
+    ),
+    amount(
+      row.labour ?? row.recordedLabour,
+      row.labour === null
+        ? row.recordedLabour === null
+          ? "No invoice"
+          : "Partial"
+        : undefined,
+    ),
+    amount(
+      row.total ?? row.subtotal,
+      row.total === null && row.subtotal !== null ? "Partial" : undefined,
+    ),
     row.showRate === null ? "—" : percent.format(row.showRate),
   ];
 }
@@ -188,9 +199,12 @@ export function Results({
         </div>
       )}
       {row && !row.hasShows && <small>No confirmed shows</small>}
-      {row?.hasShows && row.labour === null && <small>Awaiting invoices</small>}
-      {row?.hasShows && row.marketing === null && (
-        <small>Awaiting verified ad spend</small>
+      {row?.hasShows && row.total === null && (
+        <small>
+          Partial figures include only recorded costs.{" "}
+          {row.labour === null && "Some invoices are missing. "}
+          {row.marketing === null && "Ad spend isn’t fully verified."}
+        </small>
       )}
       {row?.hasShows && row.allocated && (
         <small>Labour allocated from invoices</small>

@@ -278,3 +278,61 @@ test("city URL never turns into a payroll screen for the partner ad account", ()
     "overview",
   );
 });
+
+import { cityMarketing, verifiedDays } from "./city-marketing";
+import {
+  LEGAL_AD_ACCOUNT,
+  LEGAL_AD_CAMPAIGNS,
+} from "@/legal/lib/legal-spend-import";
+test("only the right Meta account and exact campaign list can verify a zero-spend day", () => {
+  const d = {
+    date: "2026-12-24",
+    synced_at: "2026-12-25T01:00:00Z",
+    account_id: "act_" + LEGAL_AD_ACCOUNT,
+    campaign_ids: [...LEGAL_AD_CAMPAIGNS],
+  };
+  const today = "2027-01-01";
+  for (const account_id of [LEGAL_AD_ACCOUNT, d.account_id]) {
+    const get = cityMarketing(
+      { ...feed, business: "legal", today },
+      [{ ...d, account_id }],
+      null,
+    );
+    expect(get(d.date, d.date)).toEqual({
+      source: "Verified import",
+      rows: [],
+    });
+    expect(get("2026-12-23", d.date).source).toBe("Unavailable");
+  }
+  expect(verifiedDays([{ ...d, account_id: "act_x" }], today).size).toBe(0);
+  expect(
+    verifiedDays([{ ...d, synced_at: "2026-12-24T01:00:00Z" }], today).size,
+  ).toBe(0);
+  const historical = { ...d, campaign_ids: d.campaign_ids.slice(0, 5) };
+  expect(verifiedDays([historical], today).size).toBe(0);
+  expect(
+    verifiedDays([{ ...historical, date: "2026-10-13" }], today).size,
+  ).toBe(1);
+});
+test("historical campaigns and direct daily spend are filtered by exact dates without double counting", () => {
+  const ads = cityMarketing(
+    feed,
+    [],
+    [
+      { day: first, campaign: "Melbourne", cents: 5000 },
+      { day: second, campaign: "Perth", cents: 6000 },
+    ],
+  );
+  expect(ads(second, second).rows.map((r) => r.cents)).toEqual([6000]);
+  expect(ads(first, second).rows.map((r) => r.cents)).toEqual([5000, 6000]);
+});
+test("unmatched work cannot erase invoices or promote a subtotal to the full cost", () => {
+  const row = reportSummary(cityReport(base)).all;
+  expect(row.recordedLabour).toBe(31000);
+  expect(row.subtotal).toBe(43445);
+  expect(row.total).toBeNull();
+  const noPay = reportSummary(cityReport({ ...base, periods: [] })).all;
+  expect(noPay.recordedLabour).toBeNull();
+  expect(noPay.subtotal).toBe(12445);
+  expect(noPay.total).toBeNull();
+});

@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
-import { cityMonths } from "@/components/numbers/city-periods";
+import { cityPeriods } from "@/lib/city-periods";
+import { CityPeriodPicker } from "@/components/numbers/CityPeriodPicker";
 import CityCosts from "@/components/numbers/CityCosts";
 import { Overview } from "@/components/numbers/Overview";
 import { withinDates, missingDays } from "@/lib/ad-doctor/overview";
@@ -241,10 +242,13 @@ function Area({
   const [end, setEnd] = useState("");
   const month = today.slice(0, 7) + "-01",
     previousEnd = addDays(month, -1);
-  const defaultMonth =
-    cityTab && state.range == null && !state.from && !state.to;
-  const dates = defaultMonth
-    ? { start: previousEnd.slice(0, 7) + "-01", end: previousEnd }
+  const optionsByDate = cityTab ? cityPeriods(today) : [];
+  const presetKey =
+    state.cityPeriod ??
+    (state.range == null && !state.from && !state.to ? "last" : undefined);
+  const selected = optionsByDate.find((p) => p.key === presetKey);
+  const dates = selected
+    ? { start: selected.start, end: selected.end }
     : periodDates("custom", state.from, state.to);
   const valid =
     dates?.start &&
@@ -256,7 +260,10 @@ function Area({
   const days = valid
     ? 1 +
       Math.round((Date.parse(through) - Date.parse(dates.start!)) / 86400000)
-    : (state.range ?? (partner ? 30 : 0));
+    : selected
+      ? 0
+      : (state.range ?? (partner ? 30 : 0));
+  const fromDay = days ? addDays(through, 1 - days) : undefined;
   const feed = useMemo(
     () => (base ? withinDates(base, through) : null),
     [base, through],
@@ -272,33 +279,40 @@ function Area({
   const switchTab = (view: Section) =>
     move({
       view,
+      cityPeriod: undefined,
       ad: undefined,
       panel: undefined,
       origin: undefined,
       group: undefined,
     });
   const setPeriod = (range: Range) =>
-    move({ range, from: undefined, to: undefined, group: undefined }, true);
+    move(
+      {
+        range,
+        from: undefined,
+        to: undefined,
+        cityPeriod: undefined,
+        group: undefined,
+      },
+      true,
+    );
   const setDates = (from: string, to: string) =>
-    move({ from, to, range: undefined, group: undefined }, true);
-  const months = cityTab ? cityMonths(today) : [];
+    move(
+      { from, to, range: undefined, cityPeriod: undefined, group: undefined },
+      true,
+    );
   const activePeriod = !valid
     ? String(days)
-    : through === today
-      ? (months.find((p) => p.start === dates.start)?.key ??
-        (dates.start === month ? "month" : "custom"))
+    : through === today && dates.start === month
+      ? "month"
       : dates.start === previousEnd.slice(0, 7) + "-01" &&
           through === previousEnd
         ? "last"
         : "custom";
   const pickPeriod = (selection: string) => {
     setCustom(false);
-    const preset = months.find((p) => p.key === selection);
-    if (preset) setDates(preset.start, today);
-    else if (selection === "custom") {
-      setStart(
-        dates?.start || (cityTab && days ? addDays(through, 1 - days) : month),
-      );
+    if (selection === "custom") {
+      setStart(dates?.start || month);
       setEnd(dates?.end || today);
       setCustom(true);
     } else if (selection === "month") setDates(month, today);
@@ -309,6 +323,7 @@ function Area({
   useEffect(() => {
     if (!paired) anchor.current?.scrollIntoView({ block: "start" });
     setFilters(false);
+    setCustom(false);
   }, [tab, state.ad, screen, b, paired]);
   useEffect(() => setQuery(""), [city]);
   const report = useMemo(
@@ -370,29 +385,49 @@ function Area({
             <h1>{partner ? "Ads for firms" : "Numbers"}</h1>
           </div>
           <div className="dd-tools">
-            <label className="dd-dates">
-              <CalendarDays size={16} />
-              <select
-                aria-label="Analysis period"
-                value={custom ? "custom" : activePeriod}
-                onChange={(e) => pickPeriod(e.target.value)}
-              >
-                <option value="month">This month</option>
-                <option value="last">Last month</option>
-                {months.map(({ key, label }) => (
-                  <option value={key} key={key}>
-                    Past {label}
-                  </option>
-                ))}
-                {windows.map((d) => (
-                  <option value={d} key={d}>
-                    {periodName(d)}
-                  </option>
-                ))}
-                <option value="custom">Custom dates</option>
-              </select>
-              <ChevronDown size={14} />
-            </label>
+            {cityTab ? (
+              <CityPeriodPicker
+                today={today}
+                options={optionsByDate}
+                from={fromDay}
+                to={through}
+                selected={
+                  selected?.key ??
+                  (state.cityPeriod === "custom" ? "custom" : undefined)
+                }
+                onPick={(p) =>
+                  move(
+                    {
+                      cityPeriod: p.key,
+                      from: p.start,
+                      to: p.start ? p.end : undefined,
+                      range: p.start ? undefined : 0,
+                      group: undefined,
+                    },
+                    true,
+                  )
+                }
+              />
+            ) : (
+              <label className="dd-dates">
+                <CalendarDays size={16} />
+                <select
+                  aria-label="Analysis period"
+                  value={custom ? "custom" : activePeriod}
+                  onChange={(e) => pickPeriod(e.target.value)}
+                >
+                  <option value="month">This month</option>
+                  <option value="last">Last month</option>
+                  {windows.map((d) => (
+                    <option value={d} key={d}>
+                      {periodName(d)}
+                    </option>
+                  ))}
+                  <option value="custom">Custom dates</option>
+                </select>
+                <ChevronDown size={14} />
+              </label>
+            )}
             {artwork && (
               <button
                 className="dd-main lb-ask"
@@ -418,7 +453,7 @@ function Area({
           </div>
         </header>
       )}
-      {custom && (
+      {!cityTab && custom && (
         <form
           className="num-range"
           onSubmit={(e) => {
@@ -488,7 +523,9 @@ function Area({
           </div>
           <small>
             {labels[b]} · {city || "All markets"} ·{" "}
-            {valid ? day(state.from!) + " – " + day(through) : periodName(days)}
+            {valid
+              ? day(dates.start!) + " – " + day(through)
+              : periodName(days)}
           </small>
           {r && (
             <Ask
@@ -589,15 +626,12 @@ function Area({
         <CityCosts
           business={b}
           owner={owner}
-          from={days ? addDays(through, 1 - days) : undefined}
+          from={fromDay}
           to={through}
           city={city}
           basis={state.basis ?? "work"}
           move={move}
           refresh={refresh}
-          months={months}
-          activePeriod={activePeriod}
-          pickPeriod={pickPeriod}
         />
       )}
       {cityTab && !canReview(owner, "admin") && (

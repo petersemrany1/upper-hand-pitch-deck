@@ -1,7 +1,7 @@
 import { afterAll, expect, mock, test } from "bun:test";
 import { sydneyTodayISO } from "@/legal/lib/timezone";
 import { addDays } from "@/legal/lib/reporting-period";
-import { cityMonths } from "./city-periods";
+import { cityPeriods } from "@/lib/city-periods";
 import { Window } from "happy-dom";
 import { act, useState } from "react";
 import { OWNER } from "@/lib/sales-director/evidence";
@@ -13,6 +13,18 @@ const env = {
   window: browser,
   document: browser.document,
   navigator: browser.navigator,
+  HTMLElement: browser.HTMLElement,
+  Element: browser.Element,
+  HTMLInputElement: browser.HTMLInputElement,
+  Node: browser.Node,
+  NodeFilter: browser.NodeFilter,
+  Event: browser.Event,
+  CustomEvent: browser.CustomEvent,
+  getComputedStyle: browser.getComputedStyle.bind(browser),
+  MutationObserver: browser.MutationObserver,
+  ResizeObserver: browser.ResizeObserver,
+  requestAnimationFrame: browser.requestAnimationFrame.bind(browser),
+  cancelAnimationFrame: browser.cancelAnimationFrame.bind(browser),
   IS_REACT_ACT_ENVIRONMENT: true,
 };
 const prev = new Map(
@@ -115,39 +127,49 @@ mock.module("@/lib/city-costs.functions", () => ({
       { lead: "1", state: "open", day: today, booked: today },
     ];
     const part = { city: "Townsville", cohort: today, calls: 1, seconds: 900 };
-    return reportSummary(
-      cityReport({
-        feed,
-        days: [
-          {
-            rep: "Nina",
-            date: today,
-            hours: 1,
-            parts: [part],
-            bookings: [part],
-          },
-        ],
-        periods: [
-          {
-            rep: "Nina",
-            period_from: today,
-            period_to: today,
-            sales_hours: 2,
-            training_hours: 1,
-            hourly_cents: 3000,
-            booking_count: 3,
-            bonus_cents: 7500,
-            special_date: null,
-            special_count: 0,
-            special_cents: 0,
-          },
-        ],
-        ads: { source: "Meta", rows: [{ city: "Townsville", cents: 7099 }] },
-        from: data.from || today,
-        to: data.to,
-        basis: data.basis,
-      }),
-    );
+    const ranges = cityPeriods(sydneyTodayISO());
+    const options = ranges.some(
+      (p) => p.start === data.from && p.end === data.to,
+    )
+      ? ranges
+      : [{ start: data.from, end: data.to }];
+    return options.map((p) => ({
+      from: p.start,
+      to: p.end,
+      result: reportSummary(
+        cityReport({
+          feed,
+          days: [
+            {
+              rep: "Nina",
+              date: today,
+              hours: 1,
+              parts: [part],
+              bookings: [part],
+            },
+          ],
+          periods: [
+            {
+              rep: "Nina",
+              period_from: today,
+              period_to: today,
+              sales_hours: 2,
+              training_hours: 1,
+              hourly_cents: 3000,
+              booking_count: 3,
+              bonus_cents: 7500,
+              special_date: null,
+              special_count: 0,
+              special_cents: 0,
+            },
+          ],
+          ads: { source: "Meta", rows: [{ city: "Townsville", cents: 7099 }] },
+          from: p.start || today,
+          to: p.end,
+          basis: data.basis,
+        }),
+      ),
+    }));
   },
   recordReportPay: unused,
 }));
@@ -272,59 +294,69 @@ test("Numbers shares cached data across tabs, loads expensive reads only on dema
 
     await render(OWNER, "hair");
     await click("Cities & costs");
-    const selector = host.querySelector<HTMLSelectElement>(
-      'select[aria-label="Analysis period"]',
-    )!;
-    expect(selector.value).toBe("last");
+    const selector = () => host.querySelector<HTMLButtonElement>(".cc-period")!;
+    const openMenu = async () => {
+      await act(async () => selector().click());
+      await settle();
+    };
+    const pick = async (title: string) => {
+      await openMenu();
+      const btn = Array.from(
+        document.querySelectorAll<HTMLButtonElement>(".cc-options button"),
+      ).find((el) => el.textContent === title);
+      expect(btn).toBeDefined();
+      await act(async () => btn!.click());
+      await settle();
+      if (title !== "Custom dates")
+        expect(selector().textContent).toContain(title);
+    };
+    expect(selector().textContent).toContain("Last month");
+    expect(
+      host.querySelector(
+        "select[aria-label='Analysis period'],.cc-periods,.cc-date",
+      ),
+    ).toBeNull();
     await click("Townsville");
     await click("Leads received");
     const now = sydneyTodayISO();
-    const choices = [
-      { key: "7", label: "1 week", start: addDays(now, -6) },
-      { key: "14", label: "2 weeks", start: addDays(now, -13) },
-      ...cityMonths(now),
-    ];
-    for (const { key, label, start } of choices) {
-      await click(label);
-      expect(selector.value).toBe(key);
-      expect(
-        host.querySelector('.cc-periods [aria-pressed="true"]')?.textContent,
-      ).toBe(label);
-      expect(cityRequests.at(-1)).toEqual({
-        business: "hair",
-        from: start,
-        to: now,
-        basis: "leads",
-      });
+    const choices = cityPeriods(now);
+    const requestsBefore = cityRequests.length;
+    for (const { label } of choices) {
+      await pick(label);
+      expect(cityRequests.length).toBe(requestsBefore);
+      expect(host.querySelector(".cc-stats")).not.toBeNull();
       expect(
         host.querySelector<HTMLSelectElement>(
           'select[aria-label="Select city"]',
         )?.value,
       ).toBe("Townsville");
     }
-    await click("1 week");
-    await act(async () =>
-      host.querySelector<HTMLButtonElement>(".cc-date")!.click(),
-    );
+    await pick("Past week");
+    await pick("Custom dates");
     expect(
-      host.querySelector<HTMLInputElement>('input[aria-label="Start date"]')
+      document.querySelector<HTMLInputElement>('.cc-picker input[type="date"]')
         ?.value,
     ).toBe(addDays(now, -6));
     expect(
-      host.querySelector<HTMLInputElement>('input[aria-label="End date"]')
-        ?.value,
+      document.querySelectorAll<HTMLInputElement>(
+        '.cc-picker input[type="date"]',
+      )[1]?.value,
     ).toBe(now);
-    await click("6 months");
-    expect(host.querySelector(".num-range")).toBeNull();
+    await act(async () =>
+      document
+        .querySelector<HTMLButtonElement>(".cc-picker button[type=submit]")!
+        .click(),
+    );
+    await settle();
+    expect(selector().textContent).toContain("Custom dates");
     await render(OWNER, "legal");
     await click("Cities & costs");
-    await click("3 months");
-    expect(cityRequests.at(-1)).toEqual({
+    await pick("Past 3 months");
+    expect(cityRequests.at(-1)).toMatchObject({
       business: "legal",
-      from: choices[3].start,
-      to: now,
       basis: "work",
     });
+    expect(host.querySelector(".cc-stats")).not.toBeNull();
   } finally {
     await act(async () => root.unmount());
     client.clear();
