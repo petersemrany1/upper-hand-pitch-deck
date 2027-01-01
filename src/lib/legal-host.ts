@@ -12,12 +12,12 @@ export const LEGAL_BRAND = { name: "Legal Group", logo: BOLD_LOGO_URL, alt: "Leg
 // Staff and partner screens (sign-in, sidebar, clinic and law-firm portals) are
 // "Bold Portal". Client-facing pages and the Sales Call keep their white-label
 // names (Hair Transplant Group / Legal Group).
-export const PORTAL_BRAND = { name: "Bold Portal", logo: BOLD_LOGO_URL, alt: "Bold" };
+export const PORTAL_BRAND = { name: "Bold Portal", logo: "/prominent-app-180.png", alt: "Prominent" };
 
 // Only the signed-in portal layout and login page use this installation icon.
 // Client pages reached from booking texts retain their own branding.
 export const portalHead = () => ({
-  links: [{ rel: "apple-touch-icon", sizes: "180x180", href: "/bold-app-180.png" }],
+  links: [{ rel: "apple-touch-icon", sizes: "180x180", href: PORTAL_BRAND.logo }],
 });
 
 /** Pages members of the public (patients / legal clients) open from a text. */

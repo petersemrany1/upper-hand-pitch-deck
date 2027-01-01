@@ -37,7 +37,7 @@ self.addEventListener("push", (event) => {
           : reply
             ? "Tap to open the new message."
             : "You have an incoming CRM call. Tap to open the CRM.",
-        icon: "/bold-app-192.png",
+        icon: "/prominent-app-192.png",
         tag: message.test ? "crm-test" : message.tag || "crm-call",
         data: { url },
       },

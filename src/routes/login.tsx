@@ -62,7 +62,7 @@ function LoginPage() {
           <img
             src={PORTAL_BRAND.logo}
             alt={PORTAL_BRAND.alt}
-            className="mb-3 h-14 w-14 rounded-full object-cover"
+            className="mb-3 h-14 w-14 rounded-lg object-contain"
           />
           <h1 className="text-xl font-bold text-[#111111]">{PORTAL_BRAND.name}</h1>
           <p className="mt-1 text-sm text-[#111111]">Sign in to continue</p>

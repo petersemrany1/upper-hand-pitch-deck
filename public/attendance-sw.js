@@ -16,7 +16,7 @@ self.addEventListener("push", (event) => {
       body: payload?.test
         ? "Reply alerts are on for this device."
         : "New appointment reply. Tap to view it securely.",
-      icon: "/bold-app-192.png",
+      icon: "/prominent-app-192.png",
       tag: reply || "attendance-test",
       data: { reply },
     }),
