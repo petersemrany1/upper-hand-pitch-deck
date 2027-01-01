@@ -2,11 +2,9 @@
 import {
   createCipheriv,
   createECDH,
-  createPrivateKey,
   generateKeyPairSync,
   hkdfSync,
   randomBytes,
-  sign,
 } from "node:crypto";
 
 export type Device = { endpoint: string; p256dh: string; auth_key: string };
@@ -124,10 +122,22 @@ export async function sendPush(
     }),
   ).toString("base64url");
   const unsigned = header + "." + claims;
-  const signature = sign("sha256", Buffer.from(unsigned), {
-    key: createPrivateKey({ key, format: "jwk" }),
-    dsaEncoding: "ieee-p1363",
-  }).toString("base64url");
+  // workerd rejects a nested Node KeyObject in sign(). Web Crypto accepts the
+  // existing VAPID JWK and returns the raw ES256 signature required by Web Push.
+  const signer = await crypto.subtle.importKey(
+    "jwk",
+    key,
+    { name: "ECDSA", namedCurve: "P-256" },
+    false,
+    ["sign"],
+  );
+  const signature = Buffer.from(
+    await crypto.subtle.sign(
+      { name: "ECDSA", hash: "SHA-256" },
+      signer,
+      new TextEncoder().encode(unsigned),
+    ),
+  ).toString("base64url");
   const response = await fetch(endpoint, {
     method: "POST",
     redirect: "manual",
