@@ -160,7 +160,10 @@ export type Card = Totals & {
   verifiedQueue: boolean;
   alerts: { title: string; detail: string; serious: boolean }[];
 };
-export type CallRates = Pick<Card, "answers" | "held" | "won" | "from" | "through">;
+export type CallRates = Pick<
+  Card,
+  "answers" | "held" | "won" | "from" | "through"
+>;
 export type Board = {
   notices?: string[];
   hasRepReviews?: boolean;
@@ -169,7 +172,21 @@ export type Board = {
   asOf: number;
   reports: Record<Team, Record<Days, Card>>;
 };
+export type EvidenceCall = {
+  callId: string;
+  rep: string;
+  date: string;
+  outcome: string;
+  age: string;
+  seconds: number;
+  excerpt: string;
+  audio: boolean;
+};
+export type ChatTurn = { text: string; answer: string; refs: string[] };
 export type Message = {
+  model?: string;
+  math?: string[];
+  evidence?: EvidenceCall[];
   text: string;
   answer: string;
   at: number;

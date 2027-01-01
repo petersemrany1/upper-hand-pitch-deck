@@ -156,7 +156,19 @@ export const managerAsk = createServerFn({ method: "POST" })
         days: z.number().int().min(1).max(366),
         span: managerSpan.optional(),
         rep: z.string().trim().min(1).max(120).optional(),
-        question: z.string().trim().min(1).max(550),
+        question: z.string().trim().min(1).max(1800),
+        thread: z
+          .array(
+            z
+              .object({
+                text: z.string().max(1800),
+                answer: z.string().max(3600),
+                refs: z.array(z.guid()).max(6),
+              })
+              .strict(),
+          )
+          .max(6)
+          .optional(),
         asOf: z.number().int().positive(),
       })
       .strict()
@@ -170,5 +182,6 @@ export const managerAsk = createServerFn({ method: "POST" })
       data.asOf,
       data.span,
       data.rep,
+      data.thread,
     ),
   );

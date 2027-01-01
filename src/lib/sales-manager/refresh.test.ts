@@ -183,6 +183,7 @@ test("private refresh persists corrections, isolates teams, rejects a replayed t
       "Someone else",
     ),
   ).rejects.toThrow();
+  expect(rawReads).toBe(2);
   const own = await askManager(
     "hair",
     30,
@@ -192,18 +193,23 @@ test("private refresh persists corrections, isolates teams, rejects a replayed t
     "Nina",
   );
   expect(own.answer).toContain("Nina");
+  // The chat re-reads just its selected evidence. Neither question nor transcript is saved.
+  expect(rawReads).toBe(3);
+  expect(own.evidence?.length).toBe(1);
+  expect(log.length).toBe(2);
+  expect(JSON.stringify(own)).not.toContain("Raw transcript");
   expect(own.answer).toContain(first.reports.hair[30].reps[0].review!.gap);
   await runTicket("allowed");
   expect(store.report?.reports.hair[30].priority.key).toBe("depth");
   expect(store.report?.reports.legal[30].priority.key).toBe("conversion");
   await runTicket("allowed");
   expect(reads).toBe(2);
-  expect(rawReads).toBe(2);
+  expect(rawReads).toBe(3);
   expect(JSON.stringify(store)).not.toContain("Raw transcript");
   revision = "two";
   ticket = "changed";
   await runTicket("changed");
-  expect(rawReads).toBe(4);
+  expect(rawReads).toBe(5);
   const saved = store.report;
   partial = true;
   ticket = "new";

@@ -1,3 +1,4 @@
+import { ManagerChat, type Ask } from "./ManagerChat";
 import { useState, useEffect, useRef, type ReactNode } from "react";
 import {
   ArrowUp,
@@ -56,12 +57,7 @@ type Props = {
   update?: (board: Board) => Promise<Board>;
   load?: () => Promise<Board>;
   history?: () => void;
-  ask?: (
-    card: Card,
-    text: string,
-    asOf: number,
-    rep?: string,
-  ) => Promise<Message>;
+  ask?: Ask;
   audio?: (biz: Team, s: Sound) => Promise<Blob>;
 };
 function Listen({ c, audio }: { c: Card; audio: Props["audio"] }) {
@@ -645,43 +641,43 @@ function Business({
           ))}
         </details>
       )}
-      <div className="sm-chat" aria-live="polite">
-        {last && !hidden && (
-          <div className="sm-reply">
-            <button onClick={() => hide(true)} aria-label="Hide reply">
-              <X size={15} />
-            </button>
-            <small>{last.text}</small>
-            <p>{last.answer}</p>
-          </div>
-        )}
-        {error && <p role="alert">{error}</p>}
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            void send();
-          }}
-        >
-          <input
-            maxLength={550}
-            value={draft}
-            onChange={(e) => edit(e.target.value)}
-            aria-label={"Ask about " + name}
-            placeholder={
-              busy
-                ? "Thinking…"
-                : "Ask about " + (repName || name) + " or correct me…"
-            }
-            disabled={busy}
-          />
-          <button
-            aria-label={"Send " + name + " reply"}
-            disabled={!draft.trim() || busy}
+      {preview && (
+        <div className="sm-chat" aria-live="polite">
+          {last && !hidden && (
+            <div className="sm-reply">
+              <button onClick={() => hide(true)} aria-label="Hide reply">
+                <X size={15} />
+              </button>
+              <small>{last.text}</small>
+              <p>{last.answer}</p>
+            </div>
+          )}
+          {error && <p role="alert">{error}</p>}
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void send();
+            }}
           >
-            <ArrowUp size={18} />
-          </button>
-        </form>
-      </div>
+            <input
+              maxLength={550}
+              value={draft}
+              onChange={(e) => edit(e.target.value)}
+              aria-label={"Ask about " + name}
+              placeholder={
+                busy ? "Thinking…" : "Ask about " + (repName || name) + "…"
+              }
+              disabled={busy}
+            />
+            <button
+              aria-label={"Send " + name + " reply"}
+              disabled={!draft.trim() || busy}
+            >
+              <ArrowUp size={18} />
+            </button>
+          </form>
+        </div>
+      )}
       {open && (
         <Details c={{ ...c, priority: focus }} close={() => show(false)}>
           {log.length > 0 && (
@@ -1073,6 +1069,15 @@ export function SalesManager({
             ))}
           {data && cards && (
             <>
+              {ask && !initial && (
+                <ManagerChat
+                  key={preset + repName}
+                  cards={cards}
+                  repName={repName}
+                  ask={ask}
+                  audio={audio}
+                />
+              )}
               <Summary cards={cards} repName={repName} />
               <h3 className="sm-subtitle">
                 {repName ? repName + "’s calls" : "What needs attention"}

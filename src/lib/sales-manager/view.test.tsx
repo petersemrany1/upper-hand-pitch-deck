@@ -220,6 +220,67 @@ test("one focus per business, inline correction, simple details, 7/30/90 days", 
       expect(host.querySelectorAll(".sm-custom input")).toHaveLength(2);
       await click('.sm-custom button[type="button"]');
       expect(period.value).toBe("Last month");
+      const turns: string[] = [];
+      await act(async () =>
+        root.render(
+          <SalesManager
+            key="live"
+            recent={data}
+            ask={async (card, text, stamp, rep, history) => {
+              turns.push(
+                [card.biz, history?.length, history?.[0]?.refs[0]].join("/"),
+              );
+              return {
+                text,
+                answer: "Evidence for " + card.biz,
+                at: turns.length,
+                focus: "conversion",
+                model: "gpt-6.3-astra",
+                math: ["3 ÷ 6 = 50%"],
+                evidence: [
+                  {
+                    callId: "one",
+                    date: "1 Jan",
+                    rep: "Nina",
+                    age: "8d",
+                    outcome: "Paid booking",
+                    seconds: 181,
+                    excerpt: "clip",
+                    audio: false,
+                  },
+                ],
+              };
+            }}
+          />,
+        ),
+      );
+      expect(host.querySelectorAll(".sm-chat")).toHaveLength(0);
+      expect(host.querySelectorAll(".sm-analyst")).toHaveLength(1);
+      await click(".sm-prompts button");
+      expect(host.querySelector(".sm-answer")?.textContent).toContain(
+        "Evidence for hair",
+      );
+      const chat = host.querySelector<HTMLTextAreaElement>(
+        ".sm-analyst textarea",
+      )!;
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(
+          win.HTMLTextAreaElement.prototype,
+          "value",
+        )!.set!.call(chat, "show me those calls");
+        chat.dispatchEvent(
+          new win.Event("input", { bubbles: true }) as unknown as Event,
+        );
+      });
+      await click(".sm-analyst form button");
+      expect(host.querySelector(".sm-proof")?.textContent).toContain("clip");
+      await click(".sm-switch button:last-child");
+      expect(host.querySelector(".sm-answer")).toBeNull();
+      await click(".sm-prompts button");
+      expect(turns).toEqual(["hair/0/", "hair/1/one", "legal/0/"]);
+      expect(host.querySelector(".sm-answer")?.textContent).toContain(
+        "Evidence for legal",
+      );
     } finally {
       await act(async () => root.unmount());
     }

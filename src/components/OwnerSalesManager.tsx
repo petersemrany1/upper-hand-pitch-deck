@@ -57,13 +57,14 @@ export function OwnerSalesManager({
         dates={(span) => managerDates({ data: span })}
         load={reader.load}
         update={reader.update}
-        ask={(card, question, asOf, rep) =>
+        ask={(card, question, asOf, rep, thread) =>
           managerAsk({
             data: {
               biz: card.biz,
               days: card.days,
               span: { from: card.from, through: card.through },
               question,
+              thread,
               rep,
               asOf,
             },

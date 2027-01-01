@@ -34,27 +34,35 @@ export function prepareCalendar(
     if (!period) {
       // Reapply the duration and sale rules at the end of the chosen period.
       // A later deposit must not promote a short call to a win retroactively.
-      period = score(biz, {
-        ...source,
-        calls: source.calls.filter((c) => c.ts <= end),
-        leads: source.leads
-          .filter((l) => l.created <= end)
-          .map((l) => {
-            const paid = l.paid && l.paid <= end ? l.paid : null;
-            const booked = l.booked && l.booked <= end ? l.booked : null;
-            return {
-              ...l,
-              paid,
-              booked,
-              blocked: !!paid && (!booked || l.blocked),
-              owner: booked ? l.owner : null,
-              show: booked ? l.show : undefined,
-            };
-          }),
-      });
+      period = scoreAt(biz, source, end);
       period.reviews = history.reviews?.filter((r) => r.at <= end);
       byEnd.set(span.through, period);
     }
     calendar[biz][key] = buildReport(period, end, memory, n)[n];
   }
+}
+
+export function scoreAt(
+  biz: BusinessHistory["biz"],
+  source: Data,
+  end: number,
+) {
+  return score(biz, {
+    ...source,
+    calls: source.calls.filter((c) => c.ts <= end),
+    leads: source.leads
+      .filter((l) => l.created <= end)
+      .map((l) => {
+        const paid = l.paid && l.paid <= end ? l.paid : null;
+        const booked = l.booked && l.booked <= end ? l.booked : null;
+        return {
+          ...l,
+          paid,
+          booked,
+          blocked: !!paid && (!booked || l.blocked),
+          owner: booked ? l.owner : null,
+          show: booked ? l.show : undefined,
+        };
+      }),
+  });
 }
