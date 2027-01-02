@@ -59,7 +59,7 @@ export async function dispatch(action: string, input: any, context: { db: any; o
       if (input.kind==='forms') {
         const pages=await pagesForAccount(g,accountId!);
         if(!pages.some(p=>p.id===input.parent)) throw new Error('Page not available.');
-        return (await g.all(`${input.parent}/leadgen_forms`,{fields:'id,name,status'})).filter((f:any)=>f.status==='ACTIVE');
+        return (await g.all(`${input.parent}/leadgen_forms`,{fields:'id,name,status'})).filter((f:any)=>f.status==='ACTIVE').map(({id,name,status})=>({id,name,status}));
       }
       if(input.kind==='pixels') return g.all(`${accountId}/adspixels`,{fields:'id,name'});
       if(input.kind==='audiences') return g.all(`${accountId}/customaudiences`,{fields:'id,name,subtype'});

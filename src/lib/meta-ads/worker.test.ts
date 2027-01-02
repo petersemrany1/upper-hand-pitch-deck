@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { dispatch } from '../../../supabase/functions/_shared/meta-ads/api.ts';
 import { runJob } from '../../../supabase/functions/_shared/meta-ads/worker.ts';
 import { emptyConfig, emptyCreative, type Asset } from '../../../supabase/functions/_shared/meta-ads/model.ts';
-import { MetaError, fingerprint, type Graph } from '../../../supabase/functions/_shared/meta-ads/graph.ts';
+import { createGraph, MetaError, fingerprint, type Graph } from '../../../supabase/functions/_shared/meta-ads/graph.ts';
 import { inspectDraft } from '../../../supabase/functions/_shared/meta-ads/review.ts';
 
 async function fixture(options:{expanded?:boolean;uncertainCampaign?:boolean;missingAfterTimeout?:boolean;uncertainActivation?:boolean;pauseFailureOnce?:boolean}={}){
@@ -82,3 +83,90 @@ test('existing multi-set selection has a verified snapshot and leaves parents un
  assert.equal(f.posts.some(p=>/campaigns|adsets/.test(p.path)||p.body.status==='ACTIVE'),false)
  assert.equal(f.posts.filter(p=>p.path.endsWith('/ads')).length,2)
 })
+
+function formsFor(graph: Graph, parent = '234') {
+  return dispatch('choices', {kind:'forms',parent}, {graph, db:null, accountId:'act_123', owner:'test', storageUrl:'', publishableKey:''});
+}
+
+test('picker and review use only the selected Page credential for all pages of forms', async t => {
+  const f = await fixture();
+  const requests: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    const target = new URL(url);
+    const path = target.pathname.split('/').slice(2).join('/');
+    const auth = new Headers(init.headers).get('Authorization');
+    requests.push([init.method,path,auth,target.searchParams.get('after')].join(' '));
+    if (url.includes('fake-') || target.host !== 'graph.facebook.com') return Response.json({error:{message:'unexpected URL'}});
+    if (path === 'act_123') return Response.json(await f.graph.get(path));
+    if (path === 'act_123/promote_pages') return Response.json({data:await f.graph.all(path)});
+    if (path === '234' && target.searchParams.get('fields') === 'id,access_token') return Response.json({id:'234',access_token:'fake-page'});
+    if (path === '234/leadgen_forms') {
+      if (auth !== 'Bearer fake-page') return Response.json({error:{code:190,message:'Page access token required'}});
+      if (!target.searchParams.has('after')) return Response.json({data:[{id:'1',status:'ARCHIVED'}],paging:{next:'https://invalid.example',cursors:{after:'p2'}}});
+      return Response.json({data:[{id:'345',name:'Form',status:'ACTIVE',access_token:'fake-extra'}]});
+    }
+    return Response.json({error:{message:'unexpected endpoint'}});
+  });
+  const graph = createGraph('fake-user');
+  assert.deepEqual(await formsFor(graph), [{id:'345',name:'Form',status:'ACTIVE'}]);
+  const review = await inspectDraft(graph,f.state.job.config,f.state.assets,'act_123');
+  assert.doesNotMatch(JSON.stringify(review),/fake-/);
+  assert.deepEqual(requests, [
+    'GET act_123/promote_pages Bearer fake-user ', 'GET 234 Bearer fake-user ',
+    'GET 234/leadgen_forms Bearer fake-page ', 'GET 234/leadgen_forms Bearer fake-page p2',
+    'GET act_123 Bearer fake-user ', 'GET act_123/promote_pages Bearer fake-user ',
+    'GET 234 Bearer fake-user ', 'GET 234/leadgen_forms Bearer fake-page ', 'GET 234/leadgen_forms Bearer fake-page p2',
+  ]);
+});
+
+test('a different business cannot trigger a Page credential request', async t => {
+  const calls: string[] = [];
+  t.mock.method(globalThis,'fetch',async (url: string) => {
+    calls.push(new URL(url).pathname);
+    return Response.json({data:[{id:'234',name:'Page'}]});
+  });
+  await assert.rejects(formsFor(createGraph('fake-account'),'987'), /Page not available/);
+  assert.equal(calls.length,1);
+  assert.match(calls[0],/act_123\/promote_pages$/);
+});
+
+test('managed Page fallback never borrows another Page token or sends the system token to forms', async t => {
+  const auth: (string|null)[] = [];
+  const pages = [{id:'987',access_token:'fake-other'}];
+  t.mock.method(globalThis,'fetch',async (url:string,init: RequestInit) => {
+    const path = new URL(url).pathname;
+    if (path.endsWith('/234')) return Response.json(pages[0]);
+    if (path.endsWith('/me/accounts')) return Response.json({data:pages});
+    auth.push(new Headers(init.headers).get('Authorization'));
+    return Response.json({data:[]});
+  });
+  const graph = createGraph('fake-system');
+  await assert.rejects(graph.all('234/leadgen_forms'),/did not provide a Page access token/);
+  assert.deepEqual(auth,[]);
+  pages.push({id:'234',access_token:'fake-correct'});
+  await graph.all('234/leadgen_forms');
+  assert.deepEqual(auth,['Bearer fake-correct']);
+});
+
+test('failed Page reads hide credentials and keep retryable errors retryable', async t => {
+  let status = 429;
+  t.mock.method(globalThis,'fetch',async (url:string) => url.includes('/234?')
+    ? Response.json({id:'234',access_token:'fake-private'})
+    : Response.json({error:{message:'fake-private',code:200}},{status}));
+  const read = () => createGraph('fake-system').all('234/leadgen_forms');
+  await assert.rejects(read(),e=> e instanceof MetaError && e.retryable && !e.message.includes('fake-private'));
+  status = 403;
+  await assert.rejects(read(),e=> e instanceof MetaError && !e.retryable && e.message.includes('#200') && !e.message.includes('fake-private'));
+});
+
+test('worker stops before any writes if the selected Page loses form access', async () => {
+  const f = await fixture();
+  const all = f.graph.all;
+  f.graph.all = async (path,params) => {
+    if (path.endsWith('/leadgen_forms')) throw new MetaError('Page access unavailable');
+    return all(path,params);
+  };
+  await f.run();
+  assert.equal(f.state.job.status,'needs_attention');
+  assert.equal(f.posts.length,0);
+});
