@@ -1,7 +1,7 @@
-import {parseLayout} from './plan.ts';
+import {businessFor,checkedGroups,parseLayout} from './plan.ts';
 import { accessMessage, grantedPermissions, pagesForAccount } from './page-access.ts';
 import { BUCKET, MAX_VIDEO_BYTES, accountPath, emptyConfig, parseConfig, type Asset, type Draft, type Setup } from './model.ts';
-import { ADSET_FIELDS, CAMPAIGN_FIELDS, type Graph } from './graph.ts';
+import { ADSET_FIELDS, CAMPAIGN_FIELDS, MetaError, type Graph } from './graph.ts';
 import { makeReview, searchLocations } from './review.ts';
 
 const uuid = (v: unknown) => { if (typeof v !== 'string' || !/^[a-f\d]{8}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{12}$/i.test(v)) throw new Error('Invalid batch or upload ID.'); return v; };
@@ -34,6 +34,37 @@ async function signedAsset(db: any, asset: Asset) {
   if (asset.status !== 'ready') return asset;
   const [video, thumb] = await Promise.all([db.storage.from(BUCKET).createSignedUrl(asset.path, 3600), db.storage.from(BUCKET).createSignedUrl(asset.thumbnail_path, 3600)]);
   return { ...asset, previewUrl: unwrap(video).signedUrl, thumbnailUrl: unwrap(thumb).signedUrl };
+}
+// Only query import timestamps for exact numeric IDs already verified on this
+// account's Page. A historical import is evidence, never a delivery guarantee.
+export async function checkFormImports(db: any, account: string, config: Draft["config"]) {
+  if (config.goal !== 'instant_leads') return [];
+  const ids = [...new Set(checkedGroups(config).flatMap(({config:c}) => c.creatives.map(a => a.formId || c.formId)))];
+  const table = businessFor(account) === 'legal' ? 'legal_client_leads' : 'meta_leads';
+  if (!ids.length || ids.some(id => !/^\d+$/.test(id))) throw Error('Select an active Facebook form.');
+  const from = new Date(Date.now()-90*86400000).toISOString();
+  const checks = [];
+  for(let i=0;i<ids.length;i+=5) {
+    checks.push(...await Promise.all(ids.slice(i,i+5).map(async id => {
+      try {
+        const fields=['raw_payload->>form_id','raw_payload->>formId','raw_payload->raw_payload->>form_id','raw_payload->raw_payload->>formId'];
+        const {data,error} = await db.from(table).select('created_at').gte('created_at',from)
+          .or(fields.map(key=>key+'.eq.'+id).join(',')).order('created_at',{ascending:false}).limit(1);
+        if (!error) return {id, lastImport:data?.[0]?.created_at || null, checked:true};
+      } catch { /* Fail closed if import history is unavailable. */ }
+      return {id, lastImport:null, checked:false};
+    })));
+  }
+  return checks;
+}
+async function reviewForPortal(db:any, g:Graph, draft:Draft, assets:Asset[], account:string) {
+  const plan=await makeReview(g,draft.config,assets,account,draft.revision);
+  const imports=await checkFormImports(db,account,draft.config);
+  if(imports.some(f=>!f.lastImport)){
+    plan.canActivate=false;
+    plan.activationBlockers.push('Lead delivery is unverified for at least one form. Check its Make connection before turning on delivery.');
+  }
+  return {...plan,imports};
 }
 export async function dispatch(action: string, input: any, context: { db: any; owner: string; graph: Graph | null; accountId: string | null; storageUrl: string; publishableKey: string }) {
   const { db, owner, graph, accountId } = context;
@@ -77,7 +108,14 @@ export async function dispatch(action: string, input: any, context: { db: any; o
       if (input.kind==='forms') {
         const pages=await pagesForAccount(g,accountId!);
         if(!pages.some(p=>p.id===input.parent)) throw new Error('Page not available.');
-        return (await g.all(`${input.parent}/leadgen_forms`,{fields:'id,name,status'})).filter((f:any)=>f.status==='ACTIVE').map(({id,name,status})=>({id,name,status}));
+        const path=`${input.parent}/leadgen_forms`;
+        let forms;
+        try { forms=await g.all(path,{fields:'id,name,status,created_time'}); }
+        catch(error) {
+          if(!(error instanceof MetaError) || error.code!==100)throw error;
+          forms=await g.all(path,{fields:'id,name,status'});
+        }
+        return forms.filter(f=>f.status==='ACTIVE').map(({id,name,status,created_time})=>({id,name,status,...(created_time ? {created_time} : {})}));
       }
       if(input.kind==='pixels') return g.all(`${accountId}/adspixels`,{fields:'id,name'});
       if(input.kind==='audiences') return g.all(`${accountId}/customaudiences`,{fields:'id,name,subtype'});
@@ -143,7 +181,7 @@ export async function dispatch(action: string, input: any, context: { db: any; o
     case 'review': {
       const draft=await editable(input.id);
       const assets=await assetsForDraft(db,draft.id);
-      const plan=await makeReview(requireMeta(),draft.config,assets,accountId!,draft.revision);
+      const plan=await reviewForPortal(db,requireMeta(),draft,assets,accountId!);
       const updated=unwrap(await db.from('meta_ads_drafts').update({review_hash:plan.hash,review_plan:plan,review_expires_at:plan.expiresAt}).eq('id',draft.id).eq('revision',draft.revision).eq('status','draft').select('id').maybeSingle());
       if(!updated) throw new Error('The draft changed while checking it. Review again.');
       return plan;
@@ -155,7 +193,8 @@ export async function dispatch(action: string, input: any, context: { db: any; o
       if(runtime.version!=='2') throw Error('Wait for the multi-account worker before publishing.');
       if(!runtime.heartbeat_at || Date.parse(runtime.heartbeat_at)<Date.now()-5*60000) throw new Error('The publishing worker is offline. Your draft is saved. Try again when it is connected.');
       // Re-fetch live settings immediately before queuing, not just on the review screen.
-      const latest=await makeReview(g,draft.config,await assetsForDraft(db,draft.id),accountId!,draft.revision);
+      const latest=await reviewForPortal(db,g,draft,await assetsForDraft(db,draft.id),accountId!);
+      if(input.mode==='ACTIVE'&&!latest.canActivate)throw Error(latest.activationBlockers.join(' '));
       if(latest.hash!==input.hash || draft.review_hash!==input.hash) throw new Error('Meta settings changed after your review. Review this batch again.');
       return unwrap(await db.rpc('meta_ads_queue',{p_id:draft.id,p_owner:owner,p_revision:input.revision,p_hash:input.hash,p_mode:input.mode}));
     }

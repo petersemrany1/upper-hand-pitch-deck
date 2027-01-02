@@ -63,18 +63,17 @@ export function Workspace({
     <div className="mb-studio" data-business={brand}>
       <div className="mb-header">
         <h1>Meta Ads</h1>
-        <div className="mb-pick">
-          {(["hair", "legal"] as const).map((b) => (
-            <button
-              key={b}
-              disabled={editing}
-              aria-pressed={brand === b}
-              onClick={() => change(b, intel)}
-            >
-              {b === "legal" ? "Legal" : "Hair Transplant"}
-            </button>
-          ))}
-        </div>
+        <label className="mb-business">
+          <select
+            aria-label="Business"
+            value={brand}
+            disabled={editing}
+            onChange={(e) => change(e.target.value as Business, intel)}
+          >
+            <option value="hair">Hair Transplant</option>
+            <option value="legal">Legal</option>
+          </select>
+        </label>
       </div>
       <nav className="mb-tabs" aria-label="Meta Ads sections">
         <button
@@ -93,13 +92,13 @@ export function Workspace({
           <ChartNoAxesCombined size={17} />
           Ad Intelligence
         </button>
-        {editing && <small>Use All batches to save and switch.</small>}
       </nav>
       {intel ? (
         <Intelligence key={brand} business={brand} sample={sample} />
       ) : (
         <MetaAdsWizard
           key={brand}
+          business={brand}
           ownerKey={owner + ":" + brand}
           onEditing={lock}
           api={api}

@@ -1,3 +1,4 @@
+import { mapPoint } from "@/lib/meta-ads/workflow";
 import { useState } from "react";
 import { Copy, Trash2 } from "lucide-react";
 import { toast } from "sonner";
@@ -150,7 +151,11 @@ export function CopySettings({
   const source = campaigns.find((x) => x.id === id);
   return (
     <details className="ma-details">
-      <summary>Copy settings from Meta</summary>
+      <summary>
+        {c.mode === "new_campaign"
+          ? "Reuse a campaign name and budget"
+          : "Reuse an existing audience and budget"}
+      </summary>
       {c.mode === "new_campaign" ? (
         <>
           <Field label="Campaign to copy">
@@ -190,7 +195,7 @@ export function CopySettings({
                 });
             }}
           >
-            Copy campaign name, goal and budget
+            Use this name and budget
           </button>
           <p>
             Choose your own ad sets and videos below. Set a new budget for
@@ -226,11 +231,11 @@ export function CopySettings({
               }
             }}
           >
-            Copy into a new ad set
+            Use these settings for a new ad set
           </button>
           <p>
-            Review dates, bidding and destination separately. Location expansion
-            stays off.
+            Copies the audience, placements and budget into this draft. The
+            original ad set stays unchanged.
           </p>
         </>
       )}
@@ -243,104 +248,117 @@ export function Sheet({
   forms,
 }: Pick<Props, "c" | "update"> & { forms: Named[] }) {
   return (
-    <details className="ma-details">
-      <summary>Bulk edit names, copy and destinations</summary>
-      <div className="mb-scroll">
-        <table>
-          <thead>
-            <tr>
-              {[
-                "Ad name",
-                "Primary text",
-                "Headline",
-                "Description",
-                "CTA",
-                "Destination",
-                "Tracking",
-              ].map((t) => (
-                <th key={t}>{t}</th>
-              ))}
-              {c.goal === "instant_leads" && <th>Lead form</th>}
-            </tr>
-          </thead>
-          <tbody>
-            {c.creatives.map((a, i) => (
-              <tr key={a.assetId}>
-                {(
-                  [
-                    "name",
-                    "text",
-                    "headline",
-                    "description",
-                    "cta",
-                    "url",
-                    "urlTags",
-                  ] as const
-                ).map((k) => {
-                  const props = {
-                    "aria-label": k + " " + (i + 1),
-                    value: a[k],
-                    onChange: (e: { target: { value: string } }) =>
-                      update({
-                        creatives: c.creatives.map((b) =>
-                          a === b ? { ...b, [k]: e.target.value } : b,
-                        ),
-                      }),
-                  };
-                  return (
-                    <td key={k}>
-                      {k === "cta" ? (
-                        <select {...props}>
-                          {[
-                            "LEARN_MORE",
-                            "SIGN_UP",
-                            "GET_QUOTE",
-                            "BOOK_TRAVEL",
-                            "CONTACT_US",
-                            "SHOP_NOW",
-                            "APPLY_NOW",
-                            "SUBSCRIBE",
-                          ].map((x) => (
-                            <option key={x}>{x}</option>
-                          ))}
-                        </select>
-                      ) : (
-                        <textarea {...props} />
-                      )}
-                    </td>
-                  );
-                })}
-                {c.goal === "instant_leads" && (
-                  <td>
-                    <select
-                      aria-label={"Form " + (i + 1)}
-                      value={a.formId || ""}
-                      onChange={(e) =>
-                        update({
-                          leadDeliveryConfirmed: false,
-                          creatives: c.creatives.map((b) =>
-                            a === b ? { ...b, formId: e.target.value } : b,
-                          ),
-                        })
-                      }
-                    >
-                      <option value="">Use ad set form</option>
-                      {forms.map((f) => (
-                        <option key={f.id} value={f.id}>
-                          {f.name}
-                        </option>
-                      ))}
-                    </select>
-                  </td>
-                )}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </details>
+    <div className="mb-sheet">
+      {c.creatives.map((ad, i) => {
+        const edit = (key: string, value: string) =>
+          update({
+            creatives: c.creatives.map((a) =>
+              a.assetId === ad.assetId ? { ...a, [key]: value } : a,
+            ),
+          });
+        return (
+          <section key={ad.assetId}>
+            <b>{i + 1}</b>
+            <Field label="Ad name">
+              <input
+                maxLength={200}
+                value={ad.name}
+                onChange={(e) => edit("name", e.target.value)}
+              />
+            </Field>
+            <Field label="Headline">
+              <input
+                maxLength={255}
+                value={ad.headline}
+                onChange={(e) => edit("headline", e.target.value)}
+              />
+            </Field>
+            <Field label="Description">
+              <input
+                maxLength={255}
+                value={ad.description}
+                onChange={(e) => edit("description", e.target.value)}
+              />
+            </Field>
+            <Field label="Primary text" className="mb-long">
+              <textarea
+                rows={2}
+                value={ad.text}
+                onChange={(e) => edit("text", e.target.value)}
+              />
+            </Field>
+            {c.goal === "instant_leads" && (
+              <Field label="Form for this video">
+                <select
+                  value={ad.formId || ""}
+                  onChange={(e) => edit("formId", e.target.value)}
+                >
+                  <option value="">Use shared form</option>
+                  {forms.map((f) => (
+                    <option value={f.id} key={f.id}>
+                      {f.name}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            )}
+          </section>
+        );
+      })}
+    </div>
   );
 }
+
+export const arrangements = [
+  [
+    "together",
+    "All videos in one ad set",
+    "They share the audience and budget.",
+  ],
+  [
+    "separate",
+    "A new ad set for each video",
+    "Each video gets its own ad set and can have its own budget.",
+  ],
+  [
+    "even",
+    "Split evenly across ad sets",
+    "Choose the number of ad sets after uploading.",
+  ],
+  [
+    "location",
+    "A new ad set for each location",
+    "Every location gets every video.",
+  ],
+  [
+    "custom",
+    "Choose videos for each ad set",
+    "Assign your videos to groups after uploading.",
+  ],
+] as const;
+export function Arrangement({ c, update }: Pick<Props, "c" | "update">) {
+  const current = c.layout?.mode || "together";
+  return (
+    <Field
+      label="Where should the videos go?"
+      hint={arrangements.find((x) => x[0] === current)?.[2]}
+    >
+      <select
+        value={current}
+        onChange={(e) =>
+          update({ layout: layout(e.target.value as GroupMode) })
+        }
+      >
+        {arrangements.map(([key, title]) => (
+          <option key={key} value={key}>
+            {title}
+          </option>
+        ))}
+      </select>
+    </Field>
+  );
+}
+
 export function Grouping({
   c,
   adsets,
@@ -378,21 +396,23 @@ export function Grouping({
   }
   const d = c.layout || layout(),
     rows = groups(c);
-  const modes: [GroupMode, string, string][] = [
-    ["together", "One ad set", "All videos together"],
-    ["separate", "One per video", "Separate ad sets"],
-    ["even", "Split evenly", "Choose how many sets"],
-    ["location", "One per location", "All videos in each area"],
-    ["custom", "Custom groups", "Drag or tick videos"],
-  ];
   const existing = c.mode === "existing_adset";
   const set = (patch: Partial<Layout>) =>
     update({ layout: { ...d, ...patch } });
   return (
-    <div className="mb-block">
-      <h3>
-        {existing ? "Add videos to ad sets" : "How should we group the videos?"}
-      </h3>
+    <details
+      className="ma-details"
+      open={d.mode === "custom" || d.mode === "even" || d.mode === "existing"}
+    >
+      <summary>
+        {existing
+          ? "Also add to other existing ad sets"
+          : d.mode === "custom"
+            ? "Choose videos for each ad set"
+            : d.mode === "even"
+              ? "Choose the number of ad sets"
+              : "Change how videos are grouped"}
+      </summary>
       {existing ? (
         <div>
           {adsets.map((a) => {
@@ -424,21 +444,7 @@ export function Grouping({
           })}
         </div>
       ) : (
-        <div className="mb-modes">
-          {modes.map(([key, label, desc]) => (
-            <button
-              type="button"
-              key={key}
-              aria-pressed={d.mode === key}
-              onClick={() => {
-                if (d.mode !== key) update({ layout: layout(key) });
-              }}
-            >
-              <b>{label}</b>
-              <small>{desc}</small>
-            </button>
-          ))}
-        </div>
+        <Arrangement c={c} update={update} />
       )}
       {!existing && tall.length > 0 && other.length > 0 && (
         <details>
@@ -540,7 +546,7 @@ export function Grouping({
           {rows.reduce((n, r) => n + r.config.creatives.length, 0)} ads
         </p>
       )}
-    </div>
+    </details>
   );
 }
 function time(iso: string) {
@@ -568,10 +574,11 @@ export function Overrides({
     campaign?.lifetime_budget ||
     c.budgetScope === "campaign"
   );
+  if (rows.length <= 1 && !Object.keys(d.overrides).length) return null;
   return (
     <section className="mb-block">
       <h3>
-        {rows.length} ad sets ·{" "}
+        {rows.length} {rows.length === 1 ? "ad set" : "ad sets"} ·{" "}
         {rows.reduce((n, r) => n + r.config.creatives.length, 0)} ads
       </h3>
       <strong>{totalBudget(c, currency, campaign, adsets)}</strong>
@@ -800,34 +807,7 @@ export function Overrides({
                 ))}
               </>
             )}
-            {c.goal === "instant_leads" && (
-              <Field label="Lead form for this set">
-                <select
-                  value={r.formId}
-                  onChange={(e) => {
-                    update({
-                      layout: {
-                        ...d,
-                        overrides: {
-                          ...d.overrides,
-                          [key]: {
-                            ...d.overrides[key],
-                            formId: e.target.value,
-                          },
-                        },
-                      },
-                      leadDeliveryConfirmed: false,
-                    });
-                  }}
-                >
-                  {forms.map((f) => (
-                    <option key={f.id} value={f.id}>
-                      {f.name}
-                    </option>
-                  ))}
-                </select>
-              </Field>
-            )}
+
             <button
               className="ma-text-btn"
               onClick={() => {
@@ -852,29 +832,23 @@ export function AreaMap({
   include: Geo[];
   exclude: Geo[];
 }) {
-  const [index, pick] = useState(0),
-    [show, open] = useState(false),
+  const [index, pick] = useState<number | null>(null),
+    [failed, fail] = useState(""),
     [scale, zoom] = useState(0);
   const areas = [
-    ...include.map((v) => ({ ...v, excluded: false })),
-    ...exclude.map((v) => ({ ...v, excluded: true })),
+    ...include.map((v) => ({ ...mapPoint(v), excluded: false })),
+    ...exclude.map((v) => ({ ...mapPoint(v), excluded: true })),
   ];
   if (!areas.length) return null;
-  const current = areas[index] || areas[0],
+  const selectedIndex =
+    index !== null && areas[index] ? index : areas.length - 1;
+  const current = areas[selectedIndex],
     { latitude: lat, longitude: lng, radius } = current;
+  const label = [current.name, current.region, current.country_code]
+    .filter(Boolean)
+    .join(", ");
   const link =
-    "https://www.google.com/maps/search/?api=1&query=" +
-    encodeURIComponent(
-      [current.name, current.region, current.country_code]
-        .filter(Boolean)
-        .join(", "),
-    );
-  if (!show)
-    return (
-      <button className="ma-text-btn" onClick={() => open(true)}>
-        Check locations on a map
-      </button>
-    );
+    "https://maps.google.com/maps?output=embed&q=" + encodeURIComponent(label);
   const mapped =
     typeof lat === "number" &&
     typeof lng === "number" &&
@@ -919,7 +893,7 @@ export function AreaMap({
       <div className="mb-line">
         <select
           aria-label="Map location"
-          value={areas[index] ? index : 0}
+          value={selectedIndex}
           onChange={(e) => {
             pick(+e.target.value);
             zoom(0);
@@ -932,7 +906,7 @@ export function AreaMap({
             </option>
           ))}
         </select>
-        {mapped && (
+        {mapped && failed !== label && (
           <>
             <button
               className="ma-btn"
@@ -952,16 +926,14 @@ export function AreaMap({
             </button>
           </>
         )}
-        <button className="ma-text-btn" onClick={() => open(false)}>
-          Close map
-        </button>
       </div>
-      {mapped ? (
+      {mapped && failed !== label ? (
         <>
           <div className="mb-map">
             {tiles.map((t) => (
               <img
                 key={[z, t.x, t.y].join("/")}
+                onError={() => fail(label)}
                 alt=""
                 width="256"
                 height="256"
@@ -1015,17 +987,24 @@ export function AreaMap({
             </a>
           </div>
           <small>
-            Blue includes, red excludes. Approximate radii where coordinates are
-            available. Confirm every area in the list.
+            Blue includes, red excludes. Circles show approximate reach. Meta
+            uses the locations and distances above.
           </small>
         </>
       ) : (
-        <small>
-          Meta did not provide a map centre for this area.{" "}
-          <a target="_blank" rel="noreferrer" href={link}>
-            Open {current.name} in Maps
-          </a>
-        </small>
+        <>
+          <iframe
+            className="mb-map-inline"
+            title={"Location preview for " + current.name}
+            src={link}
+            loading="lazy"
+            referrerPolicy="no-referrer-when-downgrade"
+          />
+          <small>
+            Area preview only. The location and distance in the list determine
+            targeting.
+          </small>
+        </>
       )}
     </div>
   );

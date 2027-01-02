@@ -134,6 +134,22 @@ export function parseLayout(d: Layout): Layout {
       throw Error("Invalid ad set override.");
   return d;
 }
+export function reviewLocation(l: Geo) {
+  return [l.name, l.region, l.country_code].filter(Boolean).join(", ") +
+    (l.type === "city" && l.radius ? " · " + l.radius + " km" : "");
+}
+
+export function suggestedName(c: Config, fallback = new Date()) {
+  const date = new Date(c.startAt || c.namingDate || fallback);
+  const month = Number.isFinite(date.getTime()) ? date.toLocaleDateString("en-AU", {
+    month: "short", year: "2-digit", timeZone: "Australia/Sydney",
+  }) : "";
+  const area = c.locations.map(l => l.name).join(" + ") || c.campaignName || "Area";
+  const creative = c.creatives.length > 1 ? "Multiple ads" : c.creatives[0]?.name.trim() || "Ad name";
+  const radii = [...new Set(c.locations.filter(l => l.type === "city").map(l => l.radius).filter(Boolean))];
+  return [area.slice(0,66), creative.slice(0,74), month, radii.length ? radii.join("/").slice(0,26) + " km" : ""].filter(Boolean).join(" · ");
+}
+
 export function groups(c: Config) {
   const d = c.layout ?? layout(),
     all = c.creatives;
@@ -160,6 +176,10 @@ export function groups(c: Config) {
       const chosen = d.members[key];
       if (chosen)
         base.creatives = all.filter((ad) => chosen.includes(ad.assetId));
+    }
+    if (c.autoName && c.mode !== "existing_adset" && !overrides.adsetName) {
+      const suffix = ["even","custom","separate"].includes(d.mode) ? " · " + (index + 1) : "";
+      base.adsetName = suggestedName(base) + suffix;
     }
     return { key, config: base };
   };
@@ -218,7 +238,7 @@ export function checkedGroups(c: Config) {
     if (
       [...config.locations, ...config.excludedLocations].some(
         (l) =>
-          l.type === "city" && (Number(l.radius) < 17 || Number(l.radius) > 80),
+          l.type === "city" && (!Number.isFinite(l.radius) || Number(l.radius) < 17 || Number(l.radius) > 80),
       )
     )
       throw Error("For cities use a radius of 17–80 km or target postcodes.");

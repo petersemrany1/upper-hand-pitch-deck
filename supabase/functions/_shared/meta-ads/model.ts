@@ -13,9 +13,11 @@ export const GOALS = {
 } as const;
 export type Goal = keyof typeof GOALS;
 export type Geo = { key: string; name: string; type: 'country' | 'region' | 'city' | 'zip'; country_code: string; region?: string; radius?: number; latitude?: number; longitude?: number };
-export type Named = { id: string; name: string };
+export type Named = { created_time?:string; id: string; name: string };
 export type Creative = { formId?:string; assetId: string; name: string; text: string; headline: string; description: string; cta: string; url: string; urlTags: string };
 export type WizardConfig = {
+  autoName?: boolean;
+  namingDate?: string;
   layout?: import('./plan.ts').Layout;
   accountId: string; pageId: string; instagramId: string;
   mode: 'new_campaign' | 'new_adset' | 'existing_adset'; goal: Goal;
@@ -42,7 +44,7 @@ export type Campaign = Named & { objective: string; status: string; effective_st
 export type AdSet = Named & { campaign_id: string; status: string; effective_status: string; targeting: Record<string, any>; daily_budget?: string; lifetime_budget?: string; start_time?: string; end_time?: string; optimization_goal: string; destination_type?: string; promoted_object?: Record<string, string>; bid_strategy?: string };
 export type Page = Named & { instagram_business_account?: { id: string; username?: string } };
 export type Setup = { studioVersion?:number;liveEnabled?:boolean;profileId?:string; configured: boolean; databaseReady: boolean; workerReady: boolean; message?: string; account?: Account; pages: Page[]; campaigns: Campaign[]; permissions?: string[] };
-export type Review = { sets?:{name:string;locations:string[];excluded:string[];ads:number;budget:string;form?:string}[]; hash: string; expiresAt: string; warnings: string[]; summary: { account: Account; campaign: string; adset: string; budget: string; locationExpansion: boolean; locations: string[]; adCount: number; page: string }; canActivate: boolean; activationBlockers: string[] };
+export type Review = { imports?:{id:string;checked:boolean;lastImport:string|null}[]; sets?:{name:string;locations:string[];excluded:string[];ads:number;budget:string;form?:string}[]; hash: string; expiresAt: string; warnings: string[]; summary: { account: Account; campaign: string; adset: string; budget: string; locationExpansion: boolean; locations: string[]; adCount: number; page: string }; canActivate: boolean; activationBlockers: string[] };
 
 export function emptyConfig(accountId = ''): WizardConfig {
   return { accountId, pageId: '', instagramId: '', mode: 'new_campaign', goal: 'instant_leads', campaignId: '', campaignName: '', adsetId: '', adsetName: '', formId: '', pixelId: '', conversionEvent: 'LEAD', budgetScope: 'adset', budgetType: 'daily', budget: 30, startAt: '', endAt: '', locations: [], excludedLocations: [], locationExpansion: false, advantageAudience: false, ageMin: 18, ageMax: 65, gender: 'all', interests: [], audiences: [], excludedAudiences: [], placements: 'automatic', platforms: ['facebook', 'instagram'], facebookPositions: ['feed', 'story', 'facebook_reels'], instagramPositions: ['stream', 'story', 'reels'], bidStrategy: 'LOWEST_COST_WITHOUT_CAP', bidAmount: 0, specialCategories: [], specialCategoryCountries: [], beneficiary: '', payer: '', leadDeliveryConfirmed: false, creatives: [] };
@@ -122,7 +124,7 @@ export function validateConfig(c: WizardConfig, assets: Asset[], step?: number):
       if (!creative.name.trim() || !creative.text.trim() || !creative.headline.trim()) errors.push(`Video ${i + 1}: add an ad name, primary text and headline.`);
       if (creative.name.length > 200 || creative.headline.length > 255 || creative.text.length > 10000 || creative.description.length > 255) errors.push(`Video ${i + 1}: shorten the ad name, headline, description or text.`);
       if (!['LEARN_MORE', 'SIGN_UP', 'GET_QUOTE', 'BOOK_TRAVEL', 'CONTACT_US', 'SHOP_NOW', 'APPLY_NOW', 'SUBSCRIBE'].includes(creative.cta)) errors.push(`Video ${i + 1}: choose a supported button.`);
-      try { const url = new URL(creative.url); if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) throw new Error(); } catch { errors.push(`Video ${i + 1}: enter a full website URL starting with https://.`); }
+      try { const url = new URL(creative.url); if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) throw new Error(); } catch { errors.push(`Video ${i + 1}: check the website URL.`); }
       if (creative.urlTags.startsWith('?') || /[\r\n]/.test(creative.urlTags)) errors.push(`Video ${i + 1}: tracking parameters must not start with ? or contain line breaks.`);
     }
   }
@@ -132,7 +134,7 @@ export function validateConfig(c: WizardConfig, assets: Asset[], step?: number):
     if (c.locations.some(l => c.excludedLocations.some(e => e.type === l.type && e.key === l.key))) errors.push('A location cannot be both included and excluded.');
     for (const l of [...c.locations, ...c.excludedLocations]) {
       if (!l.key || !l.name || !['city', 'country', 'region', 'zip'].includes(l.type) || !/^[A-Z]{2}$/.test(l.country_code)) errors.push('Select locations from the location search results.');
-      if (l.type === 'city' && (!Number.isFinite(l.radius) || l.radius! < 1 || l.radius! > 80)) errors.push('City radiuses must be between 1 and 80 km.');
+      if (l.type === 'city' && (!Number.isFinite(l.radius) || l.radius! < 17 || l.radius! > 80)) errors.push('City radiuses must be between 17 and 80 km.');
     }
     if (c.locationExpansion && !c.locations.some(l => l.type === 'city' || l.type === 'region')) errors.push('Location expansion is only available for city or region targeting.');
     if (!Number.isInteger(c.ageMin) || !Number.isInteger(c.ageMax) || c.ageMin < 18 || c.ageMax > 65 || c.ageMax < c.ageMin) errors.push('Choose an age range between 18 and 65+.');
@@ -142,7 +144,7 @@ export function validateConfig(c: WizardConfig, assets: Asset[], step?: number):
   }
   if (check(3)) {
     if (c.goal === 'instant_leads' && !isId(c.formId)) errors.push('Choose a published Facebook lead form.');
-    if (c.goal === 'instant_leads' && !c.leadDeliveryConfirmed) errors.push('Confirm that this form sends enquiries to your CRM.');
+    // The API verifies import history for every effective form at review and submission.
     if (['website_leads', 'sales'].includes(c.goal) && !isId(c.pixelId)) errors.push('Choose a Meta pixel for website conversions.');
     if (c.mode !== 'existing_adset') {
       if (!Number.isFinite(c.budget) || c.budget <= 0 || c.budget > 1000000) errors.push('Enter a budget greater than zero.');
@@ -160,6 +162,8 @@ export function validateConfig(c: WizardConfig, assets: Asset[], step?: number):
 export function parseConfig(value: unknown): WizardConfig {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid draft.');
   const v = value as Record<string, any>, base = emptyConfig();
+  if (v.autoName !== undefined && typeof v.autoName !== 'boolean') throw new Error('Invalid naming preference.');
+  if (v.namingDate !== undefined && (typeof v.namingDate!=='string'||!Number.isFinite(Date.parse(v.namingDate)))) throw new Error('Invalid naming date.');
   for (const [key, sample] of Object.entries(base)) {
     if (typeof sample === 'boolean' && typeof v[key] !== 'boolean') throw new Error(`Invalid ${key}.`);
     if (typeof sample === 'string' && (typeof v[key] !== 'string' || v[key].length > 1000)) throw new Error(`Invalid ${key}.`);

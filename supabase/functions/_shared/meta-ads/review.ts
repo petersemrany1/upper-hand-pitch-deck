@@ -4,7 +4,7 @@ import { grantedPermissions, pagesForAccount } from './page-access.ts';
 export async function searchLocations(graph: Graph, query: string, country: string, type: string): Promise<Geo[]> {
   if (!['country','region','city','zip'].includes(type) || !/^[A-Z]{2}$/.test(country)) throw new Error('Choose a country and location type.');
   const result = await graph.get('search', { type: 'adgeolocation', q: query, country_code: country, location_types: [type], limit: 100 });
-  return (result.data || []).map((l: any) => ({ key: String(l.key), name: l.name, type: l.type, country_code: l.country_code || (l.type === 'country' ? l.key : country), region: l.region, ...(l.type === 'city' ? { radius: 25 } : {}), ...(Number.isFinite(l.latitude) ? { latitude: l.latitude, longitude: l.longitude } : {}) })).filter((l: Geo) => l.type === type && l.country_code === country);
+  return (result.data || []).map((l: any) => ({ key: String(l.key), name: l.name, type: l.type, country_code: l.country_code || (l.type === 'country' ? l.key : country), region: l.region, ...(l.type === 'city' ? { radius: 30 } : {}), ...(Number.isFinite(l.latitude) ? { latitude: l.latitude, longitude: l.longitude } : {}) })).filter((l: Geo) => l.type === type && l.country_code === country);
 }
 export function targetingLocations(adset?: AdSet): string[] {
   const g = adset?.targeting?.geo_locations || {};
@@ -41,7 +41,7 @@ async function inspectOne(graph: Graph, c: WizardConfig, assets: Asset[], config
   if (c.specialCategories.length && c.mode === 'new_campaign') throw new Error('For special ad categories, set up the campaign and compliant audience in Ads Manager, then select its existing ad set here.');
   if (c.goal === 'instant_leads') {
     const forms = await graph.all(`${c.pageId}/leadgen_forms`, { fields: 'id,name,status' });
-    if ([c.formId,...c.creatives.map(ad=>ad.formId||c.formId)].some(id=>!forms.some((f: any) => f.id === id && f.status === 'ACTIVE'))) throw new Error('Choose an active lead form belonging to this Page.');
+    if (c.creatives.map(ad=>ad.formId||c.formId).some(id=>!forms.some((f: any) => f.id === id && f.status === 'ACTIVE'))) throw new Error('Choose an active lead form belonging to this Page.');
   }
   if (['website_leads','sales'].includes(c.goal)) {
     const pixels = await graph.all(`${configuredId}/adspixels`, { fields: 'id,name' });
@@ -63,9 +63,9 @@ async function inspectOne(graph: Graph, c: WizardConfig, assets: Asset[], config
   if (campaign && campaign.status !== 'ACTIVE') activationBlockers.push('The existing campaign is paused. Activate it in Ads Manager or create this batch paused.');
   if (adset && adset.status !== 'ACTIVE') activationBlockers.push('The existing ad set is paused. Activate it in Ads Manager or create this batch paused.');
   const snapshot = { account, page, campaign: campaign || null, adset: adset || null };
-  return { account, campaign, adset, snapshot, warnings, activationBlockers, summary: { account, campaign: campaign?.name || c.campaignName, adset: adset?.name || c.adsetName, budget: budgetLabel(c, account, campaign, adset), locationExpansion: c.locationExpansion, locations: adset ? targetingLocations(adset) : c.locations.map(l => `${l.name}${l.region ? `, ${l.region}` : ''}, ${l.country_code}${l.type === 'city' ? ` · ${l.radius} km` : ''}`), adCount: c.creatives.length, page: page.name } };
+  return { account, campaign, adset, snapshot, warnings, activationBlockers, summary: { account, campaign: campaign?.name || c.campaignName, adset: adset?.name || c.adsetName, budget: budgetLabel(c, account, campaign, adset), locationExpansion: c.locationExpansion, locations: adset ? targetingLocations(adset) : c.locations.map(reviewLocation), adCount: c.creatives.length, page: page.name } };
 }
-import {checkedGroups,totalBudget,verifyArea} from './plan.ts';
+import {checkedGroups,totalBudget,verifyArea,reviewLocation} from './plan.ts';
 export async function inspectDraft(g:Graph,c:WizardConfig,assets:Asset[],accountId:string,options:{verifyLocations?:boolean}={}){
  const groups=checkedGroups(c);
  // Cache only identical reads within this review. Never reuse reads across review, queue and worker.

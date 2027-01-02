@@ -400,3 +400,376 @@
   background: #fff;
   font-size: 11px;
 }
+
+/* Upload workspace */
+.mb-business select {
+  appearance: auto;
+  font: inherit;
+  font-weight: 600;
+  padding: 8px 12px;
+  background: white;
+  color: var(--focus);
+  border-radius: 9px;
+  border: 1px solid #d8dfe8;
+}
+.mb-studio .ma-app {
+  --ma-muted: #536275;
+  --ma-border: #dfe5eb;
+}
+.mb-studio .ma-panel {
+  border: 1px solid #dfe5eb;
+  border-radius: 16px;
+  box-shadow: 0 2px 5px #17294204;
+}
+.mb-studio .ma-step-title {
+  padding: 24px 26px 18px;
+}
+.mb-studio .ma-step-title h2 {
+  font-size: 23px;
+  line-height: 1.35;
+  margin: 5px 0;
+}
+.mb-studio .ma-step-title p,
+.mb-studio .ma-field,
+.mb-studio .ma-details summary,
+.mb-studio .ma-btn {
+  font-size: 13px;
+}
+.mb-studio .ma-field :is(input:not([type="checkbox"]), select, textarea) {
+  background: white;
+  color: #172942;
+  border: 1px solid #cfd8e2;
+  font-size: 14px;
+  border-radius: 9px;
+  min-width: 0;
+  width: 100%;
+  max-width: 100%;
+}
+.mb-studio .ma-field :is(input:not([type="checkbox"]), select) {
+  min-height: 44px;
+}
+.mb-studio .ma-field :is(input, textarea, select):focus {
+  border-color: var(--focus);
+  box-shadow: 0 0 0 3px var(--tint);
+}
+.mb-studio .ma-field small,
+.mb-studio .ma-summary dt,
+.mb-studio .ma-summary-foot,
+.mb-studio .ma-dropzone > small,
+.mb-studio .ma-details p,
+.mb-studio .ma-cover-control small {
+  color: #546479;
+  font-size: 12px;
+}
+.mb-studio .ma-summary dl {
+  grid-template-columns: 0.7fr 1.5fr;
+  font-size: 12px;
+  gap: 15px 7px;
+}
+.mb-studio .ma-segment {
+  margin: 0;
+  background: #f1f4f8;
+  padding: 4px;
+  border: 1px solid #e3e9f1;
+  border-radius: 11px;
+}
+.mb-studio .ma-segment button {
+  flex: 1;
+  min-width: 0;
+  min-height: 37px;
+  font-size: 13px;
+  border-radius: 7px;
+  font-weight: 550;
+  color: #526378;
+  white-space: normal;
+}
+.mb-studio .ma-segment button.selected {
+  color: var(--focus);
+  background: white;
+  box-shadow: 0 1px 4px #1e32431a;
+}
+.mb-studio
+  :is(
+    .ma-brand-icon,
+    .ma-batch-icon,
+    .ma-upload-icon,
+    .ma-location-pin,
+    .ma-dropzone.is-dragging
+  ) {
+  color: var(--focus);
+  background: var(--tint);
+}
+.mb-studio .ma-dropzone {
+  padding: 20px;
+  gap: 5px;
+  background: #f9fbfd;
+  border-color: #bccadd;
+}
+.mb-studio .ma-dropzone:hover {
+  border-color: var(--focus);
+}
+.mb-studio .ma-dropzone strong {
+  color: #24344a;
+  font-size: 14px;
+}
+.mb-studio .ma-video-row.selected {
+  border-color: var(--focus);
+  background: var(--tint);
+}
+.mb-studio .ma-video-row strong {
+  overflow-wrap: anywhere;
+}
+.mb-studio .ma-video-toolbar {
+  flex-wrap: wrap;
+}
+.mb-studio .ma-ad-editor {
+  padding: 0;
+  border: none;
+  gap: 16px;
+  min-width: 0;
+}
+.mb-studio .ma-ad-editor h3,
+.mb-studio .ma-video-toolbar h3 {
+  font-size: 15px;
+}
+.mb-studio .ma-step-body {
+  padding: 22px 26px;
+  gap: 19px;
+}
+.mb-studio .ma-details {
+  min-width: 0;
+}
+.mb-studio .ma-details summary:not(:has(svg, span))::after {
+  content: "+";
+  font-size: 17px;
+  color: var(--focus);
+}
+.mb-studio .ma-details[open] summary:not(:has(svg, span))::after {
+  content: "−";
+}
+.mb-stack,
+.mb-form-select {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  align-content: start;
+}
+.mb-settings summary span {
+  color: var(--focus);
+  font-weight: 600;
+}
+.mb-settings[open] > .ma-field {
+  margin-bottom: 15px;
+}
+.mb-studio .mb-settings summary {
+  justify-content: space-between;
+}
+.mb-off,
+.mb-checks,
+.mb-checks label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.mb-checks {
+  font-size: 12px;
+  color: #35465c;
+  gap: 10px 22px;
+  margin-top: -5px;
+}
+.mb-checks input {
+  accent-color: var(--focus);
+  width: 16px;
+  height: 16px;
+}
+.mb-schedule {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+  gap: 18px;
+}
+.mb-off {
+  padding: 16px;
+  background: #f2f6fa;
+  border: 1px solid #dde4ed;
+  border-radius: 12px;
+  gap: 12px;
+  flex-wrap: nowrap;
+}
+.mb-off div {
+  flex: 1;
+}
+.mb-off small {
+  display: block;
+  margin-top: 4px;
+}
+.mb-off b {
+  font-size: 12px;
+  border-radius: 20px;
+  background: #e0e7ee;
+  padding: 3px 12px;
+}
+.mb-sheet {
+  display: grid;
+  gap: 15px;
+}
+.mb-sheet section {
+  display: grid;
+  grid-template-columns: 24px repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  align-items: start;
+  border: 1px solid #dfe6ef;
+  border-radius: 12px;
+  padding: 14px;
+  background: #f9fbfd;
+}
+.mb-sheet section b {
+  grid-row: span 2;
+  background: var(--tint);
+  color: var(--focus);
+  text-align: center;
+  border-radius: 5px;
+}
+.mb-sheet .mb-long {
+  grid-column: span 2;
+}
+.mb-studio .mb-map,
+.mb-map-inline {
+  width: 100%;
+  height: 292px;
+  max-width: none;
+  border: 0;
+  border-radius: 12px;
+}
+.mb-studio .mb-map span {
+  pointer-events: none;
+}
+.mb-studio .ma-location .ma-radius input {
+  font-size: 14px;
+  padding: 6px;
+  width: 62px;
+}
+.mb-studio .ma-steps button.is-current span {
+  background: var(--focus);
+  color: white;
+}
+.mb-studio .ma-summary h3 {
+  font-size: 17px;
+  line-height: 1.4;
+}
+.mb-studio .ma-location-guard {
+  padding: 14px 16px;
+}
+.mb-studio .ma-step-body .ma-notice {
+  overflow-wrap: anywhere;
+}
+.mb-studio .ma-app .ma-primary {
+  color: white;
+  background: var(--focus);
+  border-color: var(--focus);
+}
+.mb-studio .ma-app .ma-primary:hover {
+  filter: brightness(0.92);
+}
+.mb-studio
+  .ma-app
+  :is(
+    .ma-field,
+    .ma-location-picker,
+    .ma-step-body,
+    .ma-step-title,
+    .ma-video-list,
+    .ma-summary,
+    .ma-draft-bar > div,
+    .ma-workspace > *
+  ) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.mb-studio .ma-input-icon input {
+  padding-left: 39px !important;
+}
+@media (max-width: 1100px) {
+  .mb-sheet section {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .mb-sheet section b {
+    grid-row: auto;
+    grid-column: span 2;
+    justify-self: start;
+    padding: 1px 9px;
+  }
+}
+@media (max-width: 700px) {
+  .mb-header {
+    padding: 16px 16px 0;
+    gap: 10px;
+  }
+  .mb-header h1 {
+    font-size: 21px;
+  }
+  .mb-tabs {
+    gap: 4px;
+    padding: 10px 12px 0;
+  }
+  .mb-tabs button {
+    padding: 10px 8px;
+    font-size: 13px;
+    gap: 6px;
+  }
+  .mb-studio .ma-app {
+    padding: 16px 10px 30px;
+  }
+  .mb-studio .ma-step-body,
+  .mb-studio .ma-step-title {
+    padding: 18px 15px;
+  }
+  .mb-studio .ma-header {
+    margin-bottom: 15px;
+    gap: 8px;
+  }
+  .mb-studio .ma-header h1 {
+    font-size: 18px;
+  }
+  .mb-studio .ma-segment button {
+    padding: 6px;
+    font-size: 12px;
+  }
+  .mb-studio .ma-header .ma-connection,
+  .mb-studio .ma-header .ma-brand-icon {
+    display: none;
+  }
+  .mb-studio .ma-step-title h2 {
+    font-size: 20px;
+  }
+  .mb-studio .ma-editor-footer {
+    padding: 14px 12px;
+  }
+  .mb-studio .ma-location {
+    flex-wrap: wrap;
+  }
+  .mb-studio .ma-location .ma-location-pin {
+    display: none;
+  }
+  .mb-studio .mb-map,
+  .mb-map-inline {
+    height: 230px;
+  }
+  .mb-sheet section {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .mb-sheet section b,
+  .mb-sheet .mb-long {
+    grid-column: auto;
+  }
+  .mb-studio .ma-editor-footer .ma-save-btn {
+    display: none;
+  }
+  .mb-studio .ma-editor-footer .ma-btn {
+    font-size: 12px;
+    padding: 9px 10px;
+  }
+  .mb-studio .ma-editor-footer > div {
+    min-width: 0;
+  }
+}
