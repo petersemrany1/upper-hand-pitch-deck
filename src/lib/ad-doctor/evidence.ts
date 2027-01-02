@@ -1,3 +1,4 @@
+import { callText } from "../meta-ads/insights";
 import { trackingAdName } from "@/legal/lib/tracking-ad-name";
 import { type Placement, type Event, type Call } from "./engine";
 import { sydneyTodayISO } from "@/legal/lib/timezone";
@@ -119,10 +120,7 @@ export function callInfo(c: {
   transcript?: string | null;
   summary?: unknown;
 }): Call {
-  const evidence = [c.transcript, c.call_analysis, c.summary]
-    .filter(Boolean)
-    .map((v) => (typeof v === "string" ? v : JSON.stringify(v)))
-    .join(" ");
+  const evidence = callText(c);
   return {
     id: c.id,
     date: dayOf(c.created_at),

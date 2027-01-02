@@ -145,3 +145,73 @@ export function spokenLines(words: Word[], duration: number) {
   }
   return lines;
 }
+
+// Gate speech recognition on sustained signal, not a decoding success or file size.
+// A single click or digital silence must not become words in the review.
+export function hasAudio(samples: Float32Array, rate: number) {
+  if (!Number.isFinite(rate) || rate <= 0) return false;
+  const width = Math.max(1, Math.round(rate * 0.02));
+  let blocks = 0;
+  for (let start = 0; start + width <= samples.length; start += width) {
+    let sum = 0;
+    for (let i = start; i < start + width; i++) sum += samples[i] * samples[i];
+    if (sum / width >= 0.000001 && ++blocks >= 4) return true;
+  }
+  return false;
+}
+
+export function topicMoments(
+  transcript: string,
+  duration: number,
+  topics: (statement: string) => string[],
+) {
+  const index = new Map<string, number>();
+  for (const line of transcript.split(/\r?\n/)) {
+    const m = line.match(
+      /^\[(\d+(?:\.\d+)?)[–-](\d+(?:\.\d+)?)\]\s*Speaker [\w-]+:\s*(.+)$/i,
+    );
+    if (!m) continue;
+    const from = Number(m[1]),
+      end = Number(m[2]);
+    if (
+      !Number.isFinite(duration) ||
+      end <= from ||
+      end > duration ||
+      end - from > 25
+    )
+      continue;
+    for (const topic of topics(m[3]))
+      if (!index.has(topic)) index.set(topic, from);
+  }
+  return [...index].map(([topic, second]) => ({ topic, second }));
+}
+
+// Use the conversation itself when available. Data field names, boolean flags
+// and transcript metadata are not things a caller or a rep said.
+export function callText(c: {
+  transcript?: string | null;
+  call_analysis?: unknown;
+  summary?: unknown;
+}) {
+  const analysis =
+    typeof c.call_analysis === "object" && c.call_analysis !== null
+      ? (c.call_analysis as Record<string, unknown>)
+      : undefined;
+  const transcript = [c.transcript, analysis?.transcript].find(
+    (t): t is string => typeof t === "string" && !!t.trim(),
+  );
+  if (transcript) return transcript.trim();
+  return [
+    c.summary,
+    typeof c.call_analysis === "string" ? c.call_analysis : undefined,
+    analysis?.summary,
+    analysis?.patient_summary,
+    analysis?.notes,
+    analysis?.no_sale_reason,
+    analysis?.pain_points,
+  ]
+    .flatMap((v) => (Array.isArray(v) ? v : [v]))
+    .filter((t): t is string => typeof t === "string" && !!t.trim())
+    .join(" ")
+    .trim();
+}

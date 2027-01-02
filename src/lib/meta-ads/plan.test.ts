@@ -218,3 +218,59 @@ test("spoken lines preserve the actual seconds and exclude invalid evidence", ()
     ],
   );
 });
+
+import { hasAudio, topicMoments } from "./insights.ts";
+test("signal check excludes silence, noise floor and a single click", () => {
+  const a = new Float32Array(16000);
+  assert.equal(hasAudio(a, 16000), false);
+  a.fill(0.00001);
+  a[500] = 0.9;
+  assert.equal(hasAudio(a, 16000), false);
+  assert.equal(hasAudio(a.fill(0.1, 0, 1600), 16000), true);
+});
+test("call checkpoints return only known labels and verified first times", () => {
+  const input =
+    "[0.1–0.7] Speaker A: hello\n[1.2–3.4] Speaker B: price?\n[5-6] Speaker A: price again\n[4-2] Speaker A: travel\n[40–43] Speaker Channel2: travel";
+  assert.deepEqual(
+    topicMoments(input, 20, (t) =>
+      t.includes("price") ? ["Cost"] : t.includes("travel") ? ["Travel"] : [],
+    ),
+    [{ topic: "Cost", second: 1.2 }],
+  );
+  assert.deepEqual(
+    topicMoments("no time for this", 4, () => ["Cost"]),
+    [],
+  );
+});
+import { callText } from "./insights.ts";
+test("call evidence prefers real dialogue and excludes field names and flags", () => {
+  assert.equal(
+    callText({
+      call_analysis: { deposit: false, price: "unknown", payment: 0 },
+    }),
+    "",
+  );
+  assert.equal(
+    callText({
+      call_analysis: { transcript: "What is the cost?", notes: "deposit" },
+      summary: "travel",
+    }),
+    "What is the cost?",
+  );
+  assert.equal(
+    callText({
+      transcript: "Actual conversation",
+      call_analysis: { transcript: "old" },
+    }),
+    "Actual conversation",
+  );
+  assert.equal(
+    callText({
+      call_analysis: {
+        summary: "Planning the trip",
+        pain_points: ["upfront fees"],
+      },
+    }),
+    "Planning the trip upfront fees",
+  );
+});

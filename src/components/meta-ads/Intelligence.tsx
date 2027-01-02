@@ -7,12 +7,14 @@ import {
   creativeData,
   getDoctorVideo,
   reviewDoctorCall,
+  listenToAdCall,
 } from "@/lib/ad-doctor/doctor.functions";
 import { compare, money, type Row } from "@/lib/ad-doctor/engine";
 import type { Brand } from "../../../supabase/functions/_shared/meta-ads/plan";
 import {
   biggestDrop,
   sampleTimes,
+  hasAudio,
   callThemes,
   metrics,
   type Stats,
@@ -23,7 +25,11 @@ import { CirclePlay, Sparkles, RefreshCw } from "lucide-react";
 
 type Data = Awaited<ReturnType<typeof creativeData>>;
 type Review = Awaited<ReturnType<typeof analyseDoctorVideo>>;
-type Scene = Review & { duration: number; manual: boolean };
+type Scene = Review & {
+  duration: number;
+  manual: boolean;
+  sound: "present" | "quiet" | "unavailable";
+};
 type Operation = "ideas" | "script" | "compare" | "question";
 type Detail = {
   row: Row;
@@ -37,6 +43,21 @@ const rate = (v: number | null) =>
   v === null ? "—" : (100 * v).toFixed(1) + "%";
 const message = (e: unknown) =>
   e instanceof Error ? e.message : "Unable to complete that review.";
+async function checkSound(blob: Blob) {
+  try {
+    const audio = await new OfflineAudioContext(1, 1, 16000).decodeAudioData(
+      await blob.arrayBuffer(),
+    );
+    for (let c = 0; c < audio.numberOfChannels; c++) {
+      if (hasAudio(audio.getChannelData(c), audio.sampleRate))
+        return "present" as const;
+    }
+    return "quiet" as const;
+  } catch {
+    // This includes videos with no audio track or an unsupported codec.
+    return "unavailable" as const;
+  }
+}
 async function sampleFrames(
   url: string,
   duration: number,
@@ -103,7 +124,7 @@ export function Intelligence({
   business: Brand;
   sample?: Data;
 }) {
-  const [days, period] = useState(30),
+  const [days, period] = useState(business === "legal" ? 90 : 30),
     [refresh, reload] = useState(0);
   return (
     <div className="ma-app mb-intel">
@@ -207,11 +228,18 @@ function Findings({
   const [result, answer] = useState(""),
     [question, ask] = useState(""),
     [assess, setAssess] = useState<Record<string, string>>({});
+  const [playback, setPlayback] = useState<{
+    id: string;
+    audio: string;
+    moments: { topic: string; second: number }[];
+  } | null>(null);
+  const player = useRef<HTMLAudioElement>(null);
   const stop = useRef(new AbortController());
   const sampleVideo = useServerFn(reviewAdSamples),
     analyse = useServerFn(analyseDoctorVideo),
     source = useServerFn(getDoctorVideo),
     write = useServerFn(askDoctor),
+    privateCall = useServerFn(listenToAdCall),
     call = useServerFn(reviewDoctorCall);
   useEffect(() => {
     stop.current = new AbortController();
@@ -275,6 +303,7 @@ function Findings({
     .sort((a, b) => score(b) - score(a) || b.row.now.booked - a.row.now.booked);
   const selected = rows.find((x) => x.row.key === choice) || rows[0];
   const reset = () => {
+    setPlayback(null);
     setError("");
     answer("");
     ask("");
@@ -329,12 +358,18 @@ function Findings({
         );
       if (blob.size > 13000000)
         throw Error("Use a smaller review copy under 13 MB.");
-      const content = await new Promise<string>((resolve, reject) => {
-        const f = new FileReader();
-        f.onload = () => resolve(String(f.result).split(",")[1]);
-        f.onerror = () => reject(Error("Cannot read this video."));
-        f.readAsDataURL(blob);
-      });
+      const sound = sampledReview
+        ? await checkSound(blob)
+        : ("present" as const);
+      const content =
+        sound !== "present"
+          ? ""
+          : await new Promise<string>((resolve, reject) => {
+              const f = new FileReader();
+              f.onload = () => resolve(String(f.result).split(",")[1]);
+              f.onerror = () => reject(Error("Cannot read this video."));
+              f.readAsDataURL(blob);
+            });
       signal.throwIfAborted();
       const dip = file
         ? undefined
@@ -347,6 +382,7 @@ function Findings({
             data: {
               business,
               content,
+              sound,
               duration,
               mime: blob.type.startsWith("video/webm")
                 ? "video/webm"
@@ -362,7 +398,10 @@ function Findings({
               mime: blob.type as "video/mp4" | "video/webm" | "video/quicktime",
             },
           });
-      save((m) => ({ ...m, [r.key]: { ...obs, duration, manual: !!file } }));
+      save((m) => ({
+        ...m,
+        [r.key]: { ...obs, duration, manual: !!file, sound },
+      }));
       issues((m) => ({ ...m, [r.key]: "" }));
     } finally {
       URL.revokeObjectURL(local);
@@ -470,6 +509,7 @@ function Findings({
       observed: v
         ? {
             manualUnverified: v.manual,
+            sound: v.sound,
             opening: v.hook,
             middle: v.body,
             end: v.cta,
@@ -486,10 +526,11 @@ function Findings({
         : "No footage reviewed",
     }).slice(0, 2150);
   };
-  function generate(mode: Operation) {
+  function generate(mode: Operation, focus?: string) {
     const request = {
       ideas:
-        "Write three distinct original opening lines using the most frequent supported caller concerns, and a middle that handles the strongest objection. Give evidence counts. Label suggestions with no call evidence as untested.",
+        (focus ? "Focus on the selected call topic " + focus + ". " : "") +
+        "Write three distinct original opening lines and a middle handling a relevant objection. Use linked call evidence counts. Topic counts can include the rep. Treat an unverified speaker as unknown, never attribute the topic to a caller without evidence, and label ideas as tests. No personal details.",
       script:
         "Draft a filmable new hook, body and call to action using linked call themes and observed video evidence. Include delivery and one variable to test.",
       compare:
@@ -762,6 +803,14 @@ function Findings({
                   : "Matched Meta video"}{" "}
                 · {scene.duration.toFixed(1)}s
               </p>
+              {scene.sound !== "present" && (
+                <p>
+                  {scene.sound === "quiet"
+                    ? "No audible signal detected."
+                    : "Audio could not be decoded."}{" "}
+                  Visual review only. No speech was transcribed.
+                </p>
+              )}
               {(["hook", "body", "cta"] as const).map((k, i) => (
                 <details open key={k}>
                   <summary>
@@ -812,7 +861,11 @@ function Findings({
             speaker.
           </small>
           {calls.length > 0 && (
-            <details>
+            <details
+              onToggle={(e) => {
+                if (!e.currentTarget.open) setPlayback(null);
+              }}
+            >
               <summary>{calls.length} linked recordings</summary>
               {calls.map((c) => (
                 <div key={c.id} className="mb-review">
@@ -825,6 +878,67 @@ function Findings({
                       c.analysis?.evidence ||
                       c.topics.join(", ")}
                   </p>
+                  {playback?.id === c.id ? (
+                    <>
+                      <audio
+                        ref={player}
+                        controls
+                        preload="metadata"
+                        src={playback.audio}
+                        aria-label="Private call recording"
+                        style={{ maxWidth: "100%" }}
+                      />
+                      <button
+                        className="ma-text-btn"
+                        onClick={() => setPlayback(null)}
+                      >
+                        Close audio
+                      </button>
+                      {playback.moments.map((m) => (
+                        <div key={m.topic} className="mb-line">
+                          <button
+                            className="ma-text-btn"
+                            onClick={() => {
+                              const el = player.current;
+                              if (!el) return;
+                              el.currentTime = Math.max(0, m.second - 1);
+                              void el
+                                .play()
+                                .catch(() =>
+                                  setError("Press play to hear the recording."),
+                                );
+                            }}
+                          >
+                            {m.topic} · {Math.floor(m.second / 60)}:
+                            {String(Math.floor(m.second % 60)).padStart(2, "0")}
+                          </button>
+                          <button
+                            className="ma-text-btn"
+                            disabled={disabled}
+                            onClick={() => generate("ideas", m.topic)}
+                          >
+                            Write a hook for this topic
+                          </button>
+                        </div>
+                      ))}
+                    </>
+                  ) : (
+                    <button
+                      className="ma-text-btn"
+                      disabled={disabled}
+                      onClick={() =>
+                        void task("Checking recording…", async () => {
+                          setPlayback(null);
+                          const clip = await privateCall({
+                            data: { business, lead: c.lead, id: c.id },
+                          });
+                          setPlayback({ id: c.id, ...clip });
+                        })
+                      }
+                    >
+                      Listen to call
+                    </button>
+                  )}
                   {feed.features?.calls && (
                     <button
                       className="ma-text-btn"
@@ -858,8 +972,9 @@ function Findings({
               ))}
               {!feed.features?.calls && (
                 <p>
-                  Recording analysis is disabled. Available call notes still
-                  inform ideas.
+                  Hook suggestions use available transcripts and call notes.
+                  Listen privately to confirm who spoke. Recordings with missing
+                  transcripts or possible payment details are restricted.
                 </p>
               )}
             </details>
