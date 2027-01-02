@@ -215,3 +215,18 @@ export function callText(c: {
     .join(" ")
     .trim();
 }
+
+// Compare each pixel against the first, with a small margin for video compression.
+// Do not ask a model to read text from a uniformly coloured frame.
+export function plainFrame(rgba: Uint8ClampedArray) {
+  if (rgba.length < 4 || rgba.length % 4 !== 0) return false;
+  for (let i = 4; i < rgba.length; i += 4) {
+    if (
+      Math.abs(rgba[i] - rgba[0]) > 4 ||
+      Math.abs(rgba[i + 1] - rgba[1]) > 4 ||
+      Math.abs(rgba[i + 2] - rgba[2]) > 4
+    )
+      return false;
+  }
+  return true;
+}

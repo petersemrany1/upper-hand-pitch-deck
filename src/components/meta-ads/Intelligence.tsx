@@ -6,6 +6,7 @@ import {
   askDoctor,
   creativeData,
   getDoctorVideo,
+  getAdPreview,
   reviewDoctorCall,
   listenToAdCall,
 } from "@/lib/ad-doctor/doctor.functions";
@@ -15,6 +16,7 @@ import {
   biggestDrop,
   sampleTimes,
   hasAudio,
+  plainFrame,
   callThemes,
   metrics,
   type Stats,
@@ -28,6 +30,8 @@ type Review = Awaited<ReturnType<typeof analyseDoctorVideo>>;
 type Scene = Review & {
   duration: number;
   manual: boolean;
+  limited?: "cover" | "preview";
+  previewSrc?: string;
   sound: "present" | "quiet" | "unavailable";
 };
 type Operation = "ideas" | "script" | "compare" | "question";
@@ -109,7 +113,13 @@ async function sampleFrames(
           v.currentTime = time;
         });
       ctx.drawImage(v, 0, 0, canvas.width, canvas.height);
-      frames.push({ time, jpeg: canvas.toDataURL("image/jpeg", 0.7) });
+      frames.push({
+        time,
+        jpeg: canvas.toDataURL("image/jpeg", 0.7),
+        plain: plainFrame(
+          ctx.getImageData(0, 0, canvas.width, canvas.height).data,
+        ),
+      });
     }
     return frames;
   } finally {
@@ -238,6 +248,7 @@ function Findings({
   const sampleVideo = useServerFn(reviewAdSamples),
     analyse = useServerFn(analyseDoctorVideo),
     source = useServerFn(getDoctorVideo),
+    preview = useServerFn(getAdPreview),
     write = useServerFn(askDoctor),
     privateCall = useServerFn(listenToAdCall),
     call = useServerFn(reviewDoctorCall);
@@ -328,19 +339,69 @@ function Findings({
         "No verified video. Select the original file to review it separately.",
       );
     let blob: Blob;
+    let previewSrc: string | undefined;
+    answer("");
+    issues((m) => ({ ...m, [r.key]: "" }));
     if (file) blob = file;
     else {
-      const url = await source({
-        data: { business, id: r.id, expectedVideo: r.video },
-      });
-      const res = await fetch(url, {
-        signal,
-        credentials: "omit",
-        referrerPolicy: "no-referrer",
-      });
-      if (!res.ok)
-        throw Error("Cannot load this video. Select the original file.");
-      blob = await res.blob();
+      try {
+        const url = await source({
+          data: { business, id: r.id, expectedVideo: r.video },
+        });
+        const res = await fetch(url, {
+          signal,
+          credentials: "omit",
+          referrerPolicy: "no-referrer",
+        });
+        if (!res.ok) throw Error("Video unavailable");
+        blob = await res.blob();
+      } catch (err) {
+        signal.throwIfAborted();
+        if (
+          !sampledReview ||
+          !/didn.t return the video|Video unavailable|Failed to fetch|Load failed|NetworkError/i.test(
+            message(err),
+          )
+        )
+          throw err;
+        const match = await preview({
+          data: { business, id: r.id, video: r.video, creative: r.creative },
+        });
+        if (match.src?.startsWith("data:video/mp4;base64,")) {
+          previewSrc = match.src;
+          const bytes = Uint8Array.from(atob(match.src.split(",")[1]), (c) =>
+            c.charCodeAt(0),
+          );
+          blob = new Blob([bytes], { type: "video/mp4" });
+        } else if (match.poster?.startsWith("data:image/jpeg;base64,")) {
+          const obs = await sampleVideo({
+            data: {
+              business,
+              scope: "cover",
+              sound: "unavailable",
+              duration: 1,
+              mime: "video/mp4",
+              content: "",
+              frames: [{ time: 0, jpeg: match.poster }],
+            },
+          });
+          save((m) => ({
+            ...m,
+            [r.key]: {
+              ...obs,
+              manual: false,
+              limited: "cover",
+              previewSrc: match.poster,
+              duration: 0,
+              sound: "unavailable",
+            },
+          }));
+          return;
+        } else
+          throw Error(
+            "Meta supplied performance data only. Choose the original file above to review the video separately.",
+          );
+      }
     }
     const local = URL.createObjectURL(blob);
     try {
@@ -377,6 +438,30 @@ function Findings({
             all.find((x) => x.row.key === r.key)?.stats?.curve || [],
             duration,
           )?.to;
+      const frames = sampledReview
+        ? await sampleFrames(local, duration, signal, dip)
+        : [];
+      if (
+        frames.length &&
+        frames.every((f) => f.plain) &&
+        sound !== "present"
+      ) {
+        save((m) => {
+          const next = { ...m };
+          delete next[r.key];
+          return next;
+        });
+        issues((m) => ({
+          ...m,
+          [r.key]:
+            "Every sampled frame was a flat colour. " +
+            (sound === "quiet"
+              ? "No audible signal detected."
+              : "Audio unavailable.") +
+            " No text or speech could be verified. No creative assessment was generated.",
+        }));
+        return;
+      }
       const obs = sampledReview
         ? await sampleVideo({
             data: {
@@ -387,7 +472,8 @@ function Findings({
               mime: blob.type.startsWith("video/webm")
                 ? "video/webm"
                 : "video/mp4",
-              frames: await sampleFrames(local, duration, signal, dip),
+              scope: previewSrc ? "preview" : "video",
+              frames: frames.map(({ time, jpeg }) => ({ time, jpeg })),
             },
           })
         : await analyse({
@@ -400,7 +486,14 @@ function Findings({
           });
       save((m) => ({
         ...m,
-        [r.key]: { ...obs, duration, manual: !!file, sound },
+        [r.key]: {
+          ...obs,
+          duration,
+          manual: !!file,
+          sound,
+          limited: previewSrc ? "preview" : undefined,
+          previewSrc,
+        },
       }));
       issues((m) => ({ ...m, [r.key]: "" }));
     } finally {
@@ -470,7 +563,7 @@ function Findings({
     curve = stats?.curve || [],
     drop = biggestDrop(
       curve,
-      scene && !scene.manual ? scene.duration : undefined,
+      scene && !scene.manual && !scene.limited ? scene.duration : undefined,
     );
   const calls = r.events
     .flatMap((e) =>
@@ -493,7 +586,7 @@ function Findings({
     const v = scenes[x.row.key],
       d = biggestDrop(
         x.stats?.curve || [],
-        v && !v.manual ? v.duration : undefined,
+        v && !v.manual && !v.limited ? v.duration : undefined,
       );
     return JSON.stringify({
       ad: x.row.name,
@@ -506,24 +599,34 @@ function Findings({
       shows: x.row.now.shows,
       largestEarlyDrop: d,
       topics: callThemes(x.row.events).slice(0, 5),
-      observed: v
+      observed: v?.limited
         ? {
-            manualUnverified: v.manual,
-            sound: v.sound,
-            opening: v.hook,
-            middle: v.body,
-            end: v.cta,
-            source: sampledReview
-              ? "Sampled stills and automatic transcript only"
-              : "Video review",
-            delivery: v.delivery,
-            words: v.captions.slice(0, 6),
-            atDrop:
-              !v.manual && d
-                ? v.captions.filter((t) => t.start < d.to && t.end > d.from)
-                : undefined,
+            source:
+              v.limited === "cover"
+                ? "Verified cover only, not footage"
+                : "Short opening preview only",
+            note: v.hook.note,
+            missing:
+              "No full video, speech, middle or CTA evidence. Never infer what caused a drop.",
           }
-        : "No footage reviewed",
+        : v
+          ? {
+              manualUnverified: v.manual,
+              sound: v.sound,
+              opening: v.hook,
+              middle: v.body,
+              end: v.cta,
+              source: sampledReview
+                ? "Sampled stills and automatic transcript only"
+                : "Video review",
+              delivery: v.delivery,
+              words: v.captions.slice(0, 6),
+              atDrop:
+                !v.manual && d
+                  ? v.captions.filter((t) => t.start < d.to && t.end > d.from)
+                  : undefined,
+            }
+          : "No footage reviewed",
     }).slice(0, 2150);
   };
   function generate(mode: Operation, focus?: string) {
@@ -554,7 +657,9 @@ function Findings({
             days,
             through: feed.today,
             script: mode === "script",
-            question: request,
+            question:
+              request.slice(0, 1700) +
+              " Use clear, short paragraphs. No invented quotes or testimonials. Topic mentions alone do not prove objections. Hold is ThruPlays divided by 3-second plays, not a measure of a specific scene. Do not infer where viewers left from hold alone.",
             notes: evidence,
             watch: true,
             goal: "volume",
@@ -767,14 +872,16 @@ function Findings({
                 })
               }
             >
-              Analyse all {eligible.length} available
+              Review all {eligible.length} eligible ads
             </button>
           </div>
           {sampledReview && !demo && (
             <small>
-              On request, OpenAI reviews the ad’s spoken words and sampled
-              frames. Transcripts and timings can contain errors. Reviewing
-              multiple ads uses the AI account for each video.
+              If the full video is unavailable, we check for an exact match in
+              saved previews and covers. On request, OpenAI reviews the ad’s
+              spoken words and sampled frames. Transcripts and timings can
+              contain errors. Reviewing multiple ads uses the AI account for
+              each video.
             </small>
           )}
           {!canReview && !demo && (
@@ -788,6 +895,7 @@ function Findings({
                 disabled={disabled}
                 onChange={(e) => {
                   const file = e.target.files?.[0];
+                  e.target.value = "";
                   if (file)
                     void task("Reviewing file…", () => watchOne(r, file));
                 }}
@@ -795,7 +903,41 @@ function Findings({
             </Field>
           )}
           {failures[r.key] && <Notice tone="warning">{failures[r.key]}</Notice>}
-          {scene && (
+          {scene?.limited && (
+            <div className="mb-review">
+              <strong>
+                {scene.limited === "cover"
+                  ? "Matched cover only"
+                  : "Matched opening preview · " +
+                    scene.duration.toFixed(1) +
+                    "s"}
+              </strong>
+              <p>
+                The full video was unavailable. This review covers the saved{" "}
+                {scene.limited === "cover" ? "cover" : "preview"} only. Upload
+                the original above to assess the spoken hook, middle and close.
+              </p>
+              {scene.limited === "cover" ? (
+                <img
+                  alt="Matched ad cover"
+                  src={scene.previewSrc}
+                  style={{ maxWidth: "100%", maxHeight: 220 }}
+                />
+              ) : (
+                <video
+                  controls
+                  playsInline
+                  muted
+                  src={scene.previewSrc}
+                  style={{ maxWidth: "100%", maxHeight: 220 }}
+                />
+              )}
+              <p>{scene.hook.note}</p>
+              <b>Test next</b>
+              <p>{scene.test}</p>
+            </div>
+          )}
+          {scene && !scene.limited && (
             <>
               <p>
                 {scene.manual
@@ -1033,7 +1175,15 @@ function Findings({
             Ask
           </button>
         </form>
-        {result && <p className="mb-answer">{result}</p>}
+        {result && (
+          <div className="mb-answer">
+            {result
+              .split(/(\*\*[^*]+\*\*)/g)
+              .map((part, i) =>
+                i % 2 ? <strong key={i}>{part.slice(2, -2)}</strong> : part,
+              )}
+          </div>
+        )}
       </section>
       {busy && (
         <div className="mb-status">

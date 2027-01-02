@@ -274,3 +274,13 @@ test("call evidence prefers real dialogue and excludes field names and flags", (
     "Planning the trip upfront fees",
   );
 });
+import { plainFrame } from "./insights.ts";
+test("plain frames cannot supply titles or dialogue", () => {
+  const pixels = new Uint8ClampedArray([
+    0, 0, 128, 255, 0, 0, 127, 255, 0, 0, 128, 255,
+  ]);
+  assert.equal(plainFrame(pixels), true);
+  pixels[4] = 255;
+  assert.equal(plainFrame(pixels), false);
+  assert.equal(plainFrame(new Uint8ClampedArray()), false);
+});
