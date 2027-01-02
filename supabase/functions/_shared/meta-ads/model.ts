@@ -12,11 +12,14 @@ export const GOALS = {
   reach: { label: 'Reach more people', objective: 'OUTCOME_AWARENESS', optimization: 'REACH', destination: 'ON_AD' },
 } as const;
 export type Goal = keyof typeof GOALS;
-export type Geo = { key: string; name: string; type: 'country' | 'region' | 'city' | 'zip'; country_code: string; region?: string; radius?: number; latitude?: number; longitude?: number };
+export type Geo = { key: string; name: string; type: 'country' | 'region' | 'city' | 'zip' | 'pin'; sourceAdsetId?:string; country_code: string; region?: string; radius?: number; latitude?: number; longitude?: number };
 export type Named = { created_time?:string; id: string; name: string };
 export type Creative = { formId?:string; assetId: string; name: string; text: string; headline: string; description: string; cta: string; url: string; urlTags: string };
 export type WizardConfig = {
   autoName?: boolean;
+  brandFilters?: string[];
+  quickCity?: string;
+  quickCopy?: Pick<Creative,'text'|'headline'|'description'|'url'|'cta'>;
   namingDate?: string;
   layout?: import('./plan.ts').Layout;
   accountId: string; pageId: string; instagramId: string;
@@ -63,12 +66,23 @@ export function requireGeoMatch(targeting: any, consent: boolean) {
   if (actual === null) throw new Error('Meta did not confirm the location-expansion setting. Publishing is blocked until it can be verified.');
   if (actual !== consent) throw new Error(actual ? 'This ad set has location expansion ON. Explicitly allow it, or use a new ad set with expansion off.' : 'The saved location-expansion setting differs from your choice. Review the audience again.');
 }
+export const FB_POSITIONS = ['feed','story','facebook_reels','video_feeds','marketplace','instream_video','search','facebook_reels_overlay','profile_feed','notification'];
+export const IG_POSITIONS = ['stream','story','reels','explore','profile_feed','ig_search'];
+export function validPin(l: Geo) {
+  return l.type === 'pin' && isId(l.sourceAdsetId) && Number.isFinite(l.latitude) && Math.abs(l.latitude!)<=90 &&
+    Number.isFinite(l.longitude) && Math.abs(l.longitude!)<=180 && Number.isFinite(l.radius) && l.radius!>=1 && l.radius!<=80;
+}
 function geoSpec(locations: Geo[]) {
   const result: Record<string, unknown> = {};
   for (const type of ['country', 'region', 'city', 'zip'] as const) {
     const selected = locations.filter(l => l.type === type);
     if (!selected.length) continue;
     result[{ country: 'countries', region: 'regions', city: 'cities', zip: 'zips' }[type]] = selected.map(l => type === 'country' ? l.key : type === 'city' ? { key: l.key, radius: l.radius || 25, distance_unit: 'kilometer' } : { key: l.key });
+  }
+  const pins=locations.filter(l=>l.type==='pin');
+  if(pins.length) {
+    if(!pins.every(validPin)) throw Error('Copy the original map pin again. Its centre or radius is missing.');
+    result.custom_locations=pins.map(({latitude,longitude,radius})=>({latitude,longitude,radius,distance_unit:'kilometer'}));
   }
   return result;
 }
@@ -77,6 +91,7 @@ export function buildTargeting(c: WizardConfig) {
     geo_locations: geoSpec(c.locations), age_min: c.ageMin, age_max: c.ageMax,
     targeting_automation: { advantage_audience: c.advantageAudience ? 1 : 0, individual_setting: { geo: c.locationExpansion === true ? 1 : 0 } },
   };
+  if(c.brandFilters?.length)t.brand_safety_content_filter_levels=c.brandFilters;
   if (c.excludedLocations.length) t.excluded_geo_locations = geoSpec(c.excludedLocations);
   if (c.gender !== 'all') t.genders = [c.gender === 'men' ? 1 : 2];
   if (c.interests.length) t.flexible_spec = [{ interests: c.interests.map(i => ({ id: i.id })) }];
@@ -133,14 +148,15 @@ export function validateConfig(c: WizardConfig, assets: Asset[], step?: number):
     if (c.locations.length + c.excludedLocations.length > 100) errors.push('Use no more than 100 locations.');
     if (c.locations.some(l => c.excludedLocations.some(e => e.type === l.type && e.key === l.key))) errors.push('A location cannot be both included and excluded.');
     for (const l of [...c.locations, ...c.excludedLocations]) {
-      if (!l.key || !l.name || !['city', 'country', 'region', 'zip'].includes(l.type) || !/^[A-Z]{2}$/.test(l.country_code)) errors.push('Select locations from the location search results.');
+      if (!l.key || !l.name || !['city', 'country', 'region', 'zip', 'pin'].includes(l.type) || !/^[A-Z]{2}$/.test(l.country_code)) errors.push('Select locations from the location search results.');
+      if (l.type === 'pin' && !validPin(l)) errors.push('Copy the original map pin again. Its centre or radius is missing.');
       if (l.type === 'city' && (!Number.isFinite(l.radius) || l.radius! < 17 || l.radius! > 80)) errors.push('City radiuses must be between 17 and 80 km.');
     }
     if (c.locationExpansion && !c.locations.some(l => l.type === 'city' || l.type === 'region')) errors.push('Location expansion is only available for city or region targeting.');
     if (!Number.isInteger(c.ageMin) || !Number.isInteger(c.ageMax) || c.ageMin < 18 || c.ageMax > 65 || c.ageMax < c.ageMin) errors.push('Choose an age range between 18 and 65+.');
     if (c.advantageAudience && (c.ageMax !== 65 || c.ageMin > 25 || c.gender !== 'all')) errors.push('Use original audience for strict age or gender limits, or use ages 18–65+ with Advantage+ audience.');
     if (c.placements === 'manual' && (!c.platforms.length || (c.platforms.includes('facebook') && !c.facebookPositions.length) || (c.platforms.includes('instagram') && !c.instagramPositions.length))) errors.push('Choose at least one placement for each selected platform.');
-    if (c.placements === 'manual' && c.platforms.includes('instagram') && !c.instagramId) errors.push('Connect the Page’s Instagram identity or select Facebook placements only.');
+    if (c.placements === 'manual' && c.platforms.includes('instagram') && !c.instagramId && !isId(c.pageId)) errors.push('Choose a Facebook Page or Instagram identity for these placements.');
   }
   if (check(3)) {
     if (c.goal === 'instant_leads' && !isId(c.formId)) errors.push('Choose a published Facebook lead form.');
@@ -174,9 +190,12 @@ export function parseConfig(value: unknown): WizardConfig {
   for (const c of v.creatives) if (!c || ['assetId', 'name', 'text', 'headline', 'description', 'cta', 'url', 'urlTags'].some(k => typeof c[k] !== 'string' || c[k].length > 10000)) throw new Error('Invalid ad details.');
   for (const l of [...v.locations, ...v.excludedLocations]) if (!l || typeof l.key !== 'string' || typeof l.name !== 'string' || typeof l.country_code !== 'string') throw new Error('Invalid location.');
   for (const a of [...v.interests, ...v.audiences, ...v.excludedAudiences]) if (!a || !isId(a.id) || typeof a.name !== 'string') throw new Error('Invalid audience.');
-  if (v.platforms.some((p: string) => !['facebook', 'instagram'].includes(p)) || v.facebookPositions.some((p: string) => !['feed', 'story', 'facebook_reels', 'video_feeds', 'marketplace'].includes(p)) || v.instagramPositions.some((p: string) => !['stream', 'story', 'reels', 'explore'].includes(p))) throw new Error('Invalid placements.');
+  if (v.platforms.some((p: string) => !['facebook', 'instagram'].includes(p)) || v.facebookPositions.some((p: string) => !FB_POSITIONS.includes(p)) || v.instagramPositions.some((p: string) => !IG_POSITIONS.includes(p))) throw new Error('Invalid placements.');
   if (v.specialCategories.some((p: string) => !['HOUSING', 'EMPLOYMENT', 'FINANCIAL_PRODUCTS_SERVICES', 'ISSUES_ELECTIONS_POLITICS'].includes(p)) || v.specialCategoryCountries.some((p: string) => !/^[A-Z]{2}$/.test(p))) throw new Error('Invalid special ad category.');
-  return {...Object.fromEntries(Object.keys(base).map(k => [k, v[k]])),...(v.layout?{layout:v.layout}:{})} as WizardConfig;
+  if(v.brandFilters!==undefined&&(!Array.isArray(v.brandFilters)||v.brandFilters.length>8||v.brandFilters.some((x:unknown)=>typeof x!=='string'||!/^(FACEBOOK|AN|INSTAGRAM)_(RELAXED|STANDARD|MODERATE|STRICT|LIMITED)$/.test(x)))) throw Error('Unsupported brand safety filters.');
+  if(v.quickCopy!==undefined&&(!v.quickCopy||['text','headline','description','url','cta'].some(k=>typeof v.quickCopy[k]!=='string'||v.quickCopy[k].length>10000)))throw Error('Invalid shared copy.');
+  if(v.quickCity!==undefined&&(typeof v.quickCity!=='string'||v.quickCity.length>80))throw Error('Invalid city.');
+  return {...(v.autoName!==undefined?{autoName:v.autoName}:{}),...(v.namingDate?{namingDate:v.namingDate}:{}),...(v.brandFilters?{brandFilters:v.brandFilters}:{}),...(v.quickCity?{quickCity:v.quickCity}:{}),...(v.quickCopy?{quickCopy:v.quickCopy}:{}),...Object.fromEntries(Object.keys(base).map(k => [k, v[k]])),...(v.layout?{layout:v.layout}:{})} as WizardConfig;
 }
 export function campaignPayload(c: WizardConfig, currency: string, name: string) {
   return { name, objective: GOALS[c.goal].objective, status: 'PAUSED', buying_type: 'AUCTION', special_ad_categories: c.specialCategories, ...(c.specialCategories.length ? { special_ad_category_country: c.specialCategoryCountries } : {}), ...(c.budgetScope === 'campaign' ? { [c.budgetType === 'daily' ? 'daily_budget' : 'lifetime_budget']: minorUnits(c.budget, currency), bid_strategy: c.bidStrategy, is_adset_budget_sharing_enabled: false } : { is_adset_budget_sharing_enabled: false }) };

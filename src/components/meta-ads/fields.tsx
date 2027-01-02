@@ -231,6 +231,11 @@ export function LocationPicker({
             <div>
               <strong>{l.name}</strong>
               <small>
+                {l.type === "pin" && (
+                  <>
+                    Map pin · {l.radius} km · {l.latitude}, {l.longitude} ·{" "}
+                  </>
+                )}
                 {l.region ? `${l.region}, ` : ""}
                 {l.country_code} · {excluded ? "Excluded" : "Included"}
               </small>

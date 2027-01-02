@@ -49,12 +49,17 @@ async function inspectOne(graph: Graph, c: WizardConfig, assets: Asset[], config
   }
   if (options.verifyLocations && c.mode !== 'existing_adset') {
     for (const location of [...c.locations, ...c.excludedLocations]) {
+      if(location.type==='pin'){
+        const pinSource=await graph.get<AdSet>(location.sourceAdsetId!,{fields:ADSET_FIELDS});
+        checkPinSource(location,pinSource,c,c.excludedLocations.includes(location));
+        continue;
+      }
       const matches = await searchLocations(graph, location.name, location.country_code, location.type);
       if (!matches.some(l => l.key === location.key)) throw new Error(`Meta could not verify ${location.name} in ${location.country_code}. Remove it and search again.`);
     }
   }
   const warnings = ['A daily budget is an average, not a strict daily spending limit. Meta controls delivery and reviews every ad.'];
-  if (!c.instagramId && c.placements === 'automatic') warnings.push('No connected Instagram identity was selected. Meta may use your Facebook Page identity on supported Instagram placements.');
+  if (!c.instagramId && (c.placements === 'automatic'||c.platforms.includes('instagram'))) warnings.push('No connected Instagram identity was selected. Meta may use your Facebook Page identity on supported Instagram placements.');
   if (c.locationExpansion) warnings.push('You explicitly allowed Meta to reach people interested in your selected cities or regions, including people outside them.');
   if (c.advantageAudience) warnings.push('Advantage+ may expand audience suggestions. The separate location-expansion choice is still checked.');
   if (c.mode === 'existing_adset') warnings.push('These ads share the existing ad set’s audience, schedule and budget. Adding ads can redistribute its delivery.');
@@ -65,7 +70,7 @@ async function inspectOne(graph: Graph, c: WizardConfig, assets: Asset[], config
   const snapshot = { account, page, campaign: campaign || null, adset: adset || null };
   return { account, campaign, adset, snapshot, warnings, activationBlockers, summary: { account, campaign: campaign?.name || c.campaignName, adset: adset?.name || c.adsetName, budget: budgetLabel(c, account, campaign, adset), locationExpansion: c.locationExpansion, locations: adset ? targetingLocations(adset) : c.locations.map(reviewLocation), adCount: c.creatives.length, page: page.name } };
 }
-import {checkedGroups,totalBudget,verifyArea,reviewLocation} from './plan.ts';
+import {checkedGroups,totalBudget,verifyArea,reviewLocation,checkPinSource} from './plan.ts';
 export async function inspectDraft(g:Graph,c:WizardConfig,assets:Asset[],accountId:string,options:{verifyLocations?:boolean}={}){
  const groups=checkedGroups(c);
  // Cache only identical reads within this review. Never reuse reads across review, queue and worker.

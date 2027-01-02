@@ -1,0 +1,290 @@
+.mb-studio .mq-wrap {
+  border: 0;
+  margin: 0 0 24px;
+  padding: 0;
+  min-width: 0;
+}
+.mq-shell {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(280px, 325px);
+  gap: 20px;
+  align-items: start;
+}
+.mq-shell :is(h2, p, dl, dd) {
+  margin: 0;
+}
+.mq-shell h2 {
+  font-size: 17px;
+  letter-spacing: -0.03em;
+  font-weight: 700;
+}
+.mq-main,
+.mq-section,
+.mq-summary,
+.mq-voice,
+.mq-command,
+.mq-group,
+.mq-manual {
+  min-width: 0;
+  display: grid;
+  gap: 15px;
+}
+.mb-studio .mq-section,
+.mb-studio .mq-summary {
+  padding: 22px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.mq-shell small,
+.mq-group small,
+.mq-manual small {
+  color: #56667a;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.mq-shell button,
+.mq-group button,
+.mq-shell select,
+.mq-manual select,
+.mq-cover {
+  cursor: pointer;
+}
+.mq-shell button:disabled {
+  cursor: default;
+}
+.mq-row,
+.mq-between,
+.mq-cities,
+.mq-off,
+.mq-asset,
+.mq-manual > div,
+.mq-shell .ma-text-btn,
+.mq-command > div:first-child {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+}
+.mq-between,
+.mq-manual > div {
+  justify-content: space-between;
+}
+.mb-studio .mq-drop {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 5px;
+  font-weight: 650;
+  padding: 22px 14px;
+  color: var(--focus);
+  background: color-mix(in srgb, var(--tint) 46%, white);
+  border: 1.5px dashed color-mix(in srgb, var(--focus) 50%, white);
+  border-radius: 12px;
+}
+.mb-studio .mq-drop:hover,
+.mb-studio .mq-drop.drag {
+  background: var(--tint);
+  border-color: var(--focus);
+}
+.mq-drop small {
+  font-weight: 400;
+}
+.mq-main .mq-asset {
+  display: grid;
+  grid-template-columns: 45px minmax(0, 1fr) auto auto;
+  gap: 12px;
+  border-bottom: 1px solid #e3e9ef;
+  padding-bottom: 10px;
+}
+.mq-asset img {
+  width: 43px;
+  height: 55px;
+  object-fit: cover;
+  border-radius: 6px;
+}
+.mq-asset > div {
+  min-width: 0;
+}
+.mq-asset input:not([type="file"]) {
+  width: 100%;
+  border: none;
+  border-bottom: 1px solid transparent;
+  color: #172942;
+  font-weight: 600;
+  background: none;
+  padding: 4px 0;
+  font-size: 14px;
+}
+.mq-asset input:focus {
+  border-color: var(--focus);
+}
+.mq-cover {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--focus);
+}
+.mq-cover:focus-within {
+  outline: 2px solid var(--focus);
+}
+.mq-shell .mq-cities button,
+.mq-shell .mq-cities select,
+.mq-manual select,
+.mq-command input,
+.mq-modes button {
+  min-height: 42px;
+  border: 1px solid #d2dbe5;
+  border-radius: 10px;
+  padding: 10px 13px;
+  background: white;
+  color: #172942;
+  font-size: 13px;
+  font-weight: 600;
+  max-width: 100%;
+  min-width: 0;
+}
+.mq-shell .mq-cities button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.mq-shell .mq-cities button[aria-pressed="true"],
+.mq-shell .mq-mic[aria-pressed="true"],
+.mq-group .mq-modes button[aria-pressed="true"] {
+  border-color: var(--focus);
+  background: var(--tint);
+  color: var(--focus);
+  box-shadow: inset 0 0 0 0.5px var(--focus);
+}
+.mq-fields,
+.mq-modes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+.mq-fields {
+  border-top: 1px solid #e8edf2;
+  padding-top: 17px;
+}
+.mq-wide {
+  grid-column: 1/-1;
+}
+.mq-command input {
+  flex: 1;
+  min-width: min(100%, 210px);
+  font-weight: 400;
+}
+.mq-modes {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.mq-modes button {
+  text-align: left;
+  line-height: 1.4;
+}
+.mq-modes :is(b, small) {
+  display: block;
+}
+.mq-modes small {
+  font-weight: 400;
+  margin-top: 4px;
+}
+.mq-manual span {
+  overflow-wrap: anywhere;
+  flex: 1;
+}
+.mq-summary {
+  position: sticky;
+  top: 18px;
+  overflow-wrap: anywhere;
+}
+.mq-summary dl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 12px;
+  font-size: 13px;
+}
+.mq-summary dt {
+  color: #536275;
+}
+.mq-summary dd {
+  text-align: right;
+  font-weight: 550;
+}
+.mq-summary .mq-off {
+  color: #285f4a;
+  background: #eaf6f0;
+  border-radius: 20px;
+  font-size: 12px;
+  padding: 4px 10px;
+  font-weight: 650;
+  gap: 5px;
+}
+.mq-cost {
+  border-top: 1px solid #dfe5eb;
+  padding-top: 14px;
+  display: grid;
+  gap: 3px;
+}
+.mq-cost strong {
+  font-size: 16px;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+}
+.mq-summary small.mq-row {
+  flex-wrap: nowrap;
+  align-items: flex-start;
+}
+.mq-summary svg {
+  flex-shrink: 0;
+}
+.mq-summary summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+}
+.mq-summary details p {
+  font-size: 13px;
+  white-space: pre-line;
+}
+.mq-shell .ma-notice {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 960px) {
+  .mq-shell {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .mq-summary {
+    position: static;
+  }
+}
+@media (max-width: 650px) {
+  .mb-studio :is(.mq-section, .mq-summary) {
+    padding: 16px;
+  }
+  .mq-fields,
+  .mq-modes {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .mq-shell .mq-cities {
+    gap: 6px;
+  }
+  .mq-main .mq-asset {
+    grid-template-columns: 36px minmax(0, 1fr) 30px;
+  }
+  .mq-asset .mq-cover {
+    grid-column: 2;
+  }
+  .mq-asset .ma-icon-btn {
+    grid-column: 3;
+    grid-row: 1;
+  }
+  .mq-shell input,
+  .mq-shell textarea,
+  .mq-shell select {
+    font-size: 16px;
+  }
+  .mq-modes button {
+    padding: 10px 14px;
+  }
+}

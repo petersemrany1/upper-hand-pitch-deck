@@ -1,5 +1,5 @@
 import {
-  accountPath,
+  accountPath, geoExpansion, validPin, FB_POSITIONS, IG_POSITIONS,
   isId,
   minorUnits,
   money,
@@ -136,7 +136,7 @@ export function parseLayout(d: Layout): Layout {
 }
 export function reviewLocation(l: Geo) {
   return [l.name, l.region, l.country_code].filter(Boolean).join(", ") +
-    (l.type === "city" && l.radius ? " · " + l.radius + " km" : "");
+    ((l.type === "city" || l.type === "pin") && l.radius ? " · " + l.radius + " km" : "");
 }
 
 export function suggestedName(c: Config, fallback = new Date()) {
@@ -146,7 +146,7 @@ export function suggestedName(c: Config, fallback = new Date()) {
   }) : "";
   const area = c.locations.map(l => l.name).join(" + ") || c.campaignName || "Area";
   const creative = c.creatives.length > 1 ? "Multiple ads" : c.creatives[0]?.name.trim() || "Ad name";
-  const radii = [...new Set(c.locations.filter(l => l.type === "city").map(l => l.radius).filter(Boolean))];
+  const radii = [...new Set(c.locations.filter(l => l.type === "city" || l.type === "pin").map(l => l.radius).filter(Boolean))];
   return [area.slice(0,66), creative.slice(0,74), month, radii.length ? radii.join("/").slice(0,26) + " km" : ""].filter(Boolean).join(" · ");
 }
 
@@ -326,6 +326,16 @@ function geoKeys(spec: any) {
         throw Error("Unrecognised location type.");
       continue;
     }
+    if (k === "custom_locations" && Array.isArray(rows)) {
+      for (const pin of rows) {
+        if (!Number.isFinite(pin.latitude) || Math.abs(pin.latitude)>90 ||
+            !Number.isFinite(pin.longitude) || Math.abs(pin.longitude)>180 ||
+            !(Number(pin.radius)>0) || pin.distance_unit!=="kilometer")
+          throw Error("Meta did not return a complete map pin in kilometres.");
+        out.push(["pin",pin.latitude,pin.longitude,Number(pin.radius),pin.distance_unit].join(":"));
+      }
+      continue;
+    }
     if (
       !["cities", "regions", "countries", "zips"].includes(k) ||
       !Array.isArray(rows)
@@ -367,7 +377,15 @@ export function verifyArea(actual: any, expected: any) {
 }
 export function duplicateSettings(a: AdSet, currency: string): Partial<Config> {
   const t = a.targeting;
-  verifyArea(t, t);
+  // A source is a template, never a delivery target. Only the new payload
+  // requests geo=0. Existing ad sets and all readbacks still require proof.
+  if (!t || geoExpansion(t) === true) throw Error("The original ad set expands beyond the area. Choose a local audience.");
+  if (!geoKeys(t.geo_locations).length) throw Error("No confirmed target locations.");
+  geoKeys(t.excluded_geo_locations);
+  for (const spec of [t.geo_locations,t.excluded_geo_locations]) {
+    if (spec?.location_types && [...spec.location_types].sort().join()!=="home,recent")
+      throw Error("This ad set uses a different location type. Select the audience manually.");
+  }
   const unsupported = Object.keys(t).filter(
     (k) =>
       ![
@@ -377,6 +395,9 @@ export function duplicateSettings(a: AdSet, currency: string): Partial<Config> {
         "age_max",
         "genders",
         "targeting_automation",
+        "age_range",
+        "brand_safety_content_filter_levels",
+        "device_platforms",
         "publisher_platforms",
         "facebook_positions",
         "instagram_positions",
@@ -387,6 +408,11 @@ export function duplicateSettings(a: AdSet, currency: string): Partial<Config> {
   );
   if (
     unsupported.length ||
+    (t.age_range && (t.age_range.length!==2 || t.age_range[0] !== (t.age_min??18) || t.age_range[1] !== (t.age_max??65))) ||
+    (t.device_platforms && [...t.device_platforms].sort().join()!=="desktop,mobile") ||
+    t.facebook_positions?.some((x:string)=>!FB_POSITIONS.includes(x)) ||
+    t.instagram_positions?.some((x:string)=>!IG_POSITIONS.includes(x)) ||
+    t.brand_safety_content_filter_levels?.some((x:string)=>!/^(FACEBOOK|AN|INSTAGRAM)_(RELAXED|STANDARD|MODERATE|STRICT|LIMITED)$/.test(x)) ||
     t.flexible_spec?.length > 1 ||
     Object.keys(t.flexible_spec?.[0] || {}).some((k) => k !== "interests") ||
     t.publisher_platforms?.some(
@@ -398,12 +424,20 @@ export function duplicateSettings(a: AdSet, currency: string): Partial<Config> {
     );
   function locations(spec: any): Geo[] {
     return Object.entries({
+      custom_locations: "pin",
       countries: "country",
       regions: "region",
       cities: "city",
       zips: "zip",
     } as const).flatMap(([k, type]) =>
       (spec?.[k] || []).map((v: any) => {
+        if (type === "pin") {
+          const pin: Geo = {type,key:"pin:"+v.latitude+":"+v.longitude, sourceAdsetId:a.id,
+            name:a.name.split(/\s+[|·–-]\s+/)[0].trim().slice(0,60)||"Map pin",
+            country_code:v.country_code||v.country,latitude:v.latitude,longitude:v.longitude,radius:Number(v.radius)};
+          if (!validPin(pin)) throw Error("The original map pin cannot be verified.");
+          return pin;
+        }
         if (type === "city" && v.distance_unit !== "kilometer")
           throw Error("Choose a fresh radius in kilometres.");
         return {
@@ -432,6 +466,7 @@ export function duplicateSettings(a: AdSet, currency: string): Partial<Config> {
     );
   return {
     ...mapped,
+    brandFilters:t.brand_safety_content_filter_levels||[],
     adsetName: a.name + " · Copy",
     locationExpansion: false,
     advantageAudience: false,
@@ -457,6 +492,13 @@ export function duplicateSettings(a: AdSet, currency: string): Partial<Config> {
     startAt: "",
     endAt: "",
   };
+}
+export function checkPinSource(pin:Geo, source:AdSet, c:Config, excluded:boolean) {
+  const area=excluded ? source.targeting?.excluded_geo_locations : source.targeting?.geo_locations;
+  if (!validPin(pin) || c.mode!=="new_adset" || source.id!==pin.sourceAdsetId || source.campaign_id!==c.campaignId ||
+    !area?.custom_locations?.some((p:any)=>p.latitude===pin.latitude && p.longitude===pin.longitude &&
+      p.distance_unit==="kilometer" && Number(p.radius)===pin.radius && (p.country_code||p.country)===pin.country_code))
+    throw Error("The map pin differs from the source ad set. Copy the settings again.");
 }
 export function itemKey(index: number, asset: string) {
   return index ? index + ":" + asset : asset;

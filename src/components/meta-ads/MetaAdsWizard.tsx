@@ -1,3 +1,5 @@
+import { QuickUpload } from "./QuickUpload";
+import { freshCopy, quickErrors, setMembers } from "@/lib/meta-ads/quick";
 import {
   autoSetup,
   changeStructure,
@@ -89,7 +91,7 @@ import {
 } from "./fields";
 import "./meta-ads.css";
 
-const adsLabel = (count: number) => count === 1 ? "1 ad" : count + " ads";
+const adsLabel = (count: number) => (count === 1 ? "1 ad" : count + " ads");
 const STEPS = [
   "Campaign",
   "Videos & copy",
@@ -151,6 +153,7 @@ export function MetaAdsWizard({
   api?: MetaAdsApi;
   demo?: boolean;
 }) {
+  const [quick, setQuick] = useState(true);
   const [setup, setSetup] = useState<Setup | null>(null),
     [setupError, setSetupError] = useState(""),
     [loading, setLoading] = useState(true),
@@ -228,7 +231,8 @@ export function MetaAdsWizard({
     const sameText = new Set(c.creatives.map((a) => a.text)).size < 2;
     setShared(sameText);
     rememberText(
-      sameText && !!defaultText() &&
+      sameText &&
+        !!defaultText() &&
         (!c.creatives.length || c.creatives[0].text === defaultText()),
     );
   }
@@ -434,6 +438,19 @@ export function MetaAdsWizard({
       setSavedAt(d.updated_at);
       setSaveError("");
       d.config.locationExpansion = false;
+      setQuick(
+        !!d.config.quickCopy &&
+          d.config.mode === "new_adset" &&
+          d.config.goal === "instant_leads" &&
+          !d.config.startAt &&
+          !d.config.endAt &&
+          !d.config.instagramId &&
+          !d.config.advantageAudience &&
+          !Object.keys(d.config.layout?.overrides || {}).length &&
+          ["together", "separate", "custom"].includes(
+            d.config.layout?.mode || "together",
+          ),
+      );
       resetTools(d.config);
       setConfig(d.config);
       cRef.current = d.config;
@@ -451,7 +468,8 @@ export function MetaAdsWizard({
       setBusy("");
     }
   };
-  const start = () => {
+  const start = (idle = false) => {
+    setQuick(idle);
     const c = emptyConfig(setup?.account?.id || setup?.profileId || "");
     c.layout = layout();
     c.autoName = true;
@@ -463,6 +481,10 @@ export function MetaAdsWizard({
     )
       c.mode = "new_adset";
     if (setup?.pages.length === 1) c.pageId = setup.pages[0].id;
+    if (idle) {
+      c.mode = "new_adset";
+      c.quickCopy = freshCopy(business, defaultText());
+    }
     c.adsetName = suggestedName(c);
     resetTools(c);
     setCurrentDraft(null);
@@ -478,8 +500,22 @@ export function MetaAdsWizard({
     setSaveError("");
     setSavedAt("");
     setPublishMode("PAUSED");
-    setView("wizard");
+    if (!idle) setView("wizard");
   };
+  useEffect(() => {
+    if (view === "home" && setup) start(true);
+  }, [setup, view]);
+  function useAdvanced() {
+    setQuick(false);
+    if (view === "home" && !config.creatives.length) {
+      start();
+      return;
+    }
+    update({ quickCity: undefined, quickCopy: undefined });
+    setView("wizard");
+    setStep(0);
+    setErrors([]);
+  }
   const backHome = async () => {
     if (uploadBusy || busy) return;
     if (view === "wizard")
@@ -553,17 +589,23 @@ export function MetaAdsWizard({
           },
         });
         setAssets((all) => [...all, asset!]);
-        update((c) => ({
-          ...c,
-          creatives: [
-            ...c.creatives,
-            {
-              ...emptyCreative(asset!.id, file.name),
-              url: c.goal === "instant_leads" ? website : "",
-              text: shared ? (c.creatives[0]?.text ?? defaultText()) : "",
-            },
-          ],
-        }));
+        update((c) => {
+          const next = {
+            ...c,
+            creatives: [
+              ...c.creatives,
+              {
+                ...emptyCreative(asset!.id, file.name),
+                url: c.goal === "instant_leads" ? website : "",
+                text: shared ? (c.creatives[0]?.text ?? defaultText()) : "",
+                ...(c.quickCopy || {}),
+              },
+            ],
+          };
+          if (next.quickCopy && next.layout?.mode === "custom")
+            next.layout = setMembers(next, next.layout.count);
+          return next;
+        });
         setSelectedAsset((prev) => prev || asset!.id);
       }
       updateUpload(key, { state: "uploading", assetId: asset.id });
@@ -680,10 +722,19 @@ export function MetaAdsWizard({
       setUploads((all) => all.filter((u) => u.key !== upload.key));
       files.current.delete(upload.key);
     }
-    update((c) => ({
-      ...c,
-      creatives: c.creatives.filter((a) => a.assetId !== id),
-    }));
+    update((c) => {
+      const next = {
+        ...c,
+        creatives: c.creatives.filter((a) => a.assetId !== id),
+      };
+      if (quick && next.creatives.length < 2) next.layout = layout();
+      else if (quick && next.layout?.mode === "custom")
+        next.layout = setMembers(
+          next,
+          Math.min(next.layout.count, next.creatives.length),
+        );
+      return next;
+    });
     setSelectedAsset((prev) => (prev === id ? "" : prev));
   };
   const changeAd = (id: string, patch: Partial<Creative>) =>
@@ -693,18 +744,23 @@ export function MetaAdsWizard({
         a.assetId === id ? { ...a, ...patch } : a,
       ),
     }));
-  const nextStep = async () => {
+  const nextStep = async (stage = step) => {
     if (uploadBusy) return;
-    const found = validateConfig(config, assets, step).filter(
+    const found = validateConfig(
+      config,
+      assets,
+      quick ? undefined : stage,
+    ).filter(
       (x) =>
         !(
-          step === 0 &&
+          stage === 0 &&
           !setup?.pages.length &&
           x.startsWith("Choose the Facebook Page")
         ),
     );
+    if (quick && setup) found.unshift(...quickErrors(config, forms, setup));
     if (
-      step === 1 &&
+      stage === 1 &&
       config.goal === "instant_leads" &&
       !forms.some((f) => f.id === config.formId)
     )
@@ -714,26 +770,26 @@ export function MetaAdsWizard({
           : "Choose a Facebook lead form for this batch.",
       );
     if (
-      step === 3 &&
+      stage === 3 &&
       !existing &&
       schedule &&
       (!config.startAt || Date.parse(config.startAt) <= Date.now())
     )
       found.push("Choose a future start time or select Now.");
-    if (step === 3 && !existing && end && !config.endAt)
+    if (stage === 3 && !existing && end && !config.endAt)
       found.push("Choose an end time or select No end date.");
-    if (step === 3 && !config.pageId)
+    if (stage === 3 && !config.pageId)
       found.push(
         "Select a verified Facebook Page on the Campaign step. Your draft is saved.",
       );
-    if (step === 1 && (!config.campaignName || !config.adsetName)) {
+    if (stage === 1 && (!config.campaignName || !config.adsetName)) {
       setStep(0);
       setErrors([
         "Choose a campaign and name the ad sets. The videos stay in your draft.",
       ]);
       return;
     }
-    if (step === 2 || step === 3) {
+    if ((stage === 2 || stage === 3) && !found.length) {
       try {
         const rows = checkedGroups(config);
         for (const { config: r } of rows) {
@@ -742,7 +798,7 @@ export function MetaAdsWizard({
             if (!target) throw Error("Refresh the ad set list.");
             verifyArea(target.targeting, target.targeting);
           }
-          for (const message of validateConfig(r, assets, step))
+          for (const message of validateConfig(r, assets, stage))
             found.push(r.adsetName + " · " + message);
         }
       } catch (e) {
@@ -753,7 +809,7 @@ export function MetaAdsWizard({
       setErrors([...new Set(found)]);
       return;
     }
-    if (step === 3) {
+    if (stage === 3) {
       setBusy("Checking with Meta");
       try {
         const d = await save();
@@ -779,7 +835,7 @@ export function MetaAdsWizard({
     if (
       !draft ||
       !review ||
-      (publishMode === "ACTIVE" && !review.canActivate) ||
+      (publishMode === "ACTIVE" && (quick || !review.canActivate)) ||
       (publishMode === "ACTIVE" && !setup?.liveEnabled)
     )
       return;
@@ -835,7 +891,10 @@ export function MetaAdsWizard({
       config.creatives[0],
     selectedVideo = assets.find((a) => a.id === selected?.assetId);
 
-  const changeCover = async (file: File) => {
+  const changeCover = async (file: File, assetId?: string) => {
+    const selectedVideo = assets.find(
+      (a) => a.id === (assetId || selected?.assetId),
+    );
     if (!selectedVideo || !draft) return;
     setBusy("Updating cover");
     try {
@@ -856,6 +915,8 @@ export function MetaAdsWizard({
     }
   };
 
+  const quickScreen =
+    view === "home" || (view === "wizard" && quick && step !== 4);
   return (
     <div className="ma-app">
       <header className="ma-header">
@@ -865,8 +926,8 @@ export function MetaAdsWizard({
           </div>
           <div>
             <h1>
-              {view === "home"
-                ? "Ad batches"
+              {quickScreen
+                ? "Quick Upload"
                 : view === "wizard"
                   ? "Build your ads"
                   : "Batch activity"}
@@ -882,16 +943,7 @@ export function MetaAdsWizard({
               ? setup.account?.name || "Meta connected"
               : "Setup required"}
           </span>
-          {view === "home" ? (
-            <button
-              className="ma-btn ma-primary"
-              disabled={!setup?.databaseReady}
-              onClick={start}
-            >
-              <Plus size={17} />
-              New batch
-            </button>
-          ) : (
+          {view !== "home" && (
             <button
               className="ma-btn"
               onClick={() => void backHome()}
@@ -925,6 +977,64 @@ export function MetaAdsWizard({
         </Notice>
       )}
 
+      {quickScreen &&
+        !loading &&
+        setup?.databaseReady &&
+        setup.account?.id === config.accountId && (
+          <fieldset className="mq-wrap" disabled={!!busy}>
+            <QuickUpload
+              c={config}
+              setup={setup}
+              business={business}
+              storage={"ma.city.v1:" + ownerKey + ":" + config.accountId}
+              api={api}
+              update={(patch) => {
+                if (view === "home") setView("wizard");
+                update(patch);
+              }}
+              forms={forms}
+              adsets={adsets}
+              loading={choicesLoading}
+              assets={assets}
+              uploads={uploads}
+              add={(picked) => {
+                if (picked.length) {
+                  setView("wizard");
+                  void addFiles(picked);
+                }
+              }}
+              remove={(id) => {
+                if (uploads.some((u) => u.key === id && !u.assetId)) {
+                  files.current.delete(id);
+                  setUploads((us) => us.filter((u) => u.key !== id));
+                } else removeAsset(id);
+              }}
+              cover={(f, id) => void changeCover(f, id)}
+              retry={(key) => {
+                const u = uploads.find((u) => u.key === key);
+                if (u) void retryUpload(u);
+              }}
+              advanced={useAdvanced}
+              review={() => void nextStep(3)}
+              errors={[
+                ...new Set([saveError, choiceError, ...errors].filter(Boolean)),
+              ]}
+              busy={busy}
+              saving={saving}
+              uploadBusy={uploadBusy}
+              defaultText={defaultText()}
+            />
+          </fieldset>
+        )}
+      {view === "home" && !loading && !setup?.account && (
+        <button
+          className="ma-btn"
+          disabled={!setup?.databaseReady}
+          onClick={() => start()}
+        >
+          Advanced
+        </button>
+      )}
       {view === "home" && (
         <>
           <Templates
@@ -965,6 +1075,7 @@ export function MetaAdsWizard({
                       ...browserDraft.config,
                       locationExpansion: false,
                     };
+                    setQuick(false);
                     setView("wizard");
                     setStep(0);
                   }
@@ -1037,7 +1148,7 @@ export function MetaAdsWizard({
                 <FolderOpen size={32} />
                 <h4>No batches yet</h4>
                 <p>
-                  Choose New batch to start. You can upload up to 50 videos
+                  Drop videos above to start. You can upload up to 50 videos
                   together.
                 </p>
               </div>
@@ -1060,7 +1171,7 @@ export function MetaAdsWizard({
         </>
       )}
 
-      {view === "wizard" && (
+      {view === "wizard" && !quickScreen && (
         <>
           <div className="ma-draft-bar">
             <div>
@@ -1091,25 +1202,31 @@ export function MetaAdsWizard({
               )}
             </span>
           </div>
-          <nav className="ma-steps" aria-label="Ad creation steps">
-            {STEPS.map((label, index) => (
-              <button
-                key={label}
-                disabled={index > step || !!busy}
-                onClick={() => {
-                  setStep(index);
-                  setErrors([]);
-                }}
-                aria-current={step === index ? "step" : undefined}
-                className={
-                  index < step ? "is-done" : step === index ? "is-current" : ""
-                }
-              >
-                <span>{index < step ? <Check size={15} /> : index + 1}</span>
-                <strong>{label}</strong>
-              </button>
-            ))}
-          </nav>
+          {!quick && (
+            <nav className="ma-steps" aria-label="Ad creation steps">
+              {STEPS.map((label, index) => (
+                <button
+                  key={label}
+                  disabled={index > step || !!busy}
+                  onClick={() => {
+                    setStep(index);
+                    setErrors([]);
+                  }}
+                  aria-current={step === index ? "step" : undefined}
+                  className={
+                    index < step
+                      ? "is-done"
+                      : step === index
+                        ? "is-current"
+                        : ""
+                  }
+                >
+                  <span>{index < step ? <Check size={15} /> : index + 1}</span>
+                  <strong>{label}</strong>
+                </button>
+              ))}
+            </nav>
+          )}
           <div className="ma-workspace" data-step={step}>
             <main className="ma-panel ma-editor">
               <div className="ma-step-title">
@@ -1128,7 +1245,7 @@ export function MetaAdsWizard({
                 <p>
                   {
                     [
-                      "Choose a campaign and how you want to organise the videos.",
+                      "Select a campaign and choose a new or existing ad set.",
                       "Choose the form once, then drop in up to 50 videos.",
                       "Set the places and people you want to reach.",
                       "Set the budget and when the ads can run.",
@@ -1304,7 +1421,6 @@ export function MetaAdsWizard({
                       </Field>
                     ) : (
                       <>
-                        <Arrangement c={config} update={update} />
                         <Field
                           label="Ad set name"
                           hint={
@@ -1624,12 +1740,14 @@ export function MetaAdsWizard({
                           </div>
                         )}
                       </div>
+                      {!existing && config.creatives.length > 1 && (
+                        <Arrangement c={config} update={update} />
+                      )}
                       {(config.creatives.length > 1 ||
                         existing ||
                         config.layout?.mode === "custom" ||
                         config.layout?.mode === "even") && (
                         <Grouping
-                          assets={assets}
                           c={config}
                           update={update}
                           adsets={adsets}
@@ -1885,7 +2003,8 @@ export function MetaAdsWizard({
                                       checked={shared}
                                       onChange={(e) => {
                                         setShared(e.target.checked);
-                                        if (!e.target.checked) rememberText(false);
+                                        if (!e.target.checked)
+                                          rememberText(false);
                                         if (e.target.checked)
                                           update({
                                             creatives: config.creatives.map(
@@ -2263,12 +2382,24 @@ export function MetaAdsWizard({
                                           ["feed", "Feed"],
                                           ["story", "Stories"],
                                           ["facebook_reels", "Reels"],
+                                          ["video_feeds", "Video feeds"],
+                                          ["marketplace", "Marketplace"],
+                                          ["instream_video", "In-stream video"],
+                                          ["search", "Search"],
+                                          [
+                                            "facebook_reels_overlay",
+                                            "Reels overlay",
+                                          ],
+                                          ["profile_feed", "Profile feed"],
+                                          ["notification", "Notifications"],
                                         ]
                                       : [
                                           ["stream", "Feed"],
                                           ["story", "Stories"],
                                           ["reels", "Reels"],
                                           ["explore", "Explore"],
+                                          ["profile_feed", "Profile feed"],
+                                          ["ig_search", "Search"],
                                         ]
                                     ).map(([v, l]) => {
                                       const key =
@@ -2729,6 +2860,25 @@ export function MetaAdsWizard({
                               config.formId
                             : "Website URL on each ad"}
                         </dd>
+                        {config.locations.some((l) => l.type === "pin") && (
+                          <>
+                            <dt>Copied pin</dt>
+                            <dd>
+                              {config.locations
+                                .filter((l) => l.type === "pin")
+                                .map(
+                                  (l) =>
+                                    l.latitude +
+                                    ", " +
+                                    l.longitude +
+                                    " · " +
+                                    l.radius +
+                                    " km",
+                                )
+                                .join(" / ")}
+                            </dd>
+                          </>
+                        )}
                         <dt>Schedule</dt>
                         <dd>
                           {existing
@@ -2738,7 +2888,9 @@ export function MetaAdsWizard({
                       </dl>
                       <details className="ma-details" open>
                         <summary>
-                          {config.creatives.length} source {config.creatives.length === 1 ? "video" : "videos"} · {adsLabel(adCount)}
+                          {config.creatives.length} source{" "}
+                          {config.creatives.length === 1 ? "video" : "videos"} ·{" "}
+                          {adsLabel(adCount)}
                           <ChevronDown size={16} />
                         </summary>
                         <div className="ma-review-ads">
@@ -2848,7 +3000,7 @@ export function MetaAdsWizard({
                           </span>
                           <Pause size={18} />
                         </label>
-                        {setup?.liveEnabled && (
+                        {!quick && setup?.liveEnabled && (
                           <label
                             className={
                               publishMode === "ACTIVE" ? "selected" : ""
@@ -3273,6 +3425,16 @@ function InheritedAudience({ adset }: { adset?: AdSet }) {
       <dd>
         {[
           ...(t.geo_locations?.countries || []),
+          ...(t.geo_locations?.custom_locations || []).map(
+            (p: any) =>
+              p.latitude +
+              ", " +
+              p.longitude +
+              " · " +
+              p.radius +
+              " " +
+              p.distance_unit,
+          ),
           ...(t.geo_locations?.regions || []).map((r: any) => r.name || r.key),
           ...(t.geo_locations?.cities || []).map(
             (c: any) =>

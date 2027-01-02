@@ -1,3 +1,4 @@
+import { chooseLayout, setMembers } from "@/lib/meta-ads/quick";
 import { mapPoint } from "@/lib/meta-ads/workflow";
 import { useState } from "react";
 import { Copy, Trash2 } from "lucide-react";
@@ -11,6 +12,8 @@ import {
   type Campaign,
   type Geo,
   GOALS,
+  FB_POSITIONS,
+  IG_POSITIONS,
   geoExpansion,
   minorUnits,
   parseConfig,
@@ -21,7 +24,6 @@ import {
   duplicateSettings,
   totalBudget,
   parseLayout,
-  type GroupMode,
   type Layout,
   type Settings,
 } from "../../../supabase/functions/_shared/meta-ads/plan";
@@ -148,6 +150,7 @@ export function CopySettings({
   campaigns,
 }: { campaigns: Campaign[] } & Props) {
   const [id, select] = useState("");
+  const [copyNote, setCopyNote] = useState("");
   const source = campaigns.find((x) => x.id === id);
   return (
     <details className="ma-details">
@@ -159,7 +162,13 @@ export function CopySettings({
       {c.mode === "new_campaign" ? (
         <>
           <Field label="Campaign to copy">
-            <select value={id} onChange={(e) => select(e.target.value)}>
+            <select
+              value={id}
+              onChange={(e) => {
+                setCopyNote("");
+                select(e.target.value);
+              }}
+            >
               <option value="">Choose a campaign</option>
               {campaigns
                 .filter(
@@ -205,7 +214,13 @@ export function CopySettings({
       ) : (
         <>
           <Field label="Ad set to copy">
-            <select value={id} onChange={(e) => select(e.target.value)}>
+            <select
+              value={id}
+              onChange={(e) => {
+                setCopyNote("");
+                select(e.target.value);
+              }}
+            >
               <option value="">Choose an ad set</option>
               {adsets.map((a) => (
                 <option value={a.id} key={a.id}>
@@ -222,10 +237,14 @@ export function CopySettings({
                 const a = adsets.find((x) => x.id === id)!;
                 update({
                   ...duplicateSettings(a, currency),
-                  layout: layout(),
                   mode: "new_adset",
                   adsetId: "",
                 });
+                setCopyNote(
+                  "Copied " +
+                    a.name +
+                    ". Expansion is off for the new ad set. Check the map under Audience.",
+                );
               } catch (e) {
                 toast.error((e as Error).message);
               }
@@ -233,6 +252,7 @@ export function CopySettings({
           >
             Use these settings for a new ad set
           </button>
+          {copyNote && <p role="status">{copyNote}</p>}
           <p>
             Copies the audience, placements and budget into this draft. The
             original ad set stays unchanged.
@@ -310,93 +330,120 @@ export function Sheet({
 }
 
 export const arrangements = [
-  [
-    "together",
-    "All videos in one ad set",
-    "They share the audience and budget.",
-  ],
-  [
-    "separate",
-    "A new ad set for each video",
-    "Each video gets its own ad set and can have its own budget.",
-  ],
-  [
-    "even",
-    "Split evenly across ad sets",
-    "Choose the number of ad sets after uploading.",
-  ],
-  [
-    "location",
-    "A new ad set for each location",
-    "Every location gets every video.",
-  ],
-  [
-    "custom",
-    "Choose videos for each ad set",
-    "Assign your videos to groups after uploading.",
-  ],
+  ["together", "One ad set", "All videos together"],
+  ["separate", "One per video", "Each video gets its own ad set"],
+  ["custom", "Choose manually", "Pick the ad set for each video"],
 ] as const;
 export function Arrangement({ c, update }: Pick<Props, "c" | "update">) {
   const current = c.layout?.mode || "together";
   return (
-    <Field
-      label="Where should the videos go?"
-      hint={arrangements.find((x) => x[0] === current)?.[2]}
-    >
-      <select
-        value={current}
-        onChange={(e) =>
-          update({ layout: layout(e.target.value as GroupMode) })
-        }
-      >
-        {arrangements.map(([key, title]) => (
-          <option key={key} value={key}>
-            {title}
-          </option>
+    <div className="mq-group" role="group" aria-label="Group videos">
+      <strong>How should we group your videos?</strong>
+      <div className="mq-modes">
+        {arrangements.map(([key, title, hint]) => (
+          <button
+            type="button"
+            key={key}
+            aria-pressed={current === key}
+            onClick={() => {
+              if (current !== key) update({ layout: chooseLayout(key, c) });
+            }}
+          >
+            <b>{title}</b>
+            <small>{hint}</small>
+          </button>
         ))}
-      </select>
-    </Field>
+      </div>
+      {["even", "location"].includes(current) && (
+        <small>
+          Saved grouping retained. Choosing another option replaces it.
+        </small>
+      )}
+    </div>
   );
 }
-
-export function Grouping({
-  c,
-  adsets,
-  update,
-  assets,
-}: Props & { assets: { id: string; width: number; height: number }[] }) {
-  const tall = c.creatives
-    .filter((x) =>
-      assets.some((a) => a.id === x.assetId && a.height / a.width >= 1.6),
-    )
-    .map((x) => x.assetId);
-  const other = c.creatives
-    .filter((x) => !tall.includes(x.assetId))
-    .map((x) => x.assetId);
-  function byPlacement() {
-    const v = layout("custom");
-    v.members = { "group:0": other, "group:1": tall };
-    v.overrides = {
-      "group:0": {
-        adsetName: c.adsetName + " · Feed",
-        placements: "manual",
-        platforms: ["facebook", "instagram"],
-        facebookPositions: ["feed"],
-        instagramPositions: ["stream"],
-      },
-      "group:1": {
-        adsetName: c.adsetName + " · Stories and Reels",
-        placements: "manual",
-        platforms: ["facebook", "instagram"],
-        facebookPositions: ["story", "facebook_reels"],
-        instagramPositions: ["story", "reels"],
-      },
-    };
-    update({ layout: v });
-  }
+export function ManualGroups({ c, update }: Pick<Props, "c" | "update">) {
+  const rows = groups(c),
+    n = rows.length;
+  return (
+    <div className="mq-manual">
+      <div>
+        <strong>Ad sets</strong>
+        <select
+          aria-label="Number of ad sets"
+          value={n}
+          onChange={(e) =>
+            update({ layout: setMembers(c, Number(e.target.value)) })
+          }
+        >
+          {Array.from({ length: Math.max(n, c.creatives.length) }, (_, i) => (
+            <option key={i} value={i + 1}>
+              {i + 1}
+            </option>
+          ))}
+        </select>
+      </div>
+      {c.creatives.map((a) => {
+        const current = rows.findIndex((r) =>
+          r.config.creatives.some((x) => x.assetId === a.assetId),
+        );
+        return (
+          <div key={a.assetId}>
+            <span>{a.name}</span>
+            <select
+              aria-label={"Ad set for " + a.name}
+              value={current}
+              onChange={(e) =>
+                update({
+                  layout: setMembers(c, n, a.assetId, Number(e.target.value)),
+                })
+              }
+            >
+              {current === -1 && <option value={-1}>Choose ad set</option>}
+              {rows.map((r, i) => (
+                <option key={r.key} value={i}>
+                  Ad set {i + 1}
+                </option>
+              ))}
+            </select>
+          </div>
+        );
+      })}
+      <small>
+        {rows
+          .map(
+            (r, i) =>
+              "Ad set " +
+              (i + 1) +
+              " · " +
+              r.config.creatives.length +
+              (r.config.creatives.length === 1 ? " video" : " videos"),
+          )
+          .join("   /   ")}
+      </small>
+      {rows.some((r) => !r.config.creatives.length) && (
+        <p>Assign a video to each ad set or reduce the number of ad sets.</p>
+      )}
+    </div>
+  );
+}
+export function Grouping({ c, adsets, update }: Props) {
   const d = c.layout || layout(),
     rows = groups(c);
   const existing = c.mode === "existing_adset";
+  if (
+    !existing &&
+    d.mode === "custom" &&
+    c.creatives.every(
+      (a) =>
+        rows.filter((r) =>
+          r.config.creatives.some((x) => x.assetId === a.assetId),
+        ).length <= 1,
+    )
+  )
+    return <ManualGroups c={c} update={update} />;
+  if (!existing && !["even", "custom", "location"].includes(d.mode))
+    return null;
   const set = (patch: Partial<Layout>) =>
     update({ layout: { ...d, ...patch } });
   return (
@@ -443,22 +490,7 @@ export function Grouping({
             );
           })}
         </div>
-      ) : (
-        <Arrangement c={c} update={update} />
-      )}
-      {!existing && tall.length > 0 && other.length > 0 && (
-        <details>
-          <summary>Group by video shape</summary>
-          <p>
-            Make two separate ad sets. Put {other.length} videos in feeds and{" "}
-            {tall.length} tall videos in Stories and Reels. This replaces group
-            settings. Check the assignments and combined budget.
-          </p>
-          <button className="ma-btn" onClick={byPlacement}>
-            Split by placement
-          </button>
-        </details>
-      )}
+      ) : null}
       {["even", "custom"].includes(d.mode) && (
         <Field label="Number of ad sets">
           <input
@@ -719,38 +751,31 @@ export function Overrides({
                     return (
                       <div className="mb-line" key={p}>
                         <b>{p}</b>
-                        {(p === "facebook"
-                          ? [
-                              "feed",
-                              "story",
-                              "facebook_reels",
-                              "video_feeds",
-                              "marketplace",
-                            ]
-                          : ["stream", "story", "reels", "explore"]
-                        ).map((pos) => (
-                          <label key={pos}>
-                            <input
-                              type="checkbox"
-                              checked={
-                                r.platforms.includes(p) && r[k].includes(pos)
-                              }
-                              onChange={(e) => {
-                                const v = e.target.checked
-                                  ? [...r[k].filter((x) => x !== pos), pos]
-                                  : r[k].filter((x) => x !== pos);
-                                change({
-                                  [k]: v,
-                                  platforms: [
-                                    ...r.platforms.filter((x) => x !== p),
-                                    ...(v.length ? [p] : []),
-                                  ],
-                                });
-                              }}
-                            />
-                            {pos}
-                          </label>
-                        ))}
+                        {(p === "facebook" ? FB_POSITIONS : IG_POSITIONS).map(
+                          (pos) => (
+                            <label key={pos}>
+                              <input
+                                type="checkbox"
+                                checked={
+                                  r.platforms.includes(p) && r[k].includes(pos)
+                                }
+                                onChange={(e) => {
+                                  const v = e.target.checked
+                                    ? [...r[k].filter((x) => x !== pos), pos]
+                                    : r[k].filter((x) => x !== pos);
+                                  change({
+                                    [k]: v,
+                                    platforms: [
+                                      ...r.platforms.filter((x) => x !== p),
+                                      ...(v.length ? [p] : []),
+                                    ],
+                                  });
+                                }}
+                              />
+                              {pos}
+                            </label>
+                          ),
+                        )}
                       </div>
                     );
                   })}
@@ -848,7 +873,8 @@ export function AreaMap({
     .filter(Boolean)
     .join(", ");
   const link =
-    "https://maps.google.com/maps?output=embed&q=" + encodeURIComponent(label);
+    "https://maps.google.com/maps?output=embed&q=" +
+    encodeURIComponent(current.type === "pin" ? lat + "," + lng : label);
   const mapped =
     typeof lat === "number" &&
     typeof lng === "number" &&
