@@ -20,9 +20,25 @@ const business = z.enum(["hair", "legal", "partners"]);
 const admin = createMiddleware({ type: "function" })
   .middleware([requireSupabaseAuth])
   .server(async ({ context, next }) => {
-    const { data, error } = await context.supabase.rpc("is_admin_user");
-    if (error || data !== true)
-      throw Error("Numbers requires administrator access.");
+    // Resolve the authenticated staff member on every request. A valid session
+    // and an admin role may both outlive a staff member's active status.
+    const { data: id, error } = await context.supabase.rpc(
+      "current_sales_rep_id",
+    );
+    if (error || !id) throw Error("Active administrator access required.");
+    const { supabaseAdmin } =
+      await import("@/integrations/supabase/client.server");
+    const staff = await supabaseAdmin
+      .from("sales_reps")
+      .select("role,is_active")
+      .eq("id", id)
+      .maybeSingle();
+    if (
+      staff.error ||
+      staff.data?.role !== "admin" ||
+      staff.data.is_active !== true
+    )
+      throw Error("Active administrator access required.");
     return next();
   });
 export const getLeaderboard = createServerFn({ method: "POST" })
