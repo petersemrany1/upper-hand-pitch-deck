@@ -416,7 +416,13 @@ function reviewRep(
   }
   // Apply the same early/late validation used by the team report, but
   // compare only this rep's selected dates and readable enquiries.
-  const pattern = patterns(mature)[0];
+  const learned = patterns(mature);
+  const pattern = learned[0];
+  review.repeatedSignals = learned.map(({ stage, sets }) => ({
+    stage,
+    earlier: sets[0],
+    later: sets[1],
+  }));
   const repeat = num(won, (x) => x.live.filter((c) => c.held).length > 1);
   if (pattern) {
     const k = pattern.stage,

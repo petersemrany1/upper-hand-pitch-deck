@@ -121,6 +121,12 @@ function Reply({
               {e.date} · {Math.floor(e.seconds / 60)}m{" "}
               {Math.floor(e.seconds % 60)}s · Lead age {e.age}
             </span>
+            {e.previousDials != null && (
+              <span>
+                {e.ad || "Ad unverified"} · Previous 30 days · {e.previousDials}{" "}
+                earlier dials · {e.previousAnswers} earlier answers
+              </span>
+            )}
             <p>
               {e.excerpt
                 ? "Transcript excerpt · " + e.excerpt
@@ -153,13 +159,11 @@ function Chat({ biz, cards, repName, ask, audio }: { biz: Team } & Props) {
     send(q);
     fail(false);
     edit("");
-    const history = log
-      .slice(-6)
-      .map((m) => ({
-        text: m.text.slice(0, 1800),
-        answer: m.answer.slice(0, 3600),
-        refs: m.evidence?.map((e) => e.callId) ?? [],
-      }));
+    const history = log.slice(-6).map((m) => ({
+      text: m.text.slice(0, 1800),
+      answer: m.answer.slice(0, 3600),
+      refs: m.evidence?.map((e) => e.callId) ?? [],
+    }));
     try {
       const result = await ask(
         cards[biz],

@@ -1,3 +1,4 @@
+import { sydneyTodayISO } from "../timezone";
 import { addDays, sydneyMidnight } from "../reporting-period";
 import {
   choices,
@@ -120,6 +121,10 @@ export function ageGroup(hours: number) {
 export type Sample = {
   call: Scored;
   age: number;
+  previousDials: number;
+  previousAnswers: number;
+  returning: boolean;
+  canStudy: boolean;
   paid: boolean;
   leadId: string;
   name: string;
@@ -213,6 +218,7 @@ export function diagnose(
   c: Card,
   rep: string | undefined,
   h?: BusinessHistory,
+  asOf = Date.now(),
 ) {
   const r = rep ? c.reps.find((x) => x.rep === rep) : undefined;
   const t = rep ? r : c;
@@ -232,12 +238,47 @@ export function diagnose(
   const leads = new Map(h?.leads.map((l) => [l.key, l]));
   const start = Date.parse(sydneyMidnight(c.from));
   const rows: Sample[] = [];
+  // Count attempts from ANY rep, strictly before this call, using a fixed
+  // 30-day lookback even when the cached source has more history.
+  const prior = new Map<number, Scored[]>();
+  const seenBy = new Map<number, Set<string>>();
+  const last = new Map<number, number>();
+  const cutoff = Math.min(
+    asOf,
+    Date.parse(sydneyMidnight(addDays(c.through, 1))) - 1,
+  );
+  for (const row of h?.rows ?? []) {
+    if (!row.answered) continue;
+    const seen = seenBy.get(row.lead) ?? new Set<string>();
+    seen.add(row.rep);
+    seenBy.set(row.lead, seen);
+    last.set(row.lead, row.ts);
+  }
   for (const call of h?.rows ?? []) {
+    const previous = (prior.get(call.lead) ?? []).filter(
+      (c) => c.ts >= call.ts - 30 * 86400000,
+    );
+    prior.set(call.lead, [...previous, call]);
     if (call.ts < start || (rep && call.rep !== rep)) continue;
     const l = leads.get(call.lead);
     if (!l) continue;
     rows.push({
       call,
+      previousDials: previous.filter((x) => x.out && x.ts < call.ts).length,
+      previousAnswers: previous.filter((x) => x.answered && x.ts < call.ts)
+        .length,
+      returning: l.kind === "returning",
+      canStudy:
+        seenBy.get(call.lead)?.size === 1 &&
+        (last.get(call.lead) ?? Infinity) <= cutoff - 7 * 86400000 &&
+        !l.blocked &&
+        !l.noContact &&
+        l.fit !== "failed" &&
+        !/^(did_not_qualify|disqualified|not_qualified|knocked_back|do_not_call|do_not_contact|unsubscribed|blacklisted|not_interested|dropped|cancelled|canceled|closed|already_booked|wrong_number|deceased|invalid|opted_out)$/.test(
+          l.status,
+        ) &&
+        ((!!l.paid && !!l.booked) ||
+          (!l.paid && !l.booked && (!l.due || l.due < cutoff))),
       age: (call.ts - l.created) / 3600000,
       paid: !!l.paid,
       leadId: l.id,
@@ -251,6 +292,19 @@ export function diagnose(
     result.held === held &&
     result.won === won &&
     result.dials === (t?.dials ?? 0);
+  const dialDays = checked
+    ? Array.from(
+        new Set(
+          rows
+            .filter((s) => s.call.out)
+            .map((s) => sydneyTodayISO(new Date(s.call.ts))),
+        ),
+      ).sort()
+    : [];
+  if (dialDays.length)
+    math.push(
+      dialDays.length + " days with sales dials · Latest " + dialDays.at(-1),
+    );
   const byAge = checked
     ? bands.map((age, i) => {
         const group = breakdown(rows.filter((s) => ageGroup(s.age) === i));
@@ -308,6 +362,8 @@ export function diagnose(
       durationFallbacks: t?.uncertain,
       byAge,
       ageVerified: checked,
+      daysWithOutboundDials: checked ? dialDays.length : null,
+      latestOutboundDay: dialDays.at(-1) ?? null,
       process: checked
         ? {
             paidCalls: stages(true),
@@ -315,6 +371,9 @@ export function diagnose(
             unpaidHeldCalls: open.length,
           }
         : undefined,
+      checkpoint: r?.checkpoint,
+      confirmedRepSpeakers: r?.skills,
+      repeatedSignals: r?.review?.repeatedSignals,
       repReview: r?.review && {
         working: r.review.working,
         gap: r.review.gap,
@@ -336,6 +395,8 @@ export function diagnose(
               held: x.held,
               won: x.won,
               paid: x.paid,
+              repeatedSignals: x.review?.repeatedSignals,
+              checkpoint: x.checkpoint,
             })),
           },
     },

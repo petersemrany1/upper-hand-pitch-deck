@@ -191,3 +191,22 @@ export function checkEligibility(
     (parenting ? "Parenting-only savings" : "Net asset pool") +
     (ok ? " meets the recorded threshold" : " is below the recorded threshold");
 }
+
+// A failed screen cannot establish affordability on its own. No combination
+// of blank fields, funding preference or a price objection proves no savings.
+// Only raise a private review if a clear, uncontested note confirms both facts.
+export function hairAffordabilityFlag(failed: boolean | null, notes: string) {
+  if (failed !== true) return false;
+  const lines = notes
+    .split(/[\r\n]+/)
+    .map((s) => s.trim())
+    .filter((s) => /\bsavings?\b/i.test(s));
+  return (
+    lines.length > 0 &&
+    lines.every((s) =>
+      /^(?:(?:client |patient )?(?:has |have )?(?:no|insufficient|not enough) savings(?: to pay(?: for (?:it|the procedure|treatment))?)?|(?:available )?savings?\s*[:–-]\s*(?:none|insufficient|no|not enough|\$?0(?:\.00)?))\.?$/i.test(
+        s,
+      ),
+    )
+  );
+}

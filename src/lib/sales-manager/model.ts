@@ -87,6 +87,11 @@ export type Study = {
   validated: boolean;
 };
 export type RepReview = {
+  repeatedSignals?: {
+    stage: Stage;
+    earlier: { hit: number; paid: number; miss: number; lost: number };
+    later: { hit: number; paid: number; miss: number; lost: number };
+  }[];
   working: string;
   gap: string;
   next: string;
@@ -173,6 +178,9 @@ export type Board = {
   reports: Record<Team, Record<Days, Card>>;
 };
 export type EvidenceCall = {
+  ad?: string;
+  previousDials?: number;
+  previousAnswers?: number;
   callId: string;
   rep: string;
   date: string;
@@ -291,6 +299,7 @@ export type BusinessHistory = {
   queue: boolean;
 };
 export type Correction = {
+  context?: string;
   biz: Team;
   rep?: string;
   focus: Focus;

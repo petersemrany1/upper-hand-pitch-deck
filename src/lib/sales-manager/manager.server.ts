@@ -5,7 +5,16 @@ import { addDays, sydneyMidnight } from "../reporting-period";
 import { scoreAt, prepareCalendar } from "./calendar.server";
 import { lengthInDays, validSpan, spanKey, type Span } from "./period";
 import { sydneyTodayISO } from "../timezone";
-import { clean } from "../sales-director/evidence";
+import {
+  ownerText,
+  correcting,
+  relevantNotes,
+  recallRequest,
+  bothTeams,
+  noteContext,
+  type Note,
+} from "./memory";
+import { coreContext, sourcesFor, leadContext } from "./context.server";
 import { consult, selectCalls, example } from "./analyst.server";
 import {
   ageFilter,
@@ -18,7 +27,11 @@ import {
 import type { Line } from "../sales-director/script";
 import { linkReviewNames, score, unpack, type Packet } from "./audit.server";
 import { buildReport } from "./insights.server";
-import { enrich, checkEligibility } from "./process.server";
+import {
+  enrich,
+  checkEligibility,
+  hairAffordabilityFlag,
+} from "./process.server";
 import { answerLocal, interpret } from "./conversation";
 import {
   teams,
@@ -175,6 +188,36 @@ async function analyse(
       enrich(c, text, verified ? (m.turns as Line[]) : []);
     }
   });
+  if (!legal && !selected) {
+    const candidates = crm.filter(
+      (l) => l.fit === "unknown" && l.paid && l.paid >= asOf - 30 * 86400000,
+    );
+    await batches(candidates, async (group) => {
+      const { data, error } = await db
+        .from("meta_leads")
+        .select("id,finance_eligible,call_notes")
+        .in(
+          "id",
+          group.map((l) => l.id),
+        );
+      if (error || !data) {
+        source.warnings.push("Hair affordability records unavailable.");
+        return;
+      }
+      for (const lead of group) {
+        const row = data.find((r) => r.id === lead.id);
+        if (
+          row &&
+          hairAffordabilityFlag(
+            row.finance_eligible === false,
+            row.call_notes ?? "",
+          )
+        )
+          leads.get(lead.key)!.qualityNote =
+            "Finance failed and the notes record insufficient savings. Check the booking with the owner.";
+      }
+    });
+  }
   if (legal)
     await batches(crm, async (rows) => {
       const ids = rows.map((l) => l.id);
@@ -223,13 +266,20 @@ async function analyse(
   return result;
 }
 async function readMemory(biz: Team) {
-  const { data, error } = await feedback()
-    .select("decision,message")
-    .eq("business", biz)
-    .order("created_at", { ascending: false })
-    .limit(100);
-  assertion(!error && !!data);
-  return (data as { decision: Correction; message: Message }[]).reverse();
+  const entries: Note[] = [];
+  for (let offset = 0; ; offset += 500) {
+    const query = feedback()
+      .select("decision,message")
+      .eq("business", biz)
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: false });
+    const { data, error } = await (offset
+      ? query.range(offset, offset + 499)
+      : query.limit(500));
+    assertion(!error && !!data);
+    entries.push(...(data as Note[]));
+    if (data!.length < 500) return entries.reverse();
+  }
 }
 // Use the same exclusions, paid attribution and cutoff as the displayed report.
 // Keep only a small per-snapshot working set on this server, never transcripts.
@@ -257,7 +307,8 @@ async function scoreWindows(biz: Team, asOf: number, periods: Span[]) {
   );
   const cached = ends.map((end, i) => {
     const entry = recentScores.get(biz + ":" + end);
-    return entry && entry.from <= Date.parse(sydneyMidnight(periods[i].from))
+    return entry &&
+      entry.from <= Date.parse(sydneyMidnight(addDays(periods[i].from, -30)))
       ? entry.history
       : undefined;
   });
@@ -556,7 +607,7 @@ export async function askManager(
     !board.reports[biz][90].reps.some((r) => r.rep === selectedRep)
   )
     throw Error("No report for this rep.");
-  const text = clean(question).trim().slice(0, 1800);
+  const text = ownerText(question);
   assertion(!!text);
   if (text.toLowerCase() === "run private checks") {
     const { checkReport } = await import("./checks.server");
@@ -585,31 +636,12 @@ export async function askManager(
     selectedRep,
   );
   const decision = interpret(c, text, at);
-  if (
-    decision.scope !== "question" &&
-    /^(?:no\b|nah\b|wrong\b|actually\b|(?:i )?disagree|you missed|that's wrong|focus on|instead\b|remember\b|always\b|stop\b|don't\b|dont\b|never\b)/i.test(
-      text,
-    ) &&
-    !text.includes("?")
-  ) {
-    const subject = selectedRep ?? (reps.length === 1 ? reps[0] : undefined);
-    if (subject) {
-      decision.rep = subject;
-      decision.scope = "case";
-      decision.target = null;
-    }
-    const answer =
-      answerLocal(c, text, [], decision, false, subject) ||
-      "I’ve saved that as private feedback. Your process is unchanged.";
-    const message = { text, answer, focus, at };
-    const saved = await feedback().insert({ business: biz, decision, message });
-    assertion(!saved.error);
-    return message;
-  }
-  if (
-    (biz === "hair" && /\blegal\b/i.test(text) && !/\bhair\b/i.test(text)) ||
-    (biz === "legal" && /\bhair\b/i.test(text) && !/\blegal\b/i.test(text))
-  )
+  const both = bothTeams(text);
+  const wrongTeam =
+    biz === "hair"
+      ? /\blegal\b/i.test(text) && !/\bhair\b/i.test(text)
+      : /\bhair\b/i.test(text) && !/\blegal\b/i.test(text);
+  if (wrongTeam && !both)
     return {
       text,
       at,
@@ -619,7 +651,77 @@ export async function askManager(
         (biz === "hair" ? "Legal" : "Hair") +
         " to ask about that business.",
     };
-  const [reports, histories, memory] = await Promise.all([
+  if (recallRequest(text)) {
+    const notes = relevantNotes(await readMemory(biz), biz, reps, text);
+    return {
+      at,
+      text,
+      focus,
+      answer: notes.length
+        ? notes
+            .slice(-8)
+            .map((n) => (n.rep || "Team") + " · " + n.feedback)
+            .join("\n")
+        : "No saved feedback for this selection.",
+    };
+  }
+  if (correcting(text)) {
+    const explicit = questionScope(
+      text,
+      [],
+      c,
+      sydneyTodayISO(new Date(asOf)),
+      roster,
+    ).reps;
+    if (selectedRep && explicit.some((r) => r !== selectedRep))
+      return {
+        text,
+        at,
+        focus,
+        answer:
+          "This chat is filtered to " +
+          selectedRep +
+          ". Select All reps before saving another rep’s feedback.",
+      };
+    if (text.includes("[private]"))
+      return {
+        text,
+        at,
+        focus,
+        answer:
+          "I haven’t saved that. Leave out phone numbers, links and payment details and try again.",
+      };
+    if (decision.scope === "question") decision.scope = "case";
+    decision.context = noteContext(text, thread);
+    if (/^(?:remember|save this)\b/i.test(text) || both) {
+      decision.target = null;
+      decision.scope = "case";
+    }
+    const subject = selectedRep ?? (reps.length === 1 ? reps[0] : undefined);
+    if (subject) {
+      decision.rep = subject;
+      decision.scope = "case";
+      decision.target = null;
+    }
+    const answer =
+      "Saved privately for " +
+      (subject ? subject + " · " : "") +
+      (both ? "Hair and Legal" : biz === "hair" ? "Hair" : "Legal") +
+      ". Your sales process is unchanged.";
+    const message = { text, answer, focus, at };
+    const saved = await feedback().insert(
+      both
+        ? teams.map((business) => ({
+            business,
+            message,
+            decision: { ...decision, biz: business },
+          }))
+        : { business: biz, decision, message },
+    );
+    assertion(!saved.error);
+    return message;
+  }
+  const [reports, histories, memory, background] = await Promise.all([
     Promise.all(
       periods.map(async (p) =>
         p.from === c.from && p.through === c.through
@@ -629,10 +731,17 @@ export async function askManager(
     ),
     scoreWindows(biz, asOf, periods).catch(() => []),
     readMemory(biz),
+    coreContext(
+      biz,
+      periods,
+      [thread.at(-1)?.text, text].join(" "),
+      reps.length ? reps : roster,
+      asOf,
+    ),
   ]);
   const subjects = reps.length ? reps : [undefined];
   const groups = reports.map((report, i) =>
-    subjects.map((rep) => diagnose(report, rep, histories[i])),
+    subjects.map((rep) => diagnose(report, rep, histories[i], asOf)),
   );
   const diagnoses = groups.flat();
   const comparisons = pairs.flatMap(([a, b]) =>
@@ -681,26 +790,134 @@ export async function askManager(
     ),
   ];
   const examples = selectCalls(diagnoses, text, thread);
-  const evidence = await evidenceFor(biz, examples, text);
+  const [clips, sources] = await Promise.all([
+    evidenceFor(biz, examples, text),
+    sourcesFor(biz, diagnoses),
+  ]);
+  const evidence = clips.map((clip, i) => ({
+    ...clip,
+    ad: sources?.get(examples[i].leadId)?.name,
+    previousDials: examples[i].previousDials,
+    previousAnswers: examples[i].previousAnswers,
+  }));
+  const origin = diagnoses.map((d) => leadContext(d, sources, text));
+  const { manual, staffFacts } = background;
+  math.push(
+    "Training · " +
+      manual.source +
+      " · " +
+      manual.steps.length +
+      " steps · " +
+      manual.sectionCount +
+      " lessons · " +
+      manual.objectionCount +
+      " objections",
+  );
+  if (!manual.steps.length)
+    math.push(
+      "Live steps unavailable. Check the training screen before relying on exact script wording.",
+    );
+  for (const person of staffFacts ?? []) {
+    for (const period of person.sessionStarts)
+      math.push(
+        person.rep +
+          " · " +
+          period.from +
+          " to " +
+          period.through +
+          " · " +
+          (period.distinctDays == null
+            ? "Session data unavailable"
+            : period.distinctDays + " days with a session start"),
+      );
+    if (person.recordedCoaching?.length)
+      math.push(
+        person.rep +
+          " · Last coaching record · " +
+          person.recordedCoaching[0].date +
+          " · " +
+          person.recordedCoaching[0].skill +
+          " · " +
+          person.recordedCoaching[0].action,
+      );
+  }
+  for (const item of origin) {
+    if (!item.verified || !item.matched || !item.unmatched) continue;
+    math.push(
+      item.label +
+        " · " +
+        (item.adHistoryRead
+          ? item.matched.held +
+            " conversations matched to ads · " +
+            item.unmatched.held +
+            " unmatched"
+          : "Ad attribution unavailable"),
+    );
+    if (item.comparison)
+      math.push(
+        "Distinct paid vs unpaid pairs · " +
+          item.comparison.pairs +
+          " · Same verified ad " +
+          item.comparison.sameAd +
+          " · Ad unknown " +
+          item.comparison.unverifiedSource,
+      );
+    for (const ad of item.ads ?? [])
+      if (ad.held)
+        math.push(
+          ad.name +
+            " · " +
+            ad.campaign +
+            " · " +
+            ad.won +
+            " ÷ " +
+            ad.held +
+            " = " +
+            ad.conversion,
+        );
+    for (const band of item.byAttempts30d ?? [])
+      if (band.held)
+        math.push(
+          "Earlier dials in 30 days · " +
+            band.priorDials +
+            " · " +
+            band.won +
+            " ÷ " +
+            band.held +
+            " = " +
+            band.conversion,
+        );
+  }
   assertion(!filter || examples.every(filter.matches));
-  const corrections = memory
-    .filter(
-      (m) =>
-        m.decision.scope !== "question" &&
-        (!m.decision.rep || reps.includes(m.decision.rep)),
-    )
-    .slice(-6)
-    .map((m) => ({ rep: m.decision.rep, feedback: clean(m.message.text) }));
+  const corrections = relevantNotes(memory, biz, reps, text);
   const answer = await consult(biz, {
     asOfSydney: sydneyTodayISO(new Date(asOf)),
     filteredRep: selectedRep,
+    background,
+    origin,
+    recentStudies90days: {
+      through: board.reports[biz][90].through,
+      team: reps.length ? undefined : board.reports[biz][90].study,
+      individuals: board.reports[biz][90].reps
+        .filter((r) => !reps.length || reps.includes(r.rep))
+        .map((r) => ({
+          rep: r.rep,
+          working: r.review?.working,
+          gap: r.review?.gap,
+          paidSample: r.review?.booked,
+          unbookedSample: r.review?.unbooked,
+          repeatedSignals: r.review?.repeatedSignals,
+          verifiedRepActions: r.skills,
+          checkpoint: r.checkpoint,
+        })),
+    },
     reports: diagnoses.map((d) => d.facts),
     matchedAge,
     comparisons,
     corrections,
     thread: thread.map((t) => ({
-      question: clean(t.text),
-      answer: clean(t.answer),
+      question: ownerText(t.text),
+      answer: ownerText(t.answer),
     })),
     calls: evidence.map(({ rep, date, outcome, age, seconds, excerpt }, i) => ({
       number: i + 1,
@@ -708,6 +925,9 @@ export async function askManager(
       date,
       outcome,
       leadAge: age,
+      ad: evidence[i].ad,
+      previousDials30d: evidence[i].previousDials,
+      previousAnswers30d: evidence[i].previousAnswers,
       seconds,
       redactedExcerpt: excerpt,
       topics: examples[i].call.stages,
