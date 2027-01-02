@@ -57,6 +57,25 @@ export function visualTest(scope: "cover" | "preview") {
     ? "Keep this cover as A. For B, use a tighter crop of the same image. Keep the video, audience and budget identical. Compare three-second plays per impression on placements that show the cover, then check cost per attended appointment."
     : "Keep the original opening as A. For B, add a short headline summarising the offer for the first two seconds. Keep the audio, remaining edit, audience and budget identical. Compare three-second plays per impression, then check cost per attended appointment.";
 }
+
+// Very small Meta thumbnails identify an ad, but are poor visual evidence.
+export function coverReference(width: number, height: number) {
+  if (Number.isFinite(width) && Number.isFinite(height) && Math.min(width, height) >= 180)
+    return null;
+  const unavailable = { start: 0, end: 0, note: "Unavailable" };
+  return {
+    hook: {
+      ...unavailable,
+      note: "This thumbnail is too small for a reliable visual review. It is shown for reference only.",
+    },
+    body: unavailable,
+    cta: unavailable,
+    captions: [],
+    delivery: "",
+    pacing: "",
+    test: visualTest("cover"),
+  };
+}
 export type Stats = {
   id: string;
   impressions: number;

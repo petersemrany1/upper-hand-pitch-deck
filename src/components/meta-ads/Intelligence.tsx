@@ -16,6 +16,7 @@ import {
   biggestDrop,
   retentionEvidence,
   visualTest,
+  coverReference,
   sampleTimes,
   hasAudio,
   plainFrame,
@@ -376,17 +377,23 @@ function Findings({
           );
           blob = new Blob([bytes], { type: "video/mp4" });
         } else if (match.poster?.startsWith("data:image/jpeg;base64,")) {
-          const obs = await sampleVideo({
-            data: {
-              business,
-              scope: "cover",
-              sound: "unavailable",
-              duration: 1,
-              mime: "video/mp4",
-              content: "",
-              frames: [{ time: 0, jpeg: match.poster }],
-            },
-          });
+          const image = new Image();
+          image.src = match.poster;
+          await image.decode();
+          signal.throwIfAborted();
+          const obs =
+            coverReference(image.naturalWidth, image.naturalHeight) ??
+            (await sampleVideo({
+              data: {
+                business,
+                scope: "cover",
+                sound: "unavailable",
+                duration: 1,
+                mime: "video/mp4",
+                content: "",
+                frames: [{ time: 0, jpeg: match.poster }],
+              },
+            }));
           save((m) => ({
             ...m,
             [r.key]: {
@@ -654,6 +661,7 @@ function Findings({
       ...calls.flatMap((c) => (assess[c.id] ? [assess[c.id]] : [])).slice(0, 4),
     ];
     void task("Checking evidence…", async () => {
+      answer("");
       answer(
         await write({
           data: {
@@ -662,6 +670,8 @@ function Findings({
             days,
             through: feed.today,
             script: mode === "script",
+            creativeTask:
+              mode === "script" || mode === "ideas" ? mode : undefined,
             question:
               request.slice(0, 1670) +
               " Use short paragraphs. No invented quotes or testimonials. Topics do not prove objections. Hold is ThruPlays divided by 3-second plays. Only use a measured retention drop with its exact times and units (percentage points). Never infer viewer counts, causation or significance from a drop.",
@@ -918,9 +928,8 @@ function Findings({
                     "s"}
               </strong>
               <p>
-                The full video was unavailable. This review covers the saved{" "}
-                {scene.limited === "cover" ? "cover" : "preview"} only. Upload
-                the original above to assess the spoken hook, middle and close.
+                The full video was unavailable. Upload the original above to
+                assess the spoken hook, middle and close.
               </p>
               {scene.limited === "cover" ? (
                 <img

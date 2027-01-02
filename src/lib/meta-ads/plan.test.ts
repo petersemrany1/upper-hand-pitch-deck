@@ -14,7 +14,19 @@ import {
   selectAccount,
   duplicateSettings,
 } from "../../../supabase/functions/_shared/meta-ads/plan.ts";
-import { points, biggestDrop, metrics, callThemes, retentionEvidence, visualTest } from "./insights.ts";
+import { points, biggestDrop, metrics, callThemes, retentionEvidence, visualTest, coverReference } from "./insights.ts";
+
+test("tiny or invalid thumbnails are shown for identification only", () => {
+  for (const width of [0, 46, 100, NaN]) {
+    const ref = coverReference(width, 240);
+    assert.match(ref?.hook.note ?? "", /reference only/);
+    assert.deepEqual(ref?.captions, []);
+    assert.equal(ref?.body.note, "Unavailable");
+  }
+  assert.ok(coverReference(46, 46));
+  assert.ok(coverReference(1080, 46));
+  assert.equal(coverReference(540, 960), null);
+});
 
 test("retention evidence includes both rates, elapsed seconds and percentage points", () => {
   const curve = points([{ value: [100, 95, 69, 25] }]);
