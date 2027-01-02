@@ -27,6 +27,7 @@ import {
   matchesCity,
   eligible,
   sharedBudget,
+  quickTemplate,
   parseInstruction,
   saveProfile,
   readProfile,
@@ -42,7 +43,6 @@ import { autoSetup, fullWebsite } from "@/lib/meta-ads/workflow";
 import {
   groups,
   totalBudget,
-  duplicateSettings,
   layout,
   reviewLocation,
 } from "../../../supabase/functions/_shared/meta-ads/plan";
@@ -222,6 +222,7 @@ export function QuickUpload({
     [error, fail] = useState(""),
     [changed, refresh] = useState(0);
   const [showEdit, edit] = useState(false);
+  const keepBudget = useRef(!!c.quickCity);
   const key = (s: string) => storage + ":" + s;
   const stored = (city: string) => {
     try {
@@ -279,6 +280,7 @@ export function QuickUpload({
     showProfile("");
     try {
       const next = changeCity(name, clear);
+      if (!clear && stored(name)) keepBudget.current = true;
       update(next);
       edit(!stored(name) || clear);
       if (stored(name) && !clear) say("Loaded your saved " + name + " setup.");
@@ -311,6 +313,7 @@ export function QuickUpload({
         );
       next.budget = cmd.amount;
     }
+    if (cmd.amount !== undefined || stored(target)) keepBudget.current = true;
     update(autoSetup(next));
     fail("");
     say("");
@@ -344,6 +347,7 @@ export function QuickUpload({
       const messages = validateConfig(c, assets, 2);
       if (messages.length) throw Error(messages[0]);
       localStorage.setItem(key(city), JSON.stringify(config));
+      keepBudget.current = true;
       refresh(changed + 1);
       say(
         city +
@@ -362,16 +366,11 @@ export function QuickUpload({
     const a = adsets.find((x) => x.id === id && x.campaign_id === c.campaignId);
     if (!a) return;
     try {
-      const patch = duplicateSettings(a, currency);
-      if (a.lifetime_budget)
-        throw Error(
-          "Choose a daily budget source or use Advanced for a lifetime budget.",
-        );
-      update({ ...patch, autoName: true, locationExpansion: false });
+      const { patch, message } = quickTemplate(a, currency, c, campaign, keepBudget.current);
+      update(patch);
       say(
-        "Copied " +
-          a.name +
-          ". Check the map and budget. Expansion stays off in this draft.",
+        "Copied the audience and placements from " + a.name + ". " +
+          message + " Check the map. Expansion is off in this draft.",
       );
     } catch (e) {
       fail((e as Error).message);
@@ -395,7 +394,7 @@ export function QuickUpload({
       mode: "new_adset",
       campaignId: id,
       campaignName: target?.name || "",
-      budgetType: target?.lifetime_budget ? "lifetime" : "daily",
+      budgetType: Number(target?.lifetime_budget) > 0 ? "lifetime" : "daily",
       budget: c.budget,
     });
     say("");
@@ -637,8 +636,9 @@ export function QuickUpload({
               </Field>
               {!!campaign && (
                 <Field
-                  label="Copy audience, placements and budget"
-                  hint="Optional. Only the new draft changes."
+                  label="Copy audience and placements"
+                  hint={shared ? "The campaign controls the budget." :
+                    "Also copies the daily budget unless you’ve set your own."}
                 >
                   <select
                     disabled={loading}
@@ -667,7 +667,11 @@ export function QuickUpload({
                     min="0.01"
                     step=".01"
                     value={c.budget || ""}
-                    onChange={(e) => update({ budget: Number(e.target.value) })}
+                    onChange={(e) => {
+                      keepBudget.current = true;
+                      say("");
+                      update({ budget: Number(e.target.value) });
+                    }}
                   />
                 </Field>
               )}

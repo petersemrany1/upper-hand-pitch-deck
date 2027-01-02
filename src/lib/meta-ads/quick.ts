@@ -3,6 +3,7 @@ import {
   parseConfig,
   type WizardConfig as Config,
   type Campaign,
+  type AdSet,
   type Creative,
   type Named,
   type Setup,
@@ -11,6 +12,7 @@ import {
   layout,
   groups,
   checkedGroups,
+  duplicateSettings,
 } from "../../../supabase/functions/_shared/meta-ads/plan.ts";
 import { autoSetup, websiteFor } from "./workflow.ts";
 
@@ -79,6 +81,35 @@ export const eligible = (s: Setup) =>
   );
 export const sharedBudget = (campaign?: Campaign) =>
   !!(campaign?.daily_budget || campaign?.lifetime_budget);
+// Keep campaign-level budgets and explicit instructions ahead of suggestions
+// from an older ad set. A lifetime amount must never become a daily amount.
+export function quickTemplate(
+  a: AdSet,
+  currency: string,
+  draft: Config,
+  campaign: Campaign | undefined,
+  keepBudget: boolean,
+) {
+  const source = duplicateSettings(a, currency);
+  const shared = sharedBudget(campaign);
+  const useDaily = !shared && !keepBudget && source.budgetType === "daily" &&
+    !(Number(a.lifetime_budget) > 0) && Number(source.budget) > 0;
+  const patch: Partial<Config> = {
+    ...source,
+    autoName: true,
+    locationExpansion: false,
+    budget: useDaily ? source.budget : draft.budget,
+    budgetType: shared && Number(campaign?.lifetime_budget) > 0 ? "lifetime" : "daily",
+  };
+  const message = shared
+    ? "The campaign still controls the budget."
+    : useDaily
+      ? "Copied its daily budget."
+      : source.budgetType === "lifetime"
+        ? "Kept your daily budget. The original uses a lifetime budget."
+        : "Kept your daily budget.";
+  return { patch, message };
+}
 export function citySetup(
   c: Config,
   city: string,
@@ -118,7 +149,7 @@ export function citySetup(
     locationExpansion: false,
     advantageAudience: false,
     leadDeliveryConfirmed: false,
-    budgetType: campaign?.lifetime_budget ? "lifetime" : "daily",
+    budgetType: Number(campaign?.lifetime_budget) > 0 ? "lifetime" : "daily",
     budgetScope: "adset",
     budget: saved?.budget ?? c.budget,
     formId: saved?.formId || "",

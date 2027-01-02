@@ -464,6 +464,10 @@ export function duplicateSettings(a: AdSet, currency: string): Partial<Config> {
     throw Error(
       "Meta omitted location details. Select the areas again or use the existing ad set.",
     );
+  // Meta can include "0" for the unused budget period.
+  const daily = Number(a.daily_budget || 0);
+  const lifetime = Number(a.lifetime_budget || 0);
+  const amount = daily > 0 ? daily : lifetime;
   return {
     ...mapped,
     brandFilters:t.brand_safety_content_filter_levels||[],
@@ -481,14 +485,8 @@ export function duplicateSettings(a: AdSet, currency: string): Partial<Config> {
     platforms: t.publisher_platforms || ["facebook", "instagram"],
     facebookPositions: t.facebook_positions || [],
     instagramPositions: t.instagram_positions || [],
-    budgetType: a.lifetime_budget ? "lifetime" : "daily",
-    ...(a.daily_budget || a.lifetime_budget
-      ? {
-          budget:
-            Number(a.daily_budget || a.lifetime_budget) /
-            minorUnits(1, currency),
-        }
-      : {}),
+    budgetType: lifetime > 0 && !(daily > 0) ? "lifetime" : "daily",
+    ...(amount > 0 ? { budget: amount / minorUnits(1, currency) } : {}),
     startAt: "",
     endAt: "",
   };
