@@ -1,4 +1,5 @@
 import {
+  hasBudget,
   emptyConfig,
   parseConfig,
   type WizardConfig as Config,
@@ -12,7 +13,7 @@ import {
   layout,
   groups,
   checkedGroups,
-  duplicateSettings,
+  sourceArea,
 } from "../../../supabase/functions/_shared/meta-ads/plan.ts";
 import { autoSetup, websiteFor } from "./workflow.ts";
 
@@ -79,36 +80,24 @@ export const eligible = (s: Setup) =>
       !x.special_ad_categories?.length &&
       !["DELETED", "ARCHIVED"].includes(x.status),
   );
-export const sharedBudget = (campaign?: Campaign) =>
-  !!(campaign?.daily_budget || campaign?.lifetime_budget);
-// Keep campaign-level budgets and explicit instructions ahead of suggestions
-// from an older ad set. A lifetime amount must never become a daily amount.
-export function quickTemplate(
-  a: AdSet,
-  currency: string,
-  draft: Config,
-  campaign: Campaign | undefined,
-  keepBudget: boolean,
-) {
-  const source = duplicateSettings(a, currency);
-  const shared = sharedBudget(campaign);
-  const useDaily = !shared && !keepBudget && source.budgetType === "daily" &&
-    !(Number(a.lifetime_budget) > 0) && Number(source.budget) > 0;
-  const patch: Partial<Config> = {
-    ...source,
+export const sharedBudget = hasBudget;
+// A template contributes only its verified local area. Spending is always explicit.
+export function quickTemplate(a: AdSet, draft: Config) {
+  const area = sourceArea(a);
+  if (
+    area.locations.some(
+      (l) => l.country_code !== "AU" || ["country", "region"].includes(l.type),
+    ) ||
+    area.excludedLocations.length
+  )
+    throw Error("Choose a local Australian area without exclusions.");
+  return {
+    ...area,
     autoName: true,
     locationExpansion: false,
-    budget: useDaily ? source.budget : draft.budget,
-    budgetType: shared && Number(campaign?.lifetime_budget) > 0 ? "lifetime" : "daily",
+    budget: draft.budget,
+    budgetType: "daily" as const,
   };
-  const message = shared
-    ? "The campaign still controls the budget."
-    : useDaily
-      ? "Copied its daily budget."
-      : source.budgetType === "lifetime"
-        ? "Kept your daily budget. The original uses a lifetime budget."
-        : "Kept your daily budget.";
-  return { patch, message };
 }
 export function citySetup(
   c: Config,
@@ -151,7 +140,7 @@ export function citySetup(
     leadDeliveryConfirmed: false,
     budgetType: Number(campaign?.lifetime_budget) > 0 ? "lifetime" : "daily",
     budgetScope: "adset",
-    budget: saved?.budget ?? c.budget,
+    budget: sharedBudget(campaign) ? 0 : c.budget,
     formId: saved?.formId || "",
   };
   return autoSetup(saved?.quickCopy ? sharedCopy(next, saved.quickCopy) : next);
@@ -171,14 +160,19 @@ export function saveProfile(c: Config) {
     !c.quickCopy?.text.trim() ||
     !c.quickCopy.headline.trim() ||
     !c.quickCopy.url ||
-    !(c.budget > 0)
+    c.excludedLocations.length ||
+    c.locations.some(
+      (l) => l.country_code !== "AU" || ["region", "country"].includes(l.type),
+    )
   )
     throw Error(
-      "Choose a city, campaign, audience and form. Add the copy and daily budget first.",
+      "Choose a city, campaign, audience and form. Check the copy and local targeting.",
     );
   return parseConfig({
     ...c,
     layout: layout(),
+    budget: 0,
+    brief: undefined,
     creatives: [],
     startAt: "",
     endAt: "",
@@ -226,16 +220,18 @@ export function setMembers(c: Config, count: number, id?: string, group = 0) {
 export function quickErrors(c: Config, forms: Named[], setup: Setup) {
   const errors = [];
   if (!c.quickCity) errors.push("Choose a location.");
-  if (!eligible(setup).some((p) => p.id === c.campaignId))
+  if (
+    c.mode !== "new_campaign" &&
+    !eligible(setup).some((p) => p.id === c.campaignId)
+  )
     errors.push("Select an available lead campaign.");
   if (!forms.some((f) => f.id === c.formId))
     errors.push("Choose an active lead form for this Page.");
   if (
-    c.mode !== "new_adset" ||
     c.goal !== "instant_leads" ||
     c.locationExpansion !== false ||
     c.advantageAudience ||
-    c.startAt ||
+    (c.startAt && !c.brief) ||
     c.endAt ||
     c.instagramId
   )
@@ -288,7 +284,7 @@ const tens = [
   "eighty",
   "ninety",
 ];
-function numbers(text: string) {
+export function numbers(text: string) {
   return text
     .replace(
       /\b(twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[ -](one|two|three|four|five|six|seven|eight|nine))?\b/g,

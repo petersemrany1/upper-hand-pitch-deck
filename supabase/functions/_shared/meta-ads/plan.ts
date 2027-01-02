@@ -136,7 +136,7 @@ export function parseLayout(d: Layout): Layout {
 }
 export function reviewLocation(l: Geo) {
   return [l.name, l.region, l.country_code].filter(Boolean).join(", ") +
-    ((l.type === "city" || l.type === "pin") && l.radius ? " · " + l.radius + " km" : "");
+    ((l.type === "city" || l.type === "pin" || l.type === "place") && l.radius ? " · " + l.radius + " km" : "");
 }
 
 export function suggestedName(c: Config, fallback = new Date()) {
@@ -146,7 +146,7 @@ export function suggestedName(c: Config, fallback = new Date()) {
   }) : "";
   const area = c.locations.map(l => l.name).join(" + ") || c.campaignName || "Area";
   const creative = c.creatives.length > 1 ? "Multiple ads" : c.creatives[0]?.name.trim() || "Ad name";
-  const radii = [...new Set(c.locations.filter(l => l.type === "city" || l.type === "pin").map(l => l.radius).filter(Boolean))];
+  const radii = [...new Set(c.locations.filter(l => l.type === "city" || l.type === "pin" || l.type === "place").map(l => l.radius).filter(Boolean))];
   return [area.slice(0,66), creative.slice(0,74), month, radii.length ? radii.join("/").slice(0,26) + " km" : ""].filter(Boolean).join(" · ");
 }
 
@@ -267,13 +267,13 @@ export function totalBudget(
   sets: AdSet[] = [],
 ) {
   const rows = groups(c),
-    shared = campaign?.daily_budget || campaign?.lifetime_budget;
+    shared = Number(campaign?.daily_budget) || Number(campaign?.lifetime_budget);
   const unit = minorUnits(1, currency);
   if (shared)
     return (
       money(Number(shared) / unit, currency) +
       " " +
-      (campaign?.daily_budget ? "daily" : "lifetime") +
+      (Number(campaign?.daily_budget)>0 ? "daily" : "lifetime") +
       " · existing campaign, shared"
     );
   if (c.mode === "existing_adset") {
@@ -282,7 +282,7 @@ export function totalBudget(
     );
     if (
       !selected.length ||
-      selected.some((x) => !x || !(x.daily_budget || x.lifetime_budget))
+      selected.some((x) => !x || !(Number(x.daily_budget) || Number(x.lifetime_budget)))
     )
       return "Existing budget · verify in review";
     return (
@@ -337,7 +337,7 @@ function geoKeys(spec: any) {
       continue;
     }
     if (
-      !["cities", "regions", "countries", "zips"].includes(k) ||
+      !["cities", "regions", "countries", "zips", "places", "neighborhoods"].includes(k) ||
       !Array.isArray(rows)
     )
       throw Error(
@@ -347,7 +347,7 @@ function geoKeys(spec: any) {
       const key = k === "countries" ? item : item?.key;
       if (
         !key ||
-        (k === "cities" &&
+        ((k === "cities" || k === "places") &&
           (!(Number(item.radius) > 0) ||
             !["kilometer", "mile"].includes(item.distance_unit)))
       )
@@ -356,7 +356,7 @@ function geoKeys(spec: any) {
         [
           k,
           key,
-          ...(k === "cities" ? [Number(item.radius), item.distance_unit] : []),
+          ...((k === "cities" || k === "places") ? [Number(item.radius), item.distance_unit] : []),
         ].join(":"),
       );
     }
@@ -375,7 +375,8 @@ export function verifyArea(actual: any, expected: any) {
       "Locations, radii or exclusions differ from review. Ads remain paused.",
     );
 }
-export function duplicateSettings(a: AdSet, currency: string): Partial<Config> {
+// Quick Upload reads the area independently of the source's budget and placement filters.
+export function sourceArea(a: AdSet) {
   const t = a.targeting;
   // A source is a template, never a delivery target. Only the new payload
   // requests geo=0. Existing ad sets and all readbacks still require proof.
@@ -386,6 +387,55 @@ export function duplicateSettings(a: AdSet, currency: string): Partial<Config> {
     if (spec?.location_types && [...spec.location_types].sort().join()!=="home,recent")
       throw Error("This ad set uses a different location type. Select the audience manually.");
   }
+  function locations(spec: any): Geo[] {
+    return Object.entries({
+      custom_locations: "pin",
+      countries: "country",
+      regions: "region",
+      cities: "city",
+      places:"place", neighborhoods:"neighborhood",
+      zips: "zip",
+    } as const).flatMap(([k, type]) =>
+      (spec?.[k] || []).map((v: any) => {
+        if (type === "pin") {
+          const pin: Geo = {type,key:"pin:"+v.latitude+":"+v.longitude, sourceAdsetId:a.id,
+            name:a.name.split(/\s+[|·–-]\s+/)[0].trim().slice(0,60)||"Map pin",
+            country_code:v.country_code||v.country,latitude:v.latitude,longitude:v.longitude,radius:Number(v.radius)};
+          if (!validPin(pin)) throw Error("The original map pin cannot be verified.");
+          return pin;
+        }
+        if ((type === "city"||type==="place") && v.distance_unit !== "kilometer")
+          throw Error("Choose a fresh radius in kilometres.");
+        return {
+          type,
+          ...(type==="place" || type==="neighborhood" ? {sourceAdsetId:a.id,latitude:v.latitude,longitude:v.longitude} : {}),
+          key: String(v.key || v),
+          name: v.name || String(v.key || v),
+          country_code:
+            v.country_code || v.country || (type === "country" ? v : ""),
+          radius: v.radius,
+          region: v.region,
+        };
+      }),
+    );
+  }
+  const mapped = {
+    locations: locations(t.geo_locations),
+    excludedLocations: locations(t.excluded_geo_locations),
+  };
+  if (
+    [...mapped.locations, ...mapped.excludedLocations].some(
+      (l) => !l.country_code,
+    )
+  )
+    throw Error(
+      "Meta omitted location details. Select the areas again or use the existing ad set.",
+    );
+  return mapped;
+}
+export function duplicateSettings(a: AdSet, currency: string): Partial<Config> {
+  const t=a.targeting;
+  const mapped = sourceArea(a);
   const unsupported = Object.keys(t).filter(
     (k) =>
       ![
@@ -422,48 +472,6 @@ export function duplicateSettings(a: AdSet, currency: string): Partial<Config> {
     throw Error(
       "This audience has settings that cannot be copied safely. Use its existing ad set.",
     );
-  function locations(spec: any): Geo[] {
-    return Object.entries({
-      custom_locations: "pin",
-      countries: "country",
-      regions: "region",
-      cities: "city",
-      zips: "zip",
-    } as const).flatMap(([k, type]) =>
-      (spec?.[k] || []).map((v: any) => {
-        if (type === "pin") {
-          const pin: Geo = {type,key:"pin:"+v.latitude+":"+v.longitude, sourceAdsetId:a.id,
-            name:a.name.split(/\s+[|·–-]\s+/)[0].trim().slice(0,60)||"Map pin",
-            country_code:v.country_code||v.country,latitude:v.latitude,longitude:v.longitude,radius:Number(v.radius)};
-          if (!validPin(pin)) throw Error("The original map pin cannot be verified.");
-          return pin;
-        }
-        if (type === "city" && v.distance_unit !== "kilometer")
-          throw Error("Choose a fresh radius in kilometres.");
-        return {
-          type,
-          key: String(v.key || v),
-          name: v.name || String(v.key || v),
-          country_code:
-            v.country_code || v.country || (type === "country" ? v : ""),
-          radius: v.radius,
-          region: v.region,
-        };
-      }),
-    );
-  }
-  const mapped = {
-    locations: locations(t.geo_locations),
-    excludedLocations: locations(t.excluded_geo_locations),
-  };
-  if (
-    [...mapped.locations, ...mapped.excludedLocations].some(
-      (l) => !l.country_code,
-    )
-  )
-    throw Error(
-      "Meta omitted location details. Select the areas again or use the existing ad set.",
-    );
   // Meta can include "0" for the unused budget period.
   const daily = Number(a.daily_budget || 0);
   const lifetime = Number(a.lifetime_budget || 0);
@@ -491,9 +499,18 @@ export function duplicateSettings(a: AdSet, currency: string): Partial<Config> {
     endAt: "",
   };
 }
-export function checkPinSource(pin:Geo, source:AdSet, c:Config, excluded:boolean) {
+export function checkPinSource(pin:Geo, source:AdSet, c:Config, excluded:boolean, verifiedAccount=false) {
   const area=excluded ? source.targeting?.excluded_geo_locations : source.targeting?.geo_locations;
-  if (!validPin(pin) || c.mode!=="new_adset" || source.id!==pin.sourceAdsetId || source.campaign_id!==c.campaignId ||
+  const sameCampaign=c.mode==="new_adset" && source.campaign_id===c.campaignId;
+  if(source.id!==pin.sourceAdsetId || !(sameCampaign || (verifiedAccount && !!c.brief && c.mode!=="existing_adset")))
+    throw Error("The map pin differs from the source ad set. Copy the settings again.");
+  if(pin.type==="place"||pin.type==="neighborhood"){
+    const list=sourceArea(source)[excluded?"excludedLocations":"locations"];
+    if (!list.some(l=>l.type===pin.type && l.key===pin.key && l.country_code===pin.country_code && l.name===pin.name && l.radius===pin.radius && l.latitude===pin.latitude && l.longitude===pin.longitude))
+      throw Error("The place or suburb differs from its source. Choose the area again.");
+    return;
+  }
+  if (!validPin(pin) ||
     !area?.custom_locations?.some((p:any)=>p.latitude===pin.latitude && p.longitude===pin.longitude &&
       p.distance_unit==="kilometer" && Number(p.radius)===pin.radius && (p.country_code||p.country)===pin.country_code))
     throw Error("The map pin differs from the source ad set. Copy the settings again.");

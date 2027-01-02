@@ -1,4 +1,4 @@
-// One utterance, initiated by the operator. Only return editable text.
+// One session, initiated by the operator. Only return editable text.
 // Never give the recogniser a reference to draft or delivery actions.
 type Recognition = {
   lang: string;
@@ -8,7 +8,9 @@ type Recognition = {
   stop(): void;
   abort(): void;
   onresult:
-    | ((event: { results: ArrayLike<{ 0: { transcript: string } }> }) => void)
+    | ((event: {
+        results: ArrayLike<{ isFinal?: boolean; 0: { transcript: string } }>;
+      }) => void)
     | null;
   onerror: ((event: { error: string }) => void) | null;
   onend: (() => void) | null;
@@ -29,8 +31,8 @@ export function listen(
     );
   const r = new C();
   r.lang = "en-AU";
-  r.continuous = false;
-  r.interimResults = false;
+  r.continuous = true;
+  r.interimResults = true;
   let active = true,
     heard = false;
   const finish = (error?: string) => {
@@ -41,11 +43,12 @@ export function listen(
   };
   r.onresult = (e) => {
     if (!active) return;
+    // Results are cumulative. Replace the changing interim tail instead of appending it.
     const text = Array.from(e.results, (x) => x[0].transcript)
       .join(" ")
       .trim();
     if (text) {
-      heard = true;
+      heard = Array.from(e.results).every((x) => x.isFinal !== false);
       transcript(text);
     }
   };
@@ -56,7 +59,11 @@ export function listen(
         : "Couldn’t hear a complete instruction. Try again or type below.",
     );
   r.onend = () =>
-    finish(heard ? undefined : "No speech detected. Try again or type below.");
+    finish(
+      heard
+        ? undefined
+        : "No final transcript received. Check the words or type below.",
+    );
   r.start();
   return {
     stop: () => {

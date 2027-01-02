@@ -1,5 +1,6 @@
 import { QuickUpload } from "./QuickUpload";
-import { freshCopy, quickErrors, setMembers } from "@/lib/meta-ads/quick";
+import { defaults, answers } from "@/lib/meta-ads/brief";
+import { quickErrors, setMembers } from "@/lib/meta-ads/quick";
 import {
   autoSetup,
   changeStructure,
@@ -267,6 +268,7 @@ export function MetaAdsWizard({
         const next = autoSetup(
           typeof patch === "function" ? patch(prev) : { ...prev, ...patch },
         );
+        if(next.brief&&prev.creatives.map(a=>a.assetId).join()!==next.creatives.map(a=>a.assetId).join())next.brief={...next.brief,approved:false};
         cRef.current = next;
         return next;
       });
@@ -440,9 +442,8 @@ export function MetaAdsWizard({
       d.config.locationExpansion = false;
       setQuick(
         !!d.config.quickCopy &&
-          d.config.mode === "new_adset" &&
+          !!d.config.brief &&
           d.config.goal === "instant_leads" &&
-          !d.config.startAt &&
           !d.config.endAt &&
           !d.config.instagramId &&
           !d.config.advantageAudience &&
@@ -471,6 +472,7 @@ export function MetaAdsWizard({
   const start = (idle = false) => {
     setQuick(idle);
     const c = emptyConfig(setup?.account?.id || setup?.profileId || "");
+    c.budget=0;
     c.layout = layout();
     c.autoName = true;
     c.namingDate = new Date().toISOString();
@@ -483,7 +485,7 @@ export function MetaAdsWizard({
     if (setup?.pages.length === 1) c.pageId = setup.pages[0].id;
     if (idle) {
       c.mode = "new_adset";
-      c.quickCopy = freshCopy(business, defaultText());
+      Object.assign(c, defaults(business), {brief:answers()});
     }
     c.adsetName = suggestedName(c);
     resetTools(c);
@@ -511,7 +513,8 @@ export function MetaAdsWizard({
       start();
       return;
     }
-    update({ quickCity: undefined, quickCopy: undefined });
+    setSchedule(!!config.startAt);
+    update({ quickCity: undefined, quickCopy: undefined,brief:undefined });
     setView("wizard");
     setStep(0);
     setErrors([]);
@@ -772,7 +775,7 @@ export function MetaAdsWizard({
     if (
       stage === 3 &&
       !existing &&
-      schedule &&
+      !quick && schedule &&
       (!config.startAt || Date.parse(config.startAt) <= Date.now())
     )
       found.push("Choose a future start time or select Now.");
@@ -907,6 +910,7 @@ export function MetaAdsWizard({
       );
       setAssets((all) => all.map((a) => (a.id === ready.id ? ready : a)));
       setReview(null);
+      if(config.brief)update({brief:{...config.brief,approved:false}});
       toast.success("Video cover updated.");
     } catch (e) {
       toast.error(errorMessage(e));
@@ -986,7 +990,7 @@ export function MetaAdsWizard({
               c={config}
               setup={setup}
               business={business}
-              storage={"ma.city.v1:" + ownerKey + ":" + config.accountId}
+              storage={"ma.city.v2:" + business + ":" + ownerKey + ":" + config.accountId}
               api={api}
               update={(patch) => {
                 if (view === "home") setView("wizard");
@@ -1022,7 +1026,6 @@ export function MetaAdsWizard({
               busy={busy}
               saving={saving}
               uploadBusy={uploadBusy}
-              defaultText={defaultText()}
             />
           </fieldset>
         )}
@@ -1047,6 +1050,7 @@ export function MetaAdsWizard({
               start();
               const copy = autoSetup({
                 ...c,
+                budget:0,brief:undefined,quickCopy:undefined,quickCity:undefined,
                 namingDate: new Date().toISOString(),
               });
               resetTools(copy);
@@ -1075,7 +1079,7 @@ export function MetaAdsWizard({
                       ...browserDraft.config,
                       locationExpansion: false,
                     };
-                    setQuick(false);
+                    setQuick(!!browserDraft.config.brief);
                     setView("wizard");
                     setStep(0);
                   }
@@ -2560,7 +2564,7 @@ export function MetaAdsWizard({
                                 type="number"
                                 min="0.01"
                                 step="0.01"
-                                value={config.budget}
+                                value={config.budget||""}
                                 onChange={(e) =>
                                   update({ budget: Number(e.target.value) })
                                 }
@@ -2879,11 +2883,13 @@ export function MetaAdsWizard({
                             </dd>
                           </>
                         )}
+                        <dt>Multi-advertiser ads</dt><dd>Off</dd>
+                        <dt>Creative enhancements</dt><dd>Off</dd>
                         <dt>Schedule</dt>
                         <dd>
                           {existing
                             ? "Inherited from existing ad set"
-                            : `${config.startAt ? new Date(config.startAt).toLocaleString() : "Now, once switched on"}${config.endAt ? ` → ${new Date(config.endAt).toLocaleString()}` : " · No end date"}`}
+                            : `${config.startAt ? new Date(config.startAt).toLocaleString("en-AU",{timeZone:setup?.account?.timezone_name,timeZoneName:"short"}) : config.brief?.timing==="off"?"Leave off":"Now, once switched on"}${config.endAt ? ` → ${new Date(config.endAt).toLocaleString()}` : " · No end date"}`}
                         </dd>
                       </dl>
                       <details className="ma-details" open>

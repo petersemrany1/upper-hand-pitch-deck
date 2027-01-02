@@ -384,9 +384,9 @@ test("together, separate and shared campaign totals are distinct", () => {
 
 test("Copying a daily ad set ignores the unused zero lifetime value", () => {
   const a = { ...source(), lifetime_budget: "0", daily_budget: "4500" };
-  const { patch } = quickTemplate(a, "AUD", sample(), setup.campaigns[0], false);
+  const patch = quickTemplate(a, sample());
   assert.equal(duplicateSettings(a, "AUD").budgetType, "daily");
-  assert.equal(patch.budget, 45);
+  assert.equal(patch.budget, 30);
   assert.equal(patch.budgetType, "daily");
   assert.equal(patch.locations?.[0].radius, 30);
   assert.equal(patch.locationExpansion, false);
@@ -397,27 +397,26 @@ test("Copying an audience keeps the requested daily amount and grouping", () => 
   const cmd = parseInstruction("Brisbane separate ad sets $30 a day each", 4);
   c.budget = cmd.amount!;
   c.layout = chooseLayout(cmd.mode!, c);
-  const { patch } = quickTemplate(a, "AUD", c, setup.campaigns[0], true);
+  const patch = quickTemplate(a, c);
   assert.equal(patch.budget, 30);
   assert.match(totalBudget({ ...c, ...patch }, "AUD"), /120.00/);
 });
 test("A lifetime source can seed Quick targeting without turning the total into daily spend", () => {
   const a = { ...source(), lifetime_budget: "120000", daily_budget: "0" };
-  const { patch, message } = quickTemplate(a, "AUD", sample(), setup.campaigns[0], false);
+  const patch = quickTemplate(a, sample());
   assert.equal(duplicateSettings(a, "AUD").budget, 1200);
   assert.equal(duplicateSettings(a, "AUD").budgetType, "lifetime");
   assert.equal(patch.budget, 30);
   assert.equal(patch.budgetType, "daily");
   assert.equal(patch.locations?.[0].type, "pin");
-  assert.match(message, /lifetime/);
   assert.equal(adsetPayload({ ...sample(), ...patch }, "AUD", "123", "Test", false).daily_budget, 3000);
 });
 test("Copying into a campaign with a shared budget never adds an ad set budget", () => {
   const campaign = { ...setup.campaigns[0], daily_budget: "5000", lifetime_budget: "0" };
   const c = citySetup(sample(), "Brisbane", { ...setup, campaigns: [campaign] });
-  const { patch } = quickTemplate({ ...source(), daily_budget: "9000" }, "AUD", c, campaign, false);
+  const patch = quickTemplate({ ...source(), daily_budget: "9000" }, c);
   assert.equal(c.budgetType, "daily");
-  assert.equal(patch.budget, 30);
+  assert.equal(patch.budget, 0);
   assert.match(totalBudget({ ...c, ...patch }, "AUD", campaign), /50.00 daily/);
   assert.equal(adsetPayload({ ...c, ...patch }, "AUD", "123", "Test", true).daily_budget, undefined);
 });

@@ -1,4 +1,4 @@
-import { GOALS, accountPath, budgetLabel, requireGeoMatch, validateConfig, type Account, type AdSet, type Asset, type Campaign, type Geo, type Page, type Review, type WizardConfig } from './model.ts';
+import { GOALS, hasBudget, buildTargeting, accountPath, budgetLabel, requireGeoMatch, validateConfig, type Account, type AdSet, type Asset, type Campaign, type Geo, type Page, type Review, type WizardConfig } from './model.ts';
 import { ADSET_FIELDS, CAMPAIGN_FIELDS, fingerprint, type Graph } from './graph.ts';
 import { grantedPermissions, pagesForAccount } from './page-access.ts';
 export async function searchLocations(graph: Graph, query: string, country: string, type: string): Promise<Geo[]> {
@@ -8,7 +8,7 @@ export async function searchLocations(graph: Graph, query: string, country: stri
 }
 export function targetingLocations(adset?: AdSet): string[] {
   const g = adset?.targeting?.geo_locations || {};
-  return [...(g.countries || []).map((c: string) => c), ...(g.regions || []).map((r: any) => r.name || `Region ${r.key}`), ...(g.cities || []).map((c: any) => `${c.name || `City ${c.key}`} · ${c.radius || 0} ${c.distance_unit || 'km'}`), ...(g.zips || []).map((z: any) => z.name || z.key), ...(g.custom_locations || []).map((l: any) => `${l.address || `${l.latitude}, ${l.longitude}`} · ${l.radius} ${l.distance_unit}`)];
+  return [...(g.places||[]).map((p:any)=>p.name+' · '+p.radius+' '+p.distance_unit),...(g.neighborhoods||[]).map((n:any)=>n.name),...(g.countries || []).map((c: string) => c), ...(g.regions || []).map((r: any) => r.name || `Region ${r.key}`), ...(g.cities || []).map((c: any) => `${c.name || `City ${c.key}`} · ${c.radius || 0} ${c.distance_unit || 'km'}`), ...(g.zips || []).map((z: any) => z.name || z.key), ...(g.custom_locations || []).map((l: any) => `${l.address || `${l.latitude}, ${l.longitude}`} · ${l.radius} ${l.distance_unit}`)];
 }
 async function inspectOne(graph: Graph, c: WizardConfig, assets: Asset[], configuredId: string, options: { verifyLocations?: boolean } = {}) {
   const errors = validateConfig(c, assets);
@@ -32,12 +32,13 @@ async function inspectOne(graph: Graph, c: WizardConfig, assets: Asset[], config
     adset = await graph.get<AdSet>(c.adsetId, { fields: ADSET_FIELDS });
     if (adset.campaign_id !== c.campaignId) throw new Error('This ad set does not belong to the selected campaign.');
     if (['DELETED','ARCHIVED'].includes(adset.status)) throw new Error('This ad set is archived or deleted.');
-    verifyArea(adset.targeting,adset.targeting);
+    verifyArea(adset.targeting,c.brief?buildTargeting(c):adset.targeting);
     if (adset.optimization_goal !== GOALS[c.goal].optimization || (adset.destination_type && adset.destination_type !== GOALS[c.goal].destination)) throw new Error('This ad set uses a different optimization or destination. Create a new ad set for this goal.');
     if (adset.promoted_object?.page_id && adset.promoted_object.page_id !== c.pageId) throw new Error('This ad set uses a different Facebook Page.');
     if (['website_leads','sales'].includes(c.goal) && (adset.promoted_object?.pixel_id !== c.pixelId || adset.promoted_object?.custom_event_type !== c.conversionEvent)) throw new Error('The pixel or conversion event differs from the existing ad set.');
     if (adset.end_time && Date.parse(adset.end_time) <= Date.now()) throw new Error('This ad set has ended. Choose another or create a new ad set.');
   }
+  if (c.brief && c.brief.shared!==hasBudget(campaign)) throw Error('The campaign budget changed. Select the campaign again.');
   if (c.specialCategories.length && c.mode === 'new_campaign') throw new Error('For special ad categories, set up the campaign and compliant audience in Ads Manager, then select its existing ad set here.');
   if (c.goal === 'instant_leads') {
     const forms = await graph.all(`${c.pageId}/leadgen_forms`, { fields: 'id,name,status' });
@@ -49,9 +50,11 @@ async function inspectOne(graph: Graph, c: WizardConfig, assets: Asset[], config
   }
   if (options.verifyLocations && c.mode !== 'existing_adset') {
     for (const location of [...c.locations, ...c.excludedLocations]) {
-      if(location.type==='pin'){
-        const pinSource=await graph.get<AdSet>(location.sourceAdsetId!,{fields:ADSET_FIELDS});
-        checkPinSource(location,pinSource,c,c.excludedLocations.includes(location));
+      if(['pin','place','neighborhood'].includes(location.type)){
+        const pinSource=await graph.get<AdSet & {account_id?:string}>(location.sourceAdsetId!,{fields:ADSET_FIELDS+',account_id'});
+        const verified=!!pinSource.account_id && accountPath(pinSource.account_id)===configuredId;
+        if(pinSource.account_id&&!verified)throw Error('The area belongs to another account.');
+        checkPinSource(location,pinSource,c,c.excludedLocations.includes(location),verified);
         continue;
       }
       const matches = await searchLocations(graph, location.name, location.country_code, location.type);
@@ -63,7 +66,7 @@ async function inspectOne(graph: Graph, c: WizardConfig, assets: Asset[], config
   if (c.locationExpansion) warnings.push('You explicitly allowed Meta to reach people interested in your selected cities or regions, including people outside them.');
   if (c.advantageAudience) warnings.push('Advantage+ may expand audience suggestions. The separate location-expansion choice is still checked.');
   if (c.mode === 'existing_adset') warnings.push('These ads share the existing ad set’s audience, schedule and budget. Adding ads can redistribute its delivery.');
-  if (campaign?.daily_budget || campaign?.lifetime_budget) warnings.push('Meta shares this campaign budget across its ad sets. The new videos do not each receive this amount.');
+  if (hasBudget(campaign)) warnings.push('Meta shares this campaign budget across its ad sets. The new videos do not each receive this amount.');
   const activationBlockers: string[] = [];
   if (campaign && campaign.status !== 'ACTIVE') activationBlockers.push('The existing campaign is paused. Activate it in Ads Manager or create this batch paused.');
   if (adset && adset.status !== 'ACTIVE') activationBlockers.push('The existing ad set is paused. Activate it in Ads Manager or create this batch paused.');

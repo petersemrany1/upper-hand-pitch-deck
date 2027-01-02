@@ -866,7 +866,7 @@ export function AreaMap({
   ];
   if (!areas.length) return null;
   const selectedIndex =
-    index !== null && areas[index] ? index : areas.length - 1;
+    index !== null && areas[index] ? index : areas[0].type === "pin" ? 0 : areas.length - 1;
   const current = areas[selectedIndex],
     { latitude: lat, longitude: lng, radius } = current;
   const label = [current.name, current.region, current.country_code]

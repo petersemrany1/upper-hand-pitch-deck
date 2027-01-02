@@ -1,5 +1,5 @@
 import {checkedGroups,itemKey,verifyArea} from './plan.ts';
-import { BUCKET, buildTargeting, accountPath, adsetPayload, campaignPayload, creativePayload, requireGeoMatch, type Asset, type Draft, type Inflight, type Progress } from './model.ts';
+import { verifyQuickSet, hasBudget, verifyCreativeSettings, BUCKET, buildTargeting, accountPath, adsetPayload, campaignPayload, creativePayload, requireGeoMatch, type Asset, type Draft, type Inflight, type Progress } from './model.ts';
 import { ADSET_FIELDS, CAMPAIGN_FIELDS, MetaError, fingerprint, type Graph } from './graph.ts';
 import { assetsForDraft } from './api.ts';
 import { inspectDraft } from './review.ts';
@@ -40,6 +40,7 @@ export async function runJob(db: any, graph: Graph, accountId: string, job: Job,
     remember(kind,String(created.id||created.video_id||''),assetId); await checkpoint();
     await event(`${kind}_created`,{id:created.id||created.video_id,assetId});
   };
+  let quickCurrency:string|undefined;
   const builtState=async(i:number)=>{
     const campaign=await graph.get(p.campaignId!,{fields:`${CAMPAIGN_FIELDS},account_id`});
     const adset=await graph.get(sets[i],{fields:ADSET_FIELDS});
@@ -49,6 +50,10 @@ export async function runJob(db: any, graph: Graph, accountId: string, job: Job,
     const expected=config.mode==='existing_adset'?(job.review_plan as any).sets?.[i]?.targeting:buildTargeting(config);
     if(!expected)throw Error('No verified location snapshot. Please review again.');
     verifyArea(adset.targeting,expected);
+    if(config.brief && config.mode!=='existing_adset'){
+      const currency=quickCurrency??=(await graph.get<{currency:string}>(accountId,{fields:'currency'})).currency;
+      verifyQuickSet(config,campaign,adset,currency);
+    }
     // Status changes made by this worker are excluded; audience, budget and schedule are not.
     const {status:_cs,effective_status:_ce,...campaignSettings}=campaign;
     const {status:_as,effective_status:_ae,...adsetSettings}=adset;
@@ -71,6 +76,7 @@ export async function runJob(db: any, graph: Graph, accountId: string, job: Job,
         p.message='Batch paused. Existing campaigns and other ads were left unchanged.';
         await checkpoint({status:'cancelled',requested_mode:'PAUSED',pause_requested:false,lease_token:null,lease_until:null,error:null});await event('batch_paused');return;
       }
+      if(c.quickCopy&&job.requested_mode==='ACTIVE')throw Error('Quick Upload cannot switch on ads.');
       if(!p.checked){
         const inspect=await inspectDraft(graph,c,assets,accountId);
         if(await fingerprint(inspect.snapshot)!==job.review_plan.snapshotHash) throw new Error('The Meta account, Page, campaign or ad set changed after review. This batch was stopped before creation.');
@@ -88,7 +94,7 @@ export async function runJob(db: any, graph: Graph, accountId: string, job: Job,
         if(!sets[i]){
           if(cfg.mode==='existing_adset'){remember('adset',cfg.adsetId,String(i));await checkpoint();continue;}
           const campaign=await graph.get(p.campaignId,{fields:'daily_budget,lifetime_budget'}),account=await graph.get(accountId,{fields:'currency'});
-          const payload=adsetPayload(cfg,account.currency,p.campaignId,cfg.adsetName,!!(campaign.daily_budget||campaign.lifetime_budget));
+          const payload=adsetPayload(cfg,account.currency,p.campaignId,cfg.adsetName,hasBudget(campaign));
           await graph.post(accountId+'/adsets',{...payload,execution_options:['validate_only']});
           await create('adset',cfg.adsetName,payload,String(i));continue;
         }
@@ -114,6 +120,7 @@ export async function runJob(db: any, graph: Graph, accountId: string, job: Job,
             if(status!=='ready'){p.message='Meta is processing the videos.';waiting=true;continue;}
             await create('creative',ad.name,creativePayload(cfg,ad,item.videoId,await signed(asset.thumbnail_path),ad.name),key);progressed=true;break;
           }
+          verifyCreativeSettings(await graph.get(item.creativeId,{fields:'contextual_multi_ads,degrees_of_freedom_spec'}));
           await create('ad',ad.name,{adset_id:sets[i],creative:{creative_id:item.creativeId},status:'PAUSED'},key);progressed=true;break;
         }
         if(progressed)continue;

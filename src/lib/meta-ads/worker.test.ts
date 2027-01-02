@@ -232,3 +232,25 @@ test('a valid replacement cover gets its own private copy', async () => {
   assert.match((await f.changeCover()).thumbnail_path,/\/sealed\/[^/]+\/thumbnail.jpg$/);
   assert.equal(f.copies.length,1);
 });
+
+test('multi-advertiser and enhancement readbacks must be safe before creating an ad',async()=>{
+ for(const flag of ['missing','enabled','enhanced']){
+  const f=await fixture();f.state.job.requested_mode='PAUSED';
+  const get=f.graph.get;
+  f.graph.get=async(path,args)=>{
+   const x=await get(path,args);
+   if(x.kind==='creative'){
+    if(flag==='missing')delete x.contextual_multi_ads;
+    if(flag==='enabled')x.contextual_multi_ads.enroll_status='OPT_IN';
+    if(flag==='enhanced')x.degrees_of_freedom_spec.creative_features_spec.enhance_cta.enroll_status='OPT_IN';
+   }
+   return x;
+  }
+  await f.run();assert.equal(f.state.job.status,'needs_attention');
+  assert.equal(f.posts.some(p=>p.path.endsWith('/ads')||p.body.status==='ACTIVE'),false);
+ }
+});
+test('worker refuses a live Quick Upload job before writing to Meta',async()=>{
+ const f=await fixture();f.state.job.config.quickCopy={...f.state.job.config.creatives[0]};
+ await f.run();assert.equal(f.state.job.status,'needs_attention');assert.equal(f.posts.length,0);
+});

@@ -188,6 +188,7 @@ export async function dispatch(action: string, input: any, context: { db: any; o
     }
     case 'publish': {
       const g=requireMeta(),draft=await editable(input.id);
+      if(input.mode==='ACTIVE'&&draft.config.quickCopy)throw Error('Quick Upload only prepares paused ads.');
       if(!['ACTIVE','PAUSED'].includes(input.mode))throw Error('Choose a publishing mode.');
       const runtime=unwrap(await db.from('meta_ads_runtime').select('heartbeat_at,version').eq('id',true).single());
       if(runtime.version!=='2') throw Error('Wait for the multi-account worker before publishing.');

@@ -12,13 +12,14 @@ export const GOALS = {
   reach: { label: 'Reach more people', objective: 'OUTCOME_AWARENESS', optimization: 'REACH', destination: 'ON_AD' },
 } as const;
 export type Goal = keyof typeof GOALS;
-export type Geo = { key: string; name: string; type: 'country' | 'region' | 'city' | 'zip' | 'pin'; sourceAdsetId?:string; country_code: string; region?: string; radius?: number; latitude?: number; longitude?: number };
+export type Geo = { key: string; name: string; type: 'country' | 'region' | 'city' | 'zip' | 'pin' | 'place' | 'neighborhood'; sourceAdsetId?:string; country_code: string; region?: string; radius?: number; latitude?: number; longitude?: number };
 export type Named = { created_time?:string; id: string; name: string };
 export type Creative = { formId?:string; assetId: string; name: string; text: string; headline: string; description: string; cta: string; url: string; urlTags: string };
 export type WizardConfig = {
   autoName?: boolean;
   brandFilters?: string[];
   quickCity?: string;
+  brief?: { confirmedForm: string; approved: boolean; timing: 'off'|'now'|'schedule'; shared: boolean };
   quickCopy?: Pick<Creative,'text'|'headline'|'description'|'url'|'cta'>;
   namingDate?: string;
   layout?: import('./plan.ts').Layout;
@@ -74,10 +75,10 @@ export function validPin(l: Geo) {
 }
 function geoSpec(locations: Geo[]) {
   const result: Record<string, unknown> = {};
-  for (const type of ['country', 'region', 'city', 'zip'] as const) {
+  for (const type of ['country', 'region', 'city', 'zip', 'place', 'neighborhood'] as const) {
     const selected = locations.filter(l => l.type === type);
     if (!selected.length) continue;
-    result[{ country: 'countries', region: 'regions', city: 'cities', zip: 'zips' }[type]] = selected.map(l => type === 'country' ? l.key : type === 'city' ? { key: l.key, radius: l.radius || 25, distance_unit: 'kilometer' } : { key: l.key });
+    result[{ country: 'countries', region: 'regions', city: 'cities', zip: 'zips', place:'places', neighborhood:'neighborhoods' }[type]] = selected.map(l => type === 'country' ? l.key : type === 'city' || type === 'place' ? { key: l.key, radius: l.radius || 25, distance_unit: 'kilometer' } : { key: l.key });
   }
   const pins=locations.filter(l=>l.type==='pin');
   if(pins.length) {
@@ -110,10 +111,11 @@ export function minorUnits(amount: number, currency: string) {
   return Math.round(amount * 10 ** digits);
 }
 export function money(amount: number, currency = 'AUD') { return new Intl.NumberFormat('en-AU', { style: 'currency', currency, currencyDisplay: 'code' }).format(amount); }
+export const hasBudget=(campaign?:Campaign)=>Number(campaign?.daily_budget)>0 || Number(campaign?.lifetime_budget)>0;
 export function budgetLabel(c: WizardConfig, account: Account, campaign?: Campaign, adset?: AdSet) {
   const divisor = 10 ** (new Intl.NumberFormat('en', { style: 'currency', currency: account.currency }).resolvedOptions().maximumFractionDigits ?? 2);
-  if (campaign?.daily_budget || campaign?.lifetime_budget) return `${money(Number(campaign.daily_budget || campaign.lifetime_budget) / divisor, account.currency)} ${campaign.daily_budget ? 'daily' : 'lifetime'} · shared across campaign`;
-  if (c.mode === 'existing_adset' && adset) return `${money(Number(adset.daily_budget || adset.lifetime_budget || 0) / divisor, account.currency)} ${adset.daily_budget ? 'daily' : 'lifetime'} · shared across ad set`;
+  if (campaign && hasBudget(campaign)) return `${money((Number(campaign.daily_budget) || Number(campaign.lifetime_budget)) / divisor, account.currency)} ${Number(campaign.daily_budget)>0 ? 'daily' : 'lifetime'} · shared across campaign`;
+  if (c.mode === 'existing_adset' && adset) return `${money((Number(adset.daily_budget)||Number(adset.lifetime_budget)||0) / divisor, account.currency)} ${Number(adset.daily_budget)>0 ? 'daily' : 'lifetime'} · shared across ad set`;
   return `${money(c.budget, account.currency)} ${c.budgetType} · shared across ${c.budgetScope === 'campaign' ? 'campaign' : 'ad set'}`;
 }
 export function validateConfig(c: WizardConfig, assets: Asset[], step?: number): string[] {
@@ -148,7 +150,8 @@ export function validateConfig(c: WizardConfig, assets: Asset[], step?: number):
     if (c.locations.length + c.excludedLocations.length > 100) errors.push('Use no more than 100 locations.');
     if (c.locations.some(l => c.excludedLocations.some(e => e.type === l.type && e.key === l.key))) errors.push('A location cannot be both included and excluded.');
     for (const l of [...c.locations, ...c.excludedLocations]) {
-      if (!l.key || !l.name || !['city', 'country', 'region', 'zip', 'pin'].includes(l.type) || !/^[A-Z]{2}$/.test(l.country_code)) errors.push('Select locations from the location search results.');
+      if (!l.key || !l.name || !['city', 'country', 'region', 'zip', 'pin', 'place', 'neighborhood'].includes(l.type) || !/^[A-Z]{2}$/.test(l.country_code)) errors.push('Select locations from the location search results.');
+      if (['place','neighborhood'].includes(l.type) && (!isId(l.sourceAdsetId) || !isId(l.key) || (l.type==='place' && !(Number.isFinite(l.radius)&&l.radius!>=1&&l.radius!<=80)))) errors.push('Copy the original local area again.');
       if (l.type === 'pin' && !validPin(l)) errors.push('Copy the original map pin again. Its centre or radius is missing.');
       if (l.type === 'city' && (!Number.isFinite(l.radius) || l.radius! < 17 || l.radius! > 80)) errors.push('City radiuses must be between 17 and 80 km.');
     }
@@ -159,12 +162,19 @@ export function validateConfig(c: WizardConfig, assets: Asset[], step?: number):
     if (c.placements === 'manual' && c.platforms.includes('instagram') && !c.instagramId && !isId(c.pageId)) errors.push('Choose a Facebook Page or Instagram identity for these placements.');
   }
   if (check(3)) {
+    if (c.brief) {
+      if (!c.formId || c.brief.confirmedForm!==c.formId || c.creatives.some(a=>a.formId&&a.formId!==c.formId)) errors.push('Confirm the Facebook form for this batch.');
+      if (!c.brief.approved) errors.push('Check the copy and covers for these videos.');
+      if (c.goal!=='instant_leads'||c.instagramId||c.locationExpansion||c.advantageAudience||c.specialCategories.length||c.budgetScope!=='adset'||c.bidStrategy!=='LOWEST_COST_WITHOUT_CAP'||c.endAt) errors.push('Check your Quick Upload settings.');
+      if (c.brief.timing==='schedule' ? c.mode==='existing_adset'||!(Date.parse(c.startAt)>Date.now()) : !!c.startAt) errors.push('Choose a future start date and time or leave delivery off.');
+      if(!c.quickCity||!c.locations.length||c.locations.some(l=>l.country_code!=='AU'||['country','region'].includes(l.type))) errors.push('Select a local Australian area.');
+    }
     if (c.goal === 'instant_leads' && !isId(c.formId)) errors.push('Choose a published Facebook lead form.');
     // The API verifies import history for every effective form at review and submission.
     if (['website_leads', 'sales'].includes(c.goal) && !isId(c.pixelId)) errors.push('Choose a Meta pixel for website conversions.');
     if (c.mode !== 'existing_adset') {
-      if (!Number.isFinite(c.budget) || c.budget <= 0 || c.budget > 1000000) errors.push('Enter a budget greater than zero.');
-      if (c.budgetType === 'lifetime' && !c.endAt) errors.push('Lifetime budgets need an end date.');
+      if (!c.brief?.shared && (!Number.isFinite(c.budget) || c.budget <= 0 || c.budget > 1000000)) errors.push('Enter a budget greater than zero.');
+      if (!c.brief?.shared && c.budgetType === 'lifetime' && !c.endAt) errors.push('Lifetime budgets need an end date.');
       if (c.endAt && (!Number.isFinite(Date.parse(c.endAt)) || Date.parse(c.endAt) <= Math.max(Date.now(), Date.parse(c.startAt) || 0))) errors.push('The end date must be after the start date and in the future.');
       if (c.startAt && !Number.isFinite(Date.parse(c.startAt))) errors.push('Choose a valid start date.');
       if (c.bidStrategy === 'COST_CAP' && (!Number.isFinite(c.bidAmount) || c.bidAmount <= 0)) errors.push('Enter a positive cost cap.');
@@ -195,7 +205,9 @@ export function parseConfig(value: unknown): WizardConfig {
   if(v.brandFilters!==undefined&&(!Array.isArray(v.brandFilters)||v.brandFilters.length>8||v.brandFilters.some((x:unknown)=>typeof x!=='string'||!/^(FACEBOOK|AN|INSTAGRAM)_(RELAXED|STANDARD|MODERATE|STRICT|LIMITED)$/.test(x)))) throw Error('Unsupported brand safety filters.');
   if(v.quickCopy!==undefined&&(!v.quickCopy||['text','headline','description','url','cta'].some(k=>typeof v.quickCopy[k]!=='string'||v.quickCopy[k].length>10000)))throw Error('Invalid shared copy.');
   if(v.quickCity!==undefined&&(typeof v.quickCity!=='string'||v.quickCity.length>80))throw Error('Invalid city.');
-  return {...(v.autoName!==undefined?{autoName:v.autoName}:{}),...(v.namingDate?{namingDate:v.namingDate}:{}),...(v.brandFilters?{brandFilters:v.brandFilters}:{}),...(v.quickCity?{quickCity:v.quickCity}:{}),...(v.quickCopy?{quickCopy:v.quickCopy}:{}),...Object.fromEntries(Object.keys(base).map(k => [k, v[k]])),...(v.layout?{layout:v.layout}:{})} as WizardConfig;
+  const b=v.brief;
+  if (b!==undefined && (!b || typeof b.confirmedForm!=='string' || (b.confirmedForm&&!isId(b.confirmedForm)) || typeof b.approved!=='boolean'||typeof b.shared!=='boolean'||!['now','off','schedule'].includes(b.timing))) throw Error('Check the upload answers.');
+  return {...(b?{brief:{confirmedForm:b.confirmedForm,approved:b.approved,shared:b.shared,timing:b.timing}}:{}),...(v.autoName!==undefined?{autoName:v.autoName}:{}),...(v.namingDate?{namingDate:v.namingDate}:{}),...(v.brandFilters?{brandFilters:v.brandFilters}:{}),...(v.quickCity?{quickCity:v.quickCity}:{}),...(v.quickCopy?{quickCopy:v.quickCopy}:{}),...Object.fromEntries(Object.keys(base).map(k => [k, v[k]])),...(v.layout?{layout:v.layout}:{})} as WizardConfig;
 }
 export function campaignPayload(c: WizardConfig, currency: string, name: string) {
   return { name, objective: GOALS[c.goal].objective, status: 'PAUSED', buying_type: 'AUCTION', special_ad_categories: c.specialCategories, ...(c.specialCategories.length ? { special_ad_category_country: c.specialCategoryCountries } : {}), ...(c.budgetScope === 'campaign' ? { [c.budgetType === 'daily' ? 'daily_budget' : 'lifetime_budget']: minorUnits(c.budget, currency), bid_strategy: c.bidStrategy, is_adset_budget_sharing_enabled: false } : { is_adset_budget_sharing_enabled: false }) };
@@ -204,6 +216,33 @@ export function adsetPayload(c: WizardConfig, currency: string, campaignId: stri
   const promoted = c.goal === 'instant_leads' ? { page_id: c.pageId } : ['website_leads', 'sales'].includes(c.goal) ? { pixel_id: c.pixelId, custom_event_type: c.conversionEvent } : undefined;
   return { name, campaign_id: campaignId, status: 'PAUSED', billing_event: 'IMPRESSIONS', optimization_goal: GOALS[c.goal].optimization, destination_type: GOALS[c.goal].destination, targeting: buildTargeting(c), ...(promoted ? { promoted_object: promoted } : {}), ...(!hasCampaignBudget ? { [c.budgetType === 'daily' ? 'daily_budget' : 'lifetime_budget']: minorUnits(c.budget, currency), bid_strategy: c.bidStrategy } : {}), ...(c.bidStrategy === 'COST_CAP' ? { bid_amount: minorUnits(c.bidAmount, currency) } : {}), ...(c.startAt ? { start_time: c.startAt } : {}), ...(c.endAt ? { end_time: c.endAt } : {}), ...(c.beneficiary ? { dsa_beneficiary: c.beneficiary } : {}), ...(c.payer ? { dsa_payor: c.payer } : {}) };
 }
+// Ad sets created by Quick Upload must match the reviewed targeting and amount
+// before any video is sent. Existing sets keep their own settings.
+export function verifyQuickSet(c:WizardConfig, campaign:Campaign, adset:AdSet, currency:string){
+  if(!c.brief || c.mode==='existing_adset')return;
+  const t=adset.targeting;
+  const genders=[...(t.genders||[1,2])].sort().join();
+  if(Number(t.age_min??18)!==c.ageMin || Number(t.age_max??65)!==c.ageMax ||
+     genders!==(c.gender==='men'?'1':c.gender==='women'?'2':'1,2') ||
+     Number(t.targeting_automation?.advantage_audience)!==0 ||
+     t.flexible_spec?.length || t.custom_audiences?.length || t.excluded_custom_audiences?.length)
+    throw Error('Meta returned a different audience. Delivery stays off.');
+  if(c.brief.shared!==hasBudget(campaign) || (!c.brief.shared && Number(adset.daily_budget)!==minorUnits(c.budget,currency)))
+    throw Error('The budget differs from review. Delivery stays off.');
+}
+
+const creativeOptOuts=['video_auto_crop','text_optimizations','video_filtering','inline_comment','enhance_cta','video_uncrop'];
 export function creativePayload(c: WizardConfig, ad: Creative, videoId: string, thumbnailUrl: string, name: string) {
-  return { name, object_story_spec: { page_id: c.pageId, ...(c.instagramId ? { instagram_user_id: c.instagramId } : {}), video_data: { video_id: videoId, image_url: thumbnailUrl, message: ad.text, title: ad.headline, link_description: ad.description, call_to_action: { type: ad.cta, value: { link: ad.url, ...(c.goal === 'instant_leads' ? { lead_gen_form_id: ad.formId||c.formId } : {}) } } } }, ...(ad.urlTags ? { url_tags: ad.urlTags } : {}), asset_feed_spec:{audios:[]}, degrees_of_freedom_spec: { creative_features_spec: { video_auto_crop: { enroll_status: 'OPT_OUT' }, text_optimizations: { enroll_status: 'OPT_OUT' }, video_filtering: { enroll_status: 'OPT_OUT' } } } };
+  return { name, object_story_spec: { page_id: c.pageId, ...(c.instagramId ? { instagram_user_id: c.instagramId } : {}), video_data: { video_id: videoId, image_url: thumbnailUrl, message: ad.text, title: ad.headline, link_description: ad.description, call_to_action: { type: ad.cta, value: { link: ad.url, ...(c.goal === 'instant_leads' ? { lead_gen_form_id: ad.formId||c.formId } : {}) } } } }, ...(ad.urlTags ? { url_tags: ad.urlTags } : {}), contextual_multi_ads: { enroll_status: 'OPT_OUT' },
+    asset_feed_spec:{audios:[]},
+    degrees_of_freedom_spec: { creative_features_spec: Object.fromEntries(
+      creativeOptOuts.map(key=>[key,{enroll_status:'OPT_OUT'}])
+    ) } };
+}
+
+export function verifyCreativeSettings(creative: any) {
+  const features = creative?.degrees_of_freedom_spec?.creative_features_spec;
+  const optedIn = (v:any):boolean => !!v && typeof v==='object' && (v.enroll_status==='OPT_IN' || Object.values(v).some(optedIn));
+  if(creative?.contextual_multi_ads?.enroll_status!=='OPT_OUT' || creativeOptOuts.some(key=>features?.[key]?.enroll_status!=='OPT_OUT') || optedIn(features))
+    throw Error('Meta did not confirm the creative settings. Check multi-advertiser ads and enhancements. Delivery stays off.');
 }

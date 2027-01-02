@@ -99,12 +99,12 @@ export function LocationPicker({
   api,
   value,
   onChange,
-  excluded = false,
+  excluded = false, localOnly=false,
 }: {
   api: MetaAdsApi;
   value: Geo[];
   onChange: (v: Geo[]) => void;
-  excluded?: boolean;
+  excluded?: boolean; localOnly?:boolean;
 }) {
   const [query, setQuery] = useState(""),
     [country, setCountry] = useState("AU"),
@@ -142,7 +142,7 @@ export function LocationPicker({
     <div className="ma-location-picker">
       <div className="ma-location-search">
         <Field label="Country">
-          <select value={country} onChange={(e) => setCountry(e.target.value)}>
+          <select disabled={localOnly} value={country} onChange={(e) => setCountry(e.target.value)}>
             {COUNTRIES.map(([code, name]) => (
               <option value={code} key={code}>
                 {name}
@@ -153,9 +153,9 @@ export function LocationPicker({
         <Field label="Location type">
           <select value={type} onChange={(e) => setType(e.target.value)}>
             <option value="city">City + radius</option>
-            <option value="region">State / region</option>
+            {!localOnly&&<option value="region">State / region</option>}
             <option value="zip">Postcode</option>
-            <option value="country">Whole country</option>
+            {!localOnly&&<option value="country">Whole country</option>}
           </select>
         </Field>
         <Field
@@ -231,6 +231,8 @@ export function LocationPicker({
             <div>
               <strong>{l.name}</strong>
               <small>
+                {l.type==="place"&&<>Place · {l.radius} km · </>}
+                {l.type==="neighborhood"&&<>Suburb · </>}
                 {l.type === "pin" && (
                   <>
                     Map pin · {l.radius} km · {l.latitude}, {l.longitude} ·{" "}
