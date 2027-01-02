@@ -809,7 +809,7 @@ function ReminderPill({
     );
   }
   const timezone = settings?.timezone || "Australia/Sydney";
-  const dueDate = kind === "24h" && settings?.mode === "confirmation" ? confirmationDay(bookingDate, settings) : shiftDate(bookingDate, -daysBefore);
+  const dueDate = shiftDate(bookingDate, -daysBefore);
   if (kind === "3day" && settings?.mode === "confirmation" && confirmationDay(bookingDate, settings) === dueDate) return <span style={{ fontSize: 11, color: COLOR.grey }}>3-day reminder included in confirmation request</span>;
   const time = kind === "24h" && settings?.mode === "confirmation" ? "09:00" : settings?.normal_send_time.slice(0, 5) || "13:00";
   const clock = localClock(new Date(), timezone);

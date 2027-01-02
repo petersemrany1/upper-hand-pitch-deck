@@ -11,17 +11,24 @@ function booking(patch: Partial<ConfirmationBooking> = {}): ConfirmationBooking 
     appointment:{id:"appointment",appointment_date:"2026-10-23",appointment_time:"10:30",doctor_id:"consultant",outcome:null,disqualified_at:null,clinic:{clinic_name:"Fixture Clinic",address:"1 Example St, Perth WA 6000",city:"Perth",state:"WA",phone:"0899999999",team:[{id:"consultant",name:"Consultant",is_active:true,conducts_consultations:true}]}},...patch };
 }
 const at = (time: string) => new Date(`2026-10-22T${time}:00+08:00`);
-test("Perth 9am request, 1pm second request, 4:30pm Sydney alert", () => {
-  const row = booking();
+test("Perth morning, never twice in a day, then details or a final YES", () => {
+  const row = booking({ three_day_sms_sent:false });
+  const early = new Date("2026-10-20T09:00:00+08:00");
+  expect(nextReminderAction(row, settings, new Date(+early-1))).toBeNull();
+  expect(nextReminderAction(row, settings, early)).toBe("request");
+  row.confirmation_requested_at = early.toISOString();
+  row.confirmation_state = "awaiting_reply";
+  expect(nextReminderAction(row, settings, new Date(+early+4*3600000))).toBeNull();
   expect(nextReminderAction(row, settings, at("08:59"))).toBeNull();
-  expect(nextReminderAction(row, settings, at("09:00"))).toBe("request");
-  row.confirmation_requested_at=at("09:00").toISOString();row.confirmation_state="awaiting_reply";
-  expect(nextReminderAction(row, settings, at("12:59"))).toBeNull();
-  expect(nextReminderAction(row, settings, at("13:00"))).toBe("followup");
-  row.confirmation_followup_at=at("13:00").toISOString();
-  expect(nextReminderAction(row, settings, at("13:29"))).toBeNull();
-  expect(nextReminderAction(row, settings, at("13:30"))).toBe("call_email");
-  expect(nextReminderAction(row, settings, at("15:00"))).toBeNull();
+  expect(nextReminderAction(row, settings, at("09:00"))).toBe("followup");
+  for(const method of ["phone","sms"] as const) {
+    const yes = {...row, confirmation_state:"confirmed" as const, confirmation_method:method,confirmation_confirmed_at:new Date(+early+5000).toISOString()};
+    expect(nextReminderAction(yes, settings, at("09:00"))).toBe("24h");
+    expect(nextReminderAction({...yes,twentyfour_hour_sms_sent:true}, settings, at("09:05"))).toBeNull();
+  }
+  expect(nextReminderAction({...row,confirmation_state:"needs_call",confirmation_call_result:"no_answer"}, settings, at("09:01"))).toBe("followup");
+  expect(nextReminderAction({...row,confirmation_last_reply_at:early.toISOString()}, settings, at("09:01"))).toBeNull();
+  expect(nextReminderAction({...row,confirmation_followup_at:at("09:00").toISOString()},settings,at("13:00"))).toBeNull();
 });
 test("Sydney alert time follows daylight saving independently of the clinic", () => {
   for (const [day, offset] of [["2026-01-22", "+11:00"], ["2026-07-23", "+10:00"]]) {
@@ -82,20 +89,17 @@ test("clinic calendars cross UTC midnight and DST independently", () => {
   expect(localClock(new Date("2026-04-04T23:00:00Z"),"Australia/Melbourne").minute).toBe(540);
   expect(localClock(new Date("2026-10-03T22:00:00Z"),"Australia/Melbourne").minute).toBe(540);
 });
-test("Monday confirmation moves to Friday; holidays move it to the previous staffed day", () => {
+test("early staffed morning or day-before fallback without duplicate texts", () => {
   expect(confirmationDay("2026-10-26",settings)).toBe("2026-10-23");
-  expect(confirmationDay("2026-10-26",{...settings,closed_dates:["2026-10-23"]})).toBe("2026-10-22");
+  expect(confirmationDay("2026-10-26",{...settings,closed_dates:["2026-10-23"]})).toBe("2026-10-25");
+  expect(confirmationDay("2026-10-27",settings)).toBe("2026-10-26");
+  expect(confirmationDay("2026-10-28",settings)).toBe("2026-10-27");
   const row=booking({booking_date:"2026-10-26",three_day_sms_sent:false});
-  expect(nextReminderAction(row,settings,new Date("2026-10-23T09:00:00+08:00"))).toBe("request");
+  const first = new Date("2026-10-23T09:00:00+08:00");
+  expect(nextReminderAction(row,settings,first)).toBe("request");
   const sunday = new Date("2026-10-25T09:00:00+08:00");
-  expect(nextReminderAction(row, settings, sunday)).toBe("24h");
-  for (const method of ["sms", "phone"] as const) {
-    const confirmed = { ...row, confirmation_state: "confirmed" as const, confirmation_method: method };
-    expect(nextReminderAction(confirmed, settings, sunday)).toBeNull();
-    expect(nextReminderAction(confirmed, { ...settings, mode: "reminders" }, new Date("2026-10-25T15:00:00+08:00"))).toBeNull();
-  }
-  row.confirmation_state="needs_call";row.confirmation_email_at="2026-10-23T07:00:00Z";
-  expect(nextReminderAction(row,settings,new Date("2026-10-25T09:00:00+08:00"))).toBe("24h");
+  expect(nextReminderAction({...row,confirmation_requested_at:first.toISOString()},settings,sunday)).toBe("followup");
+  expect(nextReminderAction({...row,confirmation_requested_at:sunday.toISOString()},settings,new Date(+sunday+4*3600000))).toBeNull();
 });
 test("late bookings and scheduler recovery do not send a burst or shorten reply windows", () => {
   const row=booking({schedule_changed_at:at("12:55").toISOString()});
@@ -127,15 +131,13 @@ test("claim loss sends nothing; provider uncertainty is never retried blindly",a
   await processConfirmationWorkflow([booking()],new Map([["reminder",settings]]),at("09:00"),false,deps,"https://example.test");expect(calls).toEqual(["unknown"]);
 });
 test("staff-day requests use the actual date, not tomorrow; copy has a clear YES action",()=>{
-  expect(workflowSms(booking(),"request")).toContain("Friday 23 October");
+  expect(workflowSms(booking(),"request")).toContain("Fri 23 Oct");
   expect(workflowSms(booking(),"request")).not.toContain("tomorrow");
-  for (const kind of ["request", "followup"] as const) {
-    const text = workflowSms(booking(), kind);
-    expect(text).toContain("\n\nReply YES to confirm");
-    expect(text).not.toMatch(/\bCHANGE\b|Hair Transplant Group/);
+  for (const kind of ["request","followup"] as const) {
+    expect(workflowSms(booking(),kind)).toContain("Please reply YES to confirm");
+    expect(workflowSms(booking(),kind)).not.toContain("Consultant");
   }
-  expect(workflowSms(booking(),"request")).toEndWith("\n\nNeed to change it? Call 0899999999 at least 24 hours before to keep your deposit.");
-  expect(workflowSms(booking(),"followup")).toBe("Hi Fixture, we haven't heard back about your hair transplant consultation on Fri 23 Oct at 10:30am.\n\nReply YES to confirm you're coming.");
+  expect(workflowSms(booking(),"followup")).toContain("tomorrow's appointments");
 });
 test("missing provider details produce a visible failure, not an untracked skipped confirmation",async()=>{
   const {deps,calls}=effects();const row=booking();row.appointment!.clinic!.team=[];
@@ -196,7 +198,7 @@ test("all scheduled patient texts follow the saved slot, and an old reminder can
     for (const kind of ["3day", "24h", "request", "followup"] as const) {
       const body = workflowSms(row, kind);
       const clock = time === "11:00" ? "11:00" : "9:15";
-      expect(body).toContain(kind === "3day" || kind === "followup" ? `${short} at ${clock}am` : kind === "24h" ? `see you tomorrow at ${clock}am` : long);
+      expect(body).toContain(kind === "24h" || kind === "followup" ? "tomorrow" : short);
       expect(body).toMatch(new RegExp(`at ${clock} ?am`, "i"));
     }
   }

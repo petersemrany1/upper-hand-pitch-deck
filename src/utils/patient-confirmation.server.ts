@@ -33,5 +33,5 @@ export async function loadPatientConfirmation(db: SupabaseClient<Database>, lead
     consultantName: appointment.doctor_name,
     clinicName: clinic.clinic_name, clinicAddress: clinicSmsAddress(clinic), clinicPhone: clinic.phone,
   };
-  return { body: bookingConfirmationSms(details), previousBody: previousBookingConfirmationSms(details), phone };
+  return { body: bookingConfirmationSms(details), previousBody: previousBookingConfirmationSms(details), namedBody: bookingConfirmationSms({ ...details, clinicName: details.clinicName + ", with " + details.consultantName.split(" — ")[0].trim() }), phone };
 }

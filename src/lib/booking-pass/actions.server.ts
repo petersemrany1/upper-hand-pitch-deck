@@ -53,7 +53,7 @@ export async function confirmation(b: Booking) {
       !["accepted", "sent", "delivered", "queued", "sending"].includes(
         m.status ?? "",
       ) ||
-      (m.body !== draft.body && m.body !== draft.previousBody) ||
+      (m.body !== draft.body && m.body !== draft.previousBody && m.body !== draft.namedBody) ||
       normalizeSmsPhone(draft.phone) !== b.phone ||
       m.to_number !== b.phone
     )

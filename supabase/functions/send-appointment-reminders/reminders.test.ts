@@ -24,24 +24,24 @@ test("Boss 3-day text uses Debra, full Boss details and no surgeon/title/HTG", (
   expect(reminderCopy(fixture(), "3day")).toBe("Hi Peter, a reminder of your consultation on Tue 6 Oct at 10:30am.\n\nBoss Clinic\n3/28 Hood St Subiaco WA 6008");
 });
 test("day-before text is short: tomorrow, time, clinic and address", () => {
-  expect(reminderCopy(fixture(), "24h")).toBe("Hi Peter, see you tomorrow at 10:30am.\n\nBoss Clinic\n3/28 Hood St Subiaco WA 6008");
+  expect(reminderCopy(fixture(), "24h")).toBe("Hi Peter, we look forward to seeing you tomorrow at 10:30am.\n\nBoss Clinic\n3/28 Hood St Subiaco WA 6008\n\nPlease remember to bring your booking pass with you.");
 });
 test("Nitai falls back to consulting doctor and uses only Nitai contact details", () => {
   const r = fixture(); r.appointment!.doctor_id = "shobhna";
   r.appointment!.clinic = { clinic_name: "Nitai Medical & Cosmetic Centre", address: "64 Lincoln Rd", city: "Essendon", state: "VIC", phone: "(03) 9300 1244", team: [{id:"shobhna",name:"Dr. Shobhna Singh",is_active:true,conducts_consultations:true}] };
   expect(reminderCopy(r,"3day")).toContain("\n\nNitai Medical & Cosmetic Centre\n64 Lincoln Rd, Essendon, VIC");
-  expect(reminderCopy(r,"24h")).toEndWith("\n\nNitai Medical & Cosmetic Centre\n64 Lincoln Rd, Essendon, VIC");
-  expect(reminderCopy(r,"request")).toContain("Need to change it? Call (03) 9300 1244 at least 24 hours before to keep your deposit.");
-  expect(reminderCopy(r,"request")).toContain("with Dr. Shobhna Singh at Nitai Medical & Cosmetic Centre.");
+  expect(reminderCopy(r,"24h")).toContain("\n\nNitai Medical & Cosmetic Centre\n64 Lincoln Rd, Essendon, VIC");
+  expect(reminderCopy(r,"request")).toContain("Please reply YES");
+  expect(reminderCopy(r,"request")).toContain("Nitai Medical & Cosmetic Centre");
   for (const kind of ["3day", "24h", "request", "followup"] as const) {
     const text = reminderCopy(r,kind);
-    expect(text).not.toMatch(/Boss|Debra|Dr Dr|Hair Transplant Group/);
+    expect(text).not.toMatch(/Boss|Debra|Shobhna|Dr Dr|Hair Transplant Group/);
   }
 });
-test("formats that name a provider prefer consultant to doctor without adding Dr", () => {
+test("client texts omit all practitioner names", () => {
   const details = { firstName:"A",date:"Tuesday",time:"10:00 AM",consultantName:"Debra Best",doctorName:"Dr Jai",clinicName:"Boss Clinic",clinicAddress:"Address",clinicPhone:"123" };
   for (const text of [bookingConfirmationSms(details),appointmentReminderSms(details,"request")]) {
-    expect(text).toContain("with Debra Best"); expect(text).toContain("Boss Clinic"); expect(text).not.toContain("Dr Jai");
+    expect(text).not.toContain("Debra Best"); expect(text).toContain("Boss Clinic"); expect(text).not.toContain("Dr Jai");
   }
   expect(PATIENT_SMS_FROM).toBe("+61468031075");
 });
@@ -56,7 +56,7 @@ test("only due kind is claimed/sent/logged/marked", async () => {
 });
 test("day-before schedule sends day-before text", async () => {
   const { deps,messages } = effects(); await processReminders([fixture()],new Date("2026-10-05T02:00:00Z"),false,deps);
-  expect(messages.length).toBe(1); expect(messages[0]).toContain("see you tomorrow at 10:30am");
+  expect(messages.length).toBe(1); expect(messages[0]).toContain("seeing you tomorrow at 10:30am");
 });
 test("sent, cancelled, claimed, non-due and past rows never send", async () => {
   for (const variant of [ {three_day_sms_sent:true},{status:"cancelled"},{three_day_sms_claim:"token"},{booking_date:"2026-10-05"},{booking_date:"2026-09-01"} ]) {
@@ -72,9 +72,9 @@ test("invalid/unlinked/completed/ambiguous/missing-contact rows fail before clai
   variants[5].patient_phone = "bad";
   for (const row of variants) {const {deps,calls} = effects(); const result=await processReminders([row],now,false,deps); expect(result[0].error).toBeTruthy(); expect(calls).toEqual([]);}
 });
-test("explicit booked provider is preserved when a clinic has multiple consultants", () => {
+test("explicit booked provider stays private when a clinic has multiple consultants", () => {
   const r=fixture();r.appointment!.doctor_id="debra";r.appointment!.clinic!.team.push({id:"other",name:"Other",is_active:true,conducts_consultations:true});
-  expect(reminderCopy(r,"request")).toContain("with Debra Best");
+  expect(reminderCopy(r,"request")).not.toContain("Debra Best");
 });
 test("losing atomic claim means no send",async()=> {const {deps,calls}=effects();deps.claim=async()=>false;await processReminders([fixture()],now,false,deps);expect(calls).toEqual([]);});
 test("definite Twilio rejection is finished but never logged as sent",async()=>{const {deps,calls}=effects();deps.send=async()=>({ok:false,error:"Invalid destination"});const result=await processReminders([fixture()],now,false,deps);expect(result[0].error).toBe("Invalid destination");expect(calls).toEqual(["claim","finish"]);});

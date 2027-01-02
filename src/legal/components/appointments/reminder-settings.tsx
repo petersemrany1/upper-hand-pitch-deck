@@ -90,7 +90,7 @@ function SettingsForm({ current }: { current: ReminderSettings }) {
       </label>
       <p className="text-xs text-muted-foreground">
         {current.mode === "confirmation"
-          ? "On the previous staffed day, clients get a 9am YES request and a 1pm follow-up if needed, in the firm’s timezone. A YES or phone confirmation stops reminders. At 4:30pm Sydney time, the team gets an email for clients who haven’t replied to the second text."
+          ? "9am local three days before, or the day before for late bookings. Urgent after one hour without a reply. The team calls from 2pm. Confirmed clients get tomorrow’s details without another YES request."
           : current.mode === "texts"
             ? "Reminder texts three days before and the day before. No reply required."
             : "Reminder texts, YES requests and call-alert emails are off. Booking messages are controlled separately."}

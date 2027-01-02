@@ -38,7 +38,7 @@ export function rescheduleClientText(input: RescheduleNoticeInput): string {
     `Hi ${first}, your consultation has been moved.`,
     [
       `New time: ${shortSmsDate(dayLabel(input.date, false))}, ${shortSmsTime(input.time)}`,
-      `${input.firmName}${input.lawyerName ? `, with ${input.lawyerName}` : ""}`,
+      input.firmName,
       input.zoom ? "On Zoom. The firm will email your link." : smsLine(input.officeAddress),
     ]
       .filter(Boolean)

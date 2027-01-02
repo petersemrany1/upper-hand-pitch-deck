@@ -57,11 +57,12 @@ async function signRecord(actor: Actor, b: Ref, kind: "moved" | "cancelled") {
   if (data) await db().from("attendance_events").update({ actor_id: actor.id, actor_name: actor.name }).eq("id", data.id);
 }
 
-// A review outcome is an internal note in the private event log. This never
-// changes a booking, sends anything or counts as a new call or attendance result.
+// Keep the attendance record in sync with a phone confirmation. Undoing the
+// confidence badge does not erase an existing confirmation or restart a chase.
 export async function reviewPhone(actor: Actor, input: { business: Biz; id: string; date: string; time: string; green: boolean }) {
   const b = await findBooking(input.business, input.id);
   if (!b?.active || b.date !== input.date || b.time !== input.time || b.date < sydneyTodayISO()) throw new Error(GONE);
+  if (input.green) await markConfirmed(b, actor, "confirmed");
   await record(actor, b, "outcome", { detail: input.green ? REVIEW_GREEN : REVIEW_CLEAR });
 }
 

@@ -1,6 +1,8 @@
 import { shortSmsDate, shortSmsTime } from "../../../supabase/functions/_shared/patient-sms";
 import {
   localClock,
+  confirmationDay,
+  noContactAttempt,
   nextReminderAction,
 } from "../../../supabase/functions/_shared/appointment-confirmation";
 import type { ReminderAction } from "../../../supabase/functions/_shared/appointment-confirmation";
@@ -154,10 +156,14 @@ export function planReminders({
   time,
   changedAt,
   settings,
+  state,
+  sentRequest,
 }: {
   date: string;
   time: string;
   changedAt: string;
+  state?: Attendance;
+  sentRequest?: string | null;
   settings: ReminderSettings;
 }): PlannedReminder[] {
   if (settings.mode === "off") return [];
@@ -168,42 +174,31 @@ export function planReminders({
     if (at >= earliest && at < start)
       plan.push({ kind, due_at: new Date(at).toISOString() });
   }
-  const yesDay =
-    settings.mode === "confirmation"
-      ? previousStaffedDay(date, settings)
-      : null;
-  for (const [kind, day] of [
-    ["3d", shiftDate(date, -3)],
-    ["1d", shiftDate(date, -1)],
-  ] as const) {
-    if (day === yesDay) continue;
-    const clock = yesDay && kind === "1d" ? "09:00" : settings.reminder_time;
-    const at = Math.max(
-      earliest,
-      localInstant(day, clock, settings.timezone).getTime(),
-    );
+  const dayBefore = shiftDate(date, -1);
+  if (settings.mode === "confirmation") {
+    const changed = Math.max(Date.parse(changedAt), Date.parse(settings.confirmation_enabled_at ?? "") || 0);
+    const first = confirmationDay(date, {
+      timezone: settings.timezone, call_days: settings.staffed_days, closed_dates: settings.closure_dates,
+    }, new Date(changed).toISOString());
+    const morning = (day: string) => localInstant(day, "09:00", settings.timezone).getTime();
+    const ready = changed + 600000;
+    if (state?.status === "confirmed") {
+      if (state.confirmed_at && Date.parse(state.confirmed_at) < morning(dayBefore) &&
+          localDate(new Date(state.confirmed_at), settings.timezone) < dayBefore &&
+          (!sentRequest || localDate(new Date(sentRequest), settings.timezone) < dayBefore)) add("1d", morning(dayBefore));
+    } else if (sentRequest) {
+      if (localDate(new Date(sentRequest), settings.timezone) < dayBefore)
+        add("followup", morning(dayBefore));
+    } else {
+      const at = Math.max(ready, morning(first));
+      if (at < localInstant(first, "15:00", settings.timezone).getTime()) add("request", at);
+    }
+    return plan;
+  }
+  for (const [kind, day] of [["3d", shiftDate(date, -3)], ["1d", dayBefore]] as const) {
+    const at = Math.max(earliest, localInstant(day, settings.reminder_time, settings.timezone).getTime());
     const local = localClock(new Date(at), settings.timezone);
     if (local.date === day && local.minute < 19 * 60) add(kind, at);
-  }
-  if (yesDay) {
-    const enabled = settings.confirmation_enabled_at
-      ? Date.parse(settings.confirmation_enabled_at) + 600000
-      : earliest;
-    const request = Math.max(
-      earliest,
-      enabled,
-      localInstant(yesDay, "09:00", settings.timezone).getTime(),
-    );
-    const limit = localInstant(yesDay, "15:00", settings.timezone).getTime();
-    if (request < limit) {
-      add("request", request);
-      const followup = Math.max(
-        request + 7200000,
-        localInstant(yesDay, "13:00", settings.timezone).getTime(),
-      );
-      if (followup <= limit) add("followup", followup);
-    }
-    add("call", localInstant(yesDay, "16:30", "Australia/Sydney").getTime());
   }
   return plan.sort((a, b) => a.due_at.localeCompare(b.due_at));
 }
@@ -238,6 +233,13 @@ const jobKinds: Record<ReminderAction, PlannedReminder["kind"] | null> = {
   call_email: "call",
 };
 
+export function canSchedule(s: Attendance) {
+  if (s.status === "confirmed") return Boolean(s.confirmed_at);
+  if (s.status === "review" || s.latest_reply_at) return false;
+  if (s.status === "needs_call" || s.called_at) return noContactAttempt(s.call_outcome);
+  return true;
+}
+
 export function nextLegalReminder(
   date: string,
   time: string,
@@ -246,12 +248,7 @@ export function nextLegalReminder(
   jobs: ReminderJob[],
   now: Date,
 ): PlannedReminder["kind"] | null {
-  if (
-    ["confirmed", "needs_call", "review"].includes(state.status) ||
-    state.called_at ||
-    state.latest_reply_at
-  )
-    return null;
+  if (!canSchedule(state)) return null;
   const current = jobs.filter(
     (j) => j.booking_version === state.booking_version,
   );
@@ -276,7 +273,7 @@ export function nextLegalReminder(
       schedule_changed_at: new Date(changed).toISOString(),
       confirmation_revision: state.booking_version,
       confirmation_state:
-        state.status === "awaiting" ? "awaiting_reply" : "not_requested",
+        state.status === "confirmed" ? "confirmed" : state.status === "awaiting" ? "awaiting_reply" : "not_requested",
       confirmation_requested_at: sent("request"),
       confirmation_followup_at: sent("followup"),
       confirmation_email_at: sent("call"),
@@ -338,7 +335,7 @@ export function bookedText(input: {
     `Hi ${input.firstName}, your free consultation is confirmed.`,
     [
       `${shortSmsDate(date)}, ${shortSmsTime(input.time)}`,
-      `${input.firmName}${input.lawyerName ? `, with ${input.lawyerName}` : ""}`,
+      input.firmName,
       input.zoom ? "On Zoom. The firm will email your link." : smsLine(input.address),
     ]
       .filter(Boolean)
@@ -391,10 +388,16 @@ export function reminderText(
     .join("\n");
   const hi = `Hi ${input.firstName},`;
   if (kind === "3d") return `${hi} a reminder of your consultation ${shortWhen}.\n\n${place}`;
-  if (kind === "1d") return `${hi} see you ${shortWhen}.\n\n${place}`;
-  if (kind === "request")
-    return `${hi} your consultation with ${input.firmName} is ${when}${input.zoom ? " by Zoom" : ""}.\n\nPlease reply YES to confirm you'll be there.`;
-  return `${hi} we haven't heard back about your consultation ${shortWhen}.\n\nReply YES to confirm you're coming.`;
+  if (kind === "1d") return [
+    `${hi} we look forward to seeing you ${shortWhen}.`,
+    place,
+    input.zoom ? "" : "Please remember to bring your booking pass with you.",
+  ].filter(Boolean).join("\n\n");
+  if (kind === "request") {
+    const welcome = input.zoom ? `your Zoom consultation with ${input.firmName}` : `your consultation at ${input.firmName}`;
+    return `${hi} we're looking forward to ${welcome} ${shortWhen}.\n\nPlease reply YES to confirm your attendance.`;
+  }
+  return `${hi} we're finalising tomorrow's appointments at ${input.firmName} and have you scheduled at ${time}${input.zoom ? " by Zoom" : ""}.\n\nPlease reply YES to confirm you're still attending.`;
 }
 
 export const ATTENDANCE_LABELS: Record<AttendanceStatus, string> = {

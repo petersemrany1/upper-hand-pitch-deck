@@ -87,6 +87,15 @@ export function callStatus(v: Pick<Visit, "date" | "zone" | "at" | "state" | "sa
       : { ...base, reason: "callback", callNow: false, note: "Asked for a call later" };
   if (extra.repliedAt && extra.repliedAt > lastTry) return { ...base, reason: "replied", callNow: true, note: "Texted back, read it first" };
   if (!requestDue && today < listOpens(v.date)) return null;
+  if (requestDue) {
+    if (today >= v.date || triesToday || tries.length >= 2)
+      return { ...base, reason: "done_today", callNow: false, note: "No further confirmation calls today" };
+    const open = localInstant(today, "14:00", v.zone).getTime();
+    if (now < open) return { ...base, reason: "waiting", callNow: false, note: "Call at 2pm local time if still unconfirmed" };
+    if (now >= localInstant(today, "18:00", v.zone).getTime())
+      return { ...base, reason: "done_today", callNow: false, note: "Afternoon call window closed" };
+    return { ...base, reason: "due", callNow: true, note: "No reply to the YES request" };
+  }
   // Morning of the visit: one last call.
   if (today === v.date)
     return triesToday >= 1

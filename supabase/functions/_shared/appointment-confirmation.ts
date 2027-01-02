@@ -13,7 +13,7 @@ export type ReminderSettings = {
   call_days: number[];
   closed_dates: string[];
   updated_at: string;
-  /** Ruby (AI) calls replace the call-alert email; the YES text moves to two days before. */
+  /** Historical clinic preference. Attendance Manager owns routine calls. */
   ai_calls?: boolean;
 };
 export type ConfirmationFields = {
@@ -67,7 +67,7 @@ export function minutes(time: string): number {
 export function clinicDaysUntil(date: string, now: Date, timezone: string): number {
   return Math.round((Date.parse(`${date}T12:00:00Z`) - Date.parse(`${localClock(now, timezone).date}T12:00:00Z`)) / 86400000);
 }
-export function isCallDay(date: string, settings: ReminderSettings): boolean {
+export function isCallDay(date: string, settings: Pick<ReminderSettings, "call_days" | "closed_dates">): boolean {
   return settings.call_days.includes(new Date(`${date}T12:00:00Z`).getUTCDay()) && !settings.closed_dates.includes(date);
 }
 /** With Ruby on: two days before, so she can call while a move is still more than 24 hours out. Never a Sunday. */
@@ -75,13 +75,20 @@ export function aiConfirmationDay(bookingDate: string): string {
   const date = shiftDate(bookingDate, -2);
   return new Date(`${date}T12:00:00Z`).getUTCDay() === 0 ? shiftDate(date, -1) : date;
 }
-export function confirmationDay(bookingDate: string, settings: ReminderSettings): string {
-  if (settings.ai_calls) return aiConfirmationDay(bookingDate);
-  let date = shiftDate(bookingDate, -1);
-  for (let i = 0; i < 366; i++, date = shiftDate(date, -1)) {
-    if (isCallDay(date, settings)) return date;
-  }
-  throw new Error("Choose at least one staffed day for confirmation calls");
+/** First staffed 9am checkpoint. If three days is too early or unstaffed,
+ * prefer the day before. Never backdate a new booking or send two asks in one day. */
+export function confirmationDay(bookingDate: string, settings: Pick<ReminderSettings, "timezone" | "call_days" | "closed_dates">, changed?: string | null) {
+  const ready = changed ? localClock(new Date(Date.parse(changed) + 600_000), settings.timezone) : null;
+  const three = shiftDate(bookingDate, -3);
+  if (isCallDay(three, settings) && (!ready || ready.date < three || (ready.date === three && ready.minute <= 540))) return three;
+  const one = shiftDate(bookingDate, -1);
+  if (isCallDay(one, settings)) return one;
+  const two = shiftDate(bookingDate, -2);
+  return isCallDay(two, settings) && (!ready || ready.date <= two) ? two : one;
+}
+
+export function noContactAttempt(result: string | null) {
+  return result === "no_answer" || result === "voicemail" || result === "ai_unreached";
 }
 const elapsed = (now: Date, timestamp: string | null) => timestamp ? (now.getTime() - Date.parse(timestamp)) / 60000 : Infinity;
 
@@ -109,35 +116,32 @@ export function nextReminderAction(row: WorkflowBooking, settings: ReminderSetti
   if (settings.mode === "off" || row.status !== "confirmed" || !row.booking_date || !row.booking_time) return null;
   const local = localClock(now, settings.timezone);
   if (local.date > row.booking_date || (local.date === row.booking_date && local.minute >= minutes(row.booking_time))) return null;
-  // A YES is recorded and never answered: no thank-you text (Peter, January 2027).
-  if (row.confirmation_state === "confirmed") return null;
   const threeDay = shiftDate(row.booking_date, -3);
   const dayBefore = shiftDate(row.booking_date, -1);
   const recentlyChanged = elapsed(now, row.schedule_changed_at || row.created_at || null) < 10;
   if (settings.mode === "reminders") {
-    if (recentlyChanged || local.minute < minutes(settings.normal_send_time) || local.minute >= 19 * 60) return null;
+    if (row.confirmation_state === "confirmed" || recentlyChanged || local.minute < minutes(settings.normal_send_time) || local.minute >= 19 * 60) return null;
     if (local.date === threeDay && !row.three_day_sms_sent && !row.three_day_sms_claim) return "3day";
     if (local.date === dayBefore && !row.twentyfour_hour_sms_sent && !row.twentyfour_hour_sms_claim) return "24h";
     return null;
   }
-  const requestDay = confirmationDay(row.booking_date, settings);
-  // With Ruby on, nobody is emailed: unanswered bookings get her calls instead.
-  if (!settings.ai_calls && confirmationCallAlertDue(row, settings, now)) return "call_email";
-  if (row.confirmation_state !== "needs_call" && local.date >= requestDay) {
-    // Short-notice bookings are handled in Confirmation calls, not the unanswered-second-text alert.
-    if (local.date === requestDay && local.minute >= 9 * 60 && local.minute <= 15 * 60) {
-      if (!row.confirmation_requested_at && local.minute >= 15 * 60) return null;
-      if (!row.confirmation_requested_at && !recentlyChanged) return "request";
-      if (row.confirmation_requested_at) {
-        if (!row.confirmation_followup_at && local.minute >= 13 * 60 && local.minute <= 15 * 60 && elapsed(now, row.confirmation_requested_at) >= 120) return "followup";
-      }
-    }
+  if (recentlyChanged || local.minute < 9 * 60 || local.minute >= 15 * 60) return null;
+  const lastDay = local.date === dayBefore;
+  const asked = row.confirmation_requested_at;
+  const askedToday = asked && localClock(new Date(asked), settings.timezone).date === local.date;
+  const done = row.twentyfour_hour_sms_sent || row.twentyfour_hour_sms_claim || row.confirmation_followup_at;
+  // Final details and final YES are mutually exclusive, including on a late booking.
+  if (done || askedToday) return null;
+  if (row.confirmation_state === "confirmed") {
+    const at = row.confirmation_confirmed_at;
+    return lastDay && at && localClock(new Date(at), settings.timezone).date < local.date ? "24h" : null;
   }
-  if (recentlyChanged || local.minute >= 19 * 60) return null;
-  if (local.date === threeDay && local.date !== requestDay && local.minute >= minutes(settings.normal_send_time) && !row.three_day_sms_sent && !row.three_day_sms_claim) return "3day";
-  // Monday bookings still awaiting confirmation can receive a Sunday reminder.
-  if (requestDay < dayBefore && local.date === dayBefore && local.minute >= 9 * 60 && !row.twentyfour_hour_sms_sent && !row.twentyfour_hour_sms_claim) return "24h";
-  return null;
+  if (row.confirmation_last_reply_at || (row.confirmation_state === "needs_call" &&
+      !noContactAttempt(row.confirmation_call_result) && row.confirmation_reason !== "no_reply")) return null;
+  if (asked) return lastDay && elapsed(now, asked) >= 120 ? "followup" : null;
+  if (row.three_day_sms_sent && !lastDay) return null;
+  const first = confirmationDay(row.booking_date, settings, row.schedule_changed_at || row.created_at);
+  return local.date === first || lastDay ? "request" : null;
 }
 
 export function confirmationLabel(row: ConfirmationFields): string {

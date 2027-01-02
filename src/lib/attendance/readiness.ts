@@ -13,7 +13,7 @@ const stamp = (at: number) =>
     minute: "2-digit",
   });
 export const CALENDAR_AHEAD = 14;
-export const REPLY_WINDOW = 2 * 3600_000;
+export const REPLY_WINDOW = 60 * 60_000;
 export type Request = { sent: number; status: "delivered" | "unknown" | "failed"; at: number };
 export type Confidence = { who: string; at: number };
 export const REVIEW_GREEN = "Attendance review · confident";
@@ -72,7 +72,7 @@ export function readiness(r: DeskRow): Mark {
   if (r.urgent)
     return r.call.callNow
       ? flag("Call now", "No reply to the YES text.", "bad")
-      : flag("Tried today", r.call.note, "warn");
+      : flag(r.call.reason === "waiting" ? "Urgent · 2pm" : "Tried today", r.call.note, r.call.reason === "waiting" ? "bad" : "warn");
   if (q) return flag("Waiting for YES", "Delivered " + stamp(q.at) + " Sydney.", "");
   if (r.said === "text_only") return flag("No clear YES", "No YES request recorded yet.", "warn");
   return flag(

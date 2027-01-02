@@ -182,8 +182,8 @@ export async function loadVisits(from: string, through: string, options: { evide
     batches(hairIds, (ids) => db().from("appointment_ai_calls").select("id,appointment_id,answered,created_at").in("appointment_id", ids).order("id")),
     full ? batches(hairLeads, (ids) => db().from("call_records").select("id,lead_id,status,outcome,duration_seconds,duration,called_at,transcript:call_analysis->>transcript").in("lead_id", ids).gte("called_at", since).order("id")) : [],
     full ? batches(legalLeads, (ids) => db().from("legal_call_records").select("id,lead_id,status:call_status,duration_seconds,called_at:created_at,transcript").in("lead_id", ids).gte("created_at", since).order("id")) : [],
-    batches(reminders.filter(r => upcoming.has(r.appointment_id)).map(r => r.id), ids => db().from("appointment_reminder_deliveries").select("id,reminder_id,revision,kind,destination,status,created_at,updated_at").in("reminder_id", ids).in("kind", ["request", "followup"]).order("id")),
-    batches(legalIds.filter(id => upcoming.has(id)), ids => db().from("legal_appointment_reminder_jobs").select("id,appointment_id,booking_version,kind,to_phone,state,delivery_status,sent_at,claimed_at").in("appointment_id", ids).in("kind", ["request", "followup"]).order("id")),
+    batches(reminders.filter(r => upcoming.has(r.appointment_id)).map(r => r.id), ids => db().from("appointment_reminder_deliveries").select("id,reminder_id,revision,kind,destination,status,created_at,updated_at,delivered_at").in("reminder_id", ids).in("kind", ["request", "followup"]).order("id")),
+    batches(legalIds.filter(id => upcoming.has(id)), ids => db().from("legal_appointment_reminder_jobs").select("id,appointment_id,booking_version,kind,to_phone,state,delivery_status,sent_at,claimed_at,delivered_at").in("appointment_id", ids).in("kind", ["request", "followup"]).order("id")),
     batches(hairIds.filter(id => upcoming.has(id)), ids => db().from("appointment_confirmation_events").select("id,appointment_id,sms_phone,sms_status,sms_body,created_at").in("appointment_id", ids).not("sms_body", "is", null).order("id")),
     batches(bookingEvents.filter(e => e.kind === "text" && upcoming.has(e.appointment_id)).map(e => auMobile(e.phone)), ids => db().from("sms_messages").select("id,to_number,status,body,created_at").eq("direction", "outbound").in("to_number", ids).gte("created_at", since).order("id")),
   ]);
@@ -321,12 +321,14 @@ export function toDeskRow(v: Loaded, now: number): DeskRow | null {
     const clearReply = !!repliedAt && replyLinked !== false && exactYes(v.lastReply) && repliedAt >= moved
       && (!v.request || answeredRequest) && repliedAt >= ms(latest("no_answer", "voicemail")?.created_at);
     const confirmed = clearReply || v.said === "yes_text" || v.said === "yes_phone";
-    const urgent = !confirmed && !confidence && !wrongNumber && !v.issue && !!v.request && v.request.sent >= moved && unanswered(v.request, repliedAt, now);
+    const urgent = !!v.request && !confirmed && !confidence && !wrongNumber && !v.issue
+      && dayIn(v.zone, v.request.at) === dayIn(v.zone, now) && dayIn(v.zone, now) < v.date
+      && v.request.sent >= moved && unanswered(v.request, repliedAt, now);
     const current = { ...row, confidence, clearReply, answeredRequest, textedYes: row.textedYes && !clearReply };
     // Explicit callbacks and inbound messages have their own folders. A prior
     // reply remains evidence even after a team member has handled that reply.
     const open = { ...extra, repliedAt: clearReply || urgent ? null : extra.repliedAt };
-    if (confidence) return { ...current, callbackAt: null, list: "coming", call: NOTHING };
+    if (confidence || (confirmed && !open.repliedAt && !open.rangBackAt)) return { ...current, callbackAt: null, list: "coming", call: NOTHING };
     if (open.rangBackAt || open.callbackAt || open.repliedAt) {
       const follow = callStatus({ ...v, said: "nothing" }, tries, open, now);
       if (follow && ["callback", "rang_back", "replied"].includes(follow.reason))

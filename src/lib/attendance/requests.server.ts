@@ -43,7 +43,7 @@ export function latestRequest(
         )
           continue;
         const logged = ms(d.kind === "request" ? current.confirmation_requested_at : current.confirmation_followup_at);
-        add(request(logged || ms(d.created_at), d.status, ms(d.updated_at)));
+        add(request(logged || ms(d.created_at), d.status, ms(d.delivered_at || d.updated_at)));
       }
       // An old send timestamp without a delivery receipt can never trigger Urgent.
       if (matches(current.patient_phone)) {
@@ -66,7 +66,7 @@ export function latestRequest(
         !["sent", "failed", "uncertain"].includes(j.state)
       )
         continue;
-      add(request(ms(j.sent_at || j.claimed_at), j.state === "failed" ? "failed" : j.delivery_status));
+      add(request(ms(j.sent_at || j.claimed_at), j.state === "failed" ? "failed" : j.delivery_status, ms(j.delivered_at)));
     }
   }
   for (const e of v.events) {

@@ -54,13 +54,13 @@ test("short-notice booking made the day before gets called once settled", () => 
   const late = booking({ created_at: at("2026-12-09T09:00").toISOString(), confirmation_state: "not_requested", confirmation_requested_at: null, confirmation_followup_at: null });
   expect(nextRubyAttempt(late, [], TZ, "NSW", at("2026-12-09T11:05"))).toBe(1);
 });
-test("with Ruby on, the YES text goes two days before and the call-alert email never fires", () => {
+test("Ruby setting never enables a second schedule or a redundant call email", () => {
   const settings: ReminderSettings = { clinic_id: "c", mode: "confirmation", timezone: TZ, normal_send_time: "13:00", alert_email: "x@example.test", call_days: [1, 2, 3, 4, 5], closed_dates: [], updated_at: "v", ai_calls: true };
   const row = { ...booking({ confirmation_state: "not_requested", confirmation_requested_at: null, confirmation_followup_at: null }), id: "r", three_day_sms_sent: true, twentyfour_hour_sms_sent: false };
-  expect(nextReminderAction(row, settings, at("2026-12-08T09:05"))).toBe("request");
+  expect(nextReminderAction(row, settings, at("2026-12-08T09:05"))).toBeNull();
   const waiting = { ...booking(), id: "r", three_day_sms_sent: true, twentyfour_hour_sms_sent: true };
   expect(nextReminderAction(waiting, settings, at("2026-12-08T16:40"))).toBeNull();
-  expect(nextReminderAction(waiting, { ...settings, ai_calls: false }, at("2026-12-09T16:40"))).toBe("call_email");
+  expect(nextReminderAction(waiting, { ...settings, ai_calls: false }, at("2026-12-09T16:40"))).toBeNull();
 });
 test("spoken wording", () => {
   expect(spokenTime("10:00")).toBe("10 am");

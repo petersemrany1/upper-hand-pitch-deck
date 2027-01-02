@@ -18,7 +18,7 @@ const visit = (over: Partial<Loaded> = {}): Loaded => ({
 const row = (over: Partial<Loaded> = {}) => toDeskRow(visit(over), now);
 
 const delivered = request(now - REPLY_WINDOW, "delivered");
-test("urgent starts only two hours after a confirmed delivery and stops on any reply", () => {
+test("urgent starts one hour after a confirmed delivery and stops on any reply", () => {
   for (const q of [undefined, request(now - REPLY_WINDOW, "queued"), request(now - REPLY_WINDOW, "accepted"),
     request(now - REPLY_WINDOW, "failed"), request(now - REPLY_WINDOW, "undelivered"), request(now - REPLY_WINDOW, "sent"),
     request(now - REPLY_WINDOW, "delivered", now - REPLY_WINDOW + 1)]) {
@@ -27,7 +27,17 @@ test("urgent starts only two hours after a confirmed delivery and stops on any r
     expect(nextUp([r], {}, now)).toHaveLength(0);
   }
   const due = row({ request: delivered })!;
-  expect(due).toMatchObject({ list: "call", call: { callNow: true }, urgent: true });
+  expect(REPLY_WINDOW).toBe(3_600_000);
+  expect(due).toMatchObject({ list: "call", call: { callNow: false, reason: "waiting" }, urgent: true });
+  expect(nextUp([due], {}, now)).toHaveLength(0);
+  const afternoon = now + 3 * 3600_000;
+  for (const business of ["hair", "legal"] as const) {
+    const atTwo = (extra: Partial<Loaded>) => toDeskRow(visit({ business, request: delivered, ...extra }), afternoon)!;
+    expect(atTwo({}).call.callNow).toBe(true);
+    expect(atTwo({ said: "yes_phone" }).call.callNow).toBe(false);
+    expect(atTwo({ events: [{ kind: "called", ...at(new Date(afternoon - 1).toISOString()) }] }).call.callNow).toBe(false);
+    expect(toDeskRow(visit({ business, request: delivered, date: "2027-03-05" }), afternoon + 86400_000)?.urgent).toBeFalsy();
+  }
   expect(groupRows([due])[0]!.rows).toHaveLength(1);
   for (const text of ["No", "Who is this?", "YES", "👍", "move please", "STOP", ""]) {
     const r = row({ request: delivered, lastReply: text, repliedAt: now - 1 })!;
@@ -78,7 +88,7 @@ test("calendar covers today through day 14 and counts by business, actual time a
   const visits = [row({ request: delivered }), row({ at: now + 3000, name: "First", business: "legal", lastReply: "YES", repliedAt: now - 100 }), row({ state: "unmarked" })] as DeskRow[];
   const days = calendarDays(visits, "2027-03-02", "all");
   expect(days.at(-1)?.date).toBe("2027-03-16");
-  expect(days[1]).toMatchObject({ green: 1, calls: 1 });
+  expect(days[1]).toMatchObject({ green: 1, calls: 0 });
   expect(days[1]!.visits.map(v => v.name)).toEqual(["First", "Sam Lee"]);
   expect(calendarDays(visits, "2027-03-02", "hair")[1]!.green).toBe(0);
   expect(calendarDays(visits, "2027-03-02", "legal")[1]!.calls).toBe(0);
@@ -95,7 +105,7 @@ test("tries before a move don't count against the new time", () => {
 test("a wrong number stops the calls until the number changes", () => {
   const events = [{ kind: "wrong_number", phone: "0411111111", ...at("2027-03-01T22:00:00Z") }];
   expect(row({ events })).toMatchObject({ wrongNumber: true, call: { callNow: false } });
-  expect(row({ events, request: delivered, phone: "0422222222" })).toMatchObject({ wrongNumber: false, call: { callNow: true } });
+  expect(row({ events, request: delivered, phone: "0422222222" })).toMatchObject({ wrongNumber: false, urgent: true, call: { callNow: false } });
 });
 test("no-shows stay in their folder four weeks, not if refunded, rebooked or declined", () => {
   const missed = { state: "noshow" as const, date: "2027-03-01", at: Date.parse("2027-02-28T23:00:00Z") };

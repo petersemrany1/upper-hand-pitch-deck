@@ -91,6 +91,9 @@ export async function runRubyCalls(now = new Date()) {
     const latest = [...calls].sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at)).at(-1);
     const pendingCallback = Boolean(latest?.callback_at);
     if (calls.length >= RUBY_MAX_ATTEMPTS && !pendingCallback) { await markUnreachedIfFinished(row.id); continue; }
+    // Routine follow-up belongs to the human Attendance Manager. Honour only
+    // a callback expressly requested on an earlier call for this revision.
+    if (!pendingCallback) continue;
     const attempt = nextRubyAttempt(row, calls, timezone, clinic?.state ?? null, now);
     if (!attempt) continue;
     const to = formatAUPhone(row.patient_phone);

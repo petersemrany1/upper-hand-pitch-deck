@@ -18,7 +18,7 @@ const gotInTouch = (r: DeskRow) => r.call.callNow && (r.call.reason === "rang_ba
 export function groupRows(rows: DeskRow[]): Group[] {
   const booked = rows.filter((r) => r.callbackAt !== null && r.call.reason === "callback").sort((a, b) => a.callbackAt! - b.callbackAt!);
   const rest = rows.filter((r) => !booked.includes(r));
-  const urgent = rest.filter(r => r.list === "call" && r.urgent && r.call.callNow);
+  const urgent = rest.filter(r => r.list === "call" && r.urgent && (r.call.callNow || r.call.reason === "waiting"));
   const review = rest.filter(r => !urgent.includes(r) && (r.list === "wrote_back" ||
     (r.state === "upcoming" && (r.list === "call" || readiness(r).tone === "warn"))));
   return [

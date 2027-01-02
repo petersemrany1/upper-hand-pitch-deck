@@ -19,26 +19,26 @@ test("3-day reminder is short, with no parking, directions or zone", () => {
 test("confirmation request asks for YES only", () => {
   const text = reminderText("request", { ...matt, today: "2026-12-02" });
   expect(text).toBe(
-    "Hi Matt, your consultation with Trilogy Law Group is tomorrow at 11:00am.\n\nPlease reply YES to confirm you'll be there.",
+    "Hi Matt, we're looking forward to your consultation at Trilogy Law Group tomorrow at 11:00am.\n\nPlease reply YES to confirm your attendance.",
   );
   expect(text).not.toContain("CHANGE");
 });
 
-test("follow-up and Friday-for-Monday requests name the day", () => {
-  expect(reminderText("followup", { ...matt, date: "2026-12-07", today: "2026-12-04" })).toBe(
-    "Hi Matt, we haven't heard back about your consultation on Mon 7 Dec at 11:00am.\n\nReply YES to confirm you're coming.",
+test("follow-up names the firm without naming the lawyer", () => {
+  expect(reminderText("followup", { ...matt, date: "2026-12-07", today: "2026-12-06" })).toBe(
+    "Hi Matt, we're finalising tomorrow's appointments at Trilogy Law Group and have you scheduled at 11:00am.\n\nPlease reply YES to confirm you're still attending.",
   );
 });
 
 test("Zoom reminders never give an address", () => {
   expect(reminderText("1d", { ...matt, zoom: true, today: "2026-12-02" })).toBe(
-    "Hi Matt, see you tomorrow at 11:00am.\n\nTrilogy Law Group\nOn Zoom. The firm will email your link.",
+    "Hi Matt, we look forward to seeing you tomorrow at 11:00am.\n\nTrilogy Law Group\nOn Zoom. The firm will email your link.",
   );
 });
 
 test("each client only ever gets their own name, firm and address", () => {
   const priya = { firstName: "Priya", firmName: "Quill Legal", date: "2026-12-03", time: "2:30 PM", address: "5 Hidden St" };
-  expect(reminderText("1d", { ...priya, today: "2026-12-02" })).toBe("Hi Priya, see you tomorrow at 2:30pm.\n\nQuill Legal\n5 Hidden St");
+  expect(reminderText("1d", { ...priya, today: "2026-12-02" })).toBe("Hi Priya, we look forward to seeing you tomorrow at 2:30pm.\n\nQuill Legal\n5 Hidden St\n\nPlease remember to bring your booking pass with you.");
   for (const kind of ["3d", "1d", "request", "followup"] as const) {
     const text = reminderText(kind, { ...priya, today: "2026-12-02" });
     expect(text).toStartWith("Hi Priya, ");
@@ -54,7 +54,7 @@ test("firm notes with line breaks become one line", () => {
 
 test("booked text has the client's own details and no parking or directions", () => {
   expect(bookedText({ ...matt, lawyerName: "Anna Lee" })).toBe(
-    "Hi Matt, your free consultation is confirmed.\n\nThu 3 Dec, 11:00am\nTrilogy Law Group, with Anna Lee\nLevel 4, 80 Ann Street, Brisbane, QLD 4000\n\nNeed to change it? Call (07) 3156 1232.",
+    "Hi Matt, your free consultation is confirmed.\n\nThu 3 Dec, 11:00am\nTrilogy Law Group\nLevel 4, 80 Ann Street, Brisbane, QLD 4000\n\nNeed to change it? Call (07) 3156 1232.",
   );
   const other = bookedText({ firstName: "Priya", firmName: "Quill Legal", date: "2027-02-08", time: "2:30 PM", zoom: true, address: "5 Hidden St" });
   expect(other).toBe("Hi Priya, your free consultation is confirmed.\n\nMon 8 Feb, 2:30pm\nQuill Legal\nOn Zoom. The firm will email your link.");

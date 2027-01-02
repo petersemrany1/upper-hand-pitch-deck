@@ -48,61 +48,33 @@ const sent = [
   job("request", friday("09:00")),
   job("followup", friday("13:00")),
 ];
-test("Monday booking uses Friday in Brisbane and the Sydney team email window", () => {
+test("Brisbane Friday YES for Monday, never a second prompt that afternoon", () => {
   expect(action(friday("08:59"))).toBeNull();
   expect(action(friday("09:00"))).toBe("request");
-  expect(action(friday("13:00"), sent.slice(0, 1), awaiting)).toBe("followup");
-  expect(action(friday("15:29"), sent, awaiting)).toBeNull();
-  expect(action(friday("15:30"), sent, awaiting)).toBe("call");
-  expect(action(friday("16:00"), sent, awaiting)).toBeNull();
-  expect(action(friday("15:30"), sent.slice(0, 1), awaiting)).toBeNull();
-  expect(
-    action(friday("13:00"), [job("request", friday("12:00"))], awaiting),
-  ).toBeNull();
+  for (const time of ["10:00", "13:00", "15:30", "16:00"]) expect(action(friday(time), sent.slice(0,1), awaiting)).toBeNull();
 });
-test("confirmed, reviewed and staff-handled bookings stop every reminder, including Sunday", () => {
-  const sunday = localInstant("2026-11-29", "09:00", settings.timezone);
-  expect(action(sunday, sent, awaiting)).toBe("1d");
-  for (const status of ["confirmed", "review", "needs_call"] as const)
-    expect(action(sunday, sent, { ...state, status })).toBeNull();
-  expect(
-    action(friday("15:30"), sent, {
-      ...awaiting,
-      called_at: friday("14:00").toISOString(),
-    }),
-  ).toBeNull();
+test("day-before details or a final request, never both, no replay", () => {
+  const sun = localInstant("2026-11-29","09:00",settings.timezone);
+  const first = sent.slice(0,1);
+  expect(action(sun,first,awaiting)).toBe("followup");
+  expect(action(sun,first,{...state,status:"needs_call",call_outcome:"no_answer",called_at:friday("14:00").toISOString()})).toBe("followup");
+  expect(action(sun,first,{...state,status:"review",latest_reply_at:friday("10:00").toISOString()})).toBeNull();
+  expect(action(sun,sent,awaiting)).toBeNull();
+  const yes = {...state,status:"confirmed" as const,confirmed_at:friday("09:15").toISOString()};
+  expect(action(sun,first,yes)).toBe("1d");
+  expect(action(sun,[...first,job("1d",sun)],yes)).toBeNull();
+  expect(action(sun,[job("request",sun)],awaiting)).toBeNull();
+  const planned = (s:Attendance, sentRequest?:string) => planReminders({date:"2026-11-30",time:"14:30",changedAt:s.booking_changed_at,settings,state:s,sentRequest});
+  expect(planned(state).map(p=>p.kind)).toEqual(["request"]);
+  expect(planned(yes,first[0].sent_at!).map(p=>p.kind)).toEqual(["1d"]);
+  expect(planned(awaiting,first[0].sent_at!).map(p=>p.kind)).toEqual(["followup"]);
 });
-test("activation, closures, rescheduling and expiry never send missed prompts in a burst", () => {
-  const cfg = { ...settings, closure_dates: ["2026-11-27"] };
-  const plan = planReminders({
-    date: "2026-11-30",
-    time: "14:30",
-    changedAt: state.booking_changed_at,
-    settings: cfg,
-  });
-  expect(plan.find((j) => j.kind === "request")?.due_at).toBe(
-    localInstant("2026-11-26", "09:00", cfg.timezone).toISOString(),
-  );
-  expect(
-    planReminders({
-      date: "2026-11-30",
-      time: "14:30",
-      changedAt: "2026-11-29T20:00:00Z",
-      settings,
-    }).map((j) => j.kind),
-  ).toEqual([]);
-  expect(
-    reminderWindowEnded(
-      "call",
-      friday("15:30").toISOString(),
-      friday("16:00"),
-      settings,
-    ),
-  ).toBe(true);
-  expect(
-    action(friday("09:01"), [], {
-      ...state,
-      booking_changed_at: friday("09:00").toISOString(),
-    }),
-  ).toBeNull();
+test("closed days and a booking made after the early checkpoint fall back to the day before", () => {
+  const plan = (changedAt:string,closed:string[]=[])=>planReminders({date:"2026-11-30",time:"14:30",changedAt,settings:{...settings,closure_dates:closed}});
+  const sun=localInstant("2026-11-29","09:00",settings.timezone);
+  for(const jobs of [plan(state.booking_changed_at,["2026-11-27"]),plan(friday("14:00").toISOString())])
+    expect(jobs).toEqual([{kind:"request",due_at:sun.toISOString()}]);
+  expect(plan("2026-11-29T20:00:00Z")).toEqual([]);
+  expect(reminderWindowEnded("request",friday("09:00").toISOString(),friday("15:00"),settings)).toBe(true);
+  expect(action(friday("09:01"),[],{...state,booking_changed_at:friday("09:00").toISOString()})).toBeNull();
 });

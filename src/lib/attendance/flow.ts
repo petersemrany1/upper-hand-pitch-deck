@@ -42,7 +42,7 @@ export function brief(r: DeskRow, now = Date.now()): Brief {
   }
   if (!r.call.callNow) return idle("Nothing to do right now", {
     callback: `${f} asked for a call ${r.callbackAt ? callTime(r.callbackAt, now).toLowerCase() : "later"}.`,
-    waiting: `You just tried ${f}. Try again this afternoon.`,
+    waiting: r.urgent ? r.call.note : `You just tried ${f}. Try again this afternoon.`,
   }[r.call.reason as string] ?? `You've tried ${f} enough for today.`);
   if (r.textedYes) return { kind: "yes", title: `Did ${f} say yes?`, why: "They sent you this text.", quote: r.lastReply };
   if (r.call.reason === "rang_back") return call(`${f} rang you and you missed it.`);

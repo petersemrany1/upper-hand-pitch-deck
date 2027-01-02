@@ -15,6 +15,7 @@ import {
   reminderWindowEnded,
   localDate,
   localInstant,
+  canSchedule,
   planReminders,
   reminderText,
   shiftDate,
@@ -113,12 +114,15 @@ async function reconcile(
     a.appointment_time,
     settings.timezone,
   );
+  const request = jobs.find((j) => j.kind === "request" && j.state === "sent");
   let planned =
     start > now
       ? planReminders({
           date: a.appointment_date,
           time: a.appointment_time,
           changedAt: s.booking_changed_at,
+          state: s,
+          sentRequest: request?.sent_at,
           settings,
         })
       : [];
@@ -144,23 +148,12 @@ async function reconcile(
   ) {
     await needCall(a.id, s.booking_version, issue);
   }
-  if (
-    issue ||
-    s.called_at ||
-    s.latest_reply_at ||
-    ["confirmed", "review", "needs_call"].includes(s.status)
-  )
-    planned = [];
-  // A delayed request shifts the follow-up; actual delivery is gated again immediately before claiming.
-  const request = jobs.find((j) => j.kind === "request" && j.state === "sent");
-  const followup = planned.find((p) => p.kind === "followup");
-  if (request?.sent_at && followup) {
-    followup.due_at = new Date(
-      Math.max(
-        Date.parse(followup.due_at),
-        Date.parse(request.sent_at) + 7200000,
-      ),
-    ).toISOString();
+  if (issue || !canSchedule(s) || (settings.mode === "texts" && s.status === "confirmed")) planned = [];
+  // Do not replay an expired first-day request. Use the day-before slot if it is still open.
+  if (!request && planned[0]?.kind === "request" && !jobs.some(j => j.kind === "request" && ["sending","sent","failed","uncertain"].includes(j.state)) && reminderWindowEnded("request", planned[0].due_at, now, settings)) {
+    const day = shiftDate(a.appointment_date, -1);
+    const due = localInstant(day, "09:00", settings.timezone).toISOString();
+    planned = reminderWindowEnded("request", due, now, settings) ? [] : [{ kind: "request", due_at: due }];
   }
   for (const job of jobs.filter(
     (j) => j.state === "pending" && !planned.some((p) => p.kind === j.kind),
@@ -187,7 +180,7 @@ async function reconcile(
       errorIf(error);
     } else if (
       old.state === "pending" ||
-      (old.state === "cancelled" && old.last_error === "Schedule changed")
+      (old.state === "cancelled" && ["Schedule changed", "Attendance follow-up stopped", "Reminder window passed"].includes(old.last_error ?? ""))
     ) {
       const { error } = await db
         .from("appointment_reminder_jobs")
@@ -390,12 +383,8 @@ async function deliverJob(job: ReminderJob, now: Date): Promise<boolean> {
   )
     return cancel("Appointment changed or passed");
   if (settings.mode === "off") return cancel("Schedule changed");
-  if (
-    job.kind === "ack" ||
-    ["confirmed", "needs_call", "review"].includes(attendance.status) ||
-    attendance.called_at ||
-    attendance.latest_reply_at
-  )
+  if (job.kind === "ack" || !canSchedule(attendance) ||
+      (attendance.status === "confirmed" && job.kind !== "1d"))
     return cancel("Attendance follow-up stopped");
   if (reminderWindowEnded(job.kind, job.due_at, now, settings))
     return cancel("Reminder window passed");
