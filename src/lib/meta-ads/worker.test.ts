@@ -170,3 +170,65 @@ test('worker stops before any writes if the selected Page loses form access', as
   assert.equal(f.state.job.status,'needs_attention');
   assert.equal(f.posts.length,0);
 });
+
+async function stagedUpload(video: object, cover: object) {
+  const f = await fixture();
+  f.state.job.status = 'draft';
+  const file = f.state.assets[0];
+  file.status = 'uploading';
+  const copies: string[] = [];
+  const storage = {
+    ...f.db.storage.from(),
+    info: async (path:string) => ({data:path === file.path ? video : cover}),
+    copy: async (_:string, dest:string) => { copies.push(dest); return {data:{path:dest}}; },
+  };
+  const db = {...f.db, storage:{from:()=>storage}, rpc:async (_:string,args:any)=>({data:{...file,...args.p_asset,status:'ready'}})};
+  const context = {graph:null,db,owner:'owner',accountId:'act_123',storageUrl:'',publishableKey:''};
+  const params = {id:file.draft_id,assetId:file.id};
+  return {
+    copies,
+    complete: () => dispatch('complete_upload',params,context),
+    changeCover: () => {
+      file.status='ready';
+      return dispatch('complete_thumbnail',{...params,path:'owner/'+file.draft_id+'/'+file.id+'/covers/'+crypto.randomUUID()+'.jpg'},context);
+    },
+  };
+}
+
+test('resumable video and cover complete with current Storage info fields and private sealed copies', async () => {
+  const f = await stagedUpload({size:100,contentType:'video/mp4',metadata:{}},{size:500,contentType:'image/jpeg'});
+  const ready = await f.complete();
+  assert.equal(ready.status,'ready');
+  assert.equal(f.copies.length,2);
+  assert.match(ready.path,/\/sealed\/[^/]+\/video$/);
+  assert.match(ready.thumbnail_path,/\/sealed\/[^/]+\/thumbnail.jpg$/);
+  assert.match(ready.previewUrl,/sealed/);
+});
+
+test('older storage metadata, string sizes and snake case content types work', async () => {
+  const f = await stagedUpload({metadata:{size:'100',mimetype:'video/mp4'}},{size:123,content_type:'image/jpeg'});
+  assert.equal((await f.complete()).status,'ready');
+});
+
+test('a staged file cannot override an invalid storage size or type via user metadata', async () => {
+  for (const bad of [{size:99,contentType:'video/mp4'},{size:100,contentType:'text/plain'},{size:'',contentType:'video/mp4'},{size:100,contentType:'video/webm'}]) {
+    const f = await stagedUpload({...bad,metadata:{size:100,mimetype:'video/mp4'}},{size:5,contentType:'image/jpeg'});
+    await assert.rejects(f.complete(),/does not match/);
+    assert.deepEqual(f.copies,[]);
+  }
+});
+
+test('cover changes and video uploads reject missing, oversized or non-JPEG covers', async () => {
+  for (const bad of [{size:0},{size:10*1024*1024+1},{size:4,contentType:'image/svg+xml'},{}]) {
+    const f = await stagedUpload({size:100,contentType:'video/mp4'},{contentType:'image/jpeg',...bad});
+    await assert.rejects(f.complete(),/cover/);
+    await assert.rejects(f.changeCover(),/cover/);
+    assert.deepEqual(f.copies,[]);
+  }
+});
+
+test('a valid replacement cover gets its own private copy', async () => {
+  const f = await stagedUpload({},{contentType:'image/jpeg',size:10*1024*1024});
+  assert.match((await f.changeCover()).thumbnail_path,/\/sealed\/[^/]+\/thumbnail.jpg$/);
+  assert.equal(f.copies.length,1);
+});

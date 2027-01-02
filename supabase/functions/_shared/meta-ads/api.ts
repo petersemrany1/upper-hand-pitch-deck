@@ -12,6 +12,24 @@ export async function ownedDraft(db: any, id: unknown, owner: string): Promise<D
   return draft;
 }
 export async function assetsForDraft(db: any, id: string): Promise<Asset[]> { return unwrap(await db.from('meta_ads_assets').select('*').eq('draft_id', id).order('created_at')); }
+// Storage info() returns top-level size/contentType. Older storage responses
+// put these under metadata. Prefer the storage service's own fields.
+type FileInfo = {
+  size?: number | string; contentType?: string; content_type?: string;
+  metadata?: { size?: number | string; mimetype?: string };
+};
+function storedFile(info: FileInfo) {
+  const rawSize = info.size ?? info.metadata?.size;
+  const bytes = typeof rawSize === 'number' || (typeof rawSize === 'string' && /^\d+$/.test(rawSize)) ? Number(rawSize) : NaN;
+  const type = String(info.contentType ?? info.content_type ?? info.metadata?.mimetype ?? '').split(';')[0].trim().toLowerCase();
+  return { bytes, type };
+}
+function checkCover(info: FileInfo) {
+  const { bytes, type } = storedFile(info);
+  if (type !== 'image/jpeg' || !Number.isSafeInteger(bytes) || bytes < 1 || bytes > 10 * 1024 * 1024) {
+    throw new Error('The cover was not saved as a valid JPEG up to 10 MB. Retry the upload.');
+  }
+}
 async function signedAsset(db: any, asset: Asset) {
   if (asset.status !== 'ready') return asset;
   const [video, thumb] = await Promise.all([db.storage.from(BUCKET).createSignedUrl(asset.path, 3600), db.storage.from(BUCKET).createSignedUrl(asset.thumbnail_path, 3600)]);
@@ -93,7 +111,10 @@ export async function dispatch(action: string, input: any, context: { db: any; o
       if(asset.status==='ready')return signedAsset(db,asset);
       const video=unwrap(await db.storage.from(BUCKET).info(asset.path));
       const thumb=unwrap(await db.storage.from(BUCKET).info(asset.thumbnail_path));
-      if(Number(video.metadata?.size)!==asset.size || !String(video.metadata?.mimetype||'').startsWith('video/') || !String(thumb.metadata?.mimetype||'').startsWith('image/') || Number(thumb.metadata?.size)>10*1024*1024) throw new Error('The uploaded files are incomplete or do not match the selected video. Retry this upload.');
+      const { bytes, type } = storedFile(video);
+      if (!Number.isSafeInteger(bytes) || bytes < 1 || bytes > MAX_VIDEO_BYTES || bytes !== Number(asset.size)) throw new Error('The uploaded size does not match the selected video. Retry this upload.');
+      if (type !== asset.mime) throw new Error('The stored file type does not match the selected video. Retry this upload.');
+      checkCover(thumb);
       // Freeze a private copy. Outstanding signed upload tokens can only alter staging files.
       const sealed=`${owner}/${draft.id}/${asset.id}/sealed/${crypto.randomUUID()}`;
       unwrap(await db.storage.from(BUCKET).copy(asset.path,`${sealed}/video`));
@@ -113,7 +134,7 @@ export async function dispatch(action: string, input: any, context: { db: any; o
       const path=String(input.path),prefix=`${owner}/${draft.id}/${asset.id}/covers/`;
       if(!path.startsWith(prefix)||!/^[-a-f0-9]{36}\.jpg$/.test(path.slice(prefix.length)))throw new Error('Invalid cover upload.');
       const thumb=unwrap(await db.storage.from(BUCKET).info(path));
-      if(thumb.metadata?.mimetype!=='image/jpeg'||!(Number(thumb.metadata?.size)>0)||Number(thumb.metadata?.size)>10*1024*1024)throw new Error('Choose a JPG or PNG cover up to 10 MB.');
+      checkCover(thumb);
       const sealed=`${owner}/${draft.id}/${asset.id}/sealed/${crypto.randomUUID()}/thumbnail.jpg`;
       unwrap(await db.storage.from(BUCKET).copy(path,sealed));
       const complete=unwrap<Asset>(await db.rpc('meta_ads_asset',{p_draft:draft.id,p_owner:owner,p_asset:{id:asset.id,thumbnail_path:sealed},p_complete:true}));
