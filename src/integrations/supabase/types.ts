@@ -9500,6 +9500,55 @@ export type Database = {
         }
         Relationships: []
       }
+      numbers_pay_periods: {
+        Row: {
+          bonus_cents: number
+          booking_count: number
+          business: string
+          created_at: string
+          hourly_cents: number
+          period_from: string
+          period_to: string
+          rep: string
+          sales_hours: number
+          special_cents: number
+          special_count: number
+          special_date: string | null
+          training_hours: number
+        }
+        ComputedFields: never
+        Insert: {
+          bonus_cents: number
+          booking_count: number
+          business: string
+          created_at?: string
+          hourly_cents: number
+          period_from: string
+          period_to: string
+          rep: string
+          sales_hours: number
+          special_cents?: number
+          special_count?: number
+          special_date?: string | null
+          training_hours?: number
+        }
+        Update: {
+          bonus_cents?: number
+          booking_count?: number
+          business?: string
+          created_at?: string
+          hourly_cents?: number
+          period_from?: string
+          period_to?: string
+          rep?: string
+          sales_hours?: number
+          special_cents?: number
+          special_count?: number
+          special_date?: string | null
+          training_hours?: number
+        }
+        Relationships: []
+      }
       partner_clinics: {
         Row: {
           address: string | null
@@ -10627,6 +10676,94 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      sales_manager_feedback: {
+        Row: {
+          business: string
+          created_at: string
+          decision: NonNullable<Json>
+          id: string
+          message: NonNullable<Json>
+        }
+        ComputedFields: never
+        Insert: {
+          business: string
+          created_at?: string
+          decision: NonNullable<Json>
+          id?: string
+          message: NonNullable<Json>
+        }
+        Update: {
+          business?: string
+          created_at?: string
+          decision?: NonNullable<Json>
+          id?: string
+          message?: NonNullable<Json>
+        }
+        Relationships: []
+      }
+      sales_manager_jobs: {
+        Row: {
+          created_at: string
+          ticket: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          ticket?: string
+        }
+        Update: {
+          created_at?: string
+          ticket?: string
+        }
+        Relationships: []
+      }
+      sales_manager_report: {
+        Row: {
+          as_of: string | null
+          features: Json | null
+          lease: string | null
+          leased_at: string | null
+          report: Json | null
+          singleton: boolean
+          started_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          as_of?: string | null
+          features?: Json | null
+          lease?: string | null
+          leased_at?: string | null
+          report?: Json | null
+          singleton?: boolean
+          started_at?: string
+        }
+        Update: {
+          as_of?: string | null
+          features?: Json | null
+          lease?: string | null
+          leased_at?: string | null
+          report?: Json | null
+          singleton?: boolean
+          started_at?: string
+        }
+        Relationships: []
+      }
+      sales_manager_weeks: {
+        Row: {
+          metrics: NonNullable<Json>
+          week: string
+        }
+        ComputedFields: never
+        Insert: {
+          metrics: NonNullable<Json>
+          week: string
+        }
+        Update: {
+          metrics?: NonNullable<Json>
+          week?: string
+        }
+        Relationships: []
       }
       sales_reps: {
         Row: {
@@ -13583,6 +13720,16 @@ export type Database = {
         Returns: Json
       }
       sales_journey_phone: { Args: { p: string }; Returns: string }
+      sales_manager_snapshot: {
+        Args: { p_from: string; p_until: string }
+        Returns: {
+          batch: number
+          biz: string
+          packet: string
+          part: string
+          qty: number
+        }[]
+      }
       sales_queue_history: {
         Args: {
           p_leads: string[]
