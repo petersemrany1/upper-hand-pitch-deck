@@ -418,6 +418,7 @@ export type Database = {
           attempts: number
           body: string
           created_at: string
+          delivered_at: string | null
           destination: string
           error: string | null
           id: string
@@ -433,6 +434,7 @@ export type Database = {
           attempts?: number
           body: string
           created_at?: string
+          delivered_at?: string | null
           destination: string
           error?: string | null
           id?: string
@@ -447,6 +449,7 @@ export type Database = {
           attempts?: number
           body?: string
           created_at?: string
+          delivered_at?: string | null
           destination?: string
           error?: string | null
           id?: string
@@ -3844,6 +3847,7 @@ export type Database = {
           appointment_id: string
           booking_version: string
           claimed_at: string | null
+          delivered_at: string | null
           delivery_status: string | null
           due_at: string
           from_phone: string | null
@@ -3860,6 +3864,7 @@ export type Database = {
           appointment_id: string
           booking_version: string
           claimed_at?: string | null
+          delivered_at?: string | null
           delivery_status?: string | null
           due_at: string
           from_phone?: string | null
@@ -3875,6 +3880,7 @@ export type Database = {
           appointment_id?: string
           booking_version?: string
           claimed_at?: string | null
+          delivered_at?: string | null
           delivery_status?: string | null
           due_at?: string
           from_phone?: string | null
@@ -12101,6 +12107,19 @@ export type Database = {
         Returns: undefined
       }
       attendance_hair_said: { Args: { p_id: string }; Returns: string }
+      attendance_hold_request: {
+        Args: {
+          aid: string
+          asked: string
+          biz: string
+          changed: string
+          lead: string
+          phone_number: string
+          visit_day: string
+          visit_time: string
+        }
+        Returns: boolean
+      }
       attendance_rebook_hair: {
         Args: {
           p_actor: string
