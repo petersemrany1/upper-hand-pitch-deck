@@ -186,10 +186,9 @@ function SettingsForm({ current }: { current: ReminderSettings }) {
             />
           </label>
           <p className="text-xs text-muted-foreground">
-            Add public holidays and closures here. Confirmation texts use this
-            timezone. Late bookings may go straight to the call list. The
-            scheduler checks every 15 minutes; delivery may be later than the
-            scheduled time.
+            A late booking gets one YES request. If the day before is unstaffed,
+            the first request can move to two days before. The scheduler checks
+            every 15 minutes.
           </p>
           <Button
             type="submit"

@@ -7,7 +7,7 @@ import type { Desk, DeskRow } from "@/lib/attendance/desk.server";
 import type { Biz } from "@/lib/attendance/model";
 import { BizChip, last9, phoneWords, whenWords } from "./bits";
 import { callTime } from "@/lib/attendance/flow";
-import { readiness } from "@/lib/attendance/readiness";
+import { readiness, REPLY_WINDOW } from "@/lib/attendance/readiness";
 import { ReplyBell, type ReplyTarget } from "./ReplyBell";
 import { Calendar } from "./Calendar";
 import { onCall, Person, type Device } from "./Person";
@@ -169,7 +169,7 @@ export function Work({ desk, loadedAt, hidden, calendar, onBusiness, onShow, dev
         <div className="at-main">
           <button type="button" className="at-back" onClick={() => setOnPhone(false)}><ArrowLeft size={16} /> Everyone</button>
           {row ? <Person key={row.key} row={row} desk={desk} device={device} onNext={next} onChanged={refresh} />
-            : <article className="at-person"><div className="at-step"><h2>Nobody needs a call right now</h2><p className="at-why">{ahead.length ? `${green} of ${ahead.length} upcoming visits are green. Urgent is for delivered YES texts with no reply after two hours.` : "New people come up here by themselves."}</p></div></article>}
+            : <article className="at-person"><div className="at-step"><h2>Nobody needs a call right now</h2><p className="at-why">{ahead.length ? `${green} of ${ahead.length} upcoming visits are green. Urgent opens ${REPLY_WINDOW / 60_000} minutes after a YES text is delivered without a reply. Call from 2pm local time.` : "New people come up here by themselves."}</p></div></article>}
         </div>
       </div>
     </div>

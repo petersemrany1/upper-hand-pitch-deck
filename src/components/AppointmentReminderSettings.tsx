@@ -71,7 +71,7 @@ function ClinicSettings({ settings, onSaved }: { settings: ClinicReminderSetting
         </div>
         <fieldset><legend>Days your team makes confirmation calls</legend><div className="appointment-reminder-days">{[1, 2, 3, 4, 5, 6, 0].map(day => <label key={day}><input type="checkbox" checked={draft.call_days.includes(day)} onChange={e => setDraft({ ...draft, call_days: e.target.checked ? [...draft.call_days, day].sort() : draft.call_days.filter(d => d !== day) })} />{["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][day]}</label>)}</div></fieldset>
         <label>Public holidays or other days your call team is closed<input value={closed} onChange={e => setClosed(e.target.value)} placeholder="YYYY-MM-DD, YYYY-MM-DD" /></label>
-        <p>If the day before is unstaffed, confirmation moves to the last staffed day. A normal day-before reminder still goes out.</p>
+        <p>A late booking gets one YES request. If the day before is unstaffed, the first request can move to two days before. The scheduler checks every 5 minutes.</p>
         <button type="submit" disabled={busy}>{busy ? "Saving…" : "Save details"}</button>
       </form>
     </details>
