@@ -110,9 +110,10 @@ export const getAdPreview = createServerFn({ method: "POST" })
     const { checkArea } = await import("./advisor.server");
     await checkArea(context.supabase, data.business);
     const { savedClip, savedPoster } = await import("./captured.server");
+    const poster = savedPoster(data.business, data)?.thumbnail;
     return {
       src: savedClip(data.business, data),
-      poster: savedPoster(data.business, data)?.thumbnail,
+      ...(poster ? { poster } : {}),
     };
   });
 export const getWatchStats = createServerFn({ method: "POST" })
