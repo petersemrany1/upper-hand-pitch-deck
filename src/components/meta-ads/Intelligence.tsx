@@ -14,6 +14,8 @@ import { compare, money, type Row } from "@/lib/ad-doctor/engine";
 import type { Brand } from "../../../supabase/functions/_shared/meta-ads/plan";
 import {
   biggestDrop,
+  retentionEvidence,
+  visualTest,
   sampleTimes,
   hasAudio,
   plainFrame,
@@ -582,7 +584,7 @@ function Findings({
   const eligible = rows.filter(
     (x) => x.row.video && !x.row.changed && !scenes[x.row.key],
   );
-  const brief = (x: Detail) => {
+  const brief = (x: Detail, mode: Operation) => {
     const v = scenes[x.row.key],
       d = biggestDrop(
         x.stats?.curve || [],
@@ -597,7 +599,10 @@ function Findings({
       plays3: x.stats?.hooks,
       thru: x.stats?.holds,
       shows: x.row.now.shows,
-      largestEarlyDrop: d,
+      largestEarlyDrop:
+        mode === "ideas" || !d
+          ? undefined
+          : retentionEvidence(x.stats?.curve || [], d),
       topics: callThemes(x.row.events).slice(0, 5),
       observed: v?.limited
         ? {
@@ -633,7 +638,7 @@ function Findings({
     const request = {
       ideas:
         (focus ? "Focus on the selected call topic " + focus + ". " : "") +
-        "Write three distinct original opening lines and a middle handling a relevant objection. Use linked call evidence counts. Topic counts can include the rep. Treat an unverified speaker as unknown, never attribute the topic to a caller without evidence, and label ideas as tests. No personal details.",
+        "Give three original opening lines to film and one shared middle that answers a concern. Start with the lines, then cite the linked enquiry count for the theme. Keep each line under 15 words. Do not recap performance. Label these as tests. Topics can include the rep. Never attribute a topic to a caller without speaker evidence. No personal details, promises or claims about the viewer.",
       script:
         "Draft a filmable new hook, body and call to action using linked call themes and observed video evidence. Include delivery and one variable to test.",
       compare:
@@ -641,11 +646,11 @@ function Findings({
       question: question,
     }[mode];
     const evidence = [
-      brief(selected),
+      brief(selected, mode),
       ...peers
         .filter((x) => scenes[x.row.key])
         .slice(0, 5)
-        .map(brief),
+        .map((x) => brief(x, mode)),
       ...calls.flatMap((c) => (assess[c.id] ? [assess[c.id]] : [])).slice(0, 4),
     ];
     void task("Checking evidence…", async () => {
@@ -658,8 +663,8 @@ function Findings({
             through: feed.today,
             script: mode === "script",
             question:
-              request.slice(0, 1700) +
-              " Use clear, short paragraphs. No invented quotes or testimonials. Topic mentions alone do not prove objections. Hold is ThruPlays divided by 3-second plays, not a measure of a specific scene. Do not infer where viewers left from hold alone.",
+              request.slice(0, 1670) +
+              " Use short paragraphs. No invented quotes or testimonials. Topics do not prove objections. Hold is ThruPlays divided by 3-second plays. Only use a measured retention drop with its exact times and units (percentage points). Never infer viewer counts, causation or significance from a drop.",
             notes: evidence,
             watch: true,
             goal: "volume",
@@ -819,7 +824,7 @@ function Findings({
                   <b>
                     Largest early drop · {drop.from}–{drop.to}s
                   </b>{" "}
-                  · {drop.loss} percentage points.{" "}
+                  · {drop.loss} percentage {drop.loss === 1 ? "point" : "points"}.{" "}
                   {scene && !scene.manual
                     ? scene.captions
                         .filter((c) => c.start < drop.to && c.end > drop.from)
@@ -934,7 +939,7 @@ function Findings({
               )}
               <p>{scene.hook.note}</p>
               <b>Test next</b>
-              <p>{scene.test}</p>
+              <p>{visualTest(scene.limited)}</p>
             </div>
           )}
           {scene && !scene.limited && (
@@ -1178,6 +1183,7 @@ function Findings({
         {result && (
           <div className="mb-answer">
             {result
+              .replace(/^\s*---+\s*$/gm, "\n")
               .split(/(\*\*[^*]+\*\*)/g)
               .map((part, i) =>
                 i % 2 ? <strong key={i}>{part.slice(2, -2)}</strong> : part,

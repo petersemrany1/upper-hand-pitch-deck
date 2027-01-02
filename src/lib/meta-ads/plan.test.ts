@@ -14,7 +14,26 @@ import {
   selectAccount,
   duplicateSettings,
 } from "../../../supabase/functions/_shared/meta-ads/plan.ts";
-import { points, biggestDrop, metrics, callThemes } from "./insights.ts";
+import { points, biggestDrop, metrics, callThemes, retentionEvidence, visualTest } from "./insights.ts";
+
+test("retention evidence includes both rates, elapsed seconds and percentage points", () => {
+  const curve = points([{ value: [100, 95, 69, 25] }]);
+  assert.equal(
+    retentionEvidence(curve, biggestDrop(curve, 3)),
+    "Retention fell from 95% at 1s to 69% at 2s, a drop of 26 percentage points. Viewer count unknown.",
+  );
+  assert.equal(retentionEvidence([]), undefined);
+  assert.equal(retentionEvidence(points([{ value: [90, 90] }])), undefined);
+});
+
+test("limited footage leads to a controlled creative test with an outcome check", () => {
+  assert.match(visualTest("cover"), /crop of the same image/);
+  assert.match(visualTest("preview"), /first two seconds/);
+  for (const scope of ["cover", "preview"] as const) {
+    assert.match(visualTest(scope), /plays per impression/);
+    assert.match(visualTest(scope), /cost per attended appointment/);
+  }
+});
 
 function base() {
   const c = emptyConfig("act_111");

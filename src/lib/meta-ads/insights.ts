@@ -44,6 +44,19 @@ export function biggestDrop(data: Point[], duration?: number) {
   });
   return candidates.sort((a, b) => b.loss - a.loss)[0];
 }
+// The retention series is normalised. It never provides a viewer count.
+export function retentionEvidence(data: Point[], dip = biggestDrop(data)) {
+  if (!dip) return;
+  const start = data.find((p) => p.second === dip.from)!.percent;
+  const end = data.find((p) => p.second === dip.to)!.percent;
+  return `Retention fell from ${start}% at ${dip.from}s to ${end}% at ${dip.to}s, a drop of ${dip.loss} percentage ${dip.loss === 1 ? "point" : "points"}. Viewer count unknown.`;
+}
+
+export function visualTest(scope: "cover" | "preview") {
+  return scope === "cover"
+    ? "Keep this cover as A. For B, use a tighter crop of the same image. Keep the video, audience and budget identical. Compare three-second plays per impression on placements that show the cover, then check cost per attended appointment."
+    : "Keep the original opening as A. For B, add a short headline summarising the offer for the first two seconds. Keep the audio, remaining edit, audience and budget identical. Compare three-second plays per impression, then check cost per attended appointment.";
+}
 export type Stats = {
   id: string;
   impressions: number;
